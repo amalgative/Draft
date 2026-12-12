@@ -261,8 +261,7 @@ export const ACTIVITY_PANELS: ActivityPanelDef[] = [
      */
     id: "parameters",
     icon: "parameters",
-    stage: "preview",
-    reason: "system definitions are under active development",
+    stage: "shipped",
     /**
      * ⛔⛔ **280 BY ANALOGY, NOT MEASURED** — Materials' footing, for
      * Properties' reason: each row is a name column and a VALUE column, and
@@ -359,8 +358,7 @@ export const ACTIVITY_PANELS: ActivityPanelDef[] = [
      */
     id: "assistant",
     icon: "ai",
-    stage: "preview",
-    reason: "one provider, and it needs a local model installed",
+    stage: "shipped",
     minWidth: LIST_PANEL_FLOOR,
   },
 ];

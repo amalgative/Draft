@@ -113,10 +113,8 @@ describe("what is actually reachable today, recorded rather than assumed", () =>
      * §3.3 Parameters panel landed as `preview` too — the same case, so the
      * assertion above still did not move.
      */
-    expect(ACTIVITY_PANELS.filter((p) => p.stage !== "shipped").map((p) => p.stage)).toEqual([
-      "preview",
-      "preview",
-    ]);
+    // ⚠ `[]` from 2026-12-12: Parameters and Assistant promoted to `shipped` for 0.6.6 release.
+    expect(ACTIVITY_PANELS.filter((p) => p.stage !== "shipped").map((p) => p.stage)).toEqual([]);
   });
 
   it("requires a reason on anything not shipped, which is where the ideal wording lives", () => {

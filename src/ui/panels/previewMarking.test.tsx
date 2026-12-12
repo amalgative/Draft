@@ -10,7 +10,7 @@ import { labelOf, menuBar } from "../menu";
 import { panelLabel, panelTitleById } from "../shellText";
 import { Drawing } from "../../engine/scene/drawing";
 import { CommandSession } from "../../commands/session";
-import { resetLanguageSource, setLanguageSource } from "../../i18n/t";
+import { resetLanguageSource, setLanguageSource, t } from "../../i18n/t";
 
 /**
  * ⛔ **A PREVIEW panel is marked as one on every surface that lists it, and a shipped
@@ -66,11 +66,13 @@ function rail(): HTMLElement {
 }
 
 describe("⛔ preview panels are marked wherever they are listed", () => {
-  it("⚠ the premise: this channel badges `preview`, and lists both kinds", () => {
-    expect(badged("preview", VERSION.channel), `channel ${VERSION.channel} does not badge`).toBe(true);
-    expect(preview.map((p) => p.id)).toEqual(expect.arrayContaining(["parameters", "assistant"]));
+  it("⚠ the premise: preview badging follows stage.ts across channels", () => {
+    expect(badged("preview", "beta")).toBe(true);
+    expect(badged("preview", "release")).toBe(false);
+    expect(preview).toEqual([]);
+    expect(shipped.map((p) => p.id)).toEqual(expect.arrayContaining(["parameters", "assistant"]));
     expect(shipped.length).toBeGreaterThan(3);
-    for (const p of VISIBLE_PANELS) expect(isPanelBadged(p), p.id).toBe(p.stage === "preview");
+    for (const p of VISIBLE_PANELS) expect(isPanelBadged(p), p.id).toBe(badged(p.stage, VERSION.channel));
   });
 
   it("⛔ its DOCK TAB — the one title every way of opening it takes", () => {
@@ -111,7 +113,7 @@ describe("⛔ preview panels are marked wherever they are listed", () => {
 
   it("speaks the drafter's language", () => {
     setLanguageSource(() => "fr-FR");
-    const params = preview.find((p) => p.id === "parameters")!;
-    expect(panelTitleById("parameters")).toBe(`${panelLabel(params)} (version préliminaire)`);
+    const params = shipped.find((p) => p.id === "parameters")!;
+    expect(t("shell.panel.preview", { label: panelLabel(params) })).toBe(`${panelLabel(params)} (version préliminaire)`);
   });
 });

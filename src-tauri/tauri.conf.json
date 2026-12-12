@@ -12,7 +12,7 @@
   "app": {
     "windows": [
       {
-        "title": "Amalgative Draft 0.6.6 B",
+        "title": "Amalgative Draft",
         "maximized": true,
         "width": 1280,
         "height": 800,
@@ -126,7 +126,7 @@
   "plugins": {
     "updater": {
       "endpoints": [
-        "https://github.com/amalgative/Draft/releases/download/feed-beta/{{target}}-{{arch}}.json"
+        "https://github.com/amalgative/Draft/releases/download/feed-release/{{target}}-{{arch}}.json"
       ],
       "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDc3NTM4Qjc4MjU0ODg1RkUKUldUK2hVZ2xlSXRUZHhDeFBGYkVQTmJEM1ZvM0pyNUFFWThWbUZkRzY2K3N0MHhBK0JUUGFaLzQK",
       "windows": {

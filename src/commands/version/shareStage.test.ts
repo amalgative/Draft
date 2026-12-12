@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { shareCommand, unshareCommand } from "./shareCommands";
 import { enabled as stageEnabled, visible as stageVisible } from "../../licensing/core/stage.ts";
 import type { Channel } from "../../licensing/core/types.ts";
+import { VERSION } from "../../version";
 
 /**
  * Live sharing must not be reachable in a RELEASE build.
@@ -43,11 +44,14 @@ describe("SHARE is stage-gated to dev and beta", () => {
     ).toBeTypeOf("function");
   });
 
-  it("is allowed in the CURRENT channel, so beta testers keep exercising it", () => {
-    // ⚠ The other direction. A gate that refused everywhere would pass a
-    // release-only assertion while silently removing the feature from beta —
-    // and ~164 tests' worth of transport and merge code would stop being used.
-    expect(shareCommand.unavailable?.(state)).toBeNull();
+  it("matches the current channel's preview gate (allowed in dev/beta, refused in release)", () => {
+    const reason = shareCommand.unavailable?.(state);
+    if (stageEnabled("preview", VERSION.channel)) {
+      expect(reason).toBeNull();
+    } else {
+      expect(reason).toEqual(expect.any(String));
+      expect(reason!.length).toBeGreaterThan(0);
+    }
   });
 
   it("⚠⚠ refuses through BOTH doors, not just the menu", () => {

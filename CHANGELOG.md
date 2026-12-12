@@ -18,7 +18,7 @@ Versions are `X.Y.Z` with a channel suffix: **B**eta, **RC**, **R**elease.
 
 ---
 
-## 0.6.6-beta — 2026-12-12
+## 0.6.6 — 2026-12-12
 ### Added
 
 **Choose the theme.** Dark (as before), Light, OLED (true black) or System, which
