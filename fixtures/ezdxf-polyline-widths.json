@@ -1,0 +1,253 @@
+{
+ "ezdxf": "1.4.4",
+ "polylines": {
+  "LW_BULGE_CONSTANT": {
+   "closed": false,
+   "constWidth": 0.6,
+   "expect": 0.6,
+   "type": "LWPOLYLINE",
+   "vertexWidths": [
+    [
+     0.0,
+     0.0
+    ],
+    [
+     0.0,
+     0.0
+    ]
+   ]
+  },
+  "LW_CLOSED_LAST_COUNTS": {
+   "closed": true,
+   "constWidth": 0.0,
+   "expect": "taper",
+   "type": "LWPOLYLINE",
+   "vertexWidths": [
+    [
+     0.25,
+     0.25
+    ],
+    [
+     0.25,
+     0.25
+    ],
+    [
+     3.0,
+     3.0
+    ]
+   ]
+  },
+  "LW_CONSTANT": {
+   "closed": false,
+   "constWidth": 0.5,
+   "expect": 0.5,
+   "type": "LWPOLYLINE",
+   "vertexWidths": [
+    [
+     0.0,
+     0.0
+    ],
+    [
+     0.0,
+     0.0
+    ],
+    [
+     0.0,
+     0.0
+    ],
+    [
+     0.0,
+     0.0
+    ]
+   ]
+  },
+  "LW_CONST_AND_VARYING": {
+   "closed": false,
+   "constWidth": 0.7,
+   "expect": "taper",
+   "type": "LWPOLYLINE",
+   "vertexWidths": [
+    [
+     0.2,
+     0.2
+    ],
+    [
+     0.4,
+     0.4
+    ],
+    [
+     0.0,
+     0.0
+    ]
+   ]
+  },
+  "LW_NONE": {
+   "closed": false,
+   "constWidth": 0.0,
+   "expect": 0,
+   "type": "LWPOLYLINE",
+   "vertexWidths": [
+    [
+     0.0,
+     0.0
+    ],
+    [
+     0.0,
+     0.0
+    ]
+   ]
+  },
+  "LW_OPEN_LAST_IGNORED": {
+   "closed": false,
+   "constWidth": 0.0,
+   "expect": 0.25,
+   "type": "LWPOLYLINE",
+   "vertexWidths": [
+    [
+     0.25,
+     0.25
+    ],
+    [
+     0.25,
+     0.25
+    ],
+    [
+     3.0,
+     3.0
+    ]
+   ]
+  },
+  "LW_TAPER": {
+   "closed": false,
+   "constWidth": 0.0,
+   "expect": "taper",
+   "type": "LWPOLYLINE",
+   "vertexWidths": [
+    [
+     0.0,
+     1.0
+    ],
+    [
+     1.0,
+     0.0
+    ],
+    [
+     0.0,
+     0.0
+    ]
+   ]
+  },
+  "LW_UNIFORM": {
+   "closed": true,
+   "constWidth": 0.0,
+   "expect": 0.3,
+   "type": "LWPOLYLINE",
+   "vertexWidths": [
+    [
+     0.3,
+     0.3
+    ],
+    [
+     0.3,
+     0.3
+    ],
+    [
+     0.3,
+     0.3
+    ],
+    [
+     0.3,
+     0.3
+    ]
+   ]
+  },
+  "PL_DEFAULT": {
+   "closed": false,
+   "defaults": [
+    0.4,
+    0.4
+   ],
+   "expect": 0.4,
+   "type": "POLYLINE",
+   "vertexWidths": [
+    [
+     null,
+     null
+    ],
+    [
+     null,
+     null
+    ],
+    [
+     null,
+     null
+    ]
+   ]
+  },
+  "PL_DEFAULT_OVERRIDDEN": {
+   "closed": false,
+   "defaults": [
+    0.4,
+    0.4
+   ],
+   "expect": "taper",
+   "type": "POLYLINE",
+   "vertexWidths": [
+    [
+     null,
+     null
+    ],
+    [
+     1.0,
+     1.0
+    ],
+    [
+     null,
+     null
+    ]
+   ]
+  },
+  "PL_DEFAULT_TAPER": {
+   "closed": false,
+   "defaults": [
+    0.0,
+    0.8
+   ],
+   "expect": "taper",
+   "type": "POLYLINE",
+   "vertexWidths": [
+    [
+     null,
+     null
+    ],
+    [
+     null,
+     null
+    ]
+   ]
+  },
+  "PL_VERTEX_UNIFORM": {
+   "closed": false,
+   "defaults": [
+    0.0,
+    0.0
+   ],
+   "expect": 0.2,
+   "type": "POLYLINE",
+   "vertexWidths": [
+    [
+     0.2,
+     0.2
+    ],
+    [
+     0.2,
+     0.2
+    ],
+    [
+     0.2,
+     0.2
+    ]
+   ]
+  }
+ }
+}

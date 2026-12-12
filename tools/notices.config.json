@@ -1,0 +1,299 @@
+{
+  "_comment": "Packages in the declared runtime tree that do NOT reach the bundle. Each needs a reason, and the tool refuses an exclusion whose files are actually present in dist/.",
+  "exclude": {
+    "sharp": "Reached only via manifold-3d -> @gltf-transform/functions -> ndarray-pixels, a path Draft never imports. Vite tree-shakes it; absent from dist/. Its libvips binaries are LGPL-3.0-or-later, so this exclusion is load-bearing rather than cosmetic.",
+    "@img/sharp-libvips-linux-x64": "Optional native binary of sharp, above. LGPL-3.0-or-later. Never bundled.",
+    "@img/sharp-libvips-linuxmusl-x64": "Optional native binary of sharp, above. LGPL-3.0-or-later. Never bundled.",
+    "@img/sharp-linux-x64": "Optional native binding of sharp, above. Never bundled.",
+    "@img/sharp-linuxmusl-x64": "Optional native binding of sharp, above. Never bundled.",
+    "@img/sharp-wasm32": "WebAssembly build of sharp, above, with libvips compiled in \u2014 Apache-2.0 AND LGPL-3.0-or-later AND MIT. From sharp 0.35 its lockfile entry carries no cpu/os constraint, so `npm ci` installs it on every platform although only the freebsd/webcontainers bindings depend on it (`npm ls` calls it extraneous on linux-x64). Never bundled."
+  },
+  "_firstParty_comment": "Code THIS PROJECT owns, reached through the npm tree rather than the cargo workspace. The cargo walk already skips our own crate; this is that skip on the npm side, made checkable. \u26a0 It is NOT `exclude`: a first-party package DOES reach the bundle, and the exclusion audit greps dist/ for the UNSCOPED name, so a wrong exclusion here would go unrefused. Keyed name@version on `supply`'s reasoning \u2014 an exemption must not follow a package across an upgrade. Every entry needs `reason`, `repository` and `read`, and the tool REFUSES one it cannot corroborate: the package must DECLARE a LicenseRef- licence (not merely declare nothing), must resolve to an owner in `firstPartyOwners` at the repository it claims, and must be `private: true` in its installed package.json. Requiring LicenseRef- is what makes copyleft unreachable through this list by construction. See tools/noticesFirstParty.mjs.",
+  "firstPartyOwners": [],
+  "firstParty": {},
+  "_supply_comment": "A licence text for a package that is IN the tree and ships no LICENSE/COPYING file. A NOTICE file is not a licence: a package that ships only a NOTICE may be supplied one, and its NOTICE is carried after the supplied text (Apache-2.0 \u00a74(d)). Keyed name@version, because a licence is version-specific and a supply must not follow a package across an upgrade. Every entry needs `text` (or `textFile`), `source` and `read` \u2014 a supplied licence with no provenance looks authoritative and nobody can check it. `textFile` is a repository path, or a list of them joined by a blank line, under tools/notices-texts/: each a verbatim copy of the file named in `source`, so its hash can be compared with the upstream one. The tool REFUSES a supply for a package that is absent, and refuses one for a package that has started shipping its own licence: that is how a stale licence would otherwise outlive the package it describes. See tools/noticesSupply.mjs.",
+  "supply": {
+    "rhino3dm@8.32.2": {
+      "text": "MIT License\n\nCopyright (c) 2023 Robert McNeel & Associates\n\nPermission is hereby granted, free of charge, to any person obtaining a copy\nof this software and associated documentation files (the \"Software\"), to deal\nin the Software without restriction, including without limitation the rights\nto use, copy, modify, merge, publish, distribute, sublicense, and/or sell\ncopies of the Software, and to permit persons to whom the Software is\nfurnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in all\ncopies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR\nIMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,\nFITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE\nAUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER\nLIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,\nOUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE\nSOFTWARE.",
+      "source": "mcneel/rhino3dm repository LICENSE at main; the npm package ships no LICENSE, COPYING or NOTICE file",
+      "read": "2026-09-06"
+    },
+    "@sqlite.org/sqlite-wasm@3.53.4-build1": {
+      "text": "                                 Apache License\n                           Version 2.0, January 2004\n                        http://www.apache.org/licenses/\n\n   TERMS AND CONDITIONS FOR USE, REPRODUCTION, AND DISTRIBUTION\n\n   1. Definitions.\n\n      \"License\" shall mean the terms and conditions for use, reproduction,\n      and distribution as defined by Sections 1 through 9 of this document.\n\n      \"Licensor\" shall mean the copyright owner or entity authorized by\n      the copyright owner that is granting the License.\n\n      \"Legal Entity\" shall mean the union of the acting entity and all\n      other entities that control, are controlled by, or are under common\n      control with that entity. For the purposes of this definition,\n      \"control\" means (i) the power, direct or indirect, to cause the\n      direction or management of such entity, whether by contract or\n      otherwise, or (ii) ownership of fifty percent (50%) or more of the\n      outstanding shares, or (iii) beneficial ownership of such entity.\n\n      \"You\" (or \"Your\") shall mean an individual or Legal Entity\n      exercising permissions granted by this License.\n\n      \"Source\" form shall mean the preferred form for making modifications,\n      including but not limited to software source code, documentation\n      source, and configuration files.\n\n      \"Object\" form shall mean any form resulting from mechanical\n      transformation or translation of a Source form, including but\n      not limited to compiled object code, generated documentation,\n      and conversions to other media types.\n\n      \"Work\" shall mean the work of authorship, whether in Source or\n      Object form, made available under the License, as indicated by a\n      copyright notice that is included in or attached to the work\n      (an example is provided in the Appendix below).\n\n      \"Derivative Works\" shall mean any work, whether in Source or Object\n      form, that is based on (or derived from) the Work and for which the\n      editorial revisions, annotations, elaborations, or other modifications\n      represent, as a whole, an original work of authorship. For the purposes\n      of this License, Derivative Works shall not include works that remain\n      separable from, or merely link (or bind by name) to the interfaces of,\n      the Work and Derivative Works thereof.\n\n      \"Contribution\" shall mean any work of authorship, including\n      the original version of the Work and any modifications or additions\n      to that Work or Derivative Works thereof, that is intentionally\n      submitted to Licensor for inclusion in the Work by the copyright owner\n      or by an individual or Legal Entity authorized to submit on behalf of\n      the copyright owner. For the purposes of this definition, \"submitted\"\n      means any form of electronic, verbal, or written communication sent\n      to the Licensor or its representatives, including but not limited to\n      communication on electronic mailing lists, source code control systems,\n      and issue tracking systems that are managed by, or on behalf of, the\n      Licensor for the purpose of discussing and improving the Work, but\n      excluding communication that is conspicuously marked or otherwise\n      designated in writing by the copyright owner as \"Not a Contribution.\"\n\n      \"Contributor\" shall mean Licensor and any individual or Legal Entity\n      on behalf of whom a Contribution has been received by Licensor and\n      subsequently incorporated within the Work.\n\n   2. Grant of Copyright License. Subject to the terms and conditions of\n      this License, each Contributor hereby grants to You a perpetual,\n      worldwide, non-exclusive, no-charge, royalty-free, irrevocable\n      copyright license to reproduce, prepare Derivative Works of,\n      publicly display, publicly perform, sublicense, and distribute the\n      Work and such Derivative Works in Source or Object form.\n\n   3. Grant of Patent License. Subject to the terms and conditions of\n      this License, each Contributor hereby grants to You a perpetual,\n      worldwide, non-exclusive, no-charge, royalty-free, irrevocable\n      (except as stated in this section) patent license to make, have made,\n      use, offer to sell, sell, import, and otherwise transfer the Work,\n      where such license applies only to those patent claims licensable\n      by such Contributor that are necessarily infringed by their\n      Contribution(s) alone or by combination of their Contribution(s)\n      with the Work to which such Contribution(s) was submitted. If You\n      institute patent litigation against any entity (including a\n      cross-claim or counterclaim in a lawsuit) alleging that the Work\n      or a Contribution incorporated within the Work constitutes direct\n      or contributory patent infringement, then any patent licenses\n      granted to You under this License for that Work shall terminate\n      as of the date such litigation is filed.\n\n   4. Redistribution. You may reproduce and distribute copies of the\n      Work or Derivative Works thereof in any medium, with or without\n      modifications, and in Source or Object form, provided that You\n      meet the following conditions:\n\n      (a) You must give any other recipients of the Work or\n          Derivative Works a copy of this License; and\n\n      (b) You must cause any modified files to carry prominent notices\n          stating that You changed the files; and\n\n      (c) You must retain, in the Source form of any Derivative Works\n          that You distribute, all copyright, patent, trademark, and\n          attribution notices from the Source form of the Work,\n          excluding those notices that do not pertain to any part of\n          the Derivative Works; and\n\n      (d) If the Work includes a \"NOTICE\" text file as part of its\n          distribution, then any Derivative Works that You distribute must\n          include a readable copy of the attribution notices contained\n          within such NOTICE file, excluding those notices that do not\n          pertain to any part of the Derivative Works, in at least one\n          of the following places: within a NOTICE text file distributed\n          as part of the Derivative Works; within the Source form or\n          documentation, if provided along with the Derivative Works; or,\n          within a display generated by the Derivative Works, if and\n          wherever such third-party notices normally appear. The contents\n          of the NOTICE file are for informational purposes only and\n          do not modify the License. You may add Your own attribution\n          notices within Derivative Works that You distribute, alongside\n          or as an addendum to the NOTICE text from the Work, provided\n          that such additional attribution notices cannot be construed\n          as modifying the License.\n\n      You may add Your own copyright statement to Your modifications and\n      may provide additional or different license terms and conditions\n      for use, reproduction, or distribution of Your modifications, or\n      for any such Derivative Works as a whole, provided Your use,\n      reproduction, and distribution of the Work otherwise complies with\n      the conditions stated in this License.\n\n   5. Submission of Contributions. Unless You explicitly state otherwise,\n      any Contribution intentionally submitted for inclusion in the Work\n      by You to the Licensor shall be under the terms and conditions of\n      this License, without any additional terms or conditions.\n      Notwithstanding the above, nothing herein shall supersede or modify\n      the terms of any separate license agreement you may have executed\n      with Licensor regarding such Contributions.\n\n   6. Trademarks. This License does not grant permission to use the trade\n      names, trademarks, service marks, or product names of the Licensor,\n      except as required for reasonable and customary use in describing the\n      origin of the Work and reproducing the content of the NOTICE file.\n\n   7. Disclaimer of Warranty. Unless required by applicable law or\n      agreed to in writing, Licensor provides the Work (and each\n      Contributor provides its Contributions) on an \"AS IS\" BASIS,\n      WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or\n      implied, including, without limitation, any warranties or conditions\n      of TITLE, NON-INFRINGEMENT, MERCHANTABILITY, or FITNESS FOR A\n      PARTICULAR PURPOSE. You are solely responsible for determining the\n      appropriateness of using or redistributing the Work and assume any\n      risks associated with Your exercise of permissions under this License.\n\n   8. Limitation of Liability. In no event and under no legal theory,\n      whether in tort (including negligence), contract, or otherwise,\n      unless required by applicable law (such as deliberate and grossly\n      negligent acts) or agreed to in writing, shall any Contributor be\n      liable to You for damages, including any direct, indirect, special,\n      incidental, or consequential damages of any character arising as a\n      result of this License or out of the use or inability to use the\n      Work (including but not limited to damages for loss of goodwill,\n      work stoppage, computer failure or malfunction, or any and all\n      other commercial damages or losses), even if such Contributor\n      has been advised of the possibility of such damages.\n\n   9. Accepting Warranty or Additional Liability. While redistributing\n      the Work or Derivative Works thereof, You may choose to offer,\n      and charge a fee for, acceptance of support, warranty, indemnity,\n      or other liability obligations and/or rights consistent with this\n      License. However, in accepting such obligations, You may act only\n      on Your own behalf and on Your sole responsibility, not on behalf\n      of any other Contributor, and only if You agree to indemnify,\n      defend, and hold each Contributor harmless for any liability\n      incurred by, or claims asserted against, such Contributor by reason\n      of your accepting any such warranty or additional liability.\n\n   END OF TERMS AND CONDITIONS\n\n   APPENDIX: How to apply the Apache License to your work.\n\n      To apply the Apache License to your work, attach the following\n      boilerplate notice, with the fields enclosed by brackets \"[]\"\n      replaced with your own identifying information. (Don't include\n      the brackets!)  The text should be enclosed in the appropriate\n      comment syntax for the file format. We also recommend that a\n      file or class name and description of purpose be included on the\n      same \"printed page\" as the copyright notice for easier\n      identification within third-party archives.\n\n   Copyright [yyyy] [name of copyright owner]\n\n   Licensed under the Apache License, Version 2.0 (the \"License\");\n   you may not use this file except in compliance with the License.\n   You may obtain a copy of the License at\n\n       http://www.apache.org/licenses/LICENSE-2.0\n\n   Unless required by applicable law or agreed to in writing, software\n   distributed under the License is distributed on an \"AS IS\" BASIS,\n   WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.\n   See the License for the specific language governing permissions and\n   limitations under the License.",
+      "source": "Apache License 2.0, verbatim from https://www.apache.org/licenses/LICENSE-2.0.txt. The package declares \"license\": \"Apache-2.0\" and its README's License section says only \"Apache 2.0.\"; neither the npm package (dist/ and README.md only) nor the sqlite/sqlite-wasm repository at main (122 paths, listed via the GitHub API) ships a LICENSE, COPYING or NOTICE file. The SQLite library compiled into its sqlite3.wasm is public domain (the blessing is in dist/index.mjs), which carries no notice obligation.",
+      "read": "2026-09-23"
+    },
+    "@jscadui/3mf-export@0.5.0": {
+      "textFile": "tools/notices-texts/hrgdavor/jscadui@4e87351/LICENSE",
+      "source": "github.com/hrgdavor/jscadui LICENSE at 4e87351, the gitHead the npm registry records for this version (its package.json names no repository; the registry's maintainer owns that one); the npm package ships no LICENSE, COPYING or NOTICE file",
+      "read": "2026-10-13"
+    },
+    "@nodable/entities@3.0.0": {
+      "textFile": "tools/notices-texts/nodable/val-parsers@d2070d7/LICENSE",
+      "source": "github.com/nodable/val-parsers LICENSE at tag v3.0.0 (d2070d7, also the registry's gitHead for this version); the npm package ships no LICENSE, COPYING or NOTICE file",
+      "read": "2026-10-13"
+    },
+    "@pdf-lib/fontkit@1.1.1": {
+      "textFile": "tools/notices-texts/canonical/MIT.spdx-3.29.0.txt",
+      "source": "the canonical SPDX MIT text (spdx/license-list-data v3.29.0, text/MIT.txt), copyright line left as SPDX gives it because the project states none: neither the npm package, nor its repository github.com/Hopding/fontkit (no tag for 1.1.1; master and v1.1.0 listed), nor the foliojs/fontkit it forks ships a licence file, and its README's License section says only \"MIT\"",
+      "read": "2026-10-13"
+    },
+    "alloc-stdlib@0.2.4": {
+      "textFile": "tools/notices-texts/dropbox/rust-alloc-no-stdlib@ae42d22/LICENSE",
+      "source": "github.com/dropbox/rust-alloc-no-stdlib LICENSE at ae42d22 (the commit its .cargo_vcs_info.json records); the crate is published from that repository's alloc-stdlib/ directory and ships no licence file",
+      "read": "2026-10-13"
+    },
+    "block2@0.6.2": {
+      "textFile": "tools/notices-texts/canonical/MIT.spdx-3.29.0.txt",
+      "source": "the canonical SPDX MIT text (spdx/license-list-data v3.29.0, text/MIT.txt), copyright line left as SPDX gives it because the project states none: github.com/madsmtm/objc2 LICENSE.md at b4167b5 (the commit its .cargo_vcs_info.json records) names the licences and links them but carries no licence text and no copyright line; the crate ships no licence file",
+      "read": "2026-10-13"
+    },
+    "cesu8@1.1.0": {
+      "textFile": ["tools/notices-texts/emk/cesu8-rs@f18962a/COPYRIGHT-RUST.txt", "tools/notices-texts/canonical/Apache-2.0.txt"],
+      "source": "the crate's own COPYRIGHT-RUST.txt, byte-identical to github.com/emk/cesu8-rs at f18962a (the \"v1.1.0\" commit; no .cargo_vcs_info.json), which the tool does not read because it is not named LICENSE/COPYING/NOTICE and which the README names as this crate's terms; followed by the Apache License 2.0 verbatim from apache.org/licenses/LICENSE-2.0.txt, the licence that file names first. The repository has no other licence file",
+      "read": "2026-10-13"
+    },
+    "dispatch2@0.3.1": {
+      "textFile": "tools/notices-texts/canonical/Apache-2.0.txt",
+      "source": "the Apache License 2.0 verbatim from apache.org/licenses/LICENSE-2.0.txt, the Apache-2.0 branch of its Zlib OR Apache-2.0 OR MIT, which needs no project copyright line: github.com/madsmtm/objc2 LICENSE.md at 8852b42 (the commit its .cargo_vcs_info.json records) names the licences and links them but carries no licence text and no copyright line; the crate ships no licence file",
+      "read": "2026-10-13"
+    },
+    "dlopen2_derive@0.4.3": {
+      "textFile": "tools/notices-texts/OpenByteDev/dlopen2@cc80e4a/LICENSE",
+      "source": "github.com/OpenByteDev/dlopen2 LICENSE at cc80e4a (the commit its .cargo_vcs_info.json records); the crate is a subdirectory of that repository and ships no licence file",
+      "read": "2026-10-13"
+    },
+    "dlopen2@0.8.2": {
+      "textFile": "tools/notices-texts/OpenByteDev/dlopen2@cc80e4a/LICENSE",
+      "source": "github.com/OpenByteDev/dlopen2 LICENSE at cc80e4a (the commit its .cargo_vcs_info.json records); the crate is a subdirectory of that repository and ships no licence file",
+      "read": "2026-10-13"
+    },
+    "dockview-core@7.0.4": {
+      "textFile": "tools/notices-texts/mathuo/dockview@08097bd/LICENSE",
+      "source": "github.com/mathuo/dockview LICENSE at tag v7.0.4 (08097bd, also the registry's gitHead for this version); the npm package ships no LICENSE, COPYING or NOTICE file",
+      "read": "2026-10-13"
+    },
+    "dockview-react@7.0.4": {
+      "textFile": "tools/notices-texts/mathuo/dockview@08097bd/LICENSE",
+      "source": "github.com/mathuo/dockview LICENSE at tag v7.0.4 (08097bd, also the registry's gitHead for this version); the npm package ships no LICENSE, COPYING or NOTICE file",
+      "read": "2026-10-13"
+    },
+    "dockview@7.0.4": {
+      "textFile": "tools/notices-texts/mathuo/dockview@08097bd/LICENSE",
+      "source": "github.com/mathuo/dockview LICENSE at tag v7.0.4 (08097bd, also the registry's gitHead for this version); the npm package ships no LICENSE, COPYING or NOTICE file",
+      "read": "2026-10-13"
+    },
+    "jni-macros@0.22.4": {
+      "textFile": "tools/notices-texts/jni-rs/jni-rs@5ae9458/LICENSE-APACHE",
+      "source": "github.com/jni-rs/jni-rs LICENSE-APACHE at 33045a1 (the commit its .cargo_vcs_info.json records), byte-identical to the copy read at 5ae9458; the crate ships no licence file",
+      "read": "2026-10-13"
+    },
+    "jni-sys-macros@0.4.1": {
+      "textFile": "tools/notices-texts/jni-rs/jni-sys@64d77b7/LICENSE-APACHE",
+      "source": "github.com/jni-rs/jni-sys LICENSE-APACHE at 64d77b7 (the commit its .cargo_vcs_info.json records); the crate ships no licence file",
+      "read": "2026-10-13"
+    },
+    "jni@0.22.4": {
+      "textFile": "tools/notices-texts/jni-rs/jni-rs@5ae9458/LICENSE-APACHE",
+      "source": "github.com/jni-rs/jni-rs LICENSE-APACHE at 5ae9458 (the commit its .cargo_vcs_info.json records), the file the tool reads first when a crate ships both; the crate ships no licence file",
+      "read": "2026-10-13"
+    },
+    "libappindicator-sys@0.9.0": {
+      "textFile": "tools/notices-texts/tauri-apps/libappindicator-rs@eafd1e3/LICENSE-APACHE",
+      "source": "github.com/tauri-apps/libappindicator-rs LICENSE-APACHE at eafd1e3 (the commit its .cargo_vcs_info.json records; the crate is that repository's sys/ directory, and its Cargo.toml names no repository); the crate ships no licence file",
+      "read": "2026-10-13"
+    },
+    "ndk-sys@0.6.0+11769913": {
+      "textFile": "tools/notices-texts/rust-mobile/ndk@49bbbba/LICENSE-APACHE",
+      "source": "github.com/rust-mobile/ndk LICENSE-APACHE at 49bbbba (the commit its .cargo_vcs_info.json records); the crate ships no licence file",
+      "read": "2026-10-13"
+    },
+    "ndk@0.9.0": {
+      "textFile": "tools/notices-texts/rust-mobile/ndk@49bbbba/LICENSE-APACHE",
+      "source": "github.com/rust-mobile/ndk LICENSE-APACHE at 49bbbba (the commit its .cargo_vcs_info.json records); the crate ships no licence file",
+      "read": "2026-10-13"
+    },
+    "objc2-app-kit@0.3.2": {
+      "textFile": "tools/notices-texts/canonical/Apache-2.0.txt",
+      "source": "the Apache License 2.0 verbatim from apache.org/licenses/LICENSE-2.0.txt, the Apache-2.0 branch of its Zlib OR Apache-2.0 OR MIT, which needs no project copyright line: github.com/madsmtm/objc2 LICENSE.md at 7b1abfd (the commit its .cargo_vcs_info.json records) names the licences and links them but carries no licence text and no copyright line; the crate ships no licence file",
+      "read": "2026-10-13"
+    },
+    "objc2-cloud-kit@0.3.2": {
+      "textFile": "tools/notices-texts/canonical/Apache-2.0.txt",
+      "source": "the Apache License 2.0 verbatim from apache.org/licenses/LICENSE-2.0.txt, the Apache-2.0 branch of its Zlib OR Apache-2.0 OR MIT, which needs no project copyright line: github.com/madsmtm/objc2 LICENSE.md at 7b1abfd (the commit its .cargo_vcs_info.json records) names the licences and links them but carries no licence text and no copyright line; the crate ships no licence file",
+      "read": "2026-10-13"
+    },
+    "objc2-core-data@0.3.2": {
+      "textFile": "tools/notices-texts/canonical/Apache-2.0.txt",
+      "source": "the Apache License 2.0 verbatim from apache.org/licenses/LICENSE-2.0.txt, the Apache-2.0 branch of its Zlib OR Apache-2.0 OR MIT, which needs no project copyright line: github.com/madsmtm/objc2 LICENSE.md at 7b1abfd (the commit its .cargo_vcs_info.json records) names the licences and links them but carries no licence text and no copyright line; the crate ships no licence file",
+      "read": "2026-10-13"
+    },
+    "objc2-core-foundation@0.3.2": {
+      "textFile": "tools/notices-texts/canonical/Apache-2.0.txt",
+      "source": "the Apache License 2.0 verbatim from apache.org/licenses/LICENSE-2.0.txt, the Apache-2.0 branch of its Zlib OR Apache-2.0 OR MIT, which needs no project copyright line: github.com/madsmtm/objc2 LICENSE.md at 7b1abfd (the commit its .cargo_vcs_info.json records) names the licences and links them but carries no licence text and no copyright line; the crate ships no licence file",
+      "read": "2026-10-13"
+    },
+    "objc2-core-graphics@0.3.2": {
+      "textFile": "tools/notices-texts/canonical/Apache-2.0.txt",
+      "source": "the Apache License 2.0 verbatim from apache.org/licenses/LICENSE-2.0.txt, the Apache-2.0 branch of its Zlib OR Apache-2.0 OR MIT, which needs no project copyright line: github.com/madsmtm/objc2 LICENSE.md at 7b1abfd (the commit its .cargo_vcs_info.json records) names the licences and links them but carries no licence text and no copyright line; the crate ships no licence file",
+      "read": "2026-10-13"
+    },
+    "objc2-core-image@0.3.2": {
+      "textFile": "tools/notices-texts/canonical/Apache-2.0.txt",
+      "source": "the Apache License 2.0 verbatim from apache.org/licenses/LICENSE-2.0.txt, the Apache-2.0 branch of its Zlib OR Apache-2.0 OR MIT, which needs no project copyright line: github.com/madsmtm/objc2 LICENSE.md at 7b1abfd (the commit its .cargo_vcs_info.json records) names the licences and links them but carries no licence text and no copyright line; the crate ships no licence file",
+      "read": "2026-10-13"
+    },
+    "objc2-core-location@0.3.2": {
+      "textFile": "tools/notices-texts/canonical/Apache-2.0.txt",
+      "source": "the Apache License 2.0 verbatim from apache.org/licenses/LICENSE-2.0.txt, the Apache-2.0 branch of its Zlib OR Apache-2.0 OR MIT, which needs no project copyright line: github.com/madsmtm/objc2 LICENSE.md at 7b1abfd (the commit its .cargo_vcs_info.json records) names the licences and links them but carries no licence text and no copyright line; the crate ships no licence file",
+      "read": "2026-10-13"
+    },
+    "objc2-core-text@0.3.2": {
+      "textFile": "tools/notices-texts/canonical/Apache-2.0.txt",
+      "source": "the Apache License 2.0 verbatim from apache.org/licenses/LICENSE-2.0.txt, the Apache-2.0 branch of its Zlib OR Apache-2.0 OR MIT, which needs no project copyright line: github.com/madsmtm/objc2 LICENSE.md at 7b1abfd (the commit its .cargo_vcs_info.json records) names the licences and links them but carries no licence text and no copyright line; the crate ships no licence file",
+      "read": "2026-10-13"
+    },
+    "objc2-encode@4.1.0": {
+      "textFile": "tools/notices-texts/canonical/MIT.spdx-3.29.0.txt",
+      "source": "the canonical SPDX MIT text (spdx/license-list-data v3.29.0, text/MIT.txt), copyright line left as SPDX gives it because the project states none: github.com/madsmtm/objc2 LICENSE.md at 8d214f5 (the commit its .cargo_vcs_info.json records) names the licences and links them but carries no licence text and no copyright line; the crate ships no licence file",
+      "read": "2026-10-13"
+    },
+    "objc2-exception-helper@0.1.1": {
+      "textFile": "tools/notices-texts/canonical/Apache-2.0.txt",
+      "source": "the Apache License 2.0 verbatim from apache.org/licenses/LICENSE-2.0.txt, the Apache-2.0 branch of its Zlib OR Apache-2.0 OR MIT, which needs no project copyright line: github.com/madsmtm/objc2 LICENSE.md at 8d214f5 (the commit its .cargo_vcs_info.json records) names the licences and links them but carries no licence text and no copyright line; the crate ships no licence file",
+      "read": "2026-10-13"
+    },
+    "objc2-foundation@0.3.2": {
+      "textFile": "tools/notices-texts/canonical/MIT.spdx-3.29.0.txt",
+      "source": "the canonical SPDX MIT text (spdx/license-list-data v3.29.0, text/MIT.txt), copyright line left as SPDX gives it because the project states none: github.com/madsmtm/objc2 LICENSE.md at 7b1abfd (the commit its .cargo_vcs_info.json records) names the licences and links them but carries no licence text and no copyright line; the crate ships no licence file",
+      "read": "2026-10-13"
+    },
+    "objc2-io-surface@0.3.2": {
+      "textFile": "tools/notices-texts/canonical/Apache-2.0.txt",
+      "source": "the Apache License 2.0 verbatim from apache.org/licenses/LICENSE-2.0.txt, the Apache-2.0 branch of its Zlib OR Apache-2.0 OR MIT, which needs no project copyright line: github.com/madsmtm/objc2 LICENSE.md at 7b1abfd (the commit its .cargo_vcs_info.json records) names the licences and links them but carries no licence text and no copyright line; the crate ships no licence file",
+      "read": "2026-10-13"
+    },
+    "objc2-osa-kit@0.3.2": {
+      "textFile": "tools/notices-texts/canonical/Apache-2.0.txt",
+      "source": "the Apache License 2.0 verbatim from apache.org/licenses/LICENSE-2.0.txt, the Apache-2.0 branch of its Zlib OR Apache-2.0 OR MIT, which needs no project copyright line: github.com/madsmtm/objc2 LICENSE.md at 7b1abfd (the commit its .cargo_vcs_info.json records) names the licences and links them but carries no licence text and no copyright line; the crate ships no licence file",
+      "read": "2026-10-13"
+    },
+    "objc2-quartz-core@0.3.2": {
+      "textFile": "tools/notices-texts/canonical/Apache-2.0.txt",
+      "source": "the Apache License 2.0 verbatim from apache.org/licenses/LICENSE-2.0.txt, the Apache-2.0 branch of its Zlib OR Apache-2.0 OR MIT, which needs no project copyright line: github.com/madsmtm/objc2 LICENSE.md at 7b1abfd (the commit its .cargo_vcs_info.json records) names the licences and links them but carries no licence text and no copyright line; the crate ships no licence file",
+      "read": "2026-10-13"
+    },
+    "objc2-ui-kit@0.3.2": {
+      "textFile": "tools/notices-texts/canonical/Apache-2.0.txt",
+      "source": "the Apache License 2.0 verbatim from apache.org/licenses/LICENSE-2.0.txt, the Apache-2.0 branch of its Zlib OR Apache-2.0 OR MIT, which needs no project copyright line: github.com/madsmtm/objc2 LICENSE.md at 7b1abfd (the commit its .cargo_vcs_info.json records) names the licences and links them but carries no licence text and no copyright line; the crate ships no licence file",
+      "read": "2026-10-13"
+    },
+    "objc2-user-notifications@0.3.2": {
+      "textFile": "tools/notices-texts/canonical/Apache-2.0.txt",
+      "source": "the Apache License 2.0 verbatim from apache.org/licenses/LICENSE-2.0.txt, the Apache-2.0 branch of its Zlib OR Apache-2.0 OR MIT, which needs no project copyright line: github.com/madsmtm/objc2 LICENSE.md at 7b1abfd (the commit its .cargo_vcs_info.json records) names the licences and links them but carries no licence text and no copyright line; the crate ships no licence file",
+      "read": "2026-10-13"
+    },
+    "objc2-web-kit@0.3.2": {
+      "textFile": "tools/notices-texts/canonical/Apache-2.0.txt",
+      "source": "the Apache License 2.0 verbatim from apache.org/licenses/LICENSE-2.0.txt, the Apache-2.0 branch of its Zlib OR Apache-2.0 OR MIT, which needs no project copyright line: github.com/madsmtm/objc2 LICENSE.md at 7b1abfd (the commit its .cargo_vcs_info.json records) names the licences and links them but carries no licence text and no copyright line; the crate ships no licence file",
+      "read": "2026-10-13"
+    },
+    "objc2@0.6.4": {
+      "textFile": "tools/notices-texts/canonical/MIT.spdx-3.29.0.txt",
+      "source": "the canonical SPDX MIT text (spdx/license-list-data v3.29.0, text/MIT.txt), copyright line left as SPDX gives it because the project states none: github.com/madsmtm/objc2 LICENSE.md at 8852b42 (the commit its .cargo_vcs_info.json records) names the licences and links them but carries no licence text and no copyright line; the crate ships no licence file",
+      "read": "2026-10-13"
+    },
+    "r-efi@5.3.0": {
+      "textFile": "tools/notices-texts/r-efi/r-efi@97b55be/AUTHORS",
+      "source": "the crate's own AUTHORS file, byte-identical to github.com/r-efi/r-efi at 97b55be (the commit its .cargo_vcs_info.json records). It is where this project keeps its licence statement, the MIT permission text and its copyright lines (the README: \"See AUTHORS file for details\"); the tool reads only LICENSE/COPYING/NOTICE",
+      "read": "2026-10-13"
+    },
+    "r-efi@6.0.0": {
+      "textFile": "tools/notices-texts/r-efi/r-efi@7e1b032/AUTHORS",
+      "source": "the crate's own AUTHORS file, byte-identical to github.com/r-efi/r-efi at 7e1b032 (the commit its .cargo_vcs_info.json records). It is where this project keeps its licence statement, the MIT permission text and its copyright lines (the README: \"See AUTHORS file for details\"); the tool reads only LICENSE/COPYING/NOTICE",
+      "read": "2026-10-13"
+    },
+    "rustls-platform-verifier-android@0.1.1": {
+      "textFile": "tools/notices-texts/rustls/rustls-platform-verifier@da3d9c3/LICENSE-APACHE",
+      "source": "github.com/rustls/rustls-platform-verifier LICENSE-APACHE at da3d9c3, the commit \"android-release-support: v0.1.0 -> 0.1.1\" nine minutes before crates.io's publish time (the crate has no .cargo_vcs_info.json); the crate ships no licence file",
+      "read": "2026-10-13"
+    },
+    "selectors@0.36.1": {
+      "textFile": "tools/notices-texts/canonical/MPL-2.0.txt",
+      "source": "the Mozilla Public License 2.0 verbatim from mozilla.org/media/MPL/2.0/index.txt, byte-identical to the copy the build host's Fedora glycin-loaders package installs under /usr/share/licenses; MPL-2.0 has no project copyright line. Neither the crate nor github.com/servo/stylo at 635e1a1 (the commit its .cargo_vcs_info.json records) ships a licence file; the sources carry the MPL-2.0 header",
+      "read": "2026-10-13"
+    },
+    "tao-macros@0.1.3": {
+      "textFile": "tools/notices-texts/tauri-apps/tao@340684d/LICENSE",
+      "source": "github.com/tauri-apps/tao LICENSE at tag tao-macros-v0.1.3 (340684d); the crate is that repository's tao-macros/ directory and ships no licence file",
+      "read": "2026-10-13"
+    },
+    "tauri-plugin@2.6.3": {
+      "textFile": "tools/notices-texts/tauri-apps/tauri@6f6ab12/LICENSE_APACHE-2.0",
+      "source": "github.com/tauri-apps/tauri LICENSE_APACHE-2.0 at 6f6ab12 (the commit its .cargo_vcs_info.json records), byte-identical to the LICENSE_APACHE-2.0 that tauri-build 2.6.3, published from the same commit, ships; this one crate of the set ships no licence file",
+      "read": "2026-10-13"
+    },
+    "unic-char-property@0.9.0": {
+      "textFile": "tools/notices-texts/open-i18n/rust-unic@5878605/LICENSE-APACHE",
+      "source": "github.com/open-i18n/rust-unic LICENSE-APACHE at 5878605 (the commit its .cargo_vcs_info.json records); the crate ships no licence file",
+      "read": "2026-10-13"
+    },
+    "unic-char-range@0.9.0": {
+      "textFile": "tools/notices-texts/open-i18n/rust-unic@5878605/LICENSE-APACHE",
+      "source": "github.com/open-i18n/rust-unic LICENSE-APACHE at 5878605 (the commit its .cargo_vcs_info.json records); the crate ships no licence file",
+      "read": "2026-10-13"
+    },
+    "unic-common@0.9.0": {
+      "textFile": "tools/notices-texts/open-i18n/rust-unic@5878605/LICENSE-APACHE",
+      "source": "github.com/open-i18n/rust-unic LICENSE-APACHE at 5878605 (the commit its .cargo_vcs_info.json records); the crate ships no licence file",
+      "read": "2026-10-13"
+    },
+    "unic-ucd-ident@0.9.0": {
+      "textFile": "tools/notices-texts/open-i18n/rust-unic@5878605/LICENSE-APACHE",
+      "source": "github.com/open-i18n/rust-unic LICENSE-APACHE at 8a6ce83 (the commit its .cargo_vcs_info.json records), byte-identical to the copy read at 5878605; the crate ships no licence file",
+      "read": "2026-10-13"
+    },
+    "unic-ucd-version@0.9.0": {
+      "textFile": "tools/notices-texts/open-i18n/rust-unic@5878605/LICENSE-APACHE",
+      "source": "github.com/open-i18n/rust-unic LICENSE-APACHE at 5878605 (the commit its .cargo_vcs_info.json records); the crate ships no licence file",
+      "read": "2026-10-13"
+    },
+    "webview2-com-macros@0.8.1": {
+      "textFile": "tools/notices-texts/wravery/webview2-rs@b74dc5e/LICENSE",
+      "source": "github.com/wravery/webview2-rs LICENSE at dffa41a (the commit its .cargo_vcs_info.json records), byte-identical to the copy read at b74dc5e; the crate ships no licence file",
+      "read": "2026-10-13"
+    },
+    "webview2-com-sys@0.38.2": {
+      "textFile": ["tools/notices-texts/wravery/webview2-rs@b74dc5e/LICENSE", "tools/notices-texts/webview2-sdk@1.0.3650.58/LICENSE.txt", "tools/notices-texts/webview2-sdk@1.0.3650.58/NOTICE.txt"],
+      "source": "the crate's own licence, github.com/wravery/webview2-rs LICENSE at b74dc5e (the commit its .cargo_vcs_info.json records); the crate ships no licence file. Followed by the LICENSE.txt and NOTICE.txt of the WebView2 SDK 1.0.3650.58 (NuGet package Microsoft.Web.WebView2, read from api.nuget.org), because the crate VENDORS that SDK's loader: its x64/, x86/ and arm64/ directories hold WebView2Loader.dll, WebView2Loader.dll.lib and WebView2LoaderStatic.lib, all nine byte-for-byte that package's build/native files (size and CRC-32 compared against its zip directory), and a Windows build links WebView2LoaderStatic.lib into the executable",
+      "read": "2026-10-13"
+    },
+    "webview2-com@0.38.2": {
+      "textFile": "tools/notices-texts/wravery/webview2-rs@b74dc5e/LICENSE",
+      "source": "github.com/wravery/webview2-rs LICENSE at b74dc5e (the commit its .cargo_vcs_info.json records); the crate ships no licence file",
+      "read": "2026-10-13"
+    },
+    "winapi-i686-pc-windows-gnu@0.4.0": {
+      "textFile": "tools/notices-texts/retep998/winapi-rs@ce77bee/LICENSE-APACHE",
+      "source": "github.com/retep998/winapi-rs LICENSE-APACHE at ce77bee, the last commit to the import-library crates before crates.io's 2018-01-18 publish (the crate has no .cargo_vcs_info.json; the root licence files are unchanged from 2016-10-29 to 2018-06-07, so any commit in that range gives these bytes); the crate ships no licence file",
+      "read": "2026-10-13"
+    },
+    "winapi-x86_64-pc-windows-gnu@0.4.0": {
+      "textFile": "tools/notices-texts/retep998/winapi-rs@ce77bee/LICENSE-APACHE",
+      "source": "github.com/retep998/winapi-rs LICENSE-APACHE at ce77bee, the last commit to the import-library crates before crates.io's 2018-01-18 publish (the crate has no .cargo_vcs_info.json; the root licence files are unchanged from 2016-10-29 to 2018-06-07, so any commit in that range gives these bytes); the crate ships no licence file",
+      "read": "2026-10-13"
+    }
+  },
+  "_noText_comment": "A notice that is emitted with NO licence text, allowed only with a reason. Keyed name@version; every entry needs `reason` and `read`. Empty is the intended state: MIT, BSD and Apache-2.0 all require the text itself travel with the binary, so notices.mjs FAILS on any emitted notice with no text that is not named here, and refuses an entry here for a package that is absent or that has a text. See requireTexts in tools/noticesSupply.mjs.",
+  "noText": {},
+  "_vendored_comment": "A notice for an artefact in NEITHER tree \u2014 a file vendored into the repository that carries terms, such as a bundled font. Needs `license`, `text`, `files`, `source` and `read`. The tool REFUSES an entry whose files are not in the repository, on the same reasoning as `exclude`: a notice for something no longer shipped is a stale claim, and it is the one that survives longest because it offends nobody. An entry that is in the dependency tree is refused too \u2014 it belongs under `supply`.",
+  "vendored": {
+    "ezdxf@1.4.4": {
+      "license": "MIT",
+      "text": "MIT License\n\nCopyright (c) 2020 Manfred Moitzi\n\nPermission is hereby granted, free of charge, to any person obtaining a copy\nof this software and associated documentation files (the \"Software\"), to deal\nin the Software without restriction, including without limitation the rights\nto use, copy, modify, merge, publish, distribute, sublicense, and/or sell\ncopies of the Software, and to permit persons to whom the Software is\nfurnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in all\ncopies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR\nIMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,\nFITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE\nAUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER\nLIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,\nOUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE\nSOFTWARE.",
+      "files": ["src/engine/color/aciPalette.ts","src/io/acadMaterial.ts"],
+      "source": "ezdxf 1.4.4 (github.com/mozman/ezdxf), its LICENSE verbatim from the PyPI wheel's dist-info, byte-identical to the hash in the wheel's RECORD. Not a dependency: the DXF colour index (ACI) table in aciPalette.ts is generated from ezdxf.colors.aci2rgb by tools/aciPalette.mjs, and acadMaterial.ts's ACAD_DEFAULTS are taken from ezdxf's acdb_material definition",
+      "read": "2026-10-07"
+    }
+  }
+}

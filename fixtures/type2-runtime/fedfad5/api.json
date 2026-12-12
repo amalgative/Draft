@@ -1,0 +1,190 @@
+{
+  "_provenance": "Captured 2026-10-20 from the GitHub REST API for AppImage/type2-runtime commit fedfad5 (the runtime recorded by hand on 2026-10-19), trimmed to the fields tools/runtimeAutoRecord.mjs reads; values verbatim. job-log.txt is an excerpt of job 118293253809 ('build (x86_64, ubuntu-24.04)', run 39320578745): its lines 155-350, 538-546 and 826-836, verbatim (the Docker build, the two tarball checks, the link line). install-dependencies.sh is scripts/common/install-dependencies.sh at the commit, verbatim.",
+  "https://api.github.com/repos/AppImage/type2-runtime/commits/fedfad5": {
+    "commit": {
+      "committer": {
+        "date": "2026-10-19T20:35:22Z"
+      }
+    },
+    "sha": "fedfad51acc2860b2916a1eef32ba4a500ff31ef"
+  },
+  "https://api.github.com/repos/AppImage/type2-runtime/releases/tags/continuous": {
+    "assets": [
+      {
+        "browser_download_url": "https://github.com/AppImage/type2-runtime/releases/download/continuous/runtime-aarch64",
+        "digest": "sha256:9a72a744d221576c9347ec074243acc5c3c7568896b12714e0e82e9f0bf47900",
+        "name": "runtime-aarch64",
+        "size": 936456
+      },
+      {
+        "browser_download_url": "https://github.com/AppImage/type2-runtime/releases/download/continuous/runtime-aarch64.debug",
+        "digest": "sha256:429bcb842c764cab993532d8b213997cc3651f53c45df0cb20c478a6df12d6f7",
+        "name": "runtime-aarch64.debug",
+        "size": 1420616
+      },
+      {
+        "browser_download_url": "https://github.com/AppImage/type2-runtime/releases/download/continuous/runtime-aarch64.sig",
+        "digest": "sha256:f081454c3af7fb43404949b6a08620971f4147cb05bc3ff8a91681be788f803f",
+        "name": "runtime-aarch64.sig",
+        "size": 119
+      },
+      {
+        "browser_download_url": "https://github.com/AppImage/type2-runtime/releases/download/continuous/runtime-armhf",
+        "digest": "sha256:acc940e0b091453490861ca7341135c7cbe6182d4aa7336c67fa5f51b0e77fcc",
+        "name": "runtime-armhf",
+        "size": 793988
+      },
+      {
+        "browser_download_url": "https://github.com/AppImage/type2-runtime/releases/download/continuous/runtime-armhf.debug",
+        "digest": "sha256:2c4f4dc4fda535f128f5683de2f90d5036fbbaafc956a499b8f439adc1f798ed",
+        "name": "runtime-armhf.debug",
+        "size": 1382356
+      },
+      {
+        "browser_download_url": "https://github.com/AppImage/type2-runtime/releases/download/continuous/runtime-armhf.sig",
+        "digest": "sha256:f46983345b6e9d6df2c1f31fa8d94e919fb2c05e94002a80a7b587d0f5ab92b0",
+        "name": "runtime-armhf.sig",
+        "size": 119
+      },
+      {
+        "browser_download_url": "https://github.com/AppImage/type2-runtime/releases/download/continuous/runtime-i686",
+        "digest": "sha256:a41afa671f6fcac781bc25f87e55104315ff0f2472d2cb610a1915db0d786b36",
+        "name": "runtime-i686",
+        "size": 929144
+      },
+      {
+        "browser_download_url": "https://github.com/AppImage/type2-runtime/releases/download/continuous/runtime-i686.debug",
+        "digest": "sha256:e3bc886513a0942d27a72c4b7987861a3468cf339aa8b8f6668e643836a90c48",
+        "name": "runtime-i686.debug",
+        "size": 1154948
+      },
+      {
+        "browser_download_url": "https://github.com/AppImage/type2-runtime/releases/download/continuous/runtime-i686.sig",
+        "digest": "sha256:d6905a2d2c12a1518217e22fbc50140afd3f74a49a5077a349f3174a9718a767",
+        "name": "runtime-i686.sig",
+        "size": 119
+      },
+      {
+        "browser_download_url": "https://github.com/AppImage/type2-runtime/releases/download/continuous/runtime-x86_64",
+        "digest": "sha256:617aa77314d57c8b8e4fae9c3f0b35af7b30d5529cb69e98f64f92510ed98a46",
+        "name": "runtime-x86_64",
+        "size": 944632
+      },
+      {
+        "browser_download_url": "https://github.com/AppImage/type2-runtime/releases/download/continuous/runtime-x86_64.debug",
+        "digest": "sha256:193dd7abf4af95a5cb930ff9b7989524bf625049b1274ad03c702aba77326cc3",
+        "name": "runtime-x86_64.debug",
+        "size": 1361136
+      },
+      {
+        "browser_download_url": "https://github.com/AppImage/type2-runtime/releases/download/continuous/runtime-x86_64.sig",
+        "digest": "sha256:4c38bbfd3c8fe7b43cd37483544e5aa682b5932674d89e53fcccd2d3fc3a8f12",
+        "name": "runtime-x86_64.sig",
+        "size": 119
+      },
+      {
+        "browser_download_url": "https://github.com/AppImage/type2-runtime/releases/download/continuous/signing-pubkey.asc",
+        "digest": "sha256:db8b615eb5bbf5e8418d52906b4a492960926370e2c5041ad6acaccda56ef0c6",
+        "name": "signing-pubkey.asc",
+        "size": 685
+      }
+    ],
+    "body": "Build log: https://github.com/AppImage/type2-runtime/actions/runs/39320578745",
+    "published_at": "2026-10-19T20:37:20Z",
+    "tag_name": "continuous",
+    "target_commitish": "fedfad51acc2860b2916a1eef32ba4a500ff31ef"
+  },
+  "https://api.github.com/repos/AppImage/type2-runtime/actions/runs?head_sha=fedfad51acc2860b2916a1eef32ba4a500ff31ef&per_page=100": {
+    "total_count": 2,
+    "workflow_runs": [
+      {
+        "conclusion": "success",
+        "created_at": "2026-10-19T20:37:25Z",
+        "event": "workflow_run",
+        "head_sha": "fedfad51acc2860b2916a1eef32ba4a500ff31ef",
+        "id": 39320848027,
+        "name": "Add artifact links to pull requests",
+        "path": ".github/workflows/pr-comment.yaml",
+        "status": "completed"
+      },
+      {
+        "conclusion": "success",
+        "created_at": "2026-10-19T20:35:29Z",
+        "event": "push",
+        "head_sha": "fedfad51acc2860b2916a1eef32ba4a500ff31ef",
+        "id": 39320578745,
+        "name": "build",
+        "path": ".github/workflows/build.yaml",
+        "status": "completed"
+      }
+    ]
+  },
+  "https://api.github.com/repos/AppImage/type2-runtime/actions/runs/39320578745/jobs?per_page=100": {
+    "jobs": [
+      {
+        "conclusion": "success",
+        "head_sha": "fedfad51acc2860b2916a1eef32ba4a500ff31ef",
+        "id": 118293253406,
+        "name": "build-in-chroot (x86, ubuntu-24.04)",
+        "status": "completed"
+      },
+      {
+        "conclusion": "success",
+        "head_sha": "fedfad51acc2860b2916a1eef32ba4a500ff31ef",
+        "id": 118293253809,
+        "name": "build (x86_64, ubuntu-24.04)",
+        "status": "completed"
+      },
+      {
+        "conclusion": "success",
+        "head_sha": "fedfad51acc2860b2916a1eef32ba4a500ff31ef",
+        "id": 118293253833,
+        "name": "build-in-chroot (x86_64, ubuntu-24.04)",
+        "status": "completed"
+      },
+      {
+        "conclusion": "success",
+        "head_sha": "fedfad51acc2860b2916a1eef32ba4a500ff31ef",
+        "id": 118293253840,
+        "name": "build-in-chroot (aarch64, ubuntu-24.04-arm)",
+        "status": "completed"
+      },
+      {
+        "conclusion": "success",
+        "head_sha": "fedfad51acc2860b2916a1eef32ba4a500ff31ef",
+        "id": 118293253926,
+        "name": "build (aarch64, ubuntu-24.04-arm)",
+        "status": "completed"
+      },
+      {
+        "conclusion": "success",
+        "head_sha": "fedfad51acc2860b2916a1eef32ba4a500ff31ef",
+        "id": 118293253993,
+        "name": "build-in-chroot (armhf, ubuntu-24.04-arm)",
+        "status": "completed"
+      },
+      {
+        "conclusion": "success",
+        "head_sha": "fedfad51acc2860b2916a1eef32ba4a500ff31ef",
+        "id": 118293254083,
+        "name": "build (armhf, ubuntu-24.04-arm)",
+        "status": "completed"
+      },
+      {
+        "conclusion": "success",
+        "head_sha": "fedfad51acc2860b2916a1eef32ba4a500ff31ef",
+        "id": 118293254208,
+        "name": "build (i686, ubuntu-24.04)",
+        "status": "completed"
+      },
+      {
+        "conclusion": "success",
+        "head_sha": "fedfad51acc2860b2916a1eef32ba4a500ff31ef",
+        "id": 118293751877,
+        "name": "Create release and upload artifacts",
+        "status": "completed"
+      }
+    ],
+    "total_count": 9
+  }
+}

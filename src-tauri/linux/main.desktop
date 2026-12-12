@@ -1,0 +1,28 @@
+{{!--
+  The .desktop file of the .deb, the .rpm and the AppImage (bundle.linux.deb
+  and .rpm desktopTemplate; the AppImage is assembled from the .deb's files).
+
+  It is Tauri's own template (tauri-bundler 2.9.4, freedesktop/main.desktop)
+  with ONE change: `%F` after the program. Without it the desktop starts Draft
+  with no arguments, so Open With and a double-click opened an empty window
+  (clean-install test, 2026-10-19). `%F` hands over every chosen file as a
+  local path; Draft also accepts file:// URIs, for launchers that send those.
+
+  StartupWMClass stays the binary's name, which is the class the window
+  reports. This is a Handlebars comment, so it is not in the installed file.
+  tools/bundleMetadata.test.ts reads this template.
+--}}
+[Desktop Entry]
+Categories={{categories}}
+{{#if comment}}
+Comment={{comment}}
+{{/if}}
+Exec={{exec}} %F
+StartupWMClass={{exec}}
+Icon={{icon}}
+Name={{name}}
+Terminal=false
+Type=Application
+{{#if mime_type}}
+MimeType={{mime_type}}
+{{/if}}

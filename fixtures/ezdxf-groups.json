@@ -1,0 +1,50 @@
+{
+  "ezdxf": "1.4.4",
+  "groups": [
+    {
+      "name": "Doors",
+      "members": [
+        {
+          "handle": "30",
+          "type": "LINE",
+          "x": 0.0,
+          "y": 5.0
+        },
+        {
+          "handle": "2F",
+          "type": "LINE",
+          "x": 0.0,
+          "y": 0.0
+        }
+      ]
+    },
+    {
+      "name": "*A1",
+      "members": [
+        {
+          "handle": "31",
+          "type": "CIRCLE",
+          "x": 20.0,
+          "y": 0.0
+        }
+      ]
+    },
+    {
+      "name": "Stairs",
+      "members": [
+        {
+          "handle": "32",
+          "type": "LINE",
+          "x": 30.0,
+          "y": 0.0
+        },
+        {
+          "handle": "2F",
+          "type": "LINE",
+          "x": 0.0,
+          "y": 0.0
+        }
+      ]
+    }
+  ]
+}

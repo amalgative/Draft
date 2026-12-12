@@ -1,0 +1,273 @@
+{
+  "version": 2,
+  "name": "Ruler check",
+  "handleSeq": 22,
+  "activeLayerId": "0",
+  "layers": [
+    {
+      "id": "0",
+      "name": "0",
+      "color": "ByBackground",
+      "lineweight": 0.25,
+      "linetype": "Continuous",
+      "on": true,
+      "frozen": false,
+      "locked": false,
+      "plot": true
+    }
+  ],
+  "textStyles": [
+    {
+      "id": "Standard",
+      "name": "Standard",
+      "font": "\"Helvetica Neue\", Helvetica, Arial, sans-serif",
+      "height": 0,
+      "widthFactor": 1,
+      "obliqueAngle": 0,
+      "bold": false,
+      "italic": false
+    }
+  ],
+  "tableStyles": [
+    {
+      "id": "Standard",
+      "name": "Standard",
+      "title": {
+        "textStyleId": "Standard",
+        "vAlign": "middle",
+        "marginX": 0.06,
+        "marginY": 0.06,
+        "height": 0.25,
+        "hAlign": "center"
+      },
+      "header": {
+        "textStyleId": "Standard",
+        "vAlign": "middle",
+        "marginX": 0.06,
+        "marginY": 0.06,
+        "height": 0.18,
+        "hAlign": "center"
+      },
+      "data": {
+        "textStyleId": "Standard",
+        "vAlign": "middle",
+        "marginX": 0.06,
+        "marginY": 0.06,
+        "height": 0.18,
+        "hAlign": "left"
+      }
+    }
+  ],
+  "dimStyles": [
+    {
+      "id": "Standard",
+      "name": "Standard",
+      "extensionOvershoot": 0.5,
+      "extensionOffset": 0.3,
+      "lineColor": null,
+      "lineweight": null,
+      "arrow": "closed-filled",
+      "arrowSize": 1.5,
+      "centerMarkSize": 1,
+      "textStyleId": "Standard",
+      "textHeight": 2.5,
+      "textColor": null,
+      "textPlacement": "above",
+      "textHorizontal": "centered",
+      "textGap": 0.6,
+      "angularTextHorizontal": false,
+      "baselineSpacing": 8,
+      "leaderLanding": 3,
+      "decimalPlaces": null,
+      "prefix": "",
+      "suffix": "",
+      "fit": "both-outside"
+    }
+  ],
+  "blocks": [],
+  "units": {
+    "lengthType": "decimal",
+    "decimalPlaces": 4,
+    "fractionDenominator": 16,
+    "angleType": "degrees",
+    "angleDecimalPlaces": 2,
+    "baseUnit": "inches"
+  },
+  "plotStyleTables": [
+    {
+      "name": "Monochrome",
+      "default": {
+        "name": "Black",
+        "color": "#000000"
+      },
+      "styles": []
+    }
+  ],
+  "layouts": [
+    {
+      "id": "layout:1",
+      "name": "Ruler check",
+      "paper": {
+        "width": 8.5,
+        "height": 11
+      },
+      "entities": [
+        {
+          "id": "1",
+          "type": "line",
+          "layerId": "0",
+          "data": "{\"id\":\"1\",\"type\":\"line\",\"a\":{\"x\":1,\"y\":10},\"b\":{\"x\":8,\"y\":10},\"layerId\":\"0\",\"color\":\"ByLayer\",\"lineweight\":\"ByLayer\",\"linetype\":\"ByLayer\"}"
+        },
+        {
+          "id": "2",
+          "type": "line",
+          "layerId": "0",
+          "data": "{\"id\":\"2\",\"type\":\"line\",\"a\":{\"x\":1,\"y\":10},\"b\":{\"x\":1,\"y\":9.8},\"layerId\":\"0\",\"color\":\"ByLayer\",\"lineweight\":\"ByLayer\",\"linetype\":\"ByLayer\"}"
+        },
+        {
+          "id": "3",
+          "type": "line",
+          "layerId": "0",
+          "data": "{\"id\":\"3\",\"type\":\"line\",\"a\":{\"x\":8,\"y\":10},\"b\":{\"x\":8,\"y\":9.8},\"layerId\":\"0\",\"color\":\"ByLayer\",\"lineweight\":\"ByLayer\",\"linetype\":\"ByLayer\"}"
+        },
+        {
+          "id": "4",
+          "type": "text",
+          "layerId": "0",
+          "data": "{\"id\":\"4\",\"type\":\"text\",\"at\":{\"x\":1,\"y\":10.2},\"content\":\"A - 7.000 in / 177.80 mm, tick to tick (HORIZONTAL)\",\"height\":0.13,\"rotation\":0,\"styleId\":\"Standard\",\"hAlign\":\"left\",\"vAlign\":\"baseline\",\"layerId\":\"0\",\"color\":\"ByLayer\",\"lineweight\":\"ByLayer\",\"linetype\":\"ByLayer\"}"
+        },
+        {
+          "id": "5",
+          "type": "line",
+          "layerId": "0",
+          "data": "{\"id\":\"5\",\"type\":\"line\",\"a\":{\"x\":1,\"y\":9.2},\"b\":{\"x\":2,\"y\":9.2},\"layerId\":\"0\",\"color\":\"ByLayer\",\"lineweight\":\"ByLayer\",\"linetype\":\"ByLayer\"}"
+        },
+        {
+          "id": "6",
+          "type": "line",
+          "layerId": "0",
+          "data": "{\"id\":\"6\",\"type\":\"line\",\"a\":{\"x\":1,\"y\":9.2},\"b\":{\"x\":1,\"y\":9},\"layerId\":\"0\",\"color\":\"ByLayer\",\"lineweight\":\"ByLayer\",\"linetype\":\"ByLayer\"}"
+        },
+        {
+          "id": "7",
+          "type": "line",
+          "layerId": "0",
+          "data": "{\"id\":\"7\",\"type\":\"line\",\"a\":{\"x\":2,\"y\":9.2},\"b\":{\"x\":2,\"y\":9},\"layerId\":\"0\",\"color\":\"ByLayer\",\"lineweight\":\"ByLayer\",\"linetype\":\"ByLayer\"}"
+        },
+        {
+          "id": "8",
+          "type": "text",
+          "layerId": "0",
+          "data": "{\"id\":\"8\",\"type\":\"text\",\"at\":{\"x\":2.3,\"y\":9.15},\"content\":\"B - 1.000 in / 25.40 mm, tick to tick\",\"height\":0.13,\"rotation\":0,\"styleId\":\"Standard\",\"hAlign\":\"left\",\"vAlign\":\"baseline\",\"layerId\":\"0\",\"color\":\"ByLayer\",\"lineweight\":\"ByLayer\",\"linetype\":\"ByLayer\"}"
+        },
+        {
+          "id": "9",
+          "type": "line",
+          "layerId": "0",
+          "data": "{\"id\":\"9\",\"type\":\"line\",\"a\":{\"x\":0.7,\"y\":0.8},\"b\":{\"x\":0.7,\"y\":9.8},\"layerId\":\"0\",\"color\":\"ByLayer\",\"lineweight\":\"ByLayer\",\"linetype\":\"ByLayer\"}"
+        },
+        {
+          "id": "A",
+          "type": "line",
+          "layerId": "0",
+          "data": "{\"id\":\"A\",\"type\":\"line\",\"a\":{\"x\":0.7,\"y\":0.8},\"b\":{\"x\":0.8999999999999999,\"y\":0.8},\"layerId\":\"0\",\"color\":\"ByLayer\",\"lineweight\":\"ByLayer\",\"linetype\":\"ByLayer\"}"
+        },
+        {
+          "id": "B",
+          "type": "line",
+          "layerId": "0",
+          "data": "{\"id\":\"B\",\"type\":\"line\",\"a\":{\"x\":0.7,\"y\":9.8},\"b\":{\"x\":0.8999999999999999,\"y\":9.8},\"layerId\":\"0\",\"color\":\"ByLayer\",\"lineweight\":\"ByLayer\",\"linetype\":\"ByLayer\"}"
+        },
+        {
+          "id": "C",
+          "type": "text",
+          "layerId": "0",
+          "data": "{\"id\":\"C\",\"type\":\"text\",\"at\":{\"x\":1.05,\"y\":0.75},\"content\":\"C - 9.000 in / 228.60 mm, tick to tick (VERTICAL)\",\"height\":0.13,\"rotation\":0,\"styleId\":\"Standard\",\"hAlign\":\"left\",\"vAlign\":\"baseline\",\"layerId\":\"0\",\"color\":\"ByLayer\",\"lineweight\":\"ByLayer\",\"linetype\":\"ByLayer\"}"
+        },
+        {
+          "id": "D",
+          "type": "text",
+          "layerId": "0",
+          "data": "{\"id\":\"D\",\"type\":\"text\",\"at\":{\"x\":1.05,\"y\":10.5},\"content\":\"AMALGATIVE DRAFT - ACTUAL SIZE CHECK (spec_hard.md H3.3)\",\"height\":0.17,\"rotation\":0,\"styleId\":\"Standard\",\"hAlign\":\"left\",\"vAlign\":\"baseline\",\"layerId\":\"0\",\"color\":\"ByLayer\",\"lineweight\":\"ByLayer\",\"linetype\":\"ByLayer\"}"
+        },
+        {
+          "id": "E",
+          "type": "text",
+          "layerId": "0",
+          "data": "{\"id\":\"E\",\"type\":\"text\",\"at\":{\"x\":1.05,\"y\":8.6},\"content\":\"Sheet is Letter PORTRAIT: 8.500 x 11.000 in exactly.\",\"height\":0.14,\"rotation\":0,\"styleId\":\"Standard\",\"hAlign\":\"left\",\"vAlign\":\"baseline\",\"layerId\":\"0\",\"color\":\"ByLayer\",\"lineweight\":\"ByLayer\",\"linetype\":\"ByLayer\"}"
+        },
+        {
+          "id": "F",
+          "type": "text",
+          "layerId": "0",
+          "data": "{\"id\":\"F\",\"type\":\"text\",\"at\":{\"x\":1.05,\"y\":8.3},\"content\":\"Plot at ACTUAL SIZE (1:1). Do NOT let the printer fit to page.\",\"height\":0.14,\"rotation\":0,\"styleId\":\"Standard\",\"hAlign\":\"left\",\"vAlign\":\"baseline\",\"layerId\":\"0\",\"color\":\"ByLayer\",\"lineweight\":\"ByLayer\",\"linetype\":\"ByLayer\"}"
+        },
+        {
+          "id": "10",
+          "type": "text",
+          "layerId": "0",
+          "data": "{\"id\":\"10\",\"type\":\"text\",\"at\":{\"x\":1.05,\"y\":7.7},\"content\":\"Measure A, B and C with a steel rule, tick to tick.\",\"height\":0.14,\"rotation\":0,\"styleId\":\"Standard\",\"hAlign\":\"left\",\"vAlign\":\"baseline\",\"layerId\":\"0\",\"color\":\"ByLayer\",\"lineweight\":\"ByLayer\",\"linetype\":\"ByLayer\"}"
+        },
+        {
+          "id": "11",
+          "type": "text",
+          "layerId": "0",
+          "data": "{\"id\":\"11\",\"type\":\"text\",\"at\":{\"x\":1.05,\"y\":7.4},\"content\":\"All three exact          -> the 1:1 chain is proven end to end.\",\"height\":0.14,\"rotation\":0,\"styleId\":\"Standard\",\"hAlign\":\"left\",\"vAlign\":\"baseline\",\"layerId\":\"0\",\"color\":\"ByLayer\",\"lineweight\":\"ByLayer\",\"linetype\":\"ByLayer\"}"
+        },
+        {
+          "id": "12",
+          "type": "text",
+          "layerId": "0",
+          "data": "{\"id\":\"12\",\"type\":\"text\",\"at\":{\"x\":1.05,\"y\":7.1},\"content\":\"All three short, same %  -> the printer rescaled (fit-to-page).\",\"height\":0.14,\"rotation\":0,\"styleId\":\"Standard\",\"hAlign\":\"left\",\"vAlign\":\"baseline\",\"layerId\":\"0\",\"color\":\"ByLayer\",\"lineweight\":\"ByLayer\",\"linetype\":\"ByLayer\"}"
+        },
+        {
+          "id": "13",
+          "type": "text",
+          "layerId": "0",
+          "data": "{\"id\":\"13\",\"type\":\"text\",\"at\":{\"x\":1.05,\"y\":6.8},\"content\":\"C off, A and B right     -> Y-only scaling: unequal margins.\",\"height\":0.14,\"rotation\":0,\"styleId\":\"Standard\",\"hAlign\":\"left\",\"vAlign\":\"baseline\",\"layerId\":\"0\",\"color\":\"ByLayer\",\"lineweight\":\"ByLayer\",\"linetype\":\"ByLayer\"}"
+        },
+        {
+          "id": "14",
+          "type": "text",
+          "layerId": "0",
+          "data": "{\"id\":\"14\",\"type\":\"text\",\"at\":{\"x\":1.05,\"y\":6.5},\"content\":\"A off, B right           -> not a scale factor. Report both.\",\"height\":0.14,\"rotation\":0,\"styleId\":\"Standard\",\"hAlign\":\"left\",\"vAlign\":\"baseline\",\"layerId\":\"0\",\"color\":\"ByLayer\",\"lineweight\":\"ByLayer\",\"linetype\":\"ByLayer\"}"
+        },
+        {
+          "id": "15",
+          "type": "text",
+          "layerId": "0",
+          "data": "{\"id\":\"15\",\"type\":\"text\",\"at\":{\"x\":1.05,\"y\":5.9},\"content\":\"Report the MEASURED value of each, not just pass or fail.\",\"height\":0.14,\"rotation\":0,\"styleId\":\"Standard\",\"hAlign\":\"left\",\"vAlign\":\"baseline\",\"layerId\":\"0\",\"color\":\"ByLayer\",\"lineweight\":\"ByLayer\",\"linetype\":\"ByLayer\"}"
+        },
+        {
+          "id": "16",
+          "type": "text",
+          "layerId": "0",
+          "data": "{\"id\":\"16\",\"type\":\"text\",\"at\":{\"x\":1.05,\"y\":5.6},\"content\":\"A percentage is the diagnosis; 'looks right' is not.\",\"height\":0.14,\"rotation\":0,\"styleId\":\"Standard\",\"hAlign\":\"left\",\"vAlign\":\"baseline\",\"layerId\":\"0\",\"color\":\"ByLayer\",\"lineweight\":\"ByLayer\",\"linetype\":\"ByLayer\"}"
+        }
+      ]
+    }
+  ],
+  "activeSpace": "layout:1",
+  "annotationScale": 1,
+  "ltscale": 1,
+  "pageSetups": [],
+  "ucs": {
+    "current": {
+      "name": "World",
+      "origin": {
+        "x": 0,
+        "y": 0,
+        "z": 0
+      },
+      "normal": {
+        "x": 0,
+        "y": 0,
+        "z": 1
+      },
+      "angle": 0
+    },
+    "named": []
+  },
+  "views": [],
+  "entities": []
+}

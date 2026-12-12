@@ -1,0 +1,92 @@
+# Dependencies
+node_modules/
+.pnp.*
+
+# Build output
+dist/
+dist-ssr/
+build/
+*.local
+
+# Rust / Tauri
+src-tauri/target/
+src-tauri/gen/
+
+# Editor / OS
+.DS_Store
+.vscode/*
+!.vscode/extensions.json
+.idea/
+*.swp
+
+# Env / secrets
+.env
+.env.*
+!.env.example
+
+# act's default secret file, and any private key. `tools/gate-local.sh` (removed 2026-10-27) read the
+# kernel deploy key from OUTSIDE this repo and passed it in memory precisely so
+# neither ever lands here -- but act's own convention is a `.secrets` file in the
+# repo root, and a convention nothing enforces is one somebody follows by accident.
+.secrets
+*_deploy_key
+*_deploy_key.pub
+id_ed25519
+id_rsa
+*.pem
+
+# Logs
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+
+# Local app data / scratch
+*.amed.bak
+
+# Local test PDFs in public/ (large AEC sets, throwaway fixtures). sample.pdf is
+# the committed default and stays tracked.
+public/*.pdf
+!public/sample.pdf
+
+# Owner working notes — keep local, do not push (per owner request)
+Feature_list.md
+
+# SQLite journal sidecars. An `.amdr` is a database, so opening a committed
+# fixture leaves these beside it — transient, per-process, and never part of the
+# drawing. They were committed once, by a `git add -A` while the app had the
+# ruler fixture open.
+*.amdr-wal
+*.amdr-shm
+
+# `npm run tail` — changes on every migration; the report is not a record.
+i18n-tail.txt
+
+# ⚠⚠ Claude session worktrees. NOT optional, and here for a measured reason:
+# one appeared at `.claude/worktrees/thickness-in-plan` on 2026-08-31, untracked
+# and unignored, and it did two kinds of damage before anyone noticed.
+#
+# 1. It DOUBLED the test run — vitest globbed its copies, so `npm test` reported
+#    903 files and 33 skipped where the repo has 452 and zero, plus a failure in
+#    the worktree's own stale copy of the register test. A suite that reports a
+#    phantom failure is an instrument that lies.
+# 2. Its test run OVERWROTE `surface.json` in the main tree, reverting it to its
+#    own older commit and silently dropping a command that had just shipped.
+#
+# A blanket `git add -A` would also have committed the whole checkout.
+.claude/worktrees/
+
+# `npm run gate` writes its verdict here; it is a run record, not source.
+gate-verdict.json
+
+# Scratch directories agents and vitest runs leave at the root. ⚠ Ignored AND
+# excluded from the vitest glob in vite.config.ts — a `.tmp*` holding test files
+# would otherwise be collected into the suite, which is how a worktree once ran
+# the whole suite twice.
+.tmp*/
+
+# Python bytecode. One `.pyc` was committed by accident (it carried a home-directory
+# path) and removed 2026-10-10; nothing in the repository is meant to be compiled Python.
+__pycache__/
+*.pyc

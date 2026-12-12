@@ -1,0 +1,241 @@
+# Build the Linux bundles — AppImage, .deb and .rpm — sign them, and on a release tag
+# publish them to that tag's GitHub Release with the Linux update feed.
+#
+# ## Rulings, newest first
+#
+# - 2026-10-27 — SUPERSEDES the dispatch-only rule below. The public repository is the home
+#   of the installers and the update feeds (GitHub Releases), and its Actions cost nothing.
+#   So this runs by hand AND on a pushed `v*` tag, and on a tag the `publish` job uploads the
+#   bundles and writes the feed (`tools/publish.mjs`). The kernel is public by then, so no
+#   deploy key is read. In the private repository a tag push does NOT run it (the jobs' `if:`):
+#   `tools/release.mjs` pushes its tags there, and those builds are not the release.
+# - 2026-09-14 — Linux built and SIGNED here, because the signing key must not be local: its
+#   private half is passphrase-protected in the owner's password manager, and CI holds both
+#   as secrets. Before then only Windows built in CI, and the asymmetry was the bug.
+# - 2026-09-04 / 2026-10-06 — `workflow_dispatch` only: a release artefact, built when someone
+#   wants one, on an account whose Actions cost money.
+#
+# ## Two jobs, so the write token never meets the build
+#
+# `build` runs `npm ci` and the Rust build — other people's code — with a READ-ONLY token and
+# the signing key. `publish` runs only this repository's own `tools/publish.mjs`, with
+# `contents: write`, on the artefacts `build` uploaded, and only after `tools/ciChecks.mjs`
+# has seen the GATE pass on this exact commit. It never runs for a dispatch with `ref` set
+# (a build of a branch or SHA is a test build, not a release).
+#
+# ⚠ Like the Windows build, the bundle upload runs on `always()` — the bundles are written
+# BEFORE signing, so an unsigned run still produces something testable.
+# ⛔ But an unsigned run must stay RED: a `.sig` is what the updater verifies, and `publish.mjs`
+# refuses an update target without one.
+#
+# ⛔ Secrets read: TAURI_SIGNING_PRIVATE_KEY, TAURI_SIGNING_PRIVATE_KEY_PASSWORD and the
+# optional RUNTIME_LOG_TOKEN — never on a pull request (this has no such trigger, and
+# `tools/workflows.checks.test.ts` refuses one).
+
+name: linux bundles
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: "Branch, tag or SHA to build without publishing (default: the ref this run is on; a tag publishes)"
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: build AppImage, deb, rpm
+    if: github.repository == 'amalgative/Draft' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-22.04
+
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+
+      # ⚠⚠ Tauri needs the WebKitGTK stack, which the runner image does not carry.
+      # ⚠ `libwebkit2gtk-4.1` and `libjavascriptcoregtk-4.1` are the Tauri 2 names;
+      # the 4.0 packages are Tauri 1's and resolve to a webview this will not build
+      # against. ⚠ ubuntu-22.04 is pinned rather than `latest`: 24.04 ships a
+      # different WebKit and the AppImage's glibc floor rises with the runner, so
+      # "latest" silently narrows which distributions the build will run on.
+      # ⛔ That floor is now CHECKED: `npm run tauri:build` reads the glibc the
+      # binary needs (tools/glibcFloor.mjs), writes it into the .deb and .rpm
+      # dependencies, and with CI=true (set by Actions) FAILS before packaging
+      # when it is above 2.35, the README's Ubuntu 22.04 / Debian 12 promise.
+      - name: System dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libwebkit2gtk-4.1-dev libjavascriptcoregtk-4.1-dev \
+            libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev \
+            patchelf file desktop-file-utils rpm
+
+      # ⚠ Before `npm ci`: a kernel pinned anywhere but its public repository fails the
+      # install with an error that reads like a broken dependency. This names the cause.
+      - name: The kernel is pinned to its public repository
+        run: node tools/ciChecks.mjs kernel-public
+
+      - run: npm ci
+
+      - name: The kernel installed is the commit pinned
+        run: node tools/ciChecks.mjs kernel-installed
+
+      # ⛔⛔ AN UNSET SECRET IS NOT AN ABSENT ENV VAR. `${{ secrets.X }}` for a
+      # secret that does not exist expands to the EMPTY STRING, and Tauri reads an
+      # empty key as a MALFORMED one — "incorrect updater private key password:
+      # Missing comment in secret key", which describes a key that exists and is
+      # wrong. On 2026-09-14 that message sent a reader hunting a password problem
+      # when the truth was that no key existed. Unsetting restores the honest one.
+      # ⚠⚠ GH_TOKEN is for the AppImage RUNTIME's auto-record (tools/runtimeAutoRecord.mjs,
+      # ruled 2026-10-20). appimagetool packs type2-runtime's moving `continuous`; when
+      # that is a runtime tools/appimage-licences.config.json does not record, the licence
+      # step reads its upstream build to record it — and GitHub serves a job's LOG only to
+      # an authenticated request, even for a public repository (anonymous: HTTP 403).
+      # ⚠ UNVERIFIED: whether this job's own GITHUB_TOKEN may read ANOTHER repository's job
+      # log. If it may not, the step FAILS saying "the token given cannot read it", and a
+      # token that can goes in the optional RUNTIME_LOG_TOKEN secret, which wins when set.
+      - name: Build the Linux bundles
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          GH_TOKEN: ${{ secrets.RUNTIME_LOG_TOKEN || github.token }}
+        run: |
+          if [ -z "${TAURI_SIGNING_PRIVATE_KEY:-}" ]; then
+            echo "::warning::TAURI_SIGNING_PRIVATE_KEY is not a repository secret." \
+                 "The bundles are still built and uploaded; only the updater signature is missing."
+            unset TAURI_SIGNING_PRIVATE_KEY TAURI_SIGNING_PRIVATE_KEY_PASSWORD
+          fi
+          # ⛔⛔ `NO_STRIP=true`, matching `package.json`'s `tauri:build`. Without it
+          # the local container build fails outright with "failed to run linuxdeploy",
+          # and CI does NOT fail — it succeeds and produces a STRIPPED AppImage 24%
+          # smaller than the one that has been tested for weeks. A release must ship
+          # the shape that was tested. The literal `true`: `NO_STRIP=` EMPTY also
+          # disables stripping, so never "test" this by emptying it.
+          # ⛔⛔ `npm run tauri:build`, NOT `npx tauri build`: it is what puts the
+          # licences of the ~165 system libraries linuxdeploy copies into the
+          # AppImage (tools/appimage-licences.mjs), and it must run HERE, on the
+          # machine the libraries came from — this runner's dpkg names Ubuntu's
+          # packages, which are the ones this AppImage carries. It repacks the
+          # AppImage and re-signs it with the same key, and it FAILS the step when
+          # a library's owner or licence cannot be found. It sets NO_STRIP=true
+          # itself (tools/tauri-build.mjs); the prefix stays so this line still
+          # says what it builds.
+          NO_STRIP=true npm run tauri:build -- --bundles appimage,deb,rpm
+
+      # ⚠ The ARTEFACT, not the exit code: `tauri build` can fail at signing after
+      # writing the bundles, and it can also fail before writing them. Only a file
+      # on disk distinguishes those, and they are three very different situations.
+      - name: What was produced
+        if: always()
+        run: |
+          find src-tauri/target/release/bundle -maxdepth 2 -type f \
+            \( -name '*.AppImage' -o -name '*.deb' -o -name '*.rpm' -o -name '*.sig' \) \
+            -printf '  %10s  %p\n' | sort -k2 || true
+          if ! ls src-tauri/target/release/bundle/appimage/*.AppImage >/dev/null 2>&1; then
+            echo "::error::no AppImage was produced — this is not a signing failure, the build did not get that far"
+          elif ! ls src-tauri/target/release/bundle/appimage/*.AppImage.sig >/dev/null 2>&1; then
+            echo "::warning::the AppImage is UNSIGNED — the updater will refuse it"
+          fi
+
+      # ⛔ An AUTO-RECORDED runtime is written into the checkout, and nothing here commits.
+      # The AppImage already carries its licences; the RECORD must still reach the
+      # repository, so it is shown here and uploaded as its own artifact. Unzip it into
+      # tools/ of a checkout of the same ref and commit it (the next release's step 1
+      # refuses a dirty tree, so a local build that recorded one cannot be forgotten either).
+      - name: An auto-recorded AppImage runtime
+        id: runtime-record
+        if: always()
+        run: |
+          changed="$(git status --porcelain -- tools/appimage-licences.config.json tools/appimage-texts)"
+          if [ -n "$changed" ]; then
+            echo "::warning title=Commit the auto-recorded runtime::the build recorded a new AppImage runtime; it is uploaded as the 'appimage-runtime-record' artifact"
+            printf '%s\n' "$changed"
+            git diff -- tools/appimage-licences.config.json
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Upload the auto-recorded runtime
+        if: always() && steps.runtime-record.outputs.changed == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: appimage-runtime-record
+          if-no-files-found: error
+          path: |
+            tools/appimage-licences.config.json
+            tools/appimage-texts/
+
+      - name: Upload the bundles
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: amalgative-draft-linux
+          if-no-files-found: error
+          path: |
+            src-tauri/target/release/bundle/appimage/*.AppImage
+            src-tauri/target/release/bundle/appimage/*.AppImage.sig
+            src-tauri/target/release/bundle/deb/*.deb
+            src-tauri/target/release/bundle/rpm/*.rpm
+
+      # ⚠ The build's own `src/version.ts` (regenerated by the build): `publish.mjs` reads the
+      # `builtOn` the artefacts carry from it, not today's date.
+      - name: Upload what the publish reads
+        uses: actions/upload-artifact@v4
+        with:
+          name: publish-inputs-linux
+          if-no-files-found: error
+          path: src/version.ts
+
+  publish:
+    name: publish to the GitHub Release
+    needs: build
+    if: github.repository == 'amalgative/Draft' && github.ref_type == 'tag' && !inputs.ref
+    runs-on: ubuntu-latest
+    # ⚠ The ONLY job with a write token: it uploads release assets (`contents: write`) and
+    # reads the gate's runs (`actions: read`). It installs nothing.
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+
+      - name: The gate passed on this commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node tools/ciChecks.mjs gate-passed "$GITHUB_SHA"
+
+      # ⚠ AFTER the checkout: `publish.mjs` refuses an artefact older than version.json.
+      - uses: actions/download-artifact@v4
+        with:
+          name: amalgative-draft-linux
+          path: src-tauri/target/release/bundle
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: publish-inputs-linux
+          path: src
+
+      # The plan, in the log, before anything is written.
+      - run: node tools/publish.mjs --dry-run
+
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node tools/publish.mjs

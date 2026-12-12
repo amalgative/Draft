@@ -1,0 +1,15 @@
+{
+  "layers": {
+    "L": "Glass"
+  },
+  "lines": [
+    {
+      "material": "Global",
+      "y": 0.0
+    },
+    {
+      "material": null,
+      "y": 1.0
+    }
+  ]
+}

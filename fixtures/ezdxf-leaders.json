@@ -1,0 +1,32 @@
+{
+ "ezdxf": "1.4.4",
+ "leaders": [
+  {
+   "override": {},
+   "style": "Ticks"
+  },
+  {
+   "override": {
+    "dimasz": 0.5,
+    "dimclrd": 1
+   },
+   "style": "Ticks"
+  }
+ ],
+ "mleaders": [
+  {
+   "arrow": "_OPEN",
+   "lineColor": -1023410175,
+   "lineweight": 35,
+   "textColor": -1056964608,
+   "textStyle": "Standard"
+  },
+  {
+   "arrow": "_DOT",
+   "lineColor": -1023410171,
+   "lineweight": 50,
+   "textColor": -1056964608,
+   "textStyle": "Standard"
+  }
+ ]
+}

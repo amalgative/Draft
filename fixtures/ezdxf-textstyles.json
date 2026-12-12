@@ -1,0 +1,148 @@
+{
+ "dimstyles": {
+  "Notes Dim": "Condensed",
+  "Standard": "Standard"
+ },
+ "ezdxf": "1.4.4",
+ "styles": [
+  {
+   "bigfont": "",
+   "bold": false,
+   "family": "",
+   "flags": 0,
+   "font": "txt",
+   "generation": 0,
+   "height": 0.0,
+   "italic": false,
+   "name": "Standard",
+   "oblique": 0.0,
+   "width": 0.9
+  },
+  {
+   "bigfont": "",
+   "bold": true,
+   "family": "Arial",
+   "flags": 0,
+   "font": "arialbd.ttf",
+   "generation": 0,
+   "height": 2.5,
+   "italic": true,
+   "name": "Heavy Notes",
+   "oblique": 0.0,
+   "width": 1.0
+  },
+  {
+   "bigfont": "",
+   "bold": false,
+   "family": "",
+   "flags": 0,
+   "font": "times.ttf",
+   "generation": 0,
+   "height": 0.0,
+   "italic": false,
+   "name": "Plain TTF",
+   "oblique": 0.0,
+   "width": 1.0
+  },
+  {
+   "bigfont": "",
+   "bold": false,
+   "family": "",
+   "flags": 0,
+   "font": "romans.shx",
+   "generation": 0,
+   "height": 0.0,
+   "italic": false,
+   "name": "Condensed",
+   "oblique": 15.0,
+   "width": 0.8
+  },
+  {
+   "bigfont": "",
+   "bold": false,
+   "family": "",
+   "flags": 0,
+   "font": "romanc.shx",
+   "generation": 0,
+   "height": 0.0,
+   "italic": false,
+   "name": "Serif",
+   "oblique": 0.0,
+   "width": 1.0
+  },
+  {
+   "bigfont": "",
+   "bold": false,
+   "family": "",
+   "flags": 0,
+   "font": "monotxt.shx",
+   "generation": 0,
+   "height": 0.0,
+   "italic": false,
+   "name": "Mono",
+   "oblique": 0.0,
+   "width": 1.0
+  },
+  {
+   "bigfont": "",
+   "bold": false,
+   "family": "",
+   "flags": 4,
+   "font": "romans.shx",
+   "generation": 0,
+   "height": 0.0,
+   "italic": false,
+   "name": "Vertical",
+   "oblique": 0.0,
+   "width": 1.0
+  },
+  {
+   "bigfont": "",
+   "bold": false,
+   "family": "",
+   "flags": 0,
+   "font": "romans.shx",
+   "generation": 6,
+   "height": 0.0,
+   "italic": false,
+   "name": "Mirrored",
+   "oblique": 0.0,
+   "width": 1.0
+  },
+  {
+   "bigfont": "bigfont.shx",
+   "bold": false,
+   "family": "",
+   "flags": 0,
+   "font": "txt.shx",
+   "generation": 0,
+   "height": 0.0,
+   "italic": false,
+   "name": "Asian",
+   "oblique": 0.0,
+   "width": 1.0
+  }
+ ],
+ "texts": [
+  {
+   "style": "Heavy Notes",
+   "type": "TEXT"
+  },
+  {
+   "style": "Condensed",
+   "type": "TEXT"
+  },
+  {
+   "style": "Serif",
+   "type": "MTEXT"
+  },
+  {
+   "style": "Standard",
+   "type": "TEXT"
+  },
+  {
+   "style": "Mono",
+   "type": "ATTDEF"
+  }
+ ]
+}

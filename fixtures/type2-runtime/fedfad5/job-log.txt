@@ -1,0 +1,216 @@
+2026-10-19T20:35:34.5620226Z #1 transferring dockerfile: 546B done
+2026-10-19T20:35:34.5620610Z #1 DONE 0.0s
+2026-10-19T20:35:34.5620805Z 
+2026-10-19T20:35:34.5621040Z #2 [internal] load metadata for docker.io/library/alpine:3.21
+2026-10-19T20:35:34.7203095Z #2 ...
+2026-10-19T20:35:34.7203455Z 
+2026-10-19T20:35:34.7203755Z #3 [auth] library/alpine:pull token for registry-1.docker.io
+2026-10-19T20:35:34.8705966Z #3 DONE 0.0s
+2026-10-19T20:35:34.8706474Z 
+2026-10-19T20:35:34.8707004Z #2 [internal] load metadata for docker.io/library/alpine:3.21
+2026-10-19T20:35:35.0920527Z #2 DONE 0.7s
+2026-10-19T20:35:35.2077271Z 
+2026-10-19T20:35:35.2078676Z #4 [internal] load .dockerignore
+2026-10-19T20:35:35.2079212Z #4 transferring context: 2B done
+2026-10-19T20:35:35.2079686Z #4 DONE 0.0s
+2026-10-19T20:35:35.2079882Z 
+2026-10-19T20:35:35.2080398Z #5 [internal] load build context
+2026-10-19T20:35:35.2080801Z #5 transferring context: 4.72kB done
+2026-10-19T20:35:35.2081162Z #5 DONE 0.0s
+2026-10-19T20:35:35.2081328Z 
+2026-10-19T20:35:35.2081739Z #6 [1/6] FROM docker.io/library/alpine:3.21@sha256:ce64758a109eb420d874a118f87920e625e12d3634e03b4a5573fd9f6e5d3507
+2026-10-19T20:35:35.2082599Z #6 resolve docker.io/library/alpine:3.21@sha256:ce64758a109eb420d874a118f87920e625e12d3634e03b4a5573fd9f6e5d3507 done
+2026-10-19T20:35:35.2083413Z #6 sha256:3c81aa9a3d770b316568f4499e30461a5cd3fbd7180bd89e28e34894c7845832 1.02kB / 1.02kB done
+2026-10-19T20:35:35.2084120Z #6 sha256:9cb701c20b595f4442ba074b2ec924f396f4c474084608116901ce3098ebfe3d 611B / 611B done
+2026-10-19T20:35:35.2084811Z #6 sha256:16333ee0c00fc65e025a2a4f839703ad37a74728832977fbdf080984de1b8e5a 0B / 3.63MB 0.1s
+2026-10-19T20:35:35.3211253Z #6 sha256:ce64758a109eb420d874a118f87920e625e12d3634e03b4a5573fd9f6e5d3507 9.22kB / 9.22kB done
+2026-10-19T20:35:35.3212605Z #6 sha256:16333ee0c00fc65e025a2a4f839703ad37a74728832977fbdf080984de1b8e5a 3.63MB / 3.63MB 0.1s done
+2026-10-19T20:35:35.3213967Z #6 extracting sha256:16333ee0c00fc65e025a2a4f839703ad37a74728832977fbdf080984de1b8e5a 0.1s done
+2026-10-19T20:35:35.4728335Z #6 DONE 0.2s
+2026-10-19T20:35:35.4729277Z 
+2026-10-19T20:35:35.4730579Z #7 [2/6] RUN apk add --no-cache     bash alpine-sdk util-linux strace file autoconf automake libtool xz     eudev-dev gettext-dev linux-headers meson     zstd-dev zstd-static zlib-dev zlib-static clang musl-dev mimalloc-dev
+2026-10-19T20:35:35.4732511Z #7 0.129 fetch https://dl-cdn.alpinelinux.org/alpine/v3.21/main/x86_64/APKINDEX.tar.gz
+2026-10-19T20:35:35.5865658Z #7 0.243 fetch https://dl-cdn.alpinelinux.org/alpine/v3.21/community/x86_64/APKINDEX.tar.gz
+2026-10-19T20:35:35.8476888Z #7 0.504 (1/138) Upgrading libcrypto3 (3.3.7-r1 -> 3.3.7-r2)
+2026-10-19T20:35:35.9587055Z #7 0.544 (2/138) Upgrading libssl3 (3.3.7-r1 -> 3.3.7-r2)
+2026-10-19T20:35:35.9588020Z #7 0.561 (3/138) Upgrading zlib (1.3.2-r0 -> 1.3.2-r1)
+2026-10-19T20:35:35.9588737Z #7 0.574 (4/138) Installing libcap2 (2.78-r0)
+2026-10-19T20:35:35.9589186Z #7 0.588 (5/138) Installing libcap-getcap (2.78-r0)
+2026-10-19T20:35:35.9589683Z #7 0.601 (6/138) Installing fakeroot (1.37.1.1-r0)
+2026-10-19T20:35:35.9590114Z #7 0.615 (7/138) Installing libgcc (14.2.0-r4)
+2026-10-19T20:35:36.0674799Z #7 0.628 (8/138) Installing libstdc++ (14.2.0-r4)
+2026-10-19T20:35:36.0676349Z #7 0.653 (9/138) Installing lzip (1.24.1-r1)
+2026-10-19T20:35:36.0677160Z #7 0.666 (10/138) Installing openssl (3.3.7-r2)
+2026-10-19T20:35:36.0677808Z #7 0.684 (11/138) Installing patch (2.7.6-r10)
+2026-10-19T20:35:36.0678292Z #7 0.698 (12/138) Installing pkgconf (2.3.0-r0)
+2026-10-19T20:35:36.0678736Z #7 0.711 (13/138) Installing acl-libs (2.3.2-r1)
+2026-10-19T20:35:36.0679204Z #7 0.724 (14/138) Installing tar (1.35-r2)
+2026-10-19T20:35:36.2153488Z #7 0.740 (15/138) Installing abuild (3.14.1-r4)
+2026-10-19T20:35:36.2154132Z #7 0.755 Executing abuild-3.14.1-r4.pre-install
+2026-10-19T20:35:36.2154597Z #7 0.759 (16/138) Installing abuild-sudo (3.14.1-r4)
+2026-10-19T20:35:36.2155129Z #7 0.773 (17/138) Installing jansson (2.14-r4)
+2026-10-19T20:35:36.2155769Z #7 0.785 (18/138) Installing zstd-libs (1.5.6-r2)
+2026-10-19T20:35:36.2156176Z #7 0.802 (19/138) Installing binutils (2.43.1-r3)
+2026-10-19T20:35:36.2156545Z #7 0.872 (20/138) Installing libmagic (5.46-r2)
+2026-10-19T20:35:36.3256896Z #7 0.901 (21/138) Installing file (5.46-r2)
+2026-10-19T20:35:36.3257769Z #7 0.913 (22/138) Installing libgomp (14.2.0-r4)
+2026-10-19T20:35:36.3258484Z #7 0.930 (23/138) Installing libatomic (14.2.0-r4)
+2026-10-19T20:35:36.3259163Z #7 0.942 (24/138) Installing gmp (6.3.0-r2)
+2026-10-19T20:35:36.3259785Z #7 0.957 (25/138) Installing isl26 (0.26-r1)
+2026-10-19T20:35:36.3260419Z #7 0.982 (26/138) Installing mpfr4 (4.2.1-r0)
+2026-10-19T20:35:36.5050762Z #7 0.998 (27/138) Installing mpc1 (1.3.1-r1)
+2026-10-19T20:35:36.5051573Z #7 1.011 (28/138) Installing gcc (14.2.0-r4)
+2026-10-19T20:35:37.0793231Z #7 1.735 (29/138) Installing libstdc++-dev (14.2.0-r4)
+2026-10-19T20:35:37.1988575Z #7 1.855 (30/138) Installing musl-dev (1.2.5-r11)
+2026-10-19T20:35:37.4134790Z #7 1.919 (31/138) Installing g++ (14.2.0-r4)
+2026-10-19T20:35:37.4895715Z #7 2.146 (32/138) Installing make (4.4.1-r2)
+2026-10-19T20:35:37.5951009Z #7 2.160 (33/138) Installing fortify-headers (1.1-r5)
+2026-10-19T20:35:37.5951586Z #7 2.172 (34/138) Installing build-base (0.5-r3)
+2026-10-19T20:35:37.5952105Z #7 2.172 (35/138) Installing brotli-libs (1.1.0-r2)
+2026-10-19T20:35:37.5952517Z #7 2.190 (36/138) Installing c-ares (1.34.8-r0)
+2026-10-19T20:35:37.5952892Z #7 2.204 (37/138) Installing libunistring (1.2-r0)
+2026-10-19T20:35:37.5953246Z #7 2.225 (38/138) Installing libidn2 (2.3.7-r0)
+2026-10-19T20:35:37.5953615Z #7 2.239 (39/138) Installing nghttp2-libs (1.69.0-r0)
+2026-10-19T20:35:37.5953973Z #7 2.251 (40/138) Installing libpsl (0.21.5-r3)
+2026-10-19T20:35:37.7156950Z #7 2.265 (41/138) Installing libcurl (8.14.1-r3)
+2026-10-19T20:35:37.7157470Z #7 2.281 (42/138) Installing libexpat (2.9.0-r0)
+2026-10-19T20:35:37.7157983Z #7 2.294 (43/138) Installing pcre2 (10.43-r0)
+2026-10-19T20:35:37.7158326Z #7 2.311 (44/138) Installing git (2.47.3-r0)
+2026-10-19T20:35:37.7158698Z #7 2.372 (45/138) Installing git-init-template (2.47.3-r0)
+2026-10-19T20:35:37.9079978Z #7 2.386 (46/138) Installing alpine-sdk (1.1-r0)
+2026-10-19T20:35:37.9080491Z #7 2.386 (47/138) Installing m4 (1.4.19-r3)
+2026-10-19T20:35:37.9080933Z #7 2.401 (48/138) Installing libbz2 (1.0.8-r6)
+2026-10-19T20:35:37.9081337Z #7 2.414 (49/138) Installing perl (5.40.4-r0)
+2026-10-19T20:35:37.9881592Z #7 2.644 (50/138) Installing perl-error (0.17029-r2)
+2026-10-19T20:35:38.0940027Z #7 2.657 (51/138) Installing perl-git (2.47.3-r0)
+2026-10-19T20:35:38.0940704Z #7 2.672 (52/138) Installing git-perl (2.47.3-r0)
+2026-10-19T20:35:38.0941057Z #7 2.687 (53/138) Installing autoconf (2.72-r0)
+2026-10-19T20:35:38.0941430Z #7 2.712 (54/138) Installing automake (1.17-r0)
+2026-10-19T20:35:38.0941836Z #7 2.736 (55/138) Installing ncurses-terminfo-base (6.5_p20241006-r3)
+2026-10-19T20:35:38.0942472Z #7 2.750 (56/138) Installing libncursesw (6.5_p20241006-r3)
+2026-10-19T20:35:38.1964822Z #7 2.764 (57/138) Installing readline (8.2.13-r0)
+2026-10-19T20:35:38.1965435Z #7 2.778 (58/138) Installing bash (5.2.37-r0)
+2026-10-19T20:35:38.1965823Z #7 2.799 Executing bash-5.2.37-r0.post-install
+2026-10-19T20:35:38.1966202Z #7 2.801 (59/138) Installing clang19-headers (19.1.4-r0)
+2026-10-19T20:35:38.1966823Z #7 2.853 (60/138) Installing libffi (3.4.7-r0)
+2026-10-19T20:35:38.3938233Z #7 2.865 (61/138) Installing xz-libs (5.8.4-r0)
+2026-10-19T20:35:38.3938785Z #7 2.881 (62/138) Installing libxml2 (2.13.9-r1)
+2026-10-19T20:35:38.3939180Z #7 2.899 (63/138) Installing llvm19-libs (19.1.4-r1)
+2026-10-19T20:35:39.0349612Z #7 3.691 (64/138) Installing clang19-libs (19.1.4-r0)
+2026-10-19T20:35:39.5355596Z #7 4.192 (65/138) Installing llvm19-linker-tools (19.1.4-r1)
+2026-10-19T20:35:39.6423356Z #7 4.205 (66/138) Installing clang19 (19.1.4-r0)
+2026-10-19T20:35:39.6423935Z #7 4.228 (67/138) Installing eudev-libs (3.2.14-r5)
+2026-10-19T20:35:39.6424477Z #7 4.241 (68/138) Installing eudev-dev (3.2.14-r5)
+2026-10-19T20:35:39.6425006Z #7 4.259 (69/138) Installing xz (5.8.4-r0)
+2026-10-19T20:35:39.6425635Z #7 4.274 (70/138) Installing gettext-asprintf (0.22.5-r0)
+2026-10-19T20:35:39.6426017Z #7 4.286 (71/138) Installing libintl (0.22.5-r0)
+2026-10-19T20:35:39.6426397Z #7 4.299 (72/138) Installing gettext-libs (0.22.5-r0)
+2026-10-19T20:35:39.7573266Z #7 4.316 (73/138) Installing gettext-envsubst (0.22.5-r0)
+2026-10-19T20:35:39.7574185Z #7 4.328 (74/138) Installing gettext (0.22.5-r0)
+2026-10-19T20:35:39.7574629Z #7 4.351 (75/138) Installing gettext-dev (0.22.5-r0)
+2026-10-19T20:35:39.7575067Z #7 4.369 (76/138) Installing libltdl (2.4.7-r3)
+2026-10-19T20:35:39.7575790Z #7 4.386 (77/138) Installing libtool (2.4.7-r3)
+2026-10-19T20:35:39.7576216Z #7 4.414 (78/138) Installing linux-headers (6.6-r1)
+2026-10-19T20:35:39.8630459Z #7 4.494 (79/138) Installing samurai (1.2-r6)
+2026-10-19T20:35:39.8631426Z #7 4.507 (80/138) Installing gdbm (1.24-r0)
+2026-10-19T20:35:39.8631873Z #7 4.519 (81/138) Installing mpdecimal (4.0.0-r0)
+2026-10-19T20:35:40.0627928Z #7 4.533 (82/138) Installing libpanelw (6.5_p20241006-r3)
+2026-10-19T20:35:40.0628862Z #7 4.545 (83/138) Installing sqlite-libs (3.48.0-r4)
+2026-10-19T20:35:40.0629700Z #7 4.568 (84/138) Installing python3 (3.12.15-r0)
+2026-10-19T20:35:40.0783788Z #7 4.734 (85/138) Installing python3-pycache-pyc0 (3.12.15-r0)
+2026-10-19T20:35:40.2290110Z #7 4.834 (86/138) Installing pyc (3.12.15-r0)
+2026-10-19T20:35:40.2290629Z #7 4.834 (87/138) Installing meson-pyc (1.6.1-r0)
+2026-10-19T20:35:40.2291022Z #7 4.885 (88/138) Installing python3-pyc (3.12.15-r0)
+2026-10-19T20:35:40.2291397Z #7 4.885 (89/138) Installing meson (1.6.1-r0)
+2026-10-19T20:35:40.3926043Z #7 4.923 (90/138) Installing abuild-meson (1.6.1-r0)
+2026-10-19T20:35:40.3926724Z #7 4.936 (91/138) Installing mimalloc2-debug (2.1.7-r0)
+2026-10-19T20:35:40.3927361Z #7 5.049 (92/138) Installing mimalloc2-insecure (2.1.7-r0)
+2026-10-19T20:35:40.5370533Z #7 5.063 (93/138) Installing mimalloc2 (2.1.7-r0)
+2026-10-19T20:35:40.5371111Z #7 5.077 (94/138) Installing mimalloc2-dev (2.1.7-r0)
+2026-10-19T20:35:40.5371805Z #7 5.193 (95/138) Installing libelf (0.191-r0)
+2026-10-19T20:35:40.6483696Z #7 5.206 (96/138) Installing musl-fts (1.2.7-r6)
+2026-10-19T20:35:40.6484249Z #7 5.219 (97/138) Installing libdw (0.191-r0)
+2026-10-19T20:35:40.6484711Z #7 5.235 (98/138) Installing strace (6.12-r0)
+2026-10-19T20:35:40.6485123Z #7 5.254 (99/138) Installing util-linux (2.40.4-r1)
+2026-10-19T20:35:40.7549012Z #7 5.266 (100/138) Installing dmesg (2.40.4-r1)
+2026-10-19T20:35:40.7549543Z #7 5.279 (101/138) Installing setarch (2.40.4-r1)
+2026-10-19T20:35:40.7549981Z #7 5.292 (102/138) Installing libeconf (0.6.3-r0)
+2026-10-19T20:35:40.7550400Z #7 5.305 (103/138) Installing libblkid (2.40.4-r1)
+2026-10-19T20:35:40.7550818Z #7 5.318 (104/138) Installing libuuid (2.40.4-r1)
+2026-10-19T20:35:40.7551713Z #7 5.331 (105/138) Installing libfdisk (2.40.4-r1)
+2026-10-19T20:35:40.7552389Z #7 5.345 (106/138) Installing liblastlog2 (2.40.4-r1)
+2026-10-19T20:35:40.7552964Z #7 5.358 (107/138) Installing libmount (2.40.4-r1)
+2026-10-19T20:35:40.7553545Z #7 5.372 (108/138) Installing libsmartcols (2.40.4-r1)
+2026-10-19T20:35:40.7554219Z #7 5.386 (109/138) Installing skalibs-libs (2.14.3.0-r0)
+2026-10-19T20:35:40.7554828Z #7 5.399 (110/138) Installing utmps-libs (0.1.2.3-r2)
+2026-10-19T20:35:40.7556028Z #7 5.411 (111/138) Installing util-linux-misc (2.40.4-r1)
+2026-10-19T20:35:40.8556022Z #7 5.440 (112/138) Installing linux-pam (1.6.1-r1)
+2026-10-19T20:35:40.8556487Z #7 5.459 (113/138) Installing runuser (2.40.4-r1)
+2026-10-19T20:35:40.8556959Z #7 5.472 (114/138) Installing mount (2.40.4-r1)
+2026-10-19T20:35:40.8557329Z #7 5.487 (115/138) Installing losetup (2.40.4-r1)
+2026-10-19T20:35:40.8557921Z #7 5.500 (116/138) Installing hexdump (2.40.4-r1)
+2026-10-19T20:35:40.8558356Z #7 5.512 (117/138) Installing uuidgen (2.40.4-r1)
+2026-10-19T20:35:40.9629453Z #7 5.524 (118/138) Installing blkid (2.40.4-r1)
+2026-10-19T20:35:40.9630332Z #7 5.537 (119/138) Installing sfdisk (2.40.4-r1)
+2026-10-19T20:35:40.9631109Z #7 5.551 (120/138) Installing mcookie (2.40.4-r1)
+2026-10-19T20:35:40.9631865Z #7 5.566 (121/138) Installing agetty (2.40.4-r1)
+2026-10-19T20:35:40.9632652Z #7 5.578 (122/138) Installing wipefs (2.40.4-r1)
+2026-10-19T20:35:40.9633320Z #7 5.592 (123/138) Installing cfdisk (2.40.4-r1)
+2026-10-19T20:35:40.9634017Z #7 5.606 (124/138) Installing umount (2.40.4-r1)
+2026-10-19T20:35:40.9634736Z #7 5.619 (125/138) Installing flock (2.40.4-r1)
+2026-10-19T20:35:41.0661655Z #7 5.632 (126/138) Installing lsblk (2.40.4-r1)
+2026-10-19T20:35:41.0662420Z #7 5.645 (127/138) Installing libcap-ng (0.8.5-r0)
+2026-10-19T20:35:41.0663088Z #7 5.658 (128/138) Installing setpriv (2.40.4-r1)
+2026-10-19T20:35:41.0663494Z #7 5.671 (129/138) Installing lscpu (2.40.4-r1)
+2026-10-19T20:35:41.0663898Z #7 5.684 (130/138) Installing logger (2.40.4-r1)
+2026-10-19T20:35:41.0664303Z #7 5.698 (131/138) Installing partx (2.40.4-r1)
+2026-10-19T20:35:41.0664908Z #7 5.710 (132/138) Installing fstrim (2.40.4-r1)
+2026-10-19T20:35:41.0665459Z #7 5.722 (133/138) Installing findmnt (2.40.4-r1)
+2026-10-19T20:35:41.1959516Z #7 5.735 (134/138) Installing zlib-dev (1.3.2-r1)
+2026-10-19T20:35:41.1960149Z #7 5.748 (135/138) Installing zlib-static (1.3.2-r1)
+2026-10-19T20:35:41.1960715Z #7 5.761 (136/138) Installing zstd (1.5.6-r2)
+2026-10-19T20:35:41.1961282Z #7 5.776 (137/138) Installing zstd-dev (1.5.6-r2)
+2026-10-19T20:35:41.1961882Z #7 5.790 (138/138) Installing zstd-static (1.5.6-r2)
+2026-10-19T20:35:41.1962670Z #7 5.852 Executing busybox-1.37.0-r14.trigger
+2026-10-19T20:35:41.3523428Z #7 5.858 OK: 628 MiB in 150 packages
+2026-10-19T20:35:42.2926209Z #7 DONE 6.9s
+2026-10-19T20:35:42.4281667Z 
+2026-10-19T20:35:42.4282451Z #8 [3/6] COPY scripts/common/install-dependencies.sh /tmp/scripts/common/install-dependencies.sh
+2026-10-19T20:35:42.4283081Z #8 DONE 0.0s
+2026-10-19T20:35:42.4283225Z 
+2026-10-19T20:35:42.4283384Z #9 [4/6] COPY patches/ /tmp/patches/
+2026-10-19T20:35:42.4283764Z #9 DONE 0.0s
+2026-10-19T20:35:42.4283893Z 
+2026-10-19T20:35:42.4283998Z #10 [5/6] WORKDIR /tmp
+2026-10-19T20:35:42.4284253Z #10 DONE 0.0s
+2026-10-19T20:35:42.4284439Z 
+2026-10-19T20:35:42.4284631Z #11 [6/6] RUN bash scripts/common/install-dependencies.sh
+2026-10-19T20:35:42.4285020Z #11 0.108 Connecting to github.com (140.82.113.3:443)
+2026-10-19T20:35:42.6375421Z #11 0.318 Connecting to release-assets.githubusercontent.com (185.199.108.133:443)
+2026-10-19T20:35:42.7878302Z #11 0.398 saving to 'fuse-3.15.0.tar.xz'
+2026-10-19T20:35:42.7879099Z #11 0.468 fuse-3.15.0.tar.xz    30% |*********                       | 1380k  0:00:02 ETA
+2026-10-19T20:35:42.9818664Z #11 0.489 fuse-3.15.0.tar.xz   100% |********************************| 4481k  0:00:00 ETA
+2026-10-19T20:35:42.9819453Z #11 0.489 'fuse-3.15.0.tar.xz' saved
+2026-10-19T20:35:42.9819945Z #11 0.511 fuse-3.15.0.tar.xz: OK
+2026-10-19T20:35:43.0575557Z #11 0.738 /tmp/tmp.IPLfBC/fuse-3.15.0 /tmp/tmp.IPLfBC
+2026-10-19T20:35:43.2086822Z #11 0.738 patching file lib/mount.c
+2026-10-19T20:35:59.2850509Z #11 16.81 /tmp/tmp.IPLfBC
+2026-10-19T20:35:59.2850879Z #11 16.81 Connecting to github.com (140.82.113.4:443)
+2026-10-19T20:35:59.3524464Z #11 17.03 Connecting to codeload.github.com (140.82.112.9:443)
+2026-10-19T20:35:59.5155735Z #11 17.20 saving to '0.5.2.tar.gz'
+2026-10-19T20:35:59.7328604Z #11 17.26 0.5.2.tar.gz         100% |********************************| 75404  0:00:00 ETA
+2026-10-19T20:35:59.7329096Z #11 17.26 '0.5.2.tar.gz' saved
+2026-10-19T20:35:59.7329386Z #11 17.26 0.5.2.tar.gz: OK
+2026-10-19T20:35:59.7329749Z #11 17.26 /tmp/tmp.IPLfBC/squashfuse-0.5.2 /tmp/tmp.IPLfBC
+2026-10-19T20:36:01.7581183Z #11 19.44 aclocal: installing 'm4/libtool.m4' from '/usr/share/aclocal/libtool.m4'
+2026-10-19T20:36:15.4199335Z + pushd /tmp/type2-runtime-build-JAaGnB
+2026-10-19T20:36:15.4200178Z /tmp/type2-runtime-build-JAaGnB /ws
+2026-10-19T20:36:15.4200784Z + pushd src/runtime/
+2026-10-19T20:36:15.4201488Z /tmp/type2-runtime-build-JAaGnB/src/runtime /tmp/type2-runtime-build-JAaGnB /ws
+2026-10-19T20:36:15.4204309Z ++ nproc
+2026-10-19T20:36:15.4211231Z + make -j4 runtime
+2026-10-19T20:36:15.4230320Z clang -I/usr/local/include/squashfuse -I/usr/include/fuse3 -std=gnu99 -Os -D_FILE_OFFSET_BITS=64 -DGIT_COMMIT=\"https://github.com/AppImage/type2-runtime/commit/fedfad5\" -T data_sections.ld -ffunction-sections -fdata-sections -Wl,--gc-sections -static -Wall -Werror -static-pie runtime.c -lsquashfuse -lsquashfuse_ll -lzstd -lz -lfuse3 -lmimalloc -o runtime
+2026-10-19T20:36:15.8822280Z + file runtime
+2026-10-19T20:36:15.8858159Z runtime: ELF 64-bit LSB pie executable, x86-64, version 1 (SYSV), static-pie linked, BuildID[sha1]=ef655b05ac26feebfd3bc24ec7ccb30389cefc33, with debug_info, not stripped
+2026-10-19T20:36:15.8861062Z + objcopy --only-keep-debug runtime runtime.debug
+2026-10-19T20:36:15.8897119Z objcopy: runtime.debug: section `.note.gnu.build-id' can't be allocated in segment 0

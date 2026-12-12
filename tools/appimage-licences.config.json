@@ -1,0 +1,186 @@
+{
+  "_comment": "tools/appimage-licences.mjs FAILS when a library bundled in the AppImage belongs to a package with no licence file. docFallback, per distribution (os-release ID), names a package whose ONLY licence statement is its own README/AUTHORS, with the reason — each entry is checked: one that no bundled library needs is refused.",
+  "docFallback": {
+    "fedora": {
+      "hyphen": "Fedora's hyphen package installs no COPYING (rpm -qL and rpm -qd list none); its README states the licence ('LibHnj is dual licensed under LGPL and MPL' — COPYING upstream adds GPL) and AUTHORS the authors. The LGPL texts themselves are in the glib2/gtk3 directories beside it. Debian/Ubuntu's libhyphen0 has a full copyright file, so CI does not need this."
+    }
+  },
+  "_packaging_comment": "What the PACKAGING TOOLS put in every AppImage and no package manager attributes: the runtime (the file's first bytes, downloaded by appimagetool from type2-runtime's 'continuous' release at every pack) and AppRun.wrapped (AppImageKit's AppRun, downloaded by Tauri's bundler). The tool identifies each by its BYTES: the runtime by the commit it reports and its digest with the sections appimagetool writes zeroed (which is the release asset's sha256), AppRun by its sha256. A new 'continuous' build may link different versions, so a runtime not recorded here is RECORDED AUTOMATICALLY or the build FAILS (ruled 2026-10-20; tools/runtimeAutoRecord.mjs): every fact is read from a primary source — the GitHub API (the full commit, the continuous release's asset digest, which must be the AppImage's, the build run and its 'build (<arch>, …)' job), that job's LOG (the Alpine package versions, the tarball checks, the link line; GitHub serves job logs only with a token: GH_TOKEN, GITHUB_TOKEN or gh's login) and scripts/common/install-dependencies.sh at the commit — and it records ONLY when the components are the same set as the latest entry's and every licence text fetched at the new versions is byte-identical to that entry's copy. Versions may change. The entry is added here marked recordedBy 'auto, <date>' (with any new commit- or version-keyed text under tools/appimage-texts/), the build uses it at once, and it is for someone to COMMIT; CI uploads it as the 'appimage-runtime-record' artifact. Anything else — a component added or removed, a text that differs, a fact it cannot read (the log expired, no network, no token), a digest that is not the release asset's — FAILS with the reasons, and is recorded BY HAND: read the build's log for the versions it installed, fetch each component's licence at that version into tools/appimage-texts/, compare with the recorded copies, and add an entry. An AppRun not recorded here always FAILS. `texts` are repository paths; `from` says where they were read; `sourceCode` is what SOURCE-OFFER.txt lists.",
+  "packaging": {
+    "runtime": {
+      "8f39b89": {
+        "commit": "8f39b89e2ac31e1640b3d3f7e9a5108e6ce805fa",
+        "built": "type2-runtime continuous release of 2026-09-28, GitHub Actions run 36463736478, job 'build (x86_64)' in alpine:3.21",
+        "digest": {
+          "x86_64": "156f4bdbde9c52d01814600013e0a273f0118dc2de98975f3c8c63427ec79074"
+        },
+        "source": "https://github.com/AppImage/type2-runtime/tree/8f39b89e2ac31e1640b3d3f7e9a5108e6ce805fa",
+        "read": "2026-10-13",
+        "components": [
+          {
+            "dir": "runtime-type2-runtime",
+            "name": "type2-runtime",
+            "version": "8f39b89",
+            "license": "MIT",
+            "texts": ["tools/appimage-texts/AppImage/type2-runtime@8f39b89/LICENSE"],
+            "from": "github.com/AppImage/type2-runtime LICENSE at 8f39b89e2ac31e1640b3d3f7e9a5108e6ce805fa, read 2026-10-13. It also names the libraries the runtime links statically; mimalloc, which src/runtime/Makefile links too, is not in its list and is credited here from its own licence.",
+            "sourceCode": ["https://github.com/AppImage/type2-runtime/tree/8f39b89e2ac31e1640b3d3f7e9a5108e6ce805fa"]
+          },
+          {
+            "dir": "runtime-libfuse",
+            "name": "libfuse",
+            "version": "3.15.0",
+            "license": "LGPL-2.1-only",
+            "texts": ["tools/appimage-texts/libfuse/libfuse@fuse-3.15.0/LICENSE", "tools/appimage-texts/libfuse/libfuse@fuse-3.15.0/LGPL2.txt"],
+            "from": "github.com/libfuse/libfuse LICENSE and LGPL2.txt at tag fuse-3.15.0, read 2026-10-13. The runtime links libfuse3.a, built from lib/ and include/, which that LICENSE puts under the LGPL 2.1. Version from scripts/common/install-dependencies.sh at the runtime's commit.",
+            "sourceCode": [
+              "https://github.com/libfuse/libfuse/releases/download/fuse-3.15.0/fuse-3.15.0.tar.xz (sha256 70589cfd5e1cff7ccd6ac91c86c01be340b227285c5e200baa284e401eea2ca0)",
+              "patched with https://github.com/AppImage/type2-runtime/blob/8f39b89e2ac31e1640b3d3f7e9a5108e6ce805fa/patches/libfuse/mount.c.diff",
+              "and built by https://github.com/AppImage/type2-runtime/blob/8f39b89e2ac31e1640b3d3f7e9a5108e6ce805fa/scripts/common/install-dependencies.sh"
+            ]
+          },
+          {
+            "dir": "runtime-squashfuse",
+            "name": "squashfuse",
+            "version": "0.5.2",
+            "license": "BSD-2-Clause",
+            "texts": ["tools/appimage-texts/vasi/squashfuse@0.5.2/LICENSE"],
+            "from": "github.com/vasi/squashfuse LICENSE at tag 0.5.2, read 2026-10-13. Version from scripts/common/install-dependencies.sh at the runtime's commit.",
+            "sourceCode": ["https://github.com/vasi/squashfuse/archive/0.5.2.tar.gz (sha256 db0238c5981dabbd80ee09ae15387f390091668ca060a7bc38047912491443d3)"]
+          },
+          {
+            "dir": "runtime-zstd",
+            "name": "zstd",
+            "version": "1.5.6",
+            "license": "BSD-3-Clause OR GPL-2.0-only",
+            "texts": ["tools/appimage-texts/facebook/zstd@v1.5.6/LICENSE"],
+            "from": "github.com/facebook/zstd LICENSE (the BSD branch of its dual licence) at tag v1.5.6, read 2026-10-13. Version from the build log: Alpine 3.21's zstd-static 1.5.6-r2.",
+            "sourceCode": ["https://github.com/facebook/zstd/releases/tag/v1.5.6", "Alpine 3.21 zstd 1.5.6-r2: https://gitlab.alpinelinux.org/alpine/aports/-/tree/3.21-stable/main/zstd"]
+          },
+          {
+            "dir": "runtime-zlib",
+            "name": "zlib",
+            "version": "1.3.2",
+            "license": "Zlib",
+            "texts": ["tools/appimage-texts/madler/zlib@v1.3.2/LICENSE"],
+            "from": "github.com/madler/zlib LICENSE at tag v1.3.2, read 2026-10-13. Version from the build log: Alpine 3.21's zlib-static 1.3.2-r0.",
+            "sourceCode": ["https://github.com/madler/zlib/releases/tag/v1.3.2", "Alpine 3.21 zlib 1.3.2-r0: https://gitlab.alpinelinux.org/alpine/aports/-/tree/3.21-stable/main/zlib"]
+          },
+          {
+            "dir": "runtime-musl",
+            "name": "musl",
+            "version": "1.2.5",
+            "license": "MIT",
+            "texts": ["tools/appimage-texts/musl@v1.2.5/COPYRIGHT"],
+            "from": "musl's COPYRIGHT at tag v1.2.5, from git.musl-libc.org/cgit/musl/plain/COPYRIGHT?h=v1.2.5, read 2026-10-13. Version from the build log: Alpine 3.21's musl-dev 1.2.5-r11 (the runtime is a static-pie musl binary).",
+            "sourceCode": ["https://musl.libc.org/releases/musl-1.2.5.tar.gz", "Alpine 3.21 musl 1.2.5-r11: https://gitlab.alpinelinux.org/alpine/aports/-/tree/3.21-stable/main/musl"]
+          },
+          {
+            "dir": "runtime-mimalloc",
+            "name": "mimalloc",
+            "version": "2.1.7",
+            "license": "MIT",
+            "texts": ["tools/appimage-texts/microsoft/mimalloc@v2.1.7/LICENSE"],
+            "from": "github.com/microsoft/mimalloc LICENSE at tag v2.1.7, read 2026-10-13. src/runtime/Makefile links -lmimalloc; version from the build log: Alpine 3.21's mimalloc2-dev 2.1.7-r0.",
+            "sourceCode": ["https://github.com/microsoft/mimalloc/releases/tag/v2.1.7", "Alpine 3.21 mimalloc2 2.1.7-r0: https://gitlab.alpinelinux.org/alpine/aports/-/tree/3.21-stable/community/mimalloc2"]
+          }
+        ]
+      },
+      "fedfad5": {
+        "commit": "fedfad51acc2860b2916a1eef32ba4a500ff31ef",
+        "built": "type2-runtime continuous release of 2026-10-19, GitHub Actions run 39320578745, job 'build (x86_64, ubuntu-24.04)' in alpine:3.21",
+        "digest": {
+          "x86_64": "617aa77314d57c8b8e4fae9c3f0b35af7b30d5529cb69e98f64f92510ed98a46"
+        },
+        "source": "https://github.com/AppImage/type2-runtime/tree/fedfad51acc2860b2916a1eef32ba4a500ff31ef",
+        "read": "2026-10-19",
+        "components": [
+          {
+            "dir": "runtime-type2-runtime",
+            "name": "type2-runtime",
+            "version": "fedfad5",
+            "license": "MIT",
+            "texts": ["tools/appimage-texts/AppImage/type2-runtime@fedfad5/LICENSE"],
+            "from": "github.com/AppImage/type2-runtime LICENSE at fedfad51acc2860b2916a1eef32ba4a500ff31ef, read 2026-10-19; byte-identical to 8f39b89's (fedfad5's only change is scripts/common/install-dependencies.sh). It also names the libraries the runtime links statically; mimalloc, which src/runtime/Makefile links too, is not in its list and is credited here from its own licence.",
+            "sourceCode": ["https://github.com/AppImage/type2-runtime/tree/fedfad51acc2860b2916a1eef32ba4a500ff31ef"]
+          },
+          {
+            "dir": "runtime-libfuse",
+            "name": "libfuse",
+            "version": "3.15.0",
+            "license": "LGPL-2.1-only",
+            "texts": ["tools/appimage-texts/libfuse/libfuse@fuse-3.15.0/LICENSE", "tools/appimage-texts/libfuse/libfuse@fuse-3.15.0/LGPL2.txt"],
+            "from": "github.com/libfuse/libfuse LICENSE and LGPL2.txt at tag fuse-3.15.0, read 2026-10-19 (byte-identical to the copies read 2026-10-13). Version from scripts/common/install-dependencies.sh at the runtime's commit; the build log shows its sha256 check passing (fuse-3.15.0.tar.xz: OK).",
+            "sourceCode": [
+              "https://github.com/libfuse/libfuse/releases/download/fuse-3.15.0/fuse-3.15.0.tar.xz (sha256 70589cfd5e1cff7ccd6ac91c86c01be340b227285c5e200baa284e401eea2ca0)",
+              "patched with https://github.com/AppImage/type2-runtime/blob/fedfad51acc2860b2916a1eef32ba4a500ff31ef/patches/libfuse/mount.c.diff",
+              "and built by https://github.com/AppImage/type2-runtime/blob/fedfad51acc2860b2916a1eef32ba4a500ff31ef/scripts/common/install-dependencies.sh"
+            ]
+          },
+          {
+            "dir": "runtime-squashfuse",
+            "name": "squashfuse",
+            "version": "0.5.2",
+            "license": "BSD-2-Clause",
+            "texts": ["tools/appimage-texts/vasi/squashfuse@0.5.2/LICENSE"],
+            "from": "github.com/vasi/squashfuse LICENSE at tag 0.5.2, read 2026-10-19 (byte-identical to the copy read 2026-10-13). Version from scripts/common/install-dependencies.sh at the runtime's commit; the build log shows its sha256 check passing (0.5.2.tar.gz: OK).",
+            "sourceCode": ["https://github.com/vasi/squashfuse/archive/0.5.2.tar.gz (sha256 db0238c5981dabbd80ee09ae15387f390091668ca060a7bc38047912491443d3)"]
+          },
+          {
+            "dir": "runtime-zstd",
+            "name": "zstd",
+            "version": "1.5.6",
+            "license": "BSD-3-Clause OR GPL-2.0-only",
+            "texts": ["tools/appimage-texts/facebook/zstd@v1.5.6/LICENSE"],
+            "from": "github.com/facebook/zstd LICENSE (the BSD branch of its dual licence) at tag v1.5.6, read 2026-10-19 (byte-identical to the copy read 2026-10-13). Version from the build log: Alpine 3.21's zstd-static 1.5.6-r2.",
+            "sourceCode": ["https://github.com/facebook/zstd/releases/tag/v1.5.6", "Alpine 3.21 zstd 1.5.6-r2: https://gitlab.alpinelinux.org/alpine/aports/-/tree/3.21-stable/main/zstd"]
+          },
+          {
+            "dir": "runtime-zlib",
+            "name": "zlib",
+            "version": "1.3.2",
+            "license": "Zlib",
+            "texts": ["tools/appimage-texts/madler/zlib@v1.3.2/LICENSE"],
+            "from": "github.com/madler/zlib LICENSE at tag v1.3.2, read 2026-10-19 (byte-identical to the copy read 2026-10-13). Version from the build log: Alpine 3.21's zlib-static 1.3.2-r1 (8f39b89's build had -r0); -r1 adds one upstream patch to gzwrite.c (CVE-2026-85091) and changes no licence text.",
+            "sourceCode": [
+              "https://github.com/madler/zlib/releases/tag/v1.3.2",
+              "Alpine 3.21 zlib 1.3.2-r1, with the patch it applies: https://gitlab.alpinelinux.org/alpine/aports/-/tree/c973d294927355eac1d2a6e97d86e41fbab8ffda/main/zlib"
+            ]
+          },
+          {
+            "dir": "runtime-musl",
+            "name": "musl",
+            "version": "1.2.5",
+            "license": "MIT",
+            "texts": ["tools/appimage-texts/musl@v1.2.5/COPYRIGHT"],
+            "from": "musl's COPYRIGHT at tag v1.2.5, from git.musl-libc.org/cgit/musl/plain/COPYRIGHT?h=v1.2.5, read 2026-10-19 (byte-identical to the copy read 2026-10-13). Version from the build log: Alpine 3.21's musl-dev 1.2.5-r11 (the runtime is a static-pie musl binary).",
+            "sourceCode": ["https://musl.libc.org/releases/musl-1.2.5.tar.gz", "Alpine 3.21 musl 1.2.5-r11: https://gitlab.alpinelinux.org/alpine/aports/-/tree/3.21-stable/main/musl"]
+          },
+          {
+            "dir": "runtime-mimalloc",
+            "name": "mimalloc",
+            "version": "2.1.7",
+            "license": "MIT",
+            "texts": ["tools/appimage-texts/microsoft/mimalloc@v2.1.7/LICENSE"],
+            "from": "github.com/microsoft/mimalloc LICENSE at tag v2.1.7, read 2026-10-19 (byte-identical to the copy read 2026-10-13). src/runtime/Makefile links -lmimalloc (the build log's link line shows it); version from the build log: Alpine 3.21's mimalloc2-dev 2.1.7-r0.",
+            "sourceCode": ["https://github.com/microsoft/mimalloc/releases/tag/v2.1.7", "Alpine 3.21 mimalloc2 2.1.7-r0: https://gitlab.alpinelinux.org/alpine/aports/-/tree/3.21-stable/community/mimalloc2"]
+          }
+        ]
+      }
+    },
+    "appRun": {
+      "f30140a43a0a59e46db21bdefdf749b9e9f2c6946e92afabbacf98b8ae73fb4f": {
+        "arch": "x86_64",
+        "dir": "apprun-AppImageKit",
+        "name": "AppImageKit AppRun",
+        "sourceName": "AppImageKit",
+        "version": "continuous (5735cc5)",
+        "license": "MIT",
+        "built": "AppImageKit's continuous release (target 5735cc5), mirrored by Tauri's bundler as tauri-apps/binary-releases 'apprun-old' AppRun-x86_64; the two are byte-identical (sha256 f30140a4…)",
+        "texts": ["tools/appimage-texts/AppImage/AppImageKit@5735cc5/LICENSE", "tools/appimage-texts/AppImage/AppImageKit@5735cc5/src-AppRun.c-lines-1-26.txt"],
+        "from": "github.com/AppImage/AppImageKit LICENSE at 5735cc5bed206497cddfbd2a75e1982c2606c35d, and the licence block that opens its src/AppRun.c (lines 1-26, verbatim; it adds a second copyright line), read 2026-10-13. src/AppRun.c last changed in 2d36ff7 (2019-07-07) and LICENSE in 2020, so both are what any later build compiled.",
+        "sourceCode": ["https://github.com/AppImage/AppImageKit/blob/5735cc5bed206497cddfbd2a75e1982c2606c35d/src/AppRun.c"]
+      }
+    }
+  }
+}

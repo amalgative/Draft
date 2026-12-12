@@ -1,0 +1,91 @@
+{
+ "ezdxf": "1.4.4",
+ "mtexts": [
+  {
+   "rotation": 90.0,
+   "text": "UP"
+  },
+  {
+   "rotation": -33.76826912436194,
+   "text": "SLANT"
+  },
+  {
+   "rotation": 30.0,
+   "text": "BY FIFTY"
+  }
+ ],
+ "texts": [
+  {
+   "at": [
+    5.0,
+    10.0
+   ],
+   "halign": 1,
+   "rotation": 0,
+   "tag": "",
+   "text": "TOP",
+   "type": "TEXT",
+   "valign": 3
+  },
+  {
+   "at": [
+    5.0,
+    13.0
+   ],
+   "halign": 2,
+   "rotation": 0,
+   "tag": "",
+   "text": "MIDDLE",
+   "type": "TEXT",
+   "valign": 2
+  },
+  {
+   "at": [
+    5.0,
+    16.0
+   ],
+   "halign": 0,
+   "rotation": 0,
+   "tag": "",
+   "text": "BOTTOM",
+   "type": "TEXT",
+   "valign": 1
+  },
+  {
+   "at": [
+    5.0,
+    0.0
+   ],
+   "halign": 1,
+   "rotation": 0,
+   "tag": "TOP",
+   "text": "V",
+   "type": "ATTDEF",
+   "valign": 3
+  },
+  {
+   "at": [
+    5.0,
+    3.0
+   ],
+   "halign": 2,
+   "rotation": 0,
+   "tag": "MIDDLE",
+   "text": "V",
+   "type": "ATTDEF",
+   "valign": 2
+  },
+  {
+   "at": [
+    5.0,
+    6.0
+   ],
+   "halign": 0,
+   "rotation": 0,
+   "tag": "BOTTOM",
+   "text": "V",
+   "type": "ATTDEF",
+   "valign": 1
+  }
+ ]
+}

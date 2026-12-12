@@ -1,0 +1,5 @@
+{
+  "redline": ["Amalgative Redline", "amalgative_redline"],
+  "servers": ["Amalgative Server", "amalgative_editor_servers", "amalgative_servers"],
+  "support": ["amalgative-support"]
+}

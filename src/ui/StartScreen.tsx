@@ -1,0 +1,302 @@
+import { useEffect, useState, useSyncExternalStore } from "react";
+import { registry } from "../commands/registry";
+import { preselectOpenPath } from "../commands/file/fileCommands";
+import { loadRecent } from "../commands/file/recentFiles";
+import { bus } from "../ipc/bus";
+import { isBrowserPath } from "../ipc/browserFiles";
+import { logLines, subscribeLog } from "../state/commandLog";
+import { shellDocument } from "../state/documents";
+import { useUpdaterStore } from "../state/updaterStore";
+import { indicatorLabel, type UpdateState } from "../updater/core/policy";
+import { updaterText } from "../updater/updaterText";
+import { t } from "../i18n/t";
+import { useLanguage } from "../i18n/useLanguage";
+
+/**
+ * What the window shows with no drawing open (decided 2026-09-02: *there should
+ * be a state with no drawing open; closing a drawing used to open a new blank
+ * one automatically*).
+ *
+ * ⚠⚠ **Ribbon, panels, command line and status bar are all ABSENT, not
+ * disabled** — the choice made between the three shapes offered, and the right
+ * one: every one of those surfaces acts on a drawing, and a full toolbar over
+ * nothing reads as a bug rather than as a state.
+ *
+ * ⚠⚠ **Every button is a DOOR onto a command that already exists** — `NEW`, and
+ * `OPEN` with or without a path preselected. That is `GraphRail`'s rule and
+ * §11.1's, and it matters more here than anywhere: a start screen that opened a
+ * file itself would be a second implementation of `OPEN` reached only from the
+ * one state where nothing else can correct it.
+ *
+ * ⚠⚠ **It reads its OWN recent list, and the first version took one as a prop.**
+ * That looked right — the shell already holds the list for `FileDialog` — and it
+ * was silently broken: this is a dockview PANEL, and the components map that
+ * builds it is memoised on `[]`, so the panel closed over the empty array from
+ * the render before `loadRecent()` resolved. The recent list never appeared, and
+ * nothing failed. **Found by driving; there is no test that can see a dockview
+ * panel's closure.**
+ *
+ * ⚠ The "two readers would disagree" worry the prop was there for does not
+ * apply: both read the same FILE through `loadRecent`, and both re-read on
+ * `recent:changed`. What they must not do is keep separate copies, and neither
+ * does.
+ */
+export function StartScreen() {
+  useLanguage();
+  const [recent, setRecent] = useState<readonly string[]>([]);
+  useEffect(() => {
+    const refresh = () => void loadRecent().then(setRecent).catch(() => {});
+    refresh();
+    return bus.on("recent:changed", refresh);
+  }, []);
+  /**
+   * ⚠⚠ **The SHELL document's session, and the first version built its own.**
+   * That looked harmless — the two commands here make the document they need —
+   * and it quietly put this panel outside §11.9's gate: `runsWithoutADrawing` is
+   * enforced by comparing the session's drawing against the shell's, so a
+   * private scratch drawing matched nothing and every command would have been
+   * allowed to draw into it. Only New and Open are offered today, which is the
+   * only reason it was latent rather than a defect.
+   *
+   * ⚠ One session also means one command log and one place a refusal lands,
+   * rather than two that agree by accident.
+   */
+  const session = shellDocument()?.session ?? null;
+
+  /**
+   * The last thing a command said, since there is no command line to say it on.
+   *
+   * ⚠ Read from the shared LOG rather than from a callback of our own: the shell
+   * session already writes there, and a second echo path would be a second
+   * record of the same sentence.
+   */
+  useSyncExternalStore(subscribeLog, logLines);
+  const [runId, setRunId] = useState(0);
+  const said = lastRefusal(runId);
+
+  const run = (id: string, before?: () => void) => {
+    const def = registry.get(id);
+    if (!def || !session) return;
+    // ⚠ The mark moves forward so only what THIS run says is shown; the log
+    // itself keeps everything, which is what the command line will show once a
+    // drawing is open.
+    setRunId(logLines().length);
+    before?.();
+    void session.run(def); // void-safe: session.run — see sessionRunNeverRejects.test.ts
+  };
+
+  const button = {
+    display: "block",
+    width: "100%",
+    textAlign: "left",
+    font: "13px system-ui, sans-serif",
+    padding: "9px 14px",
+    marginBottom: 6,
+    background: "var(--bg-panel)",
+    color: "var(--text, #e4e9ee)",
+    border: "1px solid var(--border, #2a2d33)",
+    borderRadius: 4,
+    cursor: "pointer",
+  } as const;
+
+  const recentRow = {
+    ...button,
+    background: "transparent",
+    border: "1px solid transparent",
+    padding: "6px 14px",
+    marginBottom: 0,
+    // ⚠ The NAME first and the path after it, dimmed. A row that led with
+    // `/home/…/…/…/plan.amdr` looks identical to every other row until its very
+    // last few characters, which is the part a drafter is scanning for.
+    whiteSpace: "nowrap",
+    overflow: "hidden",
+    textOverflow: "ellipsis",
+  } as const;
+
+  return (
+    <div
+      style={{
+        height: "100%",
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "center",
+        background: "var(--bg-app, #14161a)",
+        color: "var(--text, #e4e9ee)",
+        font: "13px/1.5 system-ui, -apple-system, Segoe UI, sans-serif",
+        // ⚠ Scrolls rather than clipping. A long recent list in a short window
+        // would otherwise put Open below the fold with nothing to reach it.
+        overflow: "auto",
+      }}
+    >
+      <div style={{ width: 520, maxWidth: "90%", padding: "40px 0" }}>
+        <div style={{ font: "22px/1.3 system-ui, sans-serif", marginBottom: 4 }}>
+          {t("start.title")}
+        </div>
+        <div style={{ color: "var(--text-dim, #9aa0a6)", marginBottom: 26 }}>
+          {t("start.subtitle")}
+        </div>
+
+        <button type="button" style={button} onClick={() => run("file.new")}>
+          {t("start.new")}
+        </button>
+        <button type="button" style={button} onClick={() => run("file.open")}>
+          {t("start.open")}
+        </button>
+        <StartUpdateButton base={button} />
+
+        {said && (
+          <div
+            style={{
+              padding: "8px 14px",
+              marginTop: 10,
+              borderRadius: 4,
+              border: "1px solid var(--border, #2a2d33)",
+              color: "var(--danger, #e06c75)",
+              font: "12px system-ui, sans-serif",
+            }}
+          >
+            {said}
+          </div>
+        )}
+
+        {recent.length > 0 && (
+          <>
+            <div
+              style={{
+                font: "10.5px system-ui, sans-serif",
+                letterSpacing: "0.09em",
+                textTransform: "uppercase",
+                color: "var(--text-dim, #9aa0a6)",
+                margin: "24px 0 6px",
+                padding: "0 14px",
+              }}
+            >
+              {t("start.recent")}
+            </div>
+            {recent.map((path) => (
+              <button
+                key={path}
+                type="button"
+                style={recentRow}
+                title={isBrowserPath(path) ? fileName(path) : path}
+                onClick={() => run("file.open", () => preselectOpenPath(path))}
+              >
+                {fileName(path)}
+                {/*
+                  ⚠ Only when the path says something the NAME does not. Found by
+                  driving: the preview saves to a bare `dev-preview.amdr` with no
+                  directory, and the row rendered
+                  "dev-preview.amdrdev-preview.amdr" — the name twice, reading as
+                  a rendering bug rather than as a file.
+                */}
+                {/*
+                  ⚠ Nor for a browser's TOKEN (WEB_SCOPE W3): `fsa:mfx3k1/Plan.amdr`
+                  is an identity, not a place, and says nothing the name has not.
+                */}
+                {fileName(path) !== path && !isBrowserPath(path) && (
+                  <span
+                    style={{
+                      color: "var(--text-dim, #9aa0a6)",
+                      marginLeft: "0.8em",
+                      font: "11px system-ui, sans-serif",
+                    }}
+                  >
+                    {path}
+                  </span>
+                )}
+              </button>
+            ))}
+          </>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/**
+ * The update offer, as a button beside New and Open (decided 2026-10-01: *the
+ * update offer should be a blue button next to New and Open on the start-up
+ * screen whenever there is a new version*, for all three apps).
+ *
+ * ⚠⚠ **The SAME decision the status bar reads, not a second one.** It shows
+ * exactly when `indicatorLabel` has something to say, from the same store the
+ * `StatusBar` indicator reads, so the two cannot disagree about whether there is
+ * an offer. No offer, a check in flight and a failed check all render nothing.
+ *
+ * ⚠ The accent colour, never danger: nothing has failed.
+ *
+ * ⚠⚠ **The WORDING is shared with Redline and Sequence (decided 2026-10-01: both
+ * the version and the percentage done, on all three):** "Update to 0.6.6", then
+ * "Downloading 0.6.6… 40%", then "Restart to update". The percentage is rounded
+ * exactly as `indicatorLabel` rounds it, so this button and the status bar never
+ * show different numbers. With no size known, the label has no percentage
+ * rather than "NaN%". `startUpdateLabel` holds the rule.
+ *
+ * ⚠ Draft-only. The start screen is not in the portable `ui/common/` set;
+ * Redline and Sequence build the same button in their own start screens.
+ */
+export function StartUpdateButton({ base }: { base: React.CSSProperties }) {
+  const state = useUpdaterStore();
+  if (indicatorLabel(state, updaterText()) === null) return null;
+  const text = startUpdateLabel(state);
+  return (
+    <button
+      type="button"
+      className="start-update"
+      style={{
+        ...base,
+        background: "var(--accent, #3b82f6)",
+        color: "var(--accent-fg, #ffffff)",
+        borderColor: "var(--accent, #3b82f6)",
+        fontWeight: 600,
+      }}
+      onClick={() => bus.emit("updater:open", {})}
+    >
+      {text}
+    </button>
+  );
+}
+
+/** The start-screen button's label for each stage of an offer. */
+export function startUpdateLabel(state: UpdateState): string {
+  const version = state.version;
+  switch (state.stage) {
+    case "downloading": {
+      if (state.bytesTotal && state.bytesTotal > 0) {
+        const percent = Math.min(100, Math.round((state.bytesDone / state.bytesTotal) * 100));
+        return version
+          ? t("start.downloadingPercent", { version, percent })
+          : t("start.downloadingPercentNoVersion", { percent });
+      }
+      return version ? t("start.downloading", { version }) : t("start.downloadingNoVersion");
+    }
+    case "ready":
+      return t("start.restartToUpdate");
+    default:
+      return version ? t("start.update", { version }) : t("start.updateNoVersion");
+  }
+}
+
+/**
+ * The last segment of a path.
+ *
+ * ⚠ Both separators, because a recent list can hold a path written on the other
+ * platform — a drawing opened from a share, or a settings file carried across.
+ */
+const fileName = (path: string): string => path.split(/[/\\]/).pop() ?? path;
+
+/**
+ * The first refusal a command has echoed since `from` — the only thing this
+ * screen shows, because it is the only thing a drafter cannot otherwise see.
+ *
+ * ⚠ ERRORS only. The ordinary running commentary belongs on the command line,
+ * which is a click away; a start screen that narrated every step would be a
+ * second command line with none of its behaviour.
+ */
+function lastRefusal(from: number): string | null {
+  const lines = logLines();
+  for (let i = lines.length - 1; i >= from; i--) {
+    if (lines[i].kind === "error") return lines[i].text;
+  }
+  return null;
+}

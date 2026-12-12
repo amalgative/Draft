@@ -1,0 +1,137 @@
+# The gate — `npm run gate` on every push to main and every pull request, in the PUBLIC
+# repository (github.com/amalgative/Draft).
+#
+# ## Rulings, newest first
+#
+# - 2026-10-27 — SUPERSEDES the two below. Draft is published as open source, and the public
+#   repository becomes CI's home: Actions on a public repository cost nothing, so this runs on
+#   every push to main and every pull request. It runs `npm run gate` — the same program a
+#   release runs on the development machine — with every half installed, not a second list of
+#   steps that could drift from it. The private repository keeps this file but does not run it
+#   on a push (the job's `if:` below).
+# - 2026-10-06 — Actions only with the owner's say-so; this was `workflow_dispatch` only, and
+#   `tools/release.mjs` began running the LOCAL gate instead (it still does).
+# - 2026-09-04 — the private account would not pay for Actions; every pushed run failed for
+#   billing in four seconds, a red that could never go green.
+#
+# ## Why `npm run gate`, and not build + vitest + cargo as separate steps
+#
+# `tools/gate.mjs` is the gate: fetch, build, test (`version-sync --check`, `tsc`, vitest),
+# bundle audit, test census, the WebKitGTK probe, the ezdxf and poppler oracles, the Rust
+# tests and the licence notices. A workflow that listed its own steps would be a second
+# definition, and the old one here did drift (it ran vitest without the version check, and
+# never ran the census or the oracles). A hosted Ubuntu runner can do every half once the
+# packages below are installed, so the gate runs COMPLETE here and exits non-zero if it is
+# not: `--allow-incomplete` is NOT passed, and an INCOMPLETE verdict (exit 2) is a red run.
+# Its verdict, `gate-verdict.json`, is uploaded as an artifact.
+#
+# ⚠ UNVERIFIED until the first run on GitHub: the WebKitGTK probe under xvfb on a hosted
+# runner (it has only been run on the development machine) and the oracles' packages there.
+# If the first red is an ENVIRONMENT failure rather than a test failure, fix the environment;
+# do not add `--allow-incomplete` to make it green.
+#
+# ## What this cannot check, said rather than left to be assumed
+#
+# - The private test drawings: those suites SKIP, each naming its reason (`withPrivate`,
+#   `runUnless`), and the census excuses exactly those.
+# - Drift against the sibling repositories (the servers, the shared UI): they are not checked
+#   out here, so those comparisons skip as NOT COMPARED, and the verdict's `notChecked` says so.
+# - Whether any application outside this project accepts a file it wrote (the reference
+#   application, a PDF reader, a plotter): the gate's own `notChecked` lists them.
+#
+# ⛔ No secret is read here, and none may be: pull requests from forks run this with none.
+# `tools/workflows.checks.test.ts` refuses any `secrets.` in a workflow a pull request runs.
+
+name: gate
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+# ⚠ Least privilege: this job only reads the repository. Declared here rather than relied on
+# from a repository setting, which is one checkbox away from a read/write token.
+permissions:
+  contents: read
+
+# ⚠ A newer push to the same pull request replaces the run in progress; a push to main is
+# never cancelled, because the signed builds and the web deploy wait for ITS verdict.
+concurrency:
+  group: gate-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  gate:
+    name: npm run gate
+    # ⛔ Only the public repository runs this unasked. In the private one a push to main would
+    # spend paid minutes (the 2026-10-06 ruling still holds there); a dispatch is a choice.
+    if: github.repository == 'amalgative/Draft' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      # ⚠ No credentials left in .git/config: `npm ci` runs other people's install scripts.
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+
+      # Every half of the gate:
+      #   Rust tests and notices  the Tauri 2 GTK/WebKitGTK development packages
+      #   the WebKitGTK probe     python3-gi, WebKit2 4.1's introspection data, xvfb-run
+      #   the PDF oracle          poppler (pdfinfo, pdftoppm, pdffonts)
+      # ⚠ `apt-get update` first, or half of the archive 404s on a stale image.
+      - name: System packages for every half of the gate
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libgtk-3-dev libwebkit2gtk-4.1-dev libjavascriptcoregtk-4.1-dev libsoup-3.0-dev \
+            libayatana-appindicator3-dev librsvg2-dev \
+            python3-gi gir1.2-webkit2-4.1 xvfb \
+            poppler-utils python3-venv
+
+      # The DXF oracle's independent reader. A venv WITH the system packages, so the same
+      # `python3` sees ezdxf and the system's `gi` for the WebKitGTK probe. Pinned to the
+      # version the development machine's oracle runs.
+      - name: ezdxf for the DXF oracle
+        run: |
+          python3 -m venv --system-site-packages "$RUNNER_TEMP/py"
+          "$RUNNER_TEMP/py/bin/pip" install --quiet ezdxf==1.4.4
+          echo "$RUNNER_TEMP/py/bin" >> "$GITHUB_PATH"
+
+      # ⚠ Keyed on the LOCKFILE, so a dependency change busts it and a source-only change does
+      # not. Without it every run pays the full cold Rust build.
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            src-tauri/target
+          key: cargo-gate-${{ runner.os }}-${{ hashFiles('src-tauri/Cargo.lock') }}
+          restore-keys: cargo-gate-${{ runner.os }}-
+
+      # ⚠ Before `npm ci`, and needing nothing installed: a kernel pinned anywhere but its
+      # public repository makes `npm ci` fail with a clone error that reads like a broken
+      # dependency. This names the cause instead.
+      - name: The kernel is pinned to its public repository
+        run: node tools/ciChecks.mjs kernel-public
+
+      - run: npm ci
+
+      - name: The kernel installed is the commit pinned
+        run: node tools/ciChecks.mjs kernel-installed
+
+      - name: npm run gate
+        run: npm run gate
+
+      - name: The gate's verdict
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: gate-verdict
+          path: gate-verdict.json
+          if-no-files-found: warn

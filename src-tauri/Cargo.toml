@@ -1,0 +1,64 @@
+[package]
+name = "amalgative-draft"
+version = "0.6.6"
+description = "Amalgative Draft — 2D/3D drafting"
+# ⚠⚠ The EMAIL is load-bearing: this becomes the Debian package's Maintainer
+# field, and `bundle.publisher` in tauri.conf.json does NOT override it — the
+# schema says publisher applies only when Cargo has no author. A bare name is a
+# Debian policy violation, and the 0.6.2 package shipped with one.
+authors = ["Amalgative LLC <support@amalgative.com>"]
+edition = "2021"
+license = "Apache-2.0"
+
+[lib]
+# `_lib` suffix keeps the lib name distinct from the bin name (Windows quirk).
+name = "amalgative_draft_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+tauri-plugin-dialog = "2"
+rusqlite = { version = "0.32", features = ["bundled"] }
+base64 = "0.22"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+# Recoverable delete: the file chooser moves to the system trash rather than
+# unlinking, so a mis-aimed click is a mistake and not a loss.
+trash = "5"
+tauri-plugin-updater = "2.10.1"
+tauri-plugin-process = "2"
+# ⚠ A second launch hands its files to the running Draft (`src/launch.rs`).
+# MIT OR Apache-2.0. ⚠⚠ `~2.4`, NOT the newest: 2.5 requires tauri 2.12, and this
+# tree is on 2.11 with `@tauri-apps/api` 2.11 to match — the CLI refuses a build
+# whose crate and npm minor versions differ. ⚠ 2.4 on Linux PANICS if the D-Bus
+# session address is MALFORMED (2.5 warns instead); an absent or unreachable bus
+# is handled, and Draft then starts as a second instance, as before the plugin.
+tauri-plugin-single-instance = "~2.4.1"
+
+# ⚠⚠ **macOS and Windows only: the installed fonts** (`commands/system_fonts.rs`).
+# Linux resolves fonts through fontconfig on purpose — WebKitGTK draws the canvas
+# through it, so `fc-match` is what keeps a plot equal to the screen there — and
+# these two platforms have no fontconfig, which left `font_for` and
+# `fonts_available` answering nothing on every Mac and PC build. Same crate and
+# version Redline uses (`src-tauri/src/fonts.rs`); MIT/Apache-2.0.
+# ⚠ Without its `fontconfig` feature: that one parses fontconfig's XML on the
+# BSDs, which Draft does not ship to — left on, it put two crates in the notices
+# that no shipped build contains.
+[target.'cfg(not(target_os = "linux"))'.dependencies]
+fontdb = { version = "0.24.0", default-features = false, features = ["std", "fs", "memmap"] }
+
+# ⚠⚠ **Linux only, and it is the ONLY door to the system spell checker.**
+#
+# WebKitGTK's `enable-spell-checking` defaults to FALSE and has no environment
+# variable and no GSettings key — the API is the whole interface. Tauri hands
+# back a `webkit2gtk::WebView` from `PlatformWebview::inner()` but does NOT
+# re-export the crate, so the trait methods need it named here.
+#
+# ⚠ Already in `Cargo.lock` at 2.0.2, transitively through wry, so this adds no
+# new code to the tree and no new licence — it makes a crate we already build
+# callable. It was authorised on 2026-09-07 on exactly that basis.
+[target.'cfg(target_os = "linux")'.dependencies]
+webkit2gtk = "2.0"

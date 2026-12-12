@@ -1,0 +1,20 @@
+{
+ "dimensions": [
+  {
+   "override": {},
+   "style": "Jog45"
+  },
+  {
+   "override": {
+    "dimjogang": 30.0
+   },
+   "style": "Jog45"
+  }
+ ],
+ "ezdxf": "1.4.4",
+ "styles": {
+  "Jog45": 45.0,
+  "Jog60": 60.0,
+  "Standard": null
+ }
+}

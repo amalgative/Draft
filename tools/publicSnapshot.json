@@ -1,0 +1,71 @@
+{
+  "_doc": "What tools/publicSnapshot.mjs publishes. EVERY top-level entry of the commit must be named once: in `published` or by an `excluded` pattern without a slash. The tool REFUSES on an entry in neither or in both, so a new internal document cannot leave unseen. Nested `excluded` patterns (with a slash) drop files inside a published directory. Patterns: an exact path, a directory (drops everything under it), or a glob where * stays inside one path segment and ** crosses them. Rulings: 2026-10-10/13 (a clean snapshot without history at github.com/amalgative/Draft), 2026-10-18 (code and user docs only; the internal working documents stay out) and 2026-10-27 (the public repository is CI's home: .github is published).",
+
+  "published": {
+    ".github": "the CI and release workflows (ruled 2026-10-27, superseding 2026-10-18's 'no public CI'): the gate on every push and pull request, the signed builds and their publish to GitHub Releases on a tag, and the web deploy to GitHub Pages. They read no private kernel and no hosting secret; tools/workflows.checks.test.ts holds that",
+    ".gitignore": "build hygiene: what a clone must not commit",
+    ".vscode": "the recommended editor extensions, a development aid",
+    "CHANGELOG.md": "user documentation, named by the ruling",
+    "LICENSE": "the Apache-2.0 licence, named by the ruling",
+    "NOTICE": "third-party notices, named by the ruling",
+    "README.md": "named by the ruling",
+    "CONTRIBUTING.md": "the contribution policy (decided 2026-10-18: pull requests open to anyone, Apache-2.0 in = out, no CLA)",
+    "docs": "user and format documentation: the native format (AMDR_FORMAT.md), the keymap, the format documents under docs/formats/ and the translators' glossaries; docs/internal is excluded below",
+    "fixtures": "test fixtures the published suite reads; the real drawings already live in the private root",
+    "index.html": "source: the web entry point",
+    "mcp-server": "source: the MCP server",
+    "package-lock.json": "build: the dependency lock",
+    "package.json": "build: the package manifest",
+    "public": "source: static assets",
+    "samples": "user documentation: drawings Draft wrote, with their README",
+    "src": "source and tests",
+    "src-tauri": "source: the desktop shell",
+    "surface.json": "build: the public API surface baseline that tools/surface.census.test.ts compares against",
+    "tools": "source: the build, check and test tools, this one included; the internal notes are excluded below",
+    "tsconfig.json": "build",
+    "tsconfig.node.json": "build",
+    "version.json": "build: the single version source version-sync reads",
+    "vite.config.ts": "build"
+  },
+
+  "excluded": [
+    { "path": "spec.md", "reason": "internal design document (ruled private 2026-10-27; overrides the 2026-10-18 ruling that named spec.md)" },
+    { "path": "plan.md", "reason": "internal design document (ruled private 2026-10-27)" },
+    { "path": "docs/internal", "reason": "internal working and design documents: the release ledger, status, backlog, handoffs, scopes and review lists (ruled 2026-10-27)" },
+    { "path": "COMMAND_REGISTER.*", "reason": "the command register, an internal checklist (ruled internal 2026-10-18)" },
+    { "path": "tools/commandRegister.test.ts", "reason": "the register's own test, excluded WITH the register it guards: it reads nothing else" },
+    { "path": ".claude", "reason": "configuration for the AI development sessions on the development machine" },
+    { "path": ".devenv", "reason": "the development machine's display rig, which names folders outside this repository" },
+    { "path": "tools/setup-signing-key.sh", "reason": "sets up the company's signing key, and names the private repository" },
+    { "path": "tools/*.md", "reason": "internal working notes from development sessions about the development machine's instruments" },
+    { "path": "src/net/liveWireRun.md", "reason": "a record of driving runs against a live server: an internal working record" }
+  ],
+
+  "trademarks": {
+    "_doc": "Watched product names are read from tools/bundle-audit.mjs's `trademarks` and matched as WORDS (a letter on either side ends the match unless it is a camelCase hump), so `brevity` does not hold one. The exempt strings of tools/bundle-audit.config.json's `allowStrings` (magic bytes and the licence attribution) are honoured everywhere. Anything else needs a file here, or a string here naming the files it may appear in.",
+    "allowFiles": {
+      "tools/bundle-audit.mjs": "the audit that watches the marks; it must list them",
+      "tools/bundle-audit.config.json": "the audit's exemptions, each a string that contains a mark",
+      "tools/bundleAudit.checks.test.ts": "the audit's own test, which plants marks to prove the audit finds them",
+      "tools/markListsAgree.test.ts": "compares the audit's list with the hub's, and quotes both",
+      "tools/publicSnapshot.json": "this manifest: each allowance below must quote the string it allows"
+    },
+    "allowStrings": [
+      { "string": "v6_rhino_logo.3dm", "files": ["**"], "reason": "the FILE NAME of a sample model from the 3DM library's published sample set, which the 3DM tests open from the private root and the comments cite by name; it is not ours to rename" },
+      { "string": "RhinoModule", "files": ["src/io/threeDmLoader.ts"], "reason": "the 3DM dependency's exported TYPE name, quoted from its declaration file; the same class as the rhino3dm licence attribution" },
+      { "string": "Autodesk AutoCAD", "files": ["fixtures/sat/*.sat", "src/io/acisSab.ts", "src/io/acisSat.test.ts", "fixtures/dwg/PROVENANCE.md", "docs/formats/DWG_SOLIDS_SCOPE.md"], "reason": "FORMAT DATA: the producer field the ACIS modeller writes into every solid the reference application saves; it is in the fixtures, the reader's field table measures it and the tests decode it" },
+      { "string": "\"SketchUp\"", "files": ["src/io/convert/skp.test.ts", "src/io/convert/skpContainer.test.ts"], "reason": "FORMAT DATA: the compound-file storage name an SKP file keeps its model under, which the tests build to exercise the container reader" },
+      { "string": "\"Revit\"", "files": ["src/io/convert/rvtContainer.test.ts"], "reason": "FORMAT DATA: a bare storage name the test builds to prove the RVT preview lookup (RevitPreview4.0, an audit exemption) matches only the full name" },
+      { "string": "`Revit`", "files": ["src/io/convert/rvtContainer.test.ts"], "reason": "the same storage name, quoted in the comment that explains that test" },
+      { "string": "Revit Build:", "files": ["src/io/convert/skpContainer.test.ts"], "reason": "FORMAT DATA: the BasicFileInfo stream's text as an RVT file stores it, in a fixture the test builds" },
+      { "string": "Author: Autodesk Revit", "files": ["src/io/convert/rvt.test.ts"], "reason": "FORMAT DATA: a summary-information string as an RVT file stores it, in a fixture the test builds" },
+      { "string": "AutoCAD|Autodesk|Acrobat|Revit|SketchUp|Rhino|Bentley|MicroStation|Solidworks|Bluebeam|Revu|Navisworks|BricsCAD|Procore", "files": ["src/io/convert/refusals.test.ts"], "reason": "the guard that keeps product names out of drafter-facing refusals; it must list them to find them" }
+    ]
+  },
+
+  "homePaths": {
+    "_doc": "A home path is /home/<login>/, /var/home/<login>/, /Users/<login>/ or C:\\Users\\<login>\\. The tool refuses on any whose login is not an invented placeholder below, and on the running user's own home in any spelling.",
+    "_placeholders": "Invented logins, used in test data and documentation as the house convention asks (a home path in a test is /home/me): me, you, someone, drafter, user, ada, x, u, plinth (a control word of personalNamesOut.test.ts). (deploy, downloads and web, the old hosting tests' folders, went with those tests on 2026-10-27.)",
+    "placeholders": ["me", "you", "someone", "drafter", "user", "ada", "x", "u", "plinth"]
+  }
+}

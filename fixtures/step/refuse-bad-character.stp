@@ -1,0 +1,11 @@
+ISO-10303-21;
+HEADER;
+FILE_DESCRIPTION(('A bad CHARACTER where an entity reference belongs.'),'2;1');
+FILE_NAME('bad-character','2026-09-23T00:00:00',('geometry-kernel'),(
+    'geometry-kernel'),'hand-written','hand-written','');
+FILE_SCHEMA(('AUTOMOTIVE_DESIGN { 1 0 10303 214 1 1 1 1 }'));
+ENDSEC;
+DATA;
+% = CARTESIAN_POINT('',(0.,0.,0.));
+ENDSEC;
+END-ISO-10303-21;

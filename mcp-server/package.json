@@ -1,0 +1,13 @@
+{
+  "name": "@amalgative/draft-mcp-server",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "MCP server for Amalgative Draft. Runs as its own Node process, NOT bundled into the app: it is an MCP server over stdio AND a WebSocket server on 127.0.0.1, and Draft dials out to it. A webview cannot host a server but it can dial one.",
+  "license": "Apache-2.0",
+  "main": "server.mjs",
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.24.1",
+    "ws": "^8.18.3"
+  }
+}

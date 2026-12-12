@@ -1,0 +1,180 @@
+# Build the Windows installers — the NSIS setup `.exe` and the `.msi` — sign them, and on a
+# release tag publish them to that tag's GitHub Release with the Windows update feed.
+#
+# ## Rulings, newest first
+#
+# - 2026-10-27 — SUPERSEDES the dispatch-only rule below. The public repository is the home
+#   of the installers and the update feeds (GitHub Releases), and its Actions cost nothing —
+#   Windows runners included, which bill at twice the Linux rate on a private repository. So
+#   this runs by hand AND on a pushed `v*` tag, and on a tag the `publish` job uploads the
+#   installers and writes the feed (`tools/publish.mjs`). No deploy key: the kernel is
+#   public by then. In the private repository a tag push does NOT run it (the jobs' `if:`).
+# - 2026-09-13 — requested: a Windows `.exe` for testing. There is no Windows on the
+#   development machine; NSIS and WiX want Windows, and cross-compiling ends in an artefact
+#   nobody here can run, so a hosted Windows runner is the only route to a file a tester can
+#   double-click.
+# - 2026-09-04 / 2026-10-06 — `workflow_dispatch` only, on an account whose Actions cost money.
+#
+# ## Two jobs, so the write token never meets the build
+#
+# `build` runs `npm ci` and the Rust build with a READ-ONLY token and the signing key.
+# `publish` (on Linux: it only runs node and gh) runs this repository's own
+# `tools/publish.mjs` with `contents: write`, after the GATE passed on this exact commit. It
+# never runs for a dispatch with `ref` set.
+#
+# ⚠ The installer upload runs on `always()`: the bundler writes the installer BEFORE it signs,
+# so an unsigned run still produces something a tester can install. The run stays RED without
+# a signature, and `publish.mjs` refuses an update target with no `.sig`.
+#
+# ⛔ Secrets read: TAURI_SIGNING_PRIVATE_KEY and TAURI_SIGNING_PRIVATE_KEY_PASSWORD — never on
+# a pull request (this has no such trigger, and `tools/workflows.checks.test.ts` refuses one).
+
+name: windows exe
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: "Branch, tag or SHA to build without publishing (default: the ref this run is on; a tag publishes)"
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: build .exe and .msi
+    if: github.repository == 'amalgative/Draft' || github.event_name == 'workflow_dispatch'
+    runs-on: windows-latest
+
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          # ⚠ Empty string means "whatever the trigger resolved". Naming a SHA here is how
+          # you build a branch or a commit without publishing it.
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+
+      # ⚠ Before `npm ci`: a kernel pinned anywhere but its public repository fails the
+      # install with an error that reads like a broken dependency. This names the cause.
+      - name: The kernel is pinned to its public repository
+        run: node tools/ciChecks.mjs kernel-public
+
+      - run: npm ci
+
+      - name: The kernel installed is the commit pinned
+        run: node tools/ciChecks.mjs kernel-installed
+
+      # ⚠ Rust is preinstalled on `windows-latest` and so is WebView2, which is
+      # what a Tauri app needs at runtime — so there is no toolchain step here.
+      # If a future runner image drops either, this is where it would go, and the
+      # symptom would be a linker error rather than a missing-tool message.
+
+      # `tauri.conf.json` sets `createUpdaterArtifacts: true` and carries an updater
+      # `pubkey`, so the bundler signs its output. Without the private half it stops with
+      # "A public key has been found, but no private key" — AFTER NSIS has written the
+      # installer. So the upload below runs on `always()`, and this step does NOT use
+      # `continue-on-error`: a red that means "unsigned" is information.
+      #
+      # ⛔⛔ AN UNSET SECRET IS NOT AN ABSENT ENV VAR. `${{ secrets.X }}` for a secret that
+      # does not exist expands to the EMPTY STRING, and Tauri reads an empty key as a
+      # MALFORMED one ("incorrect updater private key password: Missing comment in secret
+      # key"), which sent a reader hunting a password problem on 2026-09-14 when no key
+      # existed. Unsetting the empty variables restores the honest message.
+      - name: Build the Windows bundle
+        shell: bash
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: |
+          if [ -z "${TAURI_SIGNING_PRIVATE_KEY:-}" ]; then
+            echo "::warning::TAURI_SIGNING_PRIVATE_KEY is not a repository secret." \
+                 "The installer is still built and uploaded; only the updater signature is missing."
+            unset TAURI_SIGNING_PRIVATE_KEY TAURI_SIGNING_PRIVATE_KEY_PASSWORD
+          fi
+          # ⚠⚠ MSI TOO. 0.6.4's update feed carried `windows-x86_64-msi`, so an
+          # MSI-installed copy exists. Without that key, the updater falls back to
+          # `windows-x86_64` (the NSIS setup.exe) and installs a second, per-user
+          # copy beside the per-machine one.
+          npx tauri build --bundles nsis,msi
+
+      # ⚠ Both paths are uploaded because `--bundles nsis` writes the installer and the raw
+      # executable to different directories, and which one someone wants depends on whether
+      # they are installing or just running it.
+      - name: Upload the installer
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: amalgative-draft-windows
+          if-no-files-found: error
+          # ⛔⛔ `*.exe` DOES NOT MATCH `*.exe.sig`. The 2026-09-14 run that first succeeded
+          # printed "Finished 1 updater signature" and uploaded an artifact WITHOUT it — the
+          # signature was made and left on the runner, and the run was GREEN.
+          path: |
+            src-tauri/target/release/bundle/nsis/*.exe
+            src-tauri/target/release/bundle/nsis/*.exe.sig
+            src-tauri/target/release/bundle/msi/*.msi
+            src-tauri/target/release/bundle/msi/*.msi.sig
+            src-tauri/target/release/*.exe
+
+      # ⚠ The build's own `src/version.ts` (regenerated by the build): `publish.mjs` reads the
+      # `builtOn` the artefacts carry from it, not today's date.
+      - name: Upload what the publish reads
+        uses: actions/upload-artifact@v4
+        with:
+          name: publish-inputs-windows
+          if-no-files-found: error
+          path: src/version.ts
+
+  publish:
+    name: publish to the GitHub Release
+    needs: build
+    if: github.repository == 'amalgative/Draft' && github.ref_type == 'tag' && !inputs.ref
+    runs-on: ubuntu-latest
+    # ⚠ The ONLY job with a write token: it uploads release assets (`contents: write`) and
+    # reads the gate's runs (`actions: read`). It installs nothing.
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+
+      - name: The gate passed on this commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node tools/ciChecks.mjs gate-passed "$GITHUB_SHA"
+
+      # ⚠ The artifact's root is `src-tauri/target/release` (the common folder of its paths),
+      # so it lands back where the build wrote it. AFTER the checkout: `publish.mjs` refuses an
+      # artefact older than version.json.
+      - uses: actions/download-artifact@v4
+        with:
+          name: amalgative-draft-windows
+          path: src-tauri/target/release
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: publish-inputs-windows
+          path: src
+
+      # The plan, in the log, before anything is written.
+      - run: node tools/publish.mjs --dry-run
+
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node tools/publish.mjs

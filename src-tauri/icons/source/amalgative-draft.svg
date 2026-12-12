@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" role="img" aria-label="Amalgative Draft">
+  <title>Amalgative Draft</title>
+  <rect width="100" height="100" rx="22" fill="#000000"/>
+  <!-- ⚠⚠ The PAIR is centred, not each letter. Shifting the product letter left
+       12 moved the mark's whole bounding box with it: the union ran 6..82,
+       leaving 6 clear on the left and 18 on the right. The outer translate puts
+       it back — 12 and 12. Manage never had this because both its A's occupy the
+       same box, and the small variants use the reference A unaltered.
+       ⚠ The tile is OUTSIDE this group. Moving it would move the icon. -->
+  <g transform="translate(6,0)">
+    <!-- shifted left 12, so its 12-wide vertical lands on the A's own stem -->
+    <g transform="translate(-12,0)"><path d="M 54 23.5 L 74 23.5 A 20 26.5 0 0 1 74 76.5 L 54 76.5 Z M 66 35.5 L 74 35.5 A 8 14.5 0 0 1 74 64.5 L 66 64.5 Z" fill="#8B5CF6" fill-rule="evenodd"/></g>
+    <path d="M 6 76.5 L 54 23.5 L 54 76.5 L 42 76.5 L 42 54.6 L 22.2 76.5 Z" fill="#ffffff"/>
+  </g>
+</svg>
