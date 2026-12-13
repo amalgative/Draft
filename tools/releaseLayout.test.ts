@@ -74,7 +74,7 @@ describe("⛔ uploadName: an AppImage loses its `_X.Y.Z_`, and nothing else does
 describe("⛔ the addresses: one repository, a tag per version, a release per channel's feed", () => {
   it("⛔ the endpoint a beta build polls is the beta feed's release, in Tauri's placeholders", () => {
     expect(PUBLIC_REPOSITORY).toBe("amalgative/Draft");
-    expect(updaterEndpoint("beta")).toBe("https://github.com/amalgative/Draft/releases/download/feed-beta/{{target}}-{{arch}}.json");
+    expect(updaterEndpoint("beta")).toBe("https://github.com/amalgative/Draft/releases/download/updates-beta/{{target}}-{{arch}}.json");
     expect(assetUrl(versionTag("0.6.6-beta"), "Amalgative-Draft_amd64.AppImage")).toBe(
       "https://github.com/amalgative/Draft/releases/download/v0.6.6-beta/Amalgative-Draft_amd64.AppImage",
     );
@@ -94,7 +94,7 @@ describe("⛔ the addresses: one repository, a tag per version, a release per ch
     for (const channel of ["dev", "beta", "rc", "release"]) {
       for (const feed of feedsFor(channel)) expect(FEED_CHANNELS, `${channel} writes ${feed}`).toContain(feed);
     }
-    expect(feedTag("beta")).toBe("feed-beta");
+    expect(feedTag("beta")).toBe("updates-beta");
   });
 });
 

@@ -70,7 +70,7 @@ describe("the updater is wired to the path publish.mjs actually writes", () => {
   });
 
   it("carries version.json's channel, not a second copy of it", () => {
-    expect(endpoint).toContain(`/feed-${version.channel}/`);
+    expect(endpoint).toContain(`/updates-${version.channel}/`);
   });
 
   it("expands to the same target names publish.mjs writes", () => {
@@ -91,7 +91,7 @@ describe("the updater is wired to the path publish.mjs actually writes", () => {
     for (const t of new Set(targets)) {
       const [os, arch] = [t.slice(0, t.indexOf("-")), t.slice(t.indexOf("-") + 1)];
       const expanded = endpoint.replace("{{target}}", os).replace("{{arch}}", arch);
-      expect(expanded, `${t} does not expand cleanly`).toBe(`${feeds}/feed-${version.channel}/${t}.json`);
+      expect(expanded, `${t} does not expand cleanly`).toBe(`${feeds}/updates-${version.channel}/${t}.json`);
     }
   });
 });

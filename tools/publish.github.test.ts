@@ -150,7 +150,7 @@ describe("⛔ a real publish, end to end", () => {
     expect(create, out).toBeDefined();
     expect(create).toEqual(expect.arrayContaining(["--verify-tag", "--prerelease", "--latest=false", "--repo", REPO]));
     // The feed's release: a standing pre-release, created because it was absent.
-    const feedCreate = calls.find((c) => c[1] === "create" && c[2] === "feed-beta")!;
+    const feedCreate = calls.find((c) => c[1] === "create" && c[2] === "updates-beta")!;
     expect(feedCreate, out).toBeDefined();
     expect(feedCreate).toEqual(expect.arrayContaining(["--prerelease", "--latest=false"]));
     expect(feedCreate).not.toContain("--verify-tag");
@@ -161,17 +161,17 @@ describe("⛔ a real publish, end to end", () => {
       "Amalgative-Draft_amd64.AppImage",
       "Amalgative-Draft_amd64.AppImage.sig",
     ]);
-    expect(state.releases["feed-beta"]!.assets).toEqual(["linux-x86_64.json"]);
+    expect(state.releases["updates-beta"]!.assets).toEqual(["linux-x86_64.json"]);
 
     // ⛔ Immutable assets are uploaded WITHOUT --clobber; the feed WITH it, and LAST.
     const uploads = calls.filter((c) => c[1] === "upload");
-    const feedAt = uploads.findIndex((c) => c[2] === "feed-beta");
+    const feedAt = uploads.findIndex((c) => c[2] === "updates-beta");
     expect(feedAt, "the feed was written before an artefact it names").toBe(uploads.length - 1);
     for (const c of uploads.slice(0, feedAt)) expect(c, c.join(" ")).not.toContain("--clobber");
     expect(uploads[feedAt]).toContain("--clobber");
 
     // ⛔ The feed names the asset at its download URL, with its own signature.
-    const feed = JSON.parse(state.bodies["feed-beta/linux-x86_64.json"]!);
+    const feed = JSON.parse(state.bodies["updates-beta/linux-x86_64.json"]!);
     expect(feed.version).toBe("0.6.6");
     expect(feed.platforms).toEqual({
       "linux-x86_64": { signature: "appimage-signature", url: assetUrl("v0.6.6-beta", "Amalgative-Draft_amd64.AppImage") },
@@ -200,15 +200,15 @@ describe("⛔ a real publish, end to end", () => {
       {
         releases: {
           "v0.6.6-beta": { assets: ["Amalgative-Draft_amd64.AppImage", "Amalgative-Draft_amd64.AppImage.sig"] },
-          "feed-beta": { assets: ["linux-x86_64.json"] },
+          "updates-beta": { assets: ["linux-x86_64.json"] },
         },
       },
     );
     const { code, out, calls, state } = publish(root);
     expect(code, out).toBe(0);
     expect(calls.filter((c) => c[1] === "create"), "an existing release was created again").toEqual([]);
-    expect(state.releases["feed-beta"]!.assets.sort()).toEqual(["linux-x86_64.json", "windows-x86_64.json"]);
-    expect(Object.keys(state.bodies), "the Linux feed was rewritten by the Windows run").not.toContain("feed-beta/linux-x86_64.json");
+    expect(state.releases["updates-beta"]!.assets.sort()).toEqual(["linux-x86_64.json", "windows-x86_64.json"]);
+    expect(Object.keys(state.bodies), "the Linux feed was rewritten by the Windows run").not.toContain("updates-beta/linux-x86_64.json");
   });
 });
 

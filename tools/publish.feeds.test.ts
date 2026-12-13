@@ -117,7 +117,7 @@ describe("⛔⛔ the Windows feed carries all three keys", () => {
         const exeAt = r.puts.findIndex((k) => k.endsWith("x64-setup.exe"));
         const msiAt = r.puts.findIndex((k) => k.endsWith("en-US.msi"));
         expect(exeAt < msiAt, `upload order was not "${label}":\n${r.puts.join("\n")}`).toBe(exeFirst);
-        const win = r.feeds["feed-beta/windows-x86_64.json"];
+        const win = r.feeds["updates-beta/windows-x86_64.json"];
         expect(win, `no Windows feed written:\n${r.out}`).toBeDefined();
         // ⛔ The KEY SET, not a count.
         expect(Object.keys(win!).sort()).toEqual(["windows-x86_64", "windows-x86_64-msi", "windows-x86_64-nsis"]);
@@ -138,8 +138,8 @@ describe("⛔⛔ the Windows feed carries all three keys", () => {
     try {
       const r = dryRun(root);
       expect(r.code, r.out).toBe(0);
-      expect(Object.keys(r.feeds).sort()).toEqual(["feed-beta/linux-x86_64.json", "feed-beta/windows-x86_64.json"]);
-      expect(Object.keys(r.feeds["feed-beta/linux-x86_64.json"]!)).toEqual(["linux-x86_64"]);
+      expect(Object.keys(r.feeds).sort()).toEqual(["updates-beta/linux-x86_64.json", "updates-beta/windows-x86_64.json"]);
+      expect(Object.keys(r.feeds["updates-beta/linux-x86_64.json"]!)).toEqual(["linux-x86_64"]);
       // ⛔ Every feed file name is one the old address's redirect forwards (releaseLayout.mjs).
       for (const key of Object.keys(r.feeds)) {
         expect(new RegExp(FEED_FILE_PATTERN).test(key.split("/").pop()!), key).toBe(true);
@@ -161,8 +161,8 @@ describe("⛔ an AppImage is uploaded under a version-less name", () => {
       expect(r.puts, r.out).toContain(`${appimage}.sig`);
       expect(r.puts.filter((k) => /\.AppImage/.test(k)), "a versioned AppImage key is still written").toEqual([appimage, `${appimage}.sig`]);
       // The updater's feed names the SAME asset, at its download URL.
-      expect(r.feeds["feed-beta/linux-x86_64.json"]!["linux-x86_64"]!.url).toBe(assetUrl("v0.6.6-beta", "Amalgative-Draft_amd64.AppImage"));
-      expect(r.feeds["feed-beta/linux-x86_64.json"]!["linux-x86_64"]!.url).toBe(`${BASE}/Amalgative-Draft_amd64.AppImage`);
+      expect(r.feeds["updates-beta/linux-x86_64.json"]!["linux-x86_64"]!.url).toBe(assetUrl("v0.6.6-beta", "Amalgative-Draft_amd64.AppImage"));
+      expect(r.feeds["updates-beta/linux-x86_64.json"]!["linux-x86_64"]!.url).toBe(`${BASE}/Amalgative-Draft_amd64.AppImage`);
     } finally {
       cleanup();
     }
@@ -250,7 +250,7 @@ describe("native Tauri 2 macOS bundle and AMED_BUNDLE_DIR", () => {
       expect(r.puts).toContain("v0.6.6-beta/Amalgative-Draft_0.6.6_aarch64.dmg");
       expect(r.puts).toContain("v0.6.6-beta/Amalgative-Draft_aarch64.app.tar.gz");
       expect(r.puts).toContain("v0.6.6-beta/Amalgative-Draft_aarch64.app.tar.gz.sig");
-      const mac = r.feeds["feed-beta/darwin-aarch64.json"];
+      const mac = r.feeds["updates-beta/darwin-aarch64.json"];
       expect(mac).toBeDefined();
       expect(mac!["darwin-aarch64"]).toEqual({
         signature: "mac-sig",
@@ -273,7 +273,7 @@ describe("native Tauri 2 macOS bundle and AMED_BUNDLE_DIR", () => {
       const r = dryRun(root, { AMED_BUNDLE_DIR: customStage });
       expect(r.code, r.out).toBe(0);
       expect(r.puts).toContain("v0.6.6-beta/Amalgative-Draft_aarch64.app.tar.gz");
-      expect(r.feeds["feed-beta/darwin-aarch64.json"]).toBeDefined();
+      expect(r.feeds["updates-beta/darwin-aarch64.json"]).toBeDefined();
     } finally {
       cleanup();
     }

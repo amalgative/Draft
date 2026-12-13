@@ -26,7 +26,7 @@ import { readFileSync } from "node:fs";
  * runs it, and the script's own `restore` is what people will trust.
  */
 describe("⚠⚠ restore refuses to report success on a config it did not clean", () => {
-  const PRODUCTION = { endpoints: ["https://github.com/amalgative/Draft/releases/download/feed-beta/{{target}}-{{arch}}.json"] };
+  const PRODUCTION = { endpoints: ["https://github.com/amalgative/Draft/releases/download/updates-beta/{{target}}-{{arch}}.json"] };
 
   it("✅ passes the real, restored shape", () => {
     expect(restoreProblems(PRODUCTION)).toEqual([]);
@@ -81,7 +81,7 @@ describe("⚠⚠ restore refuses to report success on a config it did not clean"
   it("⛔ catches an http endpoint at ANY index, not just the first", () => {
     const both = {
       endpoints: [
-        "https://github.com/amalgative/Draft/releases/download/feed-beta/{{target}}-{{arch}}.json",
+        "https://github.com/amalgative/Draft/releases/download/updates-beta/{{target}}-{{arch}}.json",
         "http://localhost:8788/draft/beta/{{target}}-{{arch}}.json",
       ],
     };
@@ -93,7 +93,7 @@ describe("⚠⚠ restore refuses to report success on a config it did not clean"
 
   it("⛔ reports EVERY offending index, so a partial cleanup is not mistaken for a full one", () => {
     const bad = restoreProblems({
-      endpoints: ["http://a.example/x.json", "https://github.com/amalgative/Draft/releases/download/feed-beta/x.json", "http://b.example/x.json"],
+      endpoints: ["http://a.example/x.json", "https://github.com/amalgative/Draft/releases/download/updates-beta/x.json", "http://b.example/x.json"],
     });
     expect(bad).toHaveLength(2);
     expect(bad.join(" ")).toContain("endpoint[0]");

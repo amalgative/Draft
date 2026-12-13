@@ -39,7 +39,7 @@ interface Fixture {
   register?: string;
 }
 
-const ENDPOINT = "https://github.com/amalgative/Draft/releases/download/feed-beta/{{target}}-{{arch}}.json";
+const ENDPOINT = "https://github.com/amalgative/Draft/releases/download/updates-beta/{{target}}-{{arch}}.json";
 
 function make(f: Fixture = {}): string {
   const root = mkdtempSync(join(tmpdir(), "version-sync-"));
@@ -138,7 +138,7 @@ describe("⚠ the write path — what it actually rewrites", () => {
       const eps = JSON.parse(read(root, "src-tauri/tauri.conf.json")).plugins.updater.endpoints;
       // ⚠ Since 2026-10-27 the feeds are GitHub releases (`tools/releaseLayout.mjs`); until
       // then this was dl.amalgative.com/draft/rc/…, the package slug in the path.
-      expect(eps[0]).toBe("https://github.com/amalgative/Draft/releases/download/feed-rc/{{target}}-{{arch}}.json");
+      expect(eps[0]).toBe("https://github.com/amalgative/Draft/releases/download/updates-rc/{{target}}-{{arch}}.json");
     } finally {
       rmSync(root, { recursive: true, force: true });
     }
