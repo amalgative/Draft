@@ -51,8 +51,9 @@ const LICENSE_PATH = resolve(ROOT, "LICENSE");
 const NOTICE_PATH = resolve(ROOT, "NOTICE");
 if (!existsSync(LICENSE_PATH)) fail("there is no LICENSE at the repository root — a package must not ship without its licence");
 if (!existsSync(NOTICE_PATH)) fail("there is no NOTICE at the repository root — Apache-2.0 §4(d) makes a redistributor carry it");
-const licence = readFileSync(LICENSE_PATH, "utf8");
-const notice = readFileSync(NOTICE_PATH, "utf8");
+// Normalize CRLF on Windows checkouts (core.autocrlf=true) so the Apache-2.0 hash and generated outputs match canonical LF.
+const licence = readFileSync(LICENSE_PATH, "utf8").replace(/\r\n/g, "\n");
+const notice = readFileSync(NOTICE_PATH, "utf8").replace(/\r\n/g, "\n");
 
 const actual = createHash("sha256").update(licence, "utf8").digest("hex");
 if (actual !== APACHE_2_0_SHA256) {

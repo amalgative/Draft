@@ -332,6 +332,14 @@ async function repack(appImage) {
   const cache = process.env.XDG_CACHE_HOME || join(homedir(), ".cache");
   const plugin = process.env.LINUXDEPLOY_PLUGIN_APPIMAGE || join(cache, "tauri", "linuxdeploy-plugin-appimage.AppImage");
   if (!existsSync(plugin)) fail(`${plugin} is not there — it is the packer Tauri's own build downloaded; run \`npm run tauri:build\` first`);
+  // `--appimage-extract` leaves `squashfs-root/` and its directories at mode 0700 (and `AppRun.wrapped` 0770);
+  // appimagetool >= build 370 refuses to pack an AppDir that is not world-readable/traversable.
+  const ch = spawnSync("chmod", ["-R", "a+rX", appDir], { stdio: ["ignore", "ignore", "inherit"] });
+  if (ch.status !== 0) fail(`could not normalize permissions on ${appDir} (chmod exit ${ch.status})`);
+  if (existsSync(join(appDir, "AppRun"))) {
+    const chRun = spawnSync("chmod", ["a+rx", join(appDir, "AppRun")], { stdio: ["ignore", "ignore", "inherit"] });
+    if (chRun.status !== 0) fail(`could not make AppRun world-executable (chmod exit ${chRun.status})`);
+  }
   const out = join(work, "repacked.AppImage");
   const pk = spawnSync(plugin, ["--appimage-extract-and-run", "--appdir", appDir], {
     cwd: work,
