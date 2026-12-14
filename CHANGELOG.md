@@ -18,6 +18,25 @@ Versions are `X.Y.Z` with a channel suffix: **B**eta, **RC**, **R**elease.
 
 ---
 
+## 0.6.8 — 2026-12-13
+### Added
+
+**Load system fonts in Chrome and Edge on the web.** The Properties bar font menu now offers *Load system fonts…* on supported Chromium browsers so you can use your locally installed fonts on `draft.amalgative.com` after granting permission.
+
+**Linux AppStream desktop metadata.** Linux packages now ship AppStream metainfo so software centers display Draft's description, license, and supported file types.
+
+### Changed
+
+**Faster startup and lighter web load.** Languages, PDF/CAD import and export engines, and heavy dialogs now load on demand, shrinking the initial JavaScript download by over 60% (from 7.8 MB to 3.0 MB).
+
+### Fixed
+
+**macOS blank white screen after an in-app update.** Disabled WebView caching of bundled app assets, switched macOS post-update restart to relaunch the `.app` bundle cleanly via LaunchServices (`open -n`) after exit, and added a startup error screen with a Reload button so a boot failure never leaves an empty white window.
+
+### Removed
+
+---
+
 ## 0.6.7 — 2026-12-13
 ### Added
 

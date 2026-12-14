@@ -1,4 +1,4 @@
-import { isPreview, type LanguageDef } from "../i18n/locales";
+import { isPreview, type LanguageMeta } from "../i18n/localeMeta";
 import { tIn } from "../i18n/t";
 
 /**
@@ -23,6 +23,6 @@ import { tIn } from "../i18n/t";
  * LANGUAGE command's list. The licence gate lists none (`GateLanguage`).
  * `languagePreview.test.ts` checks each.
  */
-export function languageLabel(l: LanguageDef): string {
+export function languageLabel(l: LanguageMeta): string {
   return isPreview(l) ? tIn(l.tag, "language.label.preview", { language: l.endonym }) : l.endonym;
 }

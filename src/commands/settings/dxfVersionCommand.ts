@@ -1,7 +1,7 @@
 import { t } from "../../i18n/t";
 import type { CommandDef } from "../types";
 import { useSettingsStore } from "../../state/settingsStore";
-import type { DxfVersion } from "../../engine/export/dxf";
+import type { DxfVersion } from "../../engine/export/dxfVersion";
 
 /**
  * DXFVERSION — which DXF release EXPORT writes (spec.md §13.2).

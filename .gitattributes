@@ -1,0 +1,16 @@
+# Normalize text files to LF across Linux, macOS, and Windows checkouts.
+* text=auto eol=lf
+
+*.png binary
+*.ico binary
+*.icns binary
+*.dwg binary
+*.pdf binary
+*.wasm binary
+*.ttf binary
+*.otf binary
+*.woff2 binary
+*.amdr binary
+*.3dm binary
+*.zip binary
+*.tar.gz binary

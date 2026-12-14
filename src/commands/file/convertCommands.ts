@@ -1,4 +1,3 @@
-import { convertToDxf } from "../../io/convert/convert";
 import { convertHost, pickImportFile } from "../../io/convert/host";
 import { importFormatFor } from "./importFormats";
 import { t } from "../../i18n/t";
@@ -81,6 +80,7 @@ export async function describeFile(
   ctx: Parameters<CommandDef["run"]>[0],
   path: string,
 ): Promise<void> {
+  const { convertToDxf } = await import("../../io/convert/convert");
   const outcome = await convertToDxf(path, convertHost());
   // ⚠⚠ **The reader of what `io/convert` produces, and it lives OUTSIDE that
   // directory** — the third time in two slices that the readers of a migrated

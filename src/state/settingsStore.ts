@@ -1,5 +1,5 @@
 import { MAX_SKETCH_VERTICES } from "../engine/geometry/sketchTrail";
-import { DEFAULT_DXF_VERSION, type DxfVersion } from "../engine/export/dxf";
+import { DEFAULT_DXF_VERSION, type DxfVersion } from "../engine/export/dxfVersion";
 import type { BlockLibrary } from "../engine/scene/blockLibrary";
 import { create } from "zustand";
 import type { Isoplane } from "../engine/snap/isometric";
@@ -45,7 +45,7 @@ import {
 } from "../ui/ribbonLayout";
 import { DEFAULT_HOME } from "../engine/render3d/viewCube";
 import type { PresetView } from "../engine/render3d/views";
-import { systemLanguage, type LanguageTag } from "../i18n/locales";
+import { systemLanguage, type LanguageTag } from "../i18n/localeMeta";
 import {
   DEFAULT_POINT_SIZE,
   DEFAULT_POINT_STYLE,

@@ -42,15 +42,16 @@ beforeEach(() => {
   downloads = [];
   const blobs = new Map<string, Blob>();
   let n = 0;
-  vi.stubGlobal("URL", {
-    ...URL,
-    createObjectURL: (blob: Blob) => {
+  const NativeURL = URL;
+  class StubURL extends NativeURL {
+    static override createObjectURL(blob: Blob): string {
       const url = `blob:test/${++n}`;
       blobs.set(url, blob);
       return url;
-    },
-    revokeObjectURL: () => {},
-  });
+    }
+    static override revokeObjectURL(): void {}
+  }
+  vi.stubGlobal("URL", StubURL);
   vi.stubGlobal("document", {
     createElement: () => {
       const a = { href: "", download: "", click: () => {} };

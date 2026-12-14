@@ -16,6 +16,7 @@ import {
 } from "./settings/settingsSchema";
 import { SnapDiagram } from "./settings/SnapDiagram";
 import { t, tPlural } from "../i18n/t";
+import { useLanguage } from "../i18n/useLanguage";
 import { registry } from "../commands/registry";
 import { bus } from "../ipc/bus";
 import { hasTauri } from "../ipc/commands";
@@ -420,7 +421,7 @@ export function SettingsPanel({
    * ⚠ `language` is in the dependency list because the memo would otherwise
    * hold results built in the previous language after a toggle.
    */
-  const language = useSettingsStore((s) => s.drafting.language);
+  const language = useLanguage();
   const hits = useMemo(() => {
     const q = query.trim().toLowerCase();
     if (!q) return null;

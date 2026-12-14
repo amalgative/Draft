@@ -48,7 +48,7 @@ import {
 
 import type { SnapKind } from "../../engine/snap/snap";
 import { SNAP_CATALOG, SNAP_ENGINE_ORDER } from "../../engine/snap/snapCatalog";
-import { OFFERED_LANGUAGES } from "../../i18n/locales";
+import { OFFERED_LANGUAGES } from "../../i18n/localeMeta";
 import { languageLabel } from "../languageLabel";
 import {
   MAX_SKETCH_VERTICES_SETTING,

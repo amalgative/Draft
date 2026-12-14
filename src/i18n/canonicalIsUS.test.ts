@@ -163,7 +163,7 @@ const ALLOWED = [
   '"CENTRED"',
 ];
 
-const SKIP = ["common", "licensing", "generated"];
+const SKIP = ["common", "licensing", "generated", "overlays"];
 
 /**
  * ⚠⚠ **This file held the THIRD copy of the broken stripper, and `sourceScan.ts`

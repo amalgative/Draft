@@ -1,10 +1,8 @@
 import { unitName } from "../../engine/units/units";
 import type { PlotPlacement } from "../../ui/common/plotCamera";
-import {
-  plotLayoutToPdf,
-  plotLayoutsToPdf,
-  type FontLoader,
-  type PlotOptions,
+import type {
+  FontLoader,
+  PlotOptions,
 } from "../../engine/export/plotPdf";
 import { planSet } from "./plotSet";
 import {
@@ -152,6 +150,7 @@ export async function composePlot(
     underlayPages: [...underlays.byBytes.values()].map((pg) => ({ bytes: pg.bytes, mime: pg.mime })),
     ...(clamped ? { clampedUnderlays: clamped } : {}),
   };
+  const { plotLayoutToPdf, plotLayoutsToPdf } = await import("../../engine/export/plotPdf");
   const { bytes, degraded } = planned
     ? await plotLayoutsToPdf(
         drawing,

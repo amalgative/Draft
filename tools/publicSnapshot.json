@@ -3,6 +3,7 @@
 
   "published": {
     ".github": "the CI and release workflows (ruled 2026-10-27, superseding 2026-10-18's 'no public CI'): the gate on every push and pull request, the signed builds and their publish to GitHub Releases on a tag, and the web deploy to GitHub Pages. They read no private kernel and no hosting secret; tools/workflows.checks.test.ts holds that",
+    ".gitattributes": "build hygiene: keep LF line endings across Windows checkouts",
     ".gitignore": "build hygiene: what a clone must not commit",
     ".vscode": "the recommended editor extensions, a development aid",
     "CHANGELOG.md": "user documentation, named by the ruling",

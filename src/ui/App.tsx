@@ -19,8 +19,7 @@ import { LayersPanel } from "./panels/LayersPanel";
 import { PropertiesPanel } from "./panels/PropertiesPanel";
 import { HistoryPanel } from "./panels/HistoryPanel";
 import { StatusBar } from "./StatusBar";
-import { SettingsPanel } from "./SettingsPanel";
-import { HelpDialog, type HelpDialogKind } from "../licensing/ui/HelpDialogs";
+import type { HelpDialogKind } from "../licensing/ui/HelpDialogs";
 import { UpdatePanel } from "../updater/ui/UpdatePanel";
 import { useUpdaterStore } from "../state/updaterStore";
 import { reopenAfterUpdate } from "../updater/reopenOnLaunch";
@@ -37,11 +36,12 @@ import { UnsavedCloseDialog } from "./UnsavedCloseDialog";
 import { handleBeforeUnload } from "../commands/file/unloadGuard";
 import { saveCommand } from "../commands/file/fileCommands";
 import { hasTauri, allowNextClose, takeLaunchFiles } from "../ipc/commands";
+import { listen } from "@tauri-apps/api/event";
+import { useLanguage } from "../i18n/useLanguage";
 import { draftHost } from "../licensing/draftHost";
 import { NewFileDialog } from "./NewFileDialog";
-import { PlotPreview, usePlotPreview } from "./PlotPreview";
-import { ModelPlotDialog, useModelPlot } from "./ModelPlotDialog";
-import { PublishWindow } from "./PublishWindow";
+import { usePlotPreview } from "./plotPreviewState";
+import { useModelPlot } from "./modelPlotState";
 import { SpaceTabs } from "./SpaceTabs";
 import { TooltipLayer } from "./common/TooltipLayer";
 import { CommandLine } from "./CommandLine";
@@ -56,6 +56,12 @@ import {
 import { applyTheme, resolveTheme } from "../theme/themes";
 import { useSettingsStore } from "../state/settingsStore";
 import { isActivityPanelId, panelTitleById } from "./shellText";
+
+const SettingsPanel = lazy(() => import("./SettingsPanel").then((m) => ({ default: m.SettingsPanel })));
+const HelpDialog = lazy(() => import("../licensing/ui/HelpDialogs").then((m) => ({ default: m.HelpDialog })));
+const PlotPreview = lazy(() => import("./PlotPreview").then((m) => ({ default: m.PlotPreview })));
+const ModelPlotDialog = lazy(() => import("./ModelPlotDialog").then((m) => ({ default: m.ModelPlotDialog })));
+const PublishWindow = lazy(() => import("./PublishWindow").then((m) => ({ default: m.PublishWindow })));
 import { measurementFormatter } from "../engine/units/units";
 import { createDrawing, type Drawing } from "../engine/scene/drawing";
 import { t } from "../i18n/t";
@@ -467,9 +473,7 @@ function Workspace({
     if (!hasTauri()) return;
     let stop: (() => void) | undefined;
     let dropped = false;
-    void import("@tauri-apps/api/event")
-      .then(({ listen }) =>
-        listen("draft://close-refused", () => {
+    void listen("draft://close-refused", () => {
           /**
            * ⚠⚠ **IT ASKS NOW, rather than only explaining.** The ✕ was
            * clicked five times for five red lines and no way to act; the refusal
@@ -488,8 +492,7 @@ function Workspace({
               names: unsaved.map((d) => documentLabel(d)),
               notes: unsaved.flatMap((d) => unsavedBecause(d, documentLabel(d)) ?? []),
             });
-        }),
-      )
+        })
       .then((off) => {
         if (dropped) off();
         else stop = off;
@@ -945,8 +948,7 @@ function Workspace({
         });
       });
     };
-    void import("@tauri-apps/api/event")
-      .then(({ listen }) => listen("draft://launch-files", take))
+    void listen("draft://launch-files", take)
       .then((off) => {
         // ⚠ A dropped effect takes nothing: its session may no longer be the
         // one in front of the drafter, and the effect that replaced it takes.
@@ -1566,7 +1568,7 @@ function Workspace({
    * a viewport preset carries its own; overwriting those would rename a
    * drafter's file on screen.
    */
-  const language = useSettingsStore((s) => s.drafting.language);
+  const language = useLanguage();
   useEffect(() => {
     if (!dockApi) return;
     const retitle = () => {
@@ -2588,52 +2590,70 @@ function Workspace({
         puts the caret.
       */}
       {helpDialog && (
-        <HelpDialog
-          kind={helpDialog}
-          host={draftHost}
-          onClose={() => setHelpDialog(null)}
-          returnFocus={() => inputRef.current}
-        />
+        <Suspense fallback={null}>
+          <HelpDialog
+            kind={helpDialog}
+            host={draftHost}
+            onClose={() => setHelpDialog(null)}
+            returnFocus={() => inputRef.current}
+          />
+        </Suspense>
       )}
       {updateOpen && <UpdatePanel onClose={() => setUpdateOpen(false)} />}
-      <SettingsPanel
-        open={settingsOpen}
-        openGroup={settingsGroup}
-        onClose={() => setSettingsOpen(false)}
-        session={session}
-      />
+      {settingsOpen && (
+        <Suspense fallback={null}>
+          <SettingsPanel
+            open={settingsOpen}
+            openGroup={settingsGroup}
+            onClose={() => setSettingsOpen(false)}
+            session={session}
+          />
+        </Suspense>
+      )}
       {/*
         §14 gap 4's plot preview. A MODAL beside Settings rather than a §11.4
         panel: §11.4's inventory is things worth keeping open, and a preview is
         the look taken at the moment of issue.
       */}
-      <PlotPreview
-        open={plotPreview.open}
-        drawing={drawing}
-        layoutId={plotPreview.layoutId}
-        ink={plotPreview.ink}
-        window={plotPreview.window}
-        outPath={plotPreview.outPath}
-        onClose={plotPreview.close}
-      />
+      {plotPreview.open && (
+        <Suspense fallback={null}>
+          <PlotPreview
+            open={plotPreview.open}
+            drawing={drawing}
+            layoutId={plotPreview.layoutId}
+            ink={plotPreview.ink}
+            window={plotPreview.window}
+            outPath={plotPreview.outPath}
+            onClose={plotPreview.close}
+          />
+        </Suspense>
+      )}
       {/*
         The plot dialog's MODEL surface (added 2026-10-06) — PLOT in model space
         opens this rather than the sheet dialog. Its "Pick window" runs PLOT
         again, which takes two corners on the drawing while this hides.
       */}
-      <ModelPlotDialog
-        open={modelPlot.open}
-        drawing={drawing}
-        ink={modelPlot.ink}
-        outPath={modelPlot.outPath}
-        onPickWindow={async () => {
-          const def = registry.get("layout.plot");
-          // `session.run` never rejects (sessionRunNeverRejects.test.ts).
-          if (def) await session.run(def);
-        }}
-        onClose={modelPlot.close}
-      />
-      {publishOpen && <PublishWindow drawing={drawing} onClose={() => setPublishOpen(false)} />}
+      {modelPlot.open && (
+        <Suspense fallback={null}>
+          <ModelPlotDialog
+            open={modelPlot.open}
+            drawing={drawing}
+            ink={modelPlot.ink}
+            outPath={modelPlot.outPath}
+            onPickWindow={async () => {
+              const def = registry.get("layout.plot");
+              // `session.run` never rejects (sessionRunNeverRejects.test.ts).
+              if (def) await session.run(def);
+            }}
+            onClose={modelPlot.close}
+          />
+        </Suspense>
+      )}
+      {publishOpen && (
+        <Suspense fallback={null}>
+          <PublishWindow drawing={drawing} onClose={() => setPublishOpen(false)} />
+        </Suspense>
+      )}
     </div>
   );
 }

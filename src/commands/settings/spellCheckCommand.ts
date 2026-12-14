@@ -1,7 +1,7 @@
 import { t } from "../../i18n/t";
 import type { CommandDef } from "../types";
 import { useSettingsStore } from "../../state/settingsStore";
-import { effectiveLanguage, languageDef } from "../../i18n/locales";
+import { effectiveLanguage, languageMeta } from "../../i18n/localeMeta";
 import { spellHasNoDictionary } from "../../ui/spellHost";
 
 /**
@@ -68,7 +68,7 @@ export const spellCheckCommand: CommandDef = {
      */
     ctx.echo(
       t("spell.echo.dictionaryMissing", {
-        language: languageDef(effectiveLanguage(store.drafting.language)).endonym,
+        language: languageMeta(effectiveLanguage(store.drafting.language)).endonym,
       }),
       "info",
     );

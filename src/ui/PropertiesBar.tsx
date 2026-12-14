@@ -87,6 +87,11 @@ import {
 } from "../engine/units/units";
 import { primaryFamily } from "../engine/export/fontFamily";
 import { fontsAvailable } from "../ipc/commands";
+import {
+  requestLocalFonts,
+  subscribeLocalFonts,
+  supportsLocalFonts,
+} from "../ipc/localFonts";
 import { Toggle } from "./common/Toggle";
 import { ContextMenu, type ContextMenuItem } from "./common/ContextMenu";
 import { BAR_SIZES, DOCK_EDGE_LABEL, DockGrip, SizeGrip, dockBar, sizeBar, type BarSize } from "./barDrag";
@@ -453,6 +458,9 @@ const barSel = (overridden: boolean, extra = ""): string =>
  */
 export const BY_STYLE = "<style>";
 
+/** Sentinel option in the web font dropdown to trigger `window.queryLocalFonts()`. */
+export const LOAD_SYSTEM_FONTS = "<load-system-fonts>";
+
 /** §8.3's two vertical placements, as literal keys (see `H_ALIGNS` for why). */
 const DIM_V: { value: TextVerticalPlacement; labelKey: StringKey }[] = [
   { value: "above", labelKey: "propBar.opt.dimV.above" },
@@ -744,8 +752,12 @@ export function PropertiesBar({
       .catch(() => {
         if (live) setInstalled([]);
       });
+    const unsub = subscribeLocalFonts((f) => {
+      if (live) setInstalled(f);
+    });
     return () => {
       live = false;
+      unsub();
     };
   }, []);
 
@@ -785,6 +797,8 @@ export function PropertiesBar({
       ...(curText.font !== undefined ? [curText.font] : []),
     ],
   );
+
+  const canLoadLocalFonts = supportsLocalFonts() && installed.length === 0;
 
   // ── height, width, oblique, rotation ──
   const heightOverridden = sel && texts.some((e) => heightSource(e, styleOf(e)) === "entity");
@@ -1311,8 +1325,15 @@ export function PropertiesBar({
         options={[
           { value: BY_STYLE, label: fontByStyleLabel },
           ...fontList.map((f) => ({ value: f, label: f })),
+          ...(canLoadLocalFonts
+            ? [{ value: LOAD_SYSTEM_FONTS, label: t("propBar.opt.loadSystemFonts") }]
+            : []),
         ]}
         onChange={(v) => {
+          if (v === LOAD_SYSTEM_FONTS) {
+            requestLocalFonts().catch(() => {});
+            return;
+          }
           if (textMode === "current") {
             // ⚠ The style's own family is "by style", as `withFont` reads it.
             const same = v === BY_STYLE || v.toLowerCase() === primaryFamily(curStyle.font).toLowerCase();

@@ -1,4 +1,5 @@
-import { StandardFontEmbedder, type StandardFonts } from "pdf-lib";
+import type { StandardFonts } from "pdf-lib";
+import { standardCharWidthEm } from "../export/standardFontMetrics";
 import { standardFaceFor } from "../export/plotFont";
 import { isWinAnsi } from "../export/plotGlyphs";
 import { faceOf, plotTextLayout, plotTextTransform, type TextMeasure } from "../export/plotText";
@@ -50,7 +51,6 @@ import type { TextEntity } from "./entity";
 /** The shipped Standard style — what a text whose style is not in reach is measured in. */
 const FALLBACK_STYLE: TextStyle = defaultTextStyles()[0];
 
-const embedders = new Map<StandardFonts, StandardFontEmbedder>();
 const advances = new Map<StandardFonts, Map<string, number>>();
 
 /** One character's advance in ems, in one standard face. */
@@ -62,15 +62,7 @@ function advanceEm(face: StandardFonts, ch: string): number {
   }
   const known = table.get(ch);
   if (known !== undefined) return known;
-  let em = 1;
-  if (isWinAnsi(ch)) {
-    let embedder = embedders.get(face);
-    if (!embedder) {
-      embedder = StandardFontEmbedder.for(face as never);
-      embedders.set(face, embedder);
-    }
-    em = embedder.widthOfTextAtSize(ch, 1000) / 1000;
-  }
+  const em = isWinAnsi(ch) ? (standardCharWidthEm(face, ch) ?? 1) : 1;
   table.set(ch, em);
   return em;
 }

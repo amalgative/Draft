@@ -1,5 +1,5 @@
 import { Reader, indexOfBytes, startsWithAscii, startsWithBytes, utf16Signature } from "./reader";
-import { aiFlavour } from "../aiImport";
+import { aiFlavour } from "../aiSniff";
 import { t } from "../../i18n/t";
 import type { StringKey } from "../../i18n/catalog";
 

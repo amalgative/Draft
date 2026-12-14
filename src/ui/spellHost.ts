@@ -1,6 +1,6 @@
 import { setSpellChecking, type SpellState } from "../ipc/commands";
 import { useSettingsStore } from "../state/settingsStore";
-import { effectiveLanguage } from "../i18n/locales";
+import { effectiveLanguage } from "../i18n/localeMeta";
 
 /**
  * Ask the webview to underline misspelled words, in the drafter's own language.

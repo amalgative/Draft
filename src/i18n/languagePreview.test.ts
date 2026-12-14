@@ -101,7 +101,10 @@ describe("⛔ the ruling's set — exactly the five are previews", () => {
   it("⛔ a preview is never ALSO held back, and always says why", () => {
     const both = LANGUAGES.filter((l) => l.offered === false && l.previewBecause !== undefined);
     expect(both.map((l) => l.tag), "held back AND preview — which is it?").toEqual([]);
-    for (const l of previews()) expect(l.previewBecause?.trim(), l.tag).toBeTruthy();
+    for (const l of previews()) {
+      expect(l.previewBecause?.trim(), l.tag).toBeTruthy();
+      expect(l.previewLabelTemplate, l.tag).toBe((l.overlay as Record<string, string | undefined>)["language.label.preview"]);
+    }
   });
 
 });

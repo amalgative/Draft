@@ -19,7 +19,6 @@ import {
 } from "./newFileOptions";
 import type { CommandDef } from "../types";
 import { TEMPLATE_EXTENSIONS } from "./openFormats";
-import { readDwgInto } from "./readDwg";
 import { couldNotReadMessage } from "./readFailure";
 import { bus } from "../../ipc/bus";
 import { convertHost } from "../../io/convert/host";
@@ -289,6 +288,7 @@ export async function startFromDwgTemplate(
    * the same by accident.
    */
   const kept = into.drawing.name;
+  const { readDwgInto } = await import("./readDwg");
   const ok = await readDwgInto(
     {
       drawing: into.drawing,

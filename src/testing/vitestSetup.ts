@@ -7,6 +7,9 @@ import {
   type DrawingDestination,
 } from "../ipc/browserDrawings";
 import { nodeSqlEngine } from "./nodeSqlEngine";
+// ⚠ Preload all language overlays in the test suite so synchronous tests over
+// every language never depend on async chunk loading.
+import "../i18n/locales";
 
 /**
  * ## What every vitest file gets before it runs (WEB_SCOPE W2)
@@ -28,6 +31,8 @@ import { nodeSqlEngine } from "./nodeSqlEngine";
  *   handle holds what was written, and IS the file to read.
  */
 export const delivered: DeliveredFile[] = [];
+
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 useSqlEngine(nodeSqlEngine);
 const record: DrawingDestination = async (file) => {

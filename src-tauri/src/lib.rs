@@ -6,6 +6,7 @@ mod convert;
 mod launch;
 mod licensing;
 mod recovery;
+mod relaunch;
 mod spell;
 /// ⚠ VENDORED — see the banner in the file. Fix it in amalgative-support/updater.
 mod updater;
@@ -208,6 +209,24 @@ pub fn run() {
         // and `updates.md` §4's matrix has no mobile row — the platforms that
         // self-update are the three desktop ones.
         .plugin(tauri_plugin_updater::Builder::new().build())
+        .setup(|app| {
+            let win_cfg = app
+                .config()
+                .app
+                .windows
+                .first()
+                .cloned()
+                .ok_or_else(|| std::io::Error::new(std::io::ErrorKind::NotFound, "missing main window config"))?;
+            tauri::WebviewWindowBuilder::from_config(app.handle(), &win_cfg)?
+                .on_web_resource_request(|_req, resp| {
+                    resp.headers_mut().insert(
+                        tauri::http::header::CACHE_CONTROL,
+                        tauri::http::HeaderValue::from_static("no-store"),
+                    );
+                })
+                .build()?;
+            Ok(())
+        })
         /*
          * ⚠ `appmenu::set_app_menu` is registered unconditionally, and the PLATFORM
          * GATE IS AT THE CALL SITE in `src/ui/nativeMenu.ts` — Windows and Linux
@@ -288,6 +307,7 @@ pub fn run() {
             recovery::recovery_list,
             recovery::recovery_discard,
             launch::launch_files_take,
+            relaunch::relaunch_macos_app,
         ])
         .build(tauri::generate_context!())
         .expect("error while running tauri application")

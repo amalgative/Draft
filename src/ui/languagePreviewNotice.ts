@@ -1,4 +1,11 @@
-import { effectiveLanguage, isPreview, languageDef, type LanguageTag } from "../i18n/locales";
+import {
+  effectiveLanguage,
+  ensureLanguageLoaded,
+  isLanguageLoaded,
+  isPreview,
+  languageMeta,
+  type LanguageTag,
+} from "../i18n/localeMeta";
 import { tIn } from "../i18n/t";
 import { appendLog, logLines, subscribeLog } from "../state/commandLog";
 import { useSettingsStore } from "../state/settingsStore";
@@ -32,7 +39,7 @@ import { useSettingsStore } from "../state/settingsStore";
  */
 export function previewNotice(before: LanguageTag, after: LanguageTag): string | null {
   if (before === after) return null;
-  const def = languageDef(after);
+  const def = languageMeta(after);
   if (def.tag !== after || !isPreview(def)) return null;
   return tIn(after, "language.echo.preview", { language: def.endonym });
 }
@@ -86,9 +93,21 @@ function say(text: string): void {
 export function initLanguagePreviewNotice(): () => void {
   let before = effectiveLanguage(useSettingsStore.getState().drafting.language);
   return useSettingsStore.subscribe((state) => {
+    const prev = before;
     const after = effectiveLanguage(state.drafting.language);
-    const text = previewNotice(before, after);
     before = after;
-    if (text) queueMicrotask(() => say(text));
+    if (isLanguageLoaded(after)) {
+      const text = previewNotice(prev, after);
+      if (text) queueMicrotask(() => say(text));
+      return;
+    }
+    void ensureLanguageLoaded(after)
+      .then(() => {
+        const text = previewNotice(prev, after);
+        if (text) say(text);
+      })
+      .catch((err: unknown) => {
+        console.error("Failed to load preview language overlay:", err);
+      });
   });
 }

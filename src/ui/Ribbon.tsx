@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { registry } from "../commands/registry";
+import { useLanguage } from "../i18n/useLanguage";
 import { useAvailability } from "./useAvailability";
 import { COMMAND_CATEGORIES, type CommandCategory } from "../commands/categories";
 import type { CommandGroup } from "../commands/groups";
@@ -657,7 +658,7 @@ export function Ribbon({ session }: { session: CommandSession }) {
    * (`markCollidingLabels`). Re-run whenever what is on the strip, or its words,
    * can have changed — not on every render, since it reads every button's rect.
    */
-  const language = useSettingsStore((st) => st.drafting.language);
+  const language = useLanguage();
   useLayoutEffect(() => {
     markCollidingLabels(bodyRef.current, vertical);
   }, [tab, shown, vertical, iconSize, lines, collapsed, collapsedSig, hidden, language]);

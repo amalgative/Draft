@@ -1,5 +1,5 @@
 import { t, tPlural, currentLanguage, inLanguage } from "../i18n/t";
-import { reviewedLanguage } from "../i18n/locales";
+import { reviewedLanguage } from "../i18n/localeMeta";
 import type { LicenseText, OpenLicenceText, ReportText } from "../licensing/core/text";
 
 /**

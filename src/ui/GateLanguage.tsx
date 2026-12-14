@@ -1,4 +1,5 @@
-import { OFFERED_LANGUAGES, effectiveLanguage, isPreview, reviewedLanguage } from "../i18n/locales";
+import { OFFERED_LANGUAGES, effectiveLanguage, isPreview, reviewedLanguage } from "../i18n/localeMeta";
+import { useLanguage } from "../i18n/useLanguage";
 import { useSettingsStore } from "../state/settingsStore";
 import { Select } from "./common/Select";
 import { tIn } from "../i18n/t";
@@ -51,6 +52,7 @@ import { tIn } from "../i18n/t";
  * restored comes back.
  */
 export function GateLanguage() {
+  useLanguage();
   const language = useSettingsStore((s) => s.drafting.language);
   const setDrafting = useSettingsStore((s) => s.setDrafting);
   // ⚠ One language offered is not a choice, it is a label. Render nothing.

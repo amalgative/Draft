@@ -1,6 +1,7 @@
 import React from "react";
 import ReactDOM from "react-dom/client";
 import { AppRoot } from "./ui/AppRoot";
+import { BootErrorBoundary, renderBootError } from "./ui/BootErrorBoundary";
 import { hasTauri } from "./ipc/commands";
 import { primeLicenseHost } from "./licensing/draftHost";
 import { startSettingsPersistence } from "./state/settingsPersistence";
@@ -12,7 +13,7 @@ import { installNativeContextMenuSuppressor } from "./ui/nativeContextMenu";
 import { initSpellChecking } from "./ui/spellHost";
 import { initLanguagePreviewNotice } from "./ui/languagePreviewNotice";
 import { setLanguageSource } from "./i18n/t";
-import { effectiveLanguage } from "./i18n/locales";
+import { effectiveLanguage, ensureLanguageLoaded } from "./i18n/localeMeta";
 import { useSettingsStore } from "./state/settingsStore";
 import "dockview-react/dist/styles/dockview.css";
 import "./theme/tokens.css";
@@ -118,6 +119,12 @@ installImageHost();
 // A late load would refuse rather than admit — an empty table is a no — but it
 // would refuse a plugin for a reason the drafter cannot see, and "fails safe"
 // is not the same as "behaves".
+useSettingsStore.subscribe((state) => {
+  void ensureLanguageLoaded(effectiveLanguage(state.drafting.language)).catch((err: unknown) => {
+    console.error("Failed to load language overlay:", err);
+  });
+});
+
 void Promise.all([
   startSettingsPersistence(),
   startPluginConsent(),
@@ -127,7 +134,15 @@ void Promise.all([
   startKeyStore(),
   primeLicenseHost(),
   primeInstallSource(),
-]).then(() => {
+])
+  .then(() =>
+    ensureLanguageLoaded(effectiveLanguage(useSettingsStore.getState().drafting.language)).catch(
+      (err: unknown) => {
+        console.error("Failed to load initial language overlay:", err);
+      },
+    ),
+  )
+  .then(() => {
   /**
    * ⚠⚠ A PREVIEW language says so when it is CHOSEN (decided 2026-10-02).
    * Installed HERE — after settings have loaded, so a stored preview is the
@@ -138,7 +153,13 @@ void Promise.all([
   initLanguagePreviewNotice();
   ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
     <React.StrictMode>
-      <AppRoot />
+      <BootErrorBoundary>
+        <AppRoot />
+      </BootErrorBoundary>
     </React.StrictMode>,
   );
-});
+})
+  .catch((err: unknown) => {
+    console.error("Boot failed:", err);
+    renderBootError(document.getElementById("root"), err);
+  });

@@ -1,3 +1,5 @@
+import { DEFAULT_DXF_VERSION, type DxfVersion } from "./dxfVersion";
+export { DEFAULT_DXF_VERSION, type DxfVersion } from "./dxfVersion";
 import { patternLinesToDxf } from "../../io/dxfHatchPattern";
 import { dxfMaterialPairs } from "../../io/dxfMaterial";
 import {
@@ -82,21 +84,6 @@ import { effectiveTextStyle, type TextStyle } from "../scene/textStyle";
  * EXPLODED into ones it can, and the user is told what was lost. Silently
  * dropping it would hand someone a file that is missing part of their drawing.
  */
-
-/**
- * Which DXF release to write (spec.md §13.2).
- *
- * ⚠⚠ **R2000 is the default and R12 is one constant away**, which is the whole
- * shape of the decision. Every loss the R12 path reports — true colour,
- * lineweights, LWPOLYLINE, a real HATCH, a real DIMENSION — follows from the
- * version rather than from anything Draft cannot express. R12 stays complete
- * and tested because the reason it was first chosen has not vanished: a laser
- * cutter's software, a plotter's RIP, a viewer nobody has updated since 2004.
- */
-export type DxfVersion = "R12" | "R2000";
-
-/** The default, and the one thing to change to put R12 back in front. */
-export const DEFAULT_DXF_VERSION: DxfVersion = "R2000";
 
 /**
  * `100` subclass markers, by entity type (R2000 and later).

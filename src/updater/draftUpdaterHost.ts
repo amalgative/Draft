@@ -1,3 +1,4 @@
+import { invoke } from "@tauri-apps/api/core";
 import { check as tauriCheck } from "@tauri-apps/plugin-updater";
 import { hasTauri } from "../ipc/commands";
 import type { UpdaterHost, UpdateOffer } from "./core/host";
@@ -102,8 +103,13 @@ export const draftUpdaterHost: UpdaterHost = {
    * a missing permission here fails the same silent way the window close did.
    */
   async installAndRestart() {
+    if (!hasTauri()) return;
     if (!pending) throw new Error("no update has been downloaded");
     await pending.install();
+    if (cachedSource === "macos-app") {
+      await invoke("relaunch_macos_app");
+      return;
+    }
     const { relaunch } = await import("@tauri-apps/plugin-process");
     await relaunch();
   },

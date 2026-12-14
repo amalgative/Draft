@@ -1,4 +1,4 @@
-import { StandardFonts } from "pdf-lib";
+import type { StandardFonts } from "pdf-lib";
 import { t } from "../../i18n/t";
 
 /**
@@ -46,16 +46,16 @@ export interface FontChoice {
 
 const FACES = {
   Helvetica: [
-    [StandardFonts.Helvetica, StandardFonts.HelveticaOblique],
-    [StandardFonts.HelveticaBold, StandardFonts.HelveticaBoldOblique],
+    ["Helvetica" as StandardFonts, "Helvetica-Oblique" as StandardFonts],
+    ["Helvetica-Bold" as StandardFonts, "Helvetica-BoldOblique" as StandardFonts],
   ],
   Times: [
-    [StandardFonts.TimesRoman, StandardFonts.TimesRomanItalic],
-    [StandardFonts.TimesRomanBold, StandardFonts.TimesRomanBoldItalic],
+    ["Times-Roman" as StandardFonts, "Times-Italic" as StandardFonts],
+    ["Times-Bold" as StandardFonts, "Times-BoldItalic" as StandardFonts],
   ],
   Courier: [
-    [StandardFonts.Courier, StandardFonts.CourierOblique],
-    [StandardFonts.CourierBold, StandardFonts.CourierBoldOblique],
+    ["Courier" as StandardFonts, "Courier-Oblique" as StandardFonts],
+    ["Courier-Bold" as StandardFonts, "Courier-BoldOblique" as StandardFonts],
   ],
 } as const;
 
@@ -91,7 +91,7 @@ export function facesNeeded(requests: readonly FontRequest[]): StandardFonts[] {
   const out = new Set<StandardFonts>();
   // ⚠ Always the plain sans as well: it is the fallback for any text whose style
   // has gone missing, and a sink with nothing to draw with would throw mid-sheet.
-  out.add(StandardFonts.Helvetica);
+  out.add("Helvetica" as StandardFonts);
   for (const r of requests) out.add(standardFaceFor(r).face);
   return [...out];
 }

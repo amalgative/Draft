@@ -11654,6 +11654,11 @@ export const CATALOG = {
   "settings.gripHoverColor.label": "Grip hover outline",
   "settings.gripHoverColor.hint":
     "The ring around the grip under the cursor. Left unset it follows the theme.",
+  "boot.error.title": "Amalgative Draft could not start",
+  "boot.error.body":
+    "An unexpected error stopped the application from loading. Reloading usually clears a post-update issue.",
+  "boot.error.reload": "Reload",
+  "propBar.opt.loadSystemFonts": "Load system fonts…",
   // ⚠ Command TITLES are not in the catalogue yet — no command is migrated, and
   // a key with no consumer is a second place to be wrong. They arrive with the
   // slice that migrates commands.

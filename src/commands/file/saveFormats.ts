@@ -2,16 +2,15 @@ import { useSettingsStore } from "../../state/settingsStore";
 import { materialLossSentence } from "../../io/acadMaterial";
 import { t, tPlural } from "../../i18n/t";
 import type { StringKey } from "../../i18n/catalog";
-import { threeDmHasSomethingToWrite } from "../../io/threeDmExport";
+import { threeDmHasSomethingToWrite } from "../../io/threeDmContent";
 // ⚠ A type-only route would not do: `hasDwgContent` is called before the
 // chooser, so it must be present at that moment rather than lazily imported
 // with the writer inside `write`.
-import { hasDwgContent } from "../../io/dwgExport";
+import { hasDwgContent } from "../../io/dwgContent";
 // ⚠ Value import, not type-only, for `hasDwgContent`'s reason above: the
 // refusal is asked BEFORE the chooser, so it must be present at that moment
 // rather than arriving lazily with the writer inside `write`.
-import { hasStepContent } from "../../io/stepExport";
-import { exportDxf } from "../../engine/export/dxf";
+import { hasStepContent } from "../../io/stepContent";
 import { exportObj, exportStl, hasMeshBodies, type MeshExport } from "../../engine/export/mesh";
 import { writeFileBytes, writeTextFile } from "../../ipc/commands";
 import type { CommandContext } from "../types";
@@ -505,6 +504,7 @@ export const SAVE_FORMATS: readonly SaveFormat[] = [
        * the round trip agreed with itself and only a recipient could see it.
        */
       const unit = useSettingsStore.getState().units.baseUnit;
+      const { exportDxf } = await import("../../engine/export/dxf");
       // ⛔ And the display units a dimension style's numbers are written from (`exportDxf`'s `units`).
       const { text, report } = exportDxf(ctx.drawing, version, unit, useSettingsStore.getState().units);
       try {

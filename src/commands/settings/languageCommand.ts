@@ -1,7 +1,7 @@
 import { t } from "../../i18n/t";
 import type { CommandDef } from "../types";
 import { useSettingsStore } from "../../state/settingsStore";
-import { OFFERED_LANGUAGES, languageDef } from "../../i18n/locales";
+import { OFFERED_LANGUAGES, ensureLanguageLoaded, languageMeta } from "../../i18n/localeMeta";
 import { languageLabel } from "../../ui/languageLabel";
 
 /**
@@ -43,7 +43,7 @@ export const languageCommand: CommandDef = {
     const store = useSettingsStore.getState();
     const current = store.drafting.language;
     ctx.echo(
-      t("language.echo.current", { language: languageLabel(languageDef(current)) }) +
+      t("language.echo.current", { language: languageLabel(languageMeta(current)) }) +
         t("language.echo.typedUnaffected"),
     );
     ctx.echo(
@@ -59,6 +59,7 @@ export const languageCommand: CommandDef = {
     if (res.kind !== "keyword") return;
     const chosen = OFFERED_LANGUAGES.find((l) => l.tag === res.keyword);
     if (!chosen) return;
+    await ensureLanguageLoaded(chosen.tag);
     store.setDrafting({ language: chosen.tag });
     ctx.echo(t("language.echo.set", { language: languageLabel(chosen) }));
   },

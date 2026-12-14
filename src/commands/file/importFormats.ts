@@ -1,26 +1,16 @@
 import { unitAmount, unitName, unitScaleFactor, type BaseUnit } from "../../engine/units/units";
-import { stepBaseUnit, stepUnitFactor } from "../../io/stepImport";
-import { ifcBaseUnit, readIfcBodies } from "../../io/ifcImport";
 import { useSettingsStore } from "../../state/settingsStore";
 import type { StringKey } from "../../i18n/catalog";
 import { t, tPlural } from "../../i18n/t";
-import { importSvg } from "../../io/svgImport";
-import { meshEntitiesFor, readObj, readStl, type MeshBodies, type MeshLoss } from "../../io/meshImport";
-import { importAi, type AiRefusal } from "../../io/aiImport";
-import { importThreeDm } from "../../io/threeDmImport";
-import { readStepBodies } from "../../io/stepImport";
-import { stepEntitiesFor } from "../../io/stepSurfaces";
+import type { MeshBodies, MeshLoss } from "../../io/meshImport";
+import type { AiRefusal } from "../../io/aiImport";
 import { loadKernel } from "../../engine/scene/boolean";
 import { makeLayer } from "../../engine/scene/layer";
 import { AddEntitiesCommand } from "../../engine/commands/entityCommands";
 import { fontStackFor, primaryFamily } from "../../engine/export/fontFamily";
 import { readFileBytes, readTextFile } from "../../ipc/commands";
 import { convertHost } from "../../io/convert/host";
-import { mergeDxfBytes } from "./mergeImport";
 import { couldNotReadMessage } from "./readFailure";
-import { dxfHoldsModels } from "../../io/dxfImport";
-import { readDwgInto } from "./readDwg";
-import { mergeThreeDm } from "./mergeThreeDm";
 import type { CommandContext } from "../types";
 
 /**
@@ -150,6 +140,10 @@ export const IMPORT_FORMATS: readonly ImportFormat[] = [
       // ⚠⚠ BEFORE reading, the DWG and STEP rows' rule and for their reason: a
       // mesh's or a solid's plan outline is projected by the manifold kernel,
       // and a body read while it is still loading draws nothing in plan.
+      const [{ dxfHoldsModels }, { mergeDxfBytes }] = await Promise.all([
+        import("../../io/dxfImport"),
+        import("./mergeImport"),
+      ]);
       if (dxfHoldsModels(bytes)) await loadKernel();
       return mergeDxfBytes(ctx, bytes, "DXF", path);
     },
@@ -173,6 +167,7 @@ export const IMPORT_FORMATS: readonly ImportFormat[] = [
        * branch-heavy path in this file, and OPEN needed every one of them.
        * A second copy would have drifted within a week.
        */
+      const { readDwgInto } = await import("./readDwg");
       return readDwgInto(ctx, path, convertHost());
     },
   },
@@ -217,6 +212,10 @@ export const IMPORT_FORMATS: readonly ImportFormat[] = [
        * default inch drawing. `mergeThreeDm` states the conversion.
        */
       const drawingUnit = useSettingsStore.getState().units.baseUnit;
+      const [{ importThreeDm }, { mergeThreeDm }] = await Promise.all([
+        import("../../io/threeDmImport"),
+        import("./mergeThreeDm"),
+      ]);
       return mergeThreeDm(
         ctx,
         importThreeDm(bytes, () => ctx.nextId(), await loadThreeDm(), path, drawingUnit),
@@ -284,6 +283,7 @@ export const IMPORT_FORMATS: readonly ImportFormat[] = [
         styleChoice.set(want, id);
         return id;
       };
+      const { importSvg } = await import("../../io/svgImport");
       const result = importSvg(text, () => ctx.nextId(), resolveStyle);
       if (!result) {
         // ⚠ A refusal with a REASON: the commonest way here is an `.ai` or a
@@ -396,7 +396,10 @@ export const IMPORT_FORMATS: readonly ImportFormat[] = [
        * carries the measurement and `lazyDeps.test.ts` fails if any module
        * reaches it with a static edge. `aiImport` itself names no package.
        */
-      const { loadPdfjs } = await import("../../io/pdfjsLoader");
+      const [{ loadPdfjs }, { importAi }] = await Promise.all([
+        import("../../io/pdfjsLoader"),
+        import("../../io/aiImport"),
+      ]);
       const read = await importAi(bytes, () => ctx.nextId(), ctx.drawing.activeLayer, await loadPdfjs());
 
       if (!read.ok) {
@@ -512,6 +515,7 @@ export const IMPORT_FORMATS: readonly ImportFormat[] = [
        * declared no size for its units.
        */
       const perMm = unitScaleFactor("millimeters", drawingUnit);
+      const { ifcBaseUnit, readIfcBodies } = await import("../../io/ifcImport");
       const read = readIfcBodies(
         text,
         () => ctx.nextId(),
@@ -634,6 +638,10 @@ export const IMPORT_FORMATS: readonly ImportFormat[] = [
       // outcome.
       await loadKernel();
 
+      const [{ readStepBodies, stepBaseUnit, stepUnitFactor }, { stepEntitiesFor }] = await Promise.all([
+        import("../../io/stepImport"),
+        import("../../io/stepSurfaces"),
+      ]);
       const read = readStepBodies(text, path);
       if (!read.ok) {
         ctx.echo(stepRefusal(read.refusal, path), "error");
@@ -868,6 +876,7 @@ export const IMPORT_FORMATS: readonly ImportFormat[] = [
         return false;
       }
 
+      const { meshEntitiesFor, readStl } = await import("../../io/meshImport");
       const read = readStl(bytes);
       if (!read.ok) {
         if (read.refusal.kind === "stlShortOfCount") {
@@ -884,7 +893,7 @@ export const IMPORT_FORMATS: readonly ImportFormat[] = [
         }
         return false;
       }
-      return placeMesh(ctx, path, read.value, "fileImport.use.stlLabel");
+      return placeMesh(ctx, path, read.value, "fileImport.use.stlLabel", meshEntitiesFor);
     },
   },
   {
@@ -897,12 +906,13 @@ export const IMPORT_FORMATS: readonly ImportFormat[] = [
     async importFrom(ctx, path) {
       const text = await readOr(ctx, path);
       if (text === null) return false;
+      const { meshEntitiesFor, readObj } = await import("../../io/meshImport");
       const read = readObj(text);
       if (!read.ok) {
         ctx.echo(t("fileImport.refuse.notObj", { file: path }), "error");
         return false;
       }
-      return placeMesh(ctx, path, read.value, "fileImport.use.objLabel");
+      return placeMesh(ctx, path, read.value, "fileImport.use.objLabel", meshEntitiesFor);
     },
   },
 ];
@@ -926,6 +936,7 @@ function placeMesh(
   path: string,
   read: MeshBodies,
   label: StringKey,
+  meshEntitiesFor: typeof import("../../io/meshImport").meshEntitiesFor,
 ): boolean {
   const { bodies, report } = read;
 

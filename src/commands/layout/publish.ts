@@ -1,12 +1,10 @@
 import { invoke } from "@tauri-apps/api/core";
-import { PDFDocument } from "pdf-lib";
 import { deserialize } from "../../io/amdr";
 import {
   clampedUnderlaysFrom,
   prepareUnderlaysForPlot,
   underlayImageFrom,
 } from "../../io/underlayPlot";
-import { plotLayoutsToPdf } from "../../engine/export/plotPdf";
 import { measurementFormatter, unitName, type BaseUnit } from "../../engine/units/units";
 import type { Drawing } from "../../engine/scene/drawing";
 import type { Layout } from "../../engine/scene/layout";
@@ -334,6 +332,7 @@ async function compose(
   // so a title-block scan shared by twenty sheets is embedded once.
   const underlays = await prepareUnderlaysForPlot(drawing, run.map((p) => p.plan.layout), ppu);
   const clamped = clampedUnderlaysFrom(underlays);
+  const { plotLayoutsToPdf } = await import("../../engine/export/plotPdf");
   const { bytes, degraded } = await plotLayoutsToPdf(
     drawing,
     run.map((p) => ({ ...p.plan, options: { ...p.plan.options, loadFont: fontFor } })),
@@ -354,6 +353,7 @@ async function compose(
  */
 export async function mergePdfs(parts: readonly Uint8Array[]): Promise<Uint8Array> {
   if (parts.length === 1) return parts[0]!;
+  const { PDFDocument } = await import("pdf-lib");
   const out = await PDFDocument.create();
   for (const part of parts) {
     const src = await PDFDocument.load(part);

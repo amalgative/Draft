@@ -209,14 +209,17 @@ describe("✅ the copyright file, GENERATED and never committed", () => {
       deb: {
         "/usr/share/doc/amalgative-draft/copyright": "gen/pkg/copyright",
         "/usr/share/doc/amalgative-draft/NOTICE": "gen/pkg/NOTICE",
+        "/usr/share/metainfo/com.amalgative.draft.metainfo.xml": "gen/com.amalgative.draft.metainfo.xml",
       },
       rpm: {
         "/usr/share/licenses/amalgative-draft/LICENSE": "../LICENSE",
         "/usr/share/licenses/amalgative-draft/NOTICE": "gen/pkg/NOTICE",
+        "/usr/share/metainfo/com.amalgative.draft.metainfo.xml": "gen/com.amalgative.draft.metainfo.xml",
       },
       appimage: {
         "/usr/share/doc/amalgative-draft/copyright": "gen/copyright",
         "/usr/share/doc/amalgative-draft/NOTICE": "gen/NOTICE",
+        "/usr/share/metainfo/Amalgative Draft.appdata.xml": "gen/com.amalgative.draft.metainfo.xml",
       },
     };
     for (const pkg of ["deb", "rpm", "appimage"]) {
@@ -323,6 +326,29 @@ describe("⛔ the packaged copyright and NOTICE are Apache-2.0's, from LICENSE a
     expect(debCopyright, "the full text is the AppImage's and the rpm's, not the deb's").not.toContain(
       "TERMS AND CONDITIONS FOR USE",
     );
+  });
+
+  it("⛔ the generated AppStream metainfo XML matches tauri.conf.json and MIME associations", () => {
+    const metainfo = readOr("src-tauri/gen/com.amalgative.draft.metainfo.xml");
+    expect(metainfo.startsWith('<?xml version="1.0" encoding="UTF-8"?>')).toBe(true);
+    for (const tag of [
+      "<id>com.amalgative.draft</id>",
+      '<launchable type="desktop-id">Amalgative Draft.desktop</launchable>',
+      "<metadata_license>CC0-1.0</metadata_license>",
+      "<project_license>Apache-2.0</project_license>",
+      "<name>Amalgative Draft</name>",
+      "<summary>2D/3D drafting</summary>",
+      '<developer id="com.amalgative">',
+      "<name>Amalgative LLC</name>",
+      "<mediatype>application/vnd.amalgative.draft</mediatype>",
+      "<mediatype>application/vnd.amalgative.draft.template</mediatype>",
+      "<mediatype>application/vnd.amalgative.draft.system</mediatype>",
+    ]) {
+      expect(metainfo, `missing ${tag}`).toContain(tag);
+    }
+    for (const gone of ["expire", "Proprietary", "All rights reserved"]) {
+      expect(metainfo, `metainfo still says "${gone}"`).not.toContain(gone);
+    }
   });
 });
 

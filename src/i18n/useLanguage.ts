@@ -1,4 +1,6 @@
+import { useSyncExternalStore } from "react";
 import { useSettingsStore } from "../state/settingsStore";
+import { overlayRevision, subscribeOverlayLoaded } from "./localeMeta";
 
 /**
  * Subscribe a component to the current language so it re-renders when it changes.
@@ -24,4 +26,8 @@ import { useSettingsStore } from "../state/settingsStore";
  * ⚠ Returns the tag so a caller can put it in a `useMemo` dependency list, which
  * `SettingsPanel`'s search index has to do for the same reason.
  */
-export const useLanguage = (): string => useSettingsStore((s) => s.drafting.language);
+export const useLanguage = (): string => {
+  const tag = useSettingsStore((s) => s.drafting.language);
+  const rev = useSyncExternalStore(subscribeOverlayLoaded, overlayRevision, overlayRevision);
+  return `${tag}:${rev}`;
+};

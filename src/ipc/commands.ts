@@ -8,6 +8,7 @@ import {
   REFERENCE_EXTENSIONS,
 } from "../commands/file/openFormats";
 import { invoke } from "@tauri-apps/api/core";
+import { queryGrantedLocalFonts } from "./localFonts";
 import { desktopOnly } from "./desktopOnly";
 import {
   isBrowserPath,
@@ -200,20 +201,19 @@ export function revealProblem(error: unknown): string {
  * Every font family installed on this machine, for the text-style picker.
  *
  * ⚠⚠ **An empty array is an ANSWER, not a failure.** It means this build cannot
- * ask — the browser build, or a Linux machine without fontconfig. `font_for`
- * already set that precedent for the resolving half; the two must not disagree
- * about what "cannot ask" means, or a picker would show an error on a machine
- * where the fallback stack is working perfectly.
+ * ask — the browser build without granted Local Font Access, or a Linux machine
+ * without fontconfig. `font_for` already set that precedent for the resolving
+ * half; the two must not disagree about what "cannot ask" means, or a picker
+ * would show an error on a machine where the fallback stack is working perfectly.
  *
- * ⚠ **macOS and Windows LIST their fonts now** (2026-09-30). They used to answer
- * empty on every build: the Rust side asked fontconfig, which neither has. Linux
- * still asks fontconfig; the other two read the OS's installed set.
+ * ⚠ **macOS and Windows LIST their fonts now** (2026-09-30). Linux asks
+ * fontconfig; web builds in Chromium browsers can also populate this once the
+ * user grants `window.queryLocalFonts()` access.
  *
- * ⚠ Sorted case-insensitively and deduplicated on the Rust side, because every
- * STYLE of a family is its own face; the OS's private `.` families are never in it.
+ * ⚠ Sorted case-insensitively and deduplicated, without private `.` families.
  */
 export async function fontsAvailable(): Promise<readonly string[]> {
-  if (!hasTauri()) return [];
+  if (!hasTauri()) return await queryGrantedLocalFonts();
   try {
     return await invoke<string[]>("fonts_available");
   } catch {

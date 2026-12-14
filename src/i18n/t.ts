@@ -1,5 +1,5 @@
 import { CATALOG, type StringKey } from "./catalog";
-import { DEFAULT_LANGUAGE, languageDef, type LanguageTag } from "./locales";
+import { DEFAULT_LANGUAGE, languageMeta, loadedOverlay, type LanguageTag } from "./localeMeta";
 
 /**
  * Look up a user-facing string in the active language.
@@ -156,14 +156,13 @@ function fill(text: string, params?: Params): string {
 }
 
 export function t(key: StringKey, params?: Params): string {
-  const def = languageDef(read());
   // ⚠⚠ The `?? key` is a LAST RESORT and is not reachable through the type —
   // `StringKey` guarantees a canonical entry. It exists because `tPlural`
   // BUILDS its key with `as StringKey`, which the type cannot check, and the
   // cost of getting that wrong used to be `TypeError: Cannot read properties of
   // undefined` in front of a drafter. Rendering the key is a visible fault; a
   // crash in the command line is a broken program.
-  return fill(def.overlay[key] ?? CATALOG[key] ?? key, params);
+  return fill(loadedOverlay(read())[key] ?? CATALOG[key] ?? key, params);
 }
 
 /**
@@ -196,7 +195,7 @@ export function t(key: StringKey, params?: Params): string {
  */
 export function tPlural(base: string, count: number, params?: Params): string {
   const tag = read();
-  const def = languageDef(tag);
+  const def = languageMeta(tag);
   const category = def.plural ? def.plural(count) : count === 1 ? "one" : "other";
   // ⚠ A category the catalogue has no slot for degrades to `other`, then `one`.
   // Wrong grammar is a translation bug somebody can read and report; a throw is
@@ -212,7 +211,7 @@ export function tPlural(base: string, count: number, params?: Params): string {
  * it: showing a language's own name while a drafter is choosing between them.
  */
 export function tIn(tag: LanguageTag, key: StringKey, params?: Params): string {
-  return fill(languageDef(tag).overlay[key] ?? CATALOG[key], params);
+  return fill(loadedOverlay(tag)[key] ?? CATALOG[key], params);
 }
 
 /* ── Dates and numbers ──────────────────────────────────────────────────── */

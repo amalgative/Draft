@@ -55,6 +55,15 @@ async function flush() {
   });
 }
 
+async function waitUntil(pred: () => boolean, timeoutMs = 15_000) {
+  const deadline = Date.now() + timeoutMs;
+  while (!pred() && Date.now() < deadline) {
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 10));
+    });
+  }
+}
+
 function setup() {
   setLanguageSource(() => "en-US");
   const drawing = new Drawing("d", "plans");
@@ -129,7 +138,7 @@ describe("the PUBLISH window", () => {
 
     type(byLabel("File") as HTMLInputElement, "/out/issue.pdf");
     act(() => buttonNamed("Publish").click());
-    await flush();
+    await waitUntil(() => wrote.size > 0);
 
     expect([...wrote.keys()]).toEqual(["/out/issue.pdf"]);
     const doc = await PDFDocument.load(wrote.get("/out/issue.pdf")!);
@@ -234,7 +243,7 @@ describe("the PUBLISH window", () => {
     expect(note.textContent).toMatch(/printer, copies and tray are chosen there/);
     expect(byLabel("Copies")).toBeNull();
     act(() => buttonNamed("Publish").click());
-    await flush();
+    await waitUntil(() => browserPrinted.length > 0);
     expect(browserPrinted).toEqual(["New list.pdf"]);
   });
 

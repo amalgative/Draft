@@ -48,7 +48,7 @@ import {
 } from "../common/plotDialogModel";
 import { PEN_TABLE_AS_DRAWN, PlotStyleTableControls } from "../common/PlotInkControls";
 import { plotModelText } from "../plotModelText";
-import { plotTextNow } from "../PlotPreview";
+import { plotTextNow } from "../plotPreviewState";
 import {
   arrangementOf,
   CREATE_CHOICES,

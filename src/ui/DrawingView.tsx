@@ -119,7 +119,7 @@ import { bus } from "../ipc/bus";
 import { onUnderlayPaintReady } from "../io/underlayHost";
 import { spellHasNoDictionary } from "./spellHost";
 import { suppressesNativeMenu } from "./nativeContextMenu";
-import { effectiveLanguage, languageDef } from "../i18n/locales";
+import { effectiveLanguage, languageMeta } from "../i18n/localeMeta";
 
 // ⚠ The wheel step is `zoomSpeed.ts`'s now, and a SETTING — it was a hard-coded
 // 1.1 here AND a second one in `View3D`, so the two panes could disagree.
@@ -361,7 +361,7 @@ export function DrawingView({
       t("spell.echo.dictionaryMissing", {
         // ⚠ The language's ENDONYM, which is how Draft names languages
         // everywhere else a drafter reads one.
-        language: languageDef(language).endonym,
+        language: languageMeta(language).endonym,
       }),
       "info",
     );

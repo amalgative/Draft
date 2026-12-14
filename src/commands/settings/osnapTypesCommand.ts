@@ -4,7 +4,7 @@ import { DEFAULT_SNAPS, type SnapKind, type SnapSettings } from "../../engine/sn
 import { SNAP_CATALOG, SNAP_TIER_ORDER } from "../../engine/snap/snapCatalog";
 import { isColor } from "./snapColorCommand";
 import { t, tIn, tPlural } from "../../i18n/t";
-import { DEFAULT_LANGUAGE } from "../../i18n/locales";
+import { DEFAULT_LANGUAGE } from "../../i18n/localeMeta";
 import type { StringKey } from "../../i18n/catalog";
 
 /**

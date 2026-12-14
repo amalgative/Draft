@@ -35,7 +35,8 @@ import { pdfPicture, quickPaper } from "./livePlotPicture";
 import { plotFingerprint } from "../commands/layout/plotFingerprint";
 import type { PlotJob } from "../commands/layout/plotJob";
 import { ModelAreaControls, ModelPaperControls, ModelScaleControls } from "./ModelPlotControls";
-import { plotTextNow } from "./PlotPreview";
+import { plotTextNow } from "./plotPreviewState";
+export { useModelPlot } from "./modelPlotState";
 import { fitCamera, type PreviewCamera } from "../engine/export/plotCanvas";
 import { plotReport } from "../engine/export/plotReport";
 import { pointsPerPaperUnit, writePlot } from "../commands/layout/writePlot";
@@ -731,14 +732,4 @@ export function modelPlotTextNow(): PlotText {
     // A check-plot preset: its paper, at THIS dialog's scale — never its own.
     setupOnPaper: (paper: string, _scale: string, ink: PlotInk) => t(ONTO[ink], { paper }),
   };
-}
-
-/** Subscribe the shell to the model surface's event. */
-export function useModelPlot(): { open: boolean; ink?: PlotInk; outPath?: string; close: () => void } {
-  const [state, setState] = useState<{ open: boolean; ink?: PlotInk; outPath?: string }>({ open: false });
-  useEffect(
-    () => bus.on("plot:model", (e) => setState({ open: true, ink: e.ink, outPath: e.outPath })),
-    [],
-  );
-  return { ...state, close: () => setState({ open: false }) };
 }

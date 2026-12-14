@@ -78,6 +78,8 @@ async function run(d: Drawing, answers: readonly string[], prompts: string[] = [
   const running = session.run(registry.get(id)!);
   for (const a of answers) {
     await settle();
+    const deadline = Date.now() + 15_000;
+    while (!session.prompt && Date.now() < deadline) await settle();
     prompts.push(session.prompt);
     session.submitText(a);
   }

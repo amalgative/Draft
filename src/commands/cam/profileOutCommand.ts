@@ -1,12 +1,8 @@
-import {
-  defaultHealTolerance,
-  planProfileExport,
-  writeProfileDxf,
-  type ProfileExportPlan,
-  type Refusal,
+import type {
+  ProfileExportPlan,
+  Refusal,
 } from "../../engine/cam/profileExport";
 import { checkProfiles, type UnexaminedReason } from "../../engine/cam/profileCheck";
-import { writeProfileSvg } from "../../engine/cam/profileSvg";
 import type { Point } from "../../engine/geometry/vec";
 import type { Drawing } from "../../engine/scene/drawing";
 import type { Entity } from "../../engine/scene/entity";
@@ -84,6 +80,7 @@ async function runProfileExport(ctx: CommandContext, format: ProfileFormat): Pro
 
   // The default is proportional to THIS selection's extent, so it is measured
   // before it is offered — the number in the prompt is the number Enter takes.
+  const { defaultHealTolerance, planProfileExport } = await import("../../engine/cam/profileExport");
   const suggested = defaultHealTolerance(checkProfiles(entities, lookupsOf(ctx.drawing)));
   const answer = await ctx.getValue({
     prompt: t("profileOut.prompt.tolerance", { size: size(suggested) }),
@@ -133,6 +130,7 @@ export const PROFILE_EXPORT_ROW = {
   label: (): string => t("fileDialog.format.camProfiles"),
   async write(ctx: CommandContext, path: string): Promise<boolean> {
     const { entities, hidden } = cuttableContents(ctx.drawing);
+    const { planProfileExport } = await import("../../engine/cam/profileExport");
     const plan = planProfileExport(entities, lookupsOf(ctx.drawing), undefined, storedKerf());
     if (refused(ctx, plan)) return false;
     return writeProfiles(ctx, path, plan, hidden);
@@ -150,6 +148,7 @@ export const PROFILE_SVG_ROW = {
   label: (): string => t("fileDialog.format.camProfilesSvg"),
   async write(ctx: CommandContext, path: string): Promise<boolean> {
     const { entities, hidden } = cuttableContents(ctx.drawing);
+    const { planProfileExport } = await import("../../engine/cam/profileExport");
     const plan = planProfileExport(entities, lookupsOf(ctx.drawing), undefined, storedKerf());
     if (refused(ctx, plan)) return false;
     return writeProfiles(ctx, path, plan, hidden, "svg");
@@ -244,6 +243,7 @@ async function writeProfiles(
   const unit = useSettingsStore.getState().units.baseUnit;
   if (format === "svg") {
     // ⚠ The SAME plan, the SAME paths: only the writer differs from the DXF's.
+    const { writeProfileSvg } = await import("../../engine/cam/profileSvg");
     const { text, report } = writeProfileSvg(plan.paths, ctx.drawing.layers(), exportBaseName(ctx.drawing), unit);
     const file = /\.svg$/i.test(path) ? path : `${path}.svg`;
     try {
@@ -263,6 +263,7 @@ async function writeProfiles(
     return true;
   }
   const version = useSettingsStore.getState().drafting.dxfVersion;
+  const { writeProfileDxf } = await import("../../engine/cam/profileExport");
   const { text, report } = writeProfileDxf(plan.paths, ctx.drawing.layers(), exportBaseName(ctx.drawing), version, unit);
   const file = /\.dxf$/i.test(path) ? path : `${path}.dxf`;
   try {
