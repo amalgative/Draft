@@ -18,6 +18,19 @@ Versions are `X.Y.Z` with a channel suffix: **B**eta, **RC**, **R**elease.
 
 ---
 
+## 0.6.10 — 2026-12-13
+### Added
+
+### Changed
+
+**Automated unsigned macOS releases on GitHub.** Apple Silicon macOS `.dmg` installers and in-app updater packages now build and publish directly through GitHub Actions alongside Linux and Windows (signed macOS builds are distributed separately via the Mac App Store).
+
+### Fixed
+
+### Removed
+
+---
+
 ## 0.6.9 — 2026-12-13
 ### Added
 

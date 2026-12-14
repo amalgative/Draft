@@ -110,8 +110,8 @@ const PR_TRIGGERS = ["pull_request", "pull_request_target"];
 const runsOnPullRequest = (f: string) => PR_TRIGGERS.some((t) => t in (WF[f]!.on ?? {}));
 
 describe("⚠ the instrument reads every workflow whole", () => {
-  it("⚠ the four workflows, each with its triggers and jobs", () => {
-    expect(FILES).toEqual(["gate.yml", "linux.yml", "web-deploy.yml", "windows.yml"]);
+  it("⚠ the five workflows, each with its triggers and jobs", () => {
+    expect(FILES).toEqual(["gate.yml", "linux.yml", "macos.yml", "web-deploy.yml", "windows.yml"]);
     for (const f of FILES) {
       expect(Object.keys(WF[f]!.on ?? {}).length, `${f}: no triggers read`).toBeGreaterThan(0);
       expect(jobsOf(f).length, `${f}: no jobs read`).toBeGreaterThan(0);
@@ -152,7 +152,7 @@ describe("⛔ triggers — the 2026-10-27 ruling", () => {
   });
 
   it("⛔ the signed builds run by hand and on a release tag — never on a pull request or a branch push", () => {
-    for (const f of ["linux.yml", "windows.yml"]) {
+    for (const f of ["linux.yml", "macos.yml", "windows.yml"]) {
       const on = WF[f]!.on;
       expect(Object.keys(on).sort(), f).toEqual(["push", "workflow_dispatch"]);
       expect(on.push, f).toEqual({ tags: ["v*"] });
@@ -224,6 +224,7 @@ describe("⛔ least privilege, and only where it is meant to run", () => {
     }
     expect(writers.sort()).toEqual([
       'linux.yml:publish {"contents":"write","actions":"read"}',
+      'macos.yml:publish {"contents":"write","actions":"read"}',
       'web-deploy.yml:deploy {"pages":"write","id-token":"write"}',
       'windows.yml:publish {"contents":"write","actions":"read"}',
     ]);
@@ -281,7 +282,7 @@ describe("⛔ what each workflow runs", () => {
   });
 
   it("⛔⛔ a release publishes only on its tag, never for a build of another ref, and only after the gate passed", () => {
-    for (const f of ["linux.yml", "windows.yml"]) {
+    for (const f of ["linux.yml", "macos.yml", "windows.yml"]) {
       const pub = WF[f]!.jobs.publish!;
       expect(pub.needs, f).toBe("build");
       expect(pub.if, f).toBe("github.repository == 'amalgative/Draft' && github.ref_type == 'tag' && !inputs.ref");
@@ -296,7 +297,7 @@ describe("⛔ what each workflow runs", () => {
   });
 
   it("⛔ the build jobs never publish — only their publish job does", () => {
-    for (const f of ["linux.yml", "windows.yml"]) {
+    for (const f of ["linux.yml", "macos.yml", "windows.yml"]) {
       const runs = (WF[f]!.jobs.build!.steps ?? []).map((s) => String(s.run ?? ""));
       expect(runs.filter((r) => r.includes("tools/publish.mjs")), f).toEqual([]);
     }
