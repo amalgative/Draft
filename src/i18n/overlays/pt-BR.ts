@@ -6335,4 +6335,5 @@ export const OVERLAY: Partial<Record<StringKey, string>> = {
       "Um erro inesperado impediu o carregamento do aplicativo. Recarregar normalmente resolve um problema após uma atualização.",
     "boot.error.reload": "Recarregar",
     "propBar.opt.loadSystemFonts": "Carregar fontes do sistema…",
+    "propBar.opt.loadFontFile": "Carregar arquivo de fonte…",
   };

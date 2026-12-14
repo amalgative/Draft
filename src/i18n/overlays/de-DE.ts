@@ -6335,4 +6335,5 @@ export const OVERLAY: Partial<Record<StringKey, string>> = {
       "Ein unerwarteter Fehler hat das Laden der Anwendung verhindert. Ein Neuladen behebt ein Problem nach einer Aktualisierung in der Regel.",
     "boot.error.reload": "Neu laden",
     "propBar.opt.loadSystemFonts": "Systemschriftarten laden…",
+    "propBar.opt.loadFontFile": "Schriftdatei laden…",
   };

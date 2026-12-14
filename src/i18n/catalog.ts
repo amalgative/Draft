@@ -11659,6 +11659,7 @@ export const CATALOG = {
     "An unexpected error stopped the application from loading. Reloading usually clears a post-update issue.",
   "boot.error.reload": "Reload",
   "propBar.opt.loadSystemFonts": "Load system fonts…",
+  "propBar.opt.loadFontFile": "Load font file…",
   // ⚠ Command TITLES are not in the catalogue yet — no command is migrated, and
   // a key with no consumer is a second place to be wrong. They arrive with the
   // slice that migrates commands.

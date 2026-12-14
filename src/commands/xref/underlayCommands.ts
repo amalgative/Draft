@@ -6,7 +6,8 @@ import {
   pageRectOf,
   type UnderlaySource,
 } from "../../engine/scene/underlay";
-import { DEFAULT_EXTRACT_CAP, type PdfSheetOpen } from "../../io/pdfImport";
+import { DEFAULT_EXTRACT_CAP } from "../../io/pdfExtractCap";
+import type { PdfSheetOpen } from "../../io/pdfImport";
 import { placePageEntity } from "../../engine/geometry/transform";
 import { place } from "../../engine/scene/drawOrder";
 import { pickFileToRead } from "../../ipc/commands";

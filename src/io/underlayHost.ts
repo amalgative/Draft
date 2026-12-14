@@ -5,7 +5,7 @@ import {
   type PagePaint,
 } from "../engine/render/underlayRaster";
 import type { UnderlaySource } from "../engine/scene/underlay";
-import { openPdfSheetOrReason, type PdfSheetOpen, type PdfjsLike } from "./pdfImport";
+import type { PdfSheetOpen, PdfjsLike } from "./pdfImport";
 import { readFileBytes } from "../ipc/commands";
 
 /**
@@ -103,6 +103,7 @@ function openSheetOrReason(source: UnderlaySource): Promise<UnderlayOpen> {
       // was removed as a world-fact frozen into a document — nothing wrote it.)
       return { ok: false, reason: "unreadable" };
     }
+    const { openPdfSheetOrReason } = await import("./pdfImport");
     return openPdfSheetOrReason(bytes, lib, source.page);
   })();
   sheets.set(key, opening);

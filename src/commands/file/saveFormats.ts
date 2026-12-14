@@ -11,7 +11,8 @@ import { hasDwgContent } from "../../io/dwgContent";
 // refusal is asked BEFORE the chooser, so it must be present at that moment
 // rather than arriving lazily with the writer inside `write`.
 import { hasStepContent } from "../../io/stepContent";
-import { exportObj, exportStl, hasMeshBodies, type MeshExport } from "../../engine/export/mesh";
+import { hasMeshBodies } from "../../engine/export/meshContent";
+import type { MeshExport } from "../../engine/export/mesh";
 import { writeFileBytes, writeTextFile } from "../../ipc/commands";
 import type { CommandContext } from "../types";
 import type { Drawing } from "../../engine/scene/drawing";
@@ -96,7 +97,7 @@ function meshFormat(
   label: string,
   extension: string,
   command: string,
-  exporter: (drawing: Drawing) => MeshExport,
+  loadExporter: () => Promise<(drawing: Drawing) => MeshExport>,
 ): SaveFormat {
   // ⚠ ONE condition and ONE sentence, asked by the command before the dialog and
   // again by the writer. `hasMeshBodies` is the exporter's own selection rule,
@@ -116,6 +117,7 @@ function meshFormat(
       }
       // ⚠ No name is passed, deliberately: the exporter DEFAULTS to the
       // drawing's own, so there is no argument here for a future edit to forget.
+      const exporter = await loadExporter();
       const { text, report } = exporter(ctx.drawing);
       try {
         await writeTextFile(withExtension(path, extension), text);
@@ -518,8 +520,8 @@ export const SAVE_FORMATS: readonly SaveFormat[] = [
       return true;
     },
   },
-  meshFormat("STL", "stl", "file.stlout", exportStl),
-  meshFormat("OBJ", "obj", "file.objout", exportObj),
+  meshFormat("STL", "stl", "file.stlout", () => import("../../engine/export/mesh").then((m) => m.exportStl)),
+  meshFormat("OBJ", "obj", "file.objout", () => import("../../engine/export/mesh").then((m) => m.exportObj)),
   THREE_DM,
   DWG,
   STEP,

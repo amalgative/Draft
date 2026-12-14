@@ -8,7 +8,7 @@ import {
   REFERENCE_EXTENSIONS,
 } from "../commands/file/openFormats";
 import { invoke } from "@tauri-apps/api/core";
-import { queryGrantedLocalFonts } from "./localFonts";
+import { queryGrantedLocalFonts, webFontBytesFor } from "./localFonts";
 import { desktopOnly } from "./desktopOnly";
 import {
   isBrowserPath,
@@ -1272,7 +1272,9 @@ export async function fontFor(
   bold: boolean,
   italic: boolean,
 ): Promise<FontMatch | null> {
-  if (!hasTauri()) return null;
+  // On web builds, return any uploaded `.ttf`/`.otf` bytes for the requested family so PDF
+  // plotting embeds them; otherwise return null to fall back to standard PDF faces.
+  if (!hasTauri()) return webFontBytesFor(family);
   try {
     const hit = await invoke<{ matched: string; path: string; base64: string } | null>("font_for", {
       family,

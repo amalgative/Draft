@@ -6335,4 +6335,5 @@ export const OVERLAY: Partial<Record<StringKey, string>> = {
       "Un errore imprevisto ha impedito il caricamento dell'applicazione. Ricaricare di solito risolve un problema dopo un aggiornamento.",
     "boot.error.reload": "Ricarica",
     "propBar.opt.loadSystemFonts": "Carica caratteri di sistema…",
+    "propBar.opt.loadFontFile": "Carica file di carattere…",
   };

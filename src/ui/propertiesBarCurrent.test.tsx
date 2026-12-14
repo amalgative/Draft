@@ -232,4 +232,14 @@ describe("⛔⛔ fix/109 — nothing selected, the bar sets what the NEXT object
     expect(line, "LINE drew nothing").toBeDefined();
     expect(line.color).toBe("#ff0000");
   });
+
+  it("offers 'Load font file…' in the web Font dropdown even without Chromium queryLocalFonts()", () => {
+    const el = mount();
+    act(() => toggle(el, "Text").click());
+    const ctl = el.querySelector<HTMLElement>('[aria-label="Font"]');
+    expect(ctl).not.toBeNull();
+    act(() => ctl!.click());
+    const labels = [...document.querySelectorAll<HTMLElement>('[role="option"]')].map((o) => o.textContent);
+    expect(labels).toContain("Load font file…");
+  });
 });

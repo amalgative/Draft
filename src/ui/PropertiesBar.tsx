@@ -86,8 +86,9 @@ import {
   type MetricUnit,
 } from "../engine/units/units";
 import { primaryFamily } from "../engine/export/fontFamily";
-import { fontsAvailable } from "../ipc/commands";
+import { fontsAvailable, hasTauri } from "../ipc/commands";
 import {
+  pickAndLoadFontFiles,
   requestLocalFonts,
   subscribeLocalFonts,
   supportsLocalFonts,
@@ -461,6 +462,9 @@ export const BY_STYLE = "<style>";
 /** Sentinel option in the web font dropdown to trigger `window.queryLocalFonts()`. */
 export const LOAD_SYSTEM_FONTS = "<load-system-fonts>";
 
+/** Sentinel option in the web font dropdown to load `.ttf`/`.otf`/`.woff`/`.woff2` files. */
+export const LOAD_FONT_FILE = "<load-font-file>";
+
 /** §8.3's two vertical placements, as literal keys (see `H_ALIGNS` for why). */
 const DIM_V: { value: TextVerticalPlacement; labelKey: StringKey }[] = [
   { value: "above", labelKey: "propBar.opt.dimV.above" },
@@ -799,6 +803,7 @@ export function PropertiesBar({
   );
 
   const canLoadLocalFonts = supportsLocalFonts() && installed.length === 0;
+  const canLoadFontFile = !hasTauri();
 
   // ── height, width, oblique, rotation ──
   const heightOverridden = sel && texts.some((e) => heightSource(e, styleOf(e)) === "entity");
@@ -1112,6 +1117,20 @@ export function PropertiesBar({
         );
   };
 
+  const applyFontChoice = (v: string) => {
+    if (textMode === "current") {
+      // ⚠ The style's own family is "by style", as `withFont` reads it.
+      const same = v === BY_STYLE || v.toLowerCase() === primaryFamily(curStyle.font).toLowerCase();
+      setCurText({ font: same ? undefined : v });
+      return;
+    }
+    applyTo(
+      texts,
+      (e) => withFont(e, v === BY_STYLE ? undefined : v, styleOf(e)),
+      "Change font",
+    );
+  };
+
   /**
    * Every control the bar can show, by field id — `propBarContext.ts` decides
    * which of them are on screen, and this record is the only place one is
@@ -1328,23 +1347,24 @@ export function PropertiesBar({
           ...(canLoadLocalFonts
             ? [{ value: LOAD_SYSTEM_FONTS, label: t("propBar.opt.loadSystemFonts") }]
             : []),
+          ...(canLoadFontFile
+            ? [{ value: LOAD_FONT_FILE, label: t("propBar.opt.loadFontFile") }]
+            : []),
         ]}
         onChange={(v) => {
           if (v === LOAD_SYSTEM_FONTS) {
             requestLocalFonts().catch(() => {});
             return;
           }
-          if (textMode === "current") {
-            // ⚠ The style's own family is "by style", as `withFont` reads it.
-            const same = v === BY_STYLE || v.toLowerCase() === primaryFamily(curStyle.font).toLowerCase();
-            setCurText({ font: same ? undefined : v });
+          if (v === LOAD_FONT_FILE) {
+            pickAndLoadFontFiles()
+              .then((loaded) => {
+                if (loaded.length > 0) applyFontChoice(loaded[0]!);
+              })
+              .catch(() => {});
             return;
           }
-          applyTo(
-            texts,
-            (e) => withFont(e, v === BY_STYLE ? undefined : v, styleOf(e)),
-            "Change font",
-          );
+          applyFontChoice(v);
         }}
       />
       </>

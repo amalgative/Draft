@@ -7798,4 +7798,5 @@ export const OVERLAY: Partial<Record<StringKey, string>> = {
       "Une erreur inattendue a empêché le chargement de l'application. Recharger résout généralement un problème après une mise à jour.",
     "boot.error.reload": "Recharger",
     "propBar.opt.loadSystemFonts": "Charger les polices système…",
+    "propBar.opt.loadFontFile": "Charger un fichier de police…",
   };

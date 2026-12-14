@@ -864,7 +864,9 @@ export interface PdfjsLike {
  * throwing, so the failure would be honest — but it would be a drawing the
  * drafter cannot save, and the cause would be this line.
  */
-export const DEFAULT_EXTRACT_CAP = 5_000;
+import { DEFAULT_EXTRACT_CAP } from "./pdfExtractCap";
+
+export { DEFAULT_EXTRACT_CAP };
 
 export type PdfExtraction =
   | {

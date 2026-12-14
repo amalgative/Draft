@@ -18,6 +18,21 @@ Versions are `X.Y.Z` with a channel suffix: **B**eta, **RC**, **R**elease.
 
 ---
 
+## 0.6.9 — 2026-12-13
+### Added
+
+**Load font files in any web browser.** The Properties bar font menu now offers *Load font file…* on `draft.amalgative.com` so Firefox, Safari, Chrome, and Edge users can load local `.ttf`, `.otf`, `.woff`, or `.woff2` fonts directly, and uploaded `.ttf`/`.otf` fonts embed automatically when exporting PDFs.
+
+### Changed
+
+**Further startup bundle slimming.** PDF underlay extraction and STL/OBJ mesh exporters now load on demand instead of at startup.
+
+### Fixed
+
+### Removed
+
+---
+
 ## 0.6.8 — 2026-12-13
 ### Added
 

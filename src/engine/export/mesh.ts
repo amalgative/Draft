@@ -42,32 +42,9 @@ export interface MeshExport {
  */
 const TOLERANCE = 0.005;
 
-/** Every visible solid in model space, with its faces in world coordinates. */
-/**
- * **Which solids a mesh export would write — the SELECTION, without the meshing.**
- *
- * ⚠⚠ Its own function so `hasMeshBodies` can answer "is there anything to
- * export?" **without tessellating the model**, and without a second copy of the
- * condition. A hand-written `type === "solid"` check beside this one is the
- * defect this file exists to avoid: the refusal and the writer would then be
- * answering slightly different questions about the same drawing.
- */
-function meshableSolids(drawing: Drawing): SolidEntity[] {
-  const out: SolidEntity[] = [];
-  for (const e of drawing.modelSpace().all()) {
-    if (e.type !== "solid" || !drawing.visible(e)) continue;
-    out.push(e);
-  }
-  return out;
-}
+import { hasMeshBodies, meshableSolids } from "./meshContent";
 
-/**
- * Is there anything for STL or OBJ to write?
- *
- * ⚠ Cheap on purpose: it is asked BEFORE the save dialog, so a drafter with no
- * solids is told so without first being made to choose where to put nothing.
- */
-export const hasMeshBodies = (drawing: Drawing): boolean => meshableSolids(drawing).length > 0;
+export { hasMeshBodies };
 
 function bodies(drawing: Drawing): { entity: SolidEntity; faces: Point3[][] }[] {
   return meshableSolids(drawing).map((entity) => ({
