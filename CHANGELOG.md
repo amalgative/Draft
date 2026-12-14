@@ -18,6 +18,19 @@ Versions are `X.Y.Z` with a channel suffix: **B**eta, **RC**, **R**elease.
 
 ---
 
+## 0.6.11 — 2026-12-13
+### Added
+
+### Changed
+
+### Fixed
+
+**macOS build of the post-update relauncher.** Fixed a missing `tauri::Manager` trait import in the macOS-only LaunchServices relaunch path so Apple Silicon builds compile and publish through GitHub Actions.
+
+### Removed
+
+---
+
 ## 0.6.10 — 2026-12-13
 ### Added
 

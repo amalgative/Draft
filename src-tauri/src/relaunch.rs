@@ -12,6 +12,8 @@
 
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
+#[cfg(target_os = "macos")]
+use tauri::Manager;
 
 /// Shell snippet passed to `/bin/sh -c` with `$1 = <pid>` and `$2 = <bundle.app>`.
 const MACOS_RELAUNCH_SH: &str =
