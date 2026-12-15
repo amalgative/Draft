@@ -3,7 +3,7 @@ import { effectiveParams, isDerived } from "../../engine/scene/component";
 import { RestoreCommand } from "../../engine/commands/restoreCommand";
 import { bus } from "../../ipc/bus";
 import { tableRowOf } from "../../engine/version/versionLog";
-import type { BlockDefinition, ComponentConfiguration } from "../../engine/scene/block";
+import { isParametricDefinition, type BlockDefinition, type ComponentConfiguration } from "../../engine/scene/block";
 import { emptyGraph } from "../../engine/graph/nodeGraph";
 import { pt } from "../../engine/geometry/vec";
 import type { BlockRefEntity } from "../../engine/scene/entity";
@@ -57,7 +57,7 @@ export function chosen(
     ctx.echo(t("att.refuse.definitionMissing"), "error");
     return null;
   }
-  if (!def.graph || (!parameterless && !Object.keys(def.params ?? {}).length)) {
+  if (!isParametricDefinition(def) || (!parameterless && !Object.keys(def.params ?? {}).length)) {
     ctx.echo(t("component.refuse.notComponent", { name: def.name }), "error");
     return null;
   }

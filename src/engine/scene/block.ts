@@ -3,6 +3,7 @@ import type { Entity } from "./entity";
 import type { XrefSource } from "./xref";
 import type { XClip } from "./xclip";
 import type { NodeGraph } from "../graph/nodeGraph";
+import type { Constraint2D } from "../constraints/types";
 
 /**
  * Block definitions and references (spec.md §7.4).
@@ -151,7 +152,16 @@ export interface BlockDefinition {
    * drawing changes — the same sparseness `source`, `graph` and `params` keep.
    */
   aligns?: boolean;
+  /**
+   * 2D geometric and dimensional constraints scoped to this definition's
+   * entities. Absent on ordinary blocks and graph-only components.
+   */
+  constraints?: readonly Constraint2D[];
 }
+
+/** True when a block definition carries parametric state (a node graph and/or 2D constraints). */
+export const isParametricDefinition = (def: BlockDefinition): boolean =>
+  Boolean(def.graph || def.constraints?.length);
 
 /** One named set of parameter values a drafter can pick by name. */
 export interface ComponentConfiguration {

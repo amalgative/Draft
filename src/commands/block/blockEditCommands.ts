@@ -5,6 +5,7 @@ import { bus } from "../../ipc/bus";
 import {
   blocksToMerge,
   layersToMerge,
+  liftConstraintsForEditing,
   liftForEditing,
   seedBlocks,
   seedLayers,
@@ -166,6 +167,7 @@ export const blockEditCommand: CommandDef = {
       if (b.id !== source.id) doc.drawing.setBlock(b);
     }
     for (const e of liftForEditing(source)) doc.drawing.add(e);
+    if (source.constraints?.length) doc.drawing.setConstraints(liftConstraintsForEditing(source));
     /**
      * §17.6's COMPONENT graph, opened for editing.
      *

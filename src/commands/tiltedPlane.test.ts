@@ -500,11 +500,13 @@ describe("the cursor is read on the construction plane too", () => {
     });
   }
 
-  it("⚠⚠ and the guard still has exactly FIVE call sites", () => {
+  it("⚠⚠ and the guard still has exactly SIX call sites", () => {
     // The table above is a hand-built list of what those sites reach, so it
     // goes stale the moment another appears. This is the tripwire: add a
     // `requireSamePlane` anywhere and this fails, which is the prompt to work out
     // which commands the new site serves and add them above.
+    // (6th site: constraints/constraintCommands.ts pickEntityAtPoint for
+    // GEOCONSTRAINT and DIMCONSTRAINT.)
     //
     // ⚠ Comments are stripped first — the guard is discussed in prose in several
     // of these files, and counting those would make the number meaningless.
@@ -512,7 +514,7 @@ describe("the cursor is read on the construction plane too", () => {
       .filter(([path]) => !path.includes("planeGuard") && !path.includes(".test."))
       .map(([, text]) => (stripComments(text).match(/requireSamePlane\(/g) ?? []).length)
       .reduce((a, b) => a + b, 0);
-    expect(sites, "a requireSamePlane call site was added or removed").toBe(5);
+    expect(sites, "a requireSamePlane call site was added or removed").toBe(6);
   });
 
   it("refuses a mouse pick on an EDGE-ON plane, in words (§16.3)", async () => {

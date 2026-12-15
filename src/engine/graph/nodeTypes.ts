@@ -10,6 +10,8 @@ import { offsetEntity } from "../geometry/offset";
 import { curveLength, divideStations } from "../geometry/along";
 import { pt } from "../geometry/vec";
 import { nodeKey, type NodeDef, type NodeGraph, type Refusal } from "./nodeGraph";
+import { SOLID_NODE_TYPES } from "./solidNodes";
+import { SURFACE_NODE_TYPES } from "./surfaceNodes";
 import { componentContents } from "../scene/component";
 import { profileBase, profileLoop } from "../scene/profile";
 import { toLocal } from "../scene/solid";
@@ -1181,42 +1183,17 @@ export const NODE_TYPES: readonly NodeType[] = [
       return { outputs: { solid: value("solid", out) }, truncated: m.truncated };
     },
   },
+  ...SOLID_NODE_TYPES,
+  ...SURFACE_NODE_TYPES,
   {
-    /**
-     * §17.3's SINK — the node that puts computed geometry in the drawing.
-     *
-     * ⚠⚠ **The whole reason the graph can have transforms.** Every other curve
-     * node computes and passes along; this is the only one that commits. A
-     * `move` between a `line` and a `draw` therefore draws the moved line and
-     * not the original, which is what a drafter means by moving something and
-     * what was impossible while every node authored as it ran.
-     *
-     * ⚠ **It has no outputs, and that is deliberate.** A `draw` whose output
-     * could be consumed would let a drafter build a chain in which geometry is
-     * committed halfway along, which is the ambiguity this model exists to
-     * remove. It is a leaf, always.
-     *
-     * ⚠ **It does not re-mint ids.** The geometry arriving already carries ids
-     * from whichever node computed it, and `evaluateGraph` stamps `generatedBy`
-     * on the way out — so the id a committed entity ends up with is the one its
-     * PRODUCER minted. That is harmless because §17.3 re-mints everything on
-     * every pass anyway, and it keeps this node from having to know how.
-     */
     type: "draw",
-    inputs: [curve("curve"), sol("solid")],
+    inputs: [curve("curve"), sol("solid"), { name: "surface", kind: "surface" }],
     outputs: [],
-    /**
-     * ⚠ TWO sockets, ONE sink. A solid is committed the same way a curve is,
-     * and a second `drawSolid` node would be a second answer to "what puts
-     * geometry in the drawing" — the thing §17.3 exists to have exactly one of.
-     *
-     * ⚠ No `matchLengths` here: a sink does not pair its inputs, it commits
-     * everything that reaches it. Wiring only one socket is the ordinary case.
-     */
     run: ({ inputs }) => ({
       entities: [
         ...((inputs.curve?.items ?? []) as Entity[]),
         ...((inputs.solid?.items ?? []) as Entity[]),
+        ...((inputs.surface?.items ?? []) as Entity[]),
       ],
     }),
   },

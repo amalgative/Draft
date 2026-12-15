@@ -1,6 +1,12 @@
 import { nodeTypeOf } from "../graph/nodeTypes";
 import type { NodeGraph } from "../graph/nodeGraph";
+import type { Constraint2D } from "../constraints/types";
 import type { BlockDefinition, BlockDefinitionId, ParamSchema, ParamValue } from "./block";
+import {
+  constraintDefaultSchemas,
+  constraintParameters,
+  withConstraintParamValue,
+} from "./componentConstraints";
 import type { Drawing } from "./drawing";
 import type { BlockRefEntity, Entity } from "./entity";
 import {
@@ -95,51 +101,60 @@ function survives(key: string, before: NodeGraph | undefined, after: NodeGraph, 
  * swapped; rebuilding the map from the graph would reorder anything whose node
  * had been re-added.
  */
-export function redeclareParameters(def: BlockDefinition, graph: NodeGraph): BlockDefinition {
-  const fresh = graphParameters(graph);
+export function redeclareParameters(
+  def: BlockDefinition,
+  graph?: NodeGraph,
+  constraints?: readonly Constraint2D[],
+): BlockDefinition {
+  const freshGraph = graph ? graphParameters(graph) : {};
+  const activeConstraints = constraints !== undefined ? constraints : def.constraints;
+  const freshConstraints = constraintParameters(activeConstraints);
+  const fresh: Record<string, ParamValue> = { ...freshGraph, ...freshConstraints };
   const params: Record<string, ParamValue> = {};
   const survivors = new Set<string>();
   for (const [key, old] of Object.entries(def.params ?? {})) {
-    if (!survives(key, def.graph, graph, fresh)) continue;
+    const survivedGraph = graph ? survives(key, def.graph, graph, freshGraph) : false;
+    const survivedConstraint = key in freshConstraints;
+    if (!survivedGraph && !survivedConstraint) continue;
     survivors.add(key);
-    // ⚠⚠ THE GRAPH'S value, not the stored one — the 36 → 50 case. The stored
-    // one is kept only for a node type this build cannot enumerate.
+    // ⚠⚠ THE GRAPH'S or CONSTRAINT'S value, not the stored one — the 36 → 50 case.
     params[key] = key in fresh ? fresh[key] : old;
   }
   /**
-   * ⚠⚠ **New node inputs are declared ONLY for a component with no authored
-   * list.** One whose author has run `COMPPARAM Add` or `Remove` declares
-   * exactly what they listed (`BlockDefinition.explicitParams`): a node added in
-   * the block editor is wiring until somebody declares it, and a parameter
-   * they removed must not come back on the next `BCLOSE` merely because its
-   * node is still there. What is NOT different is everything above: a listed
-   * parameter whose node is gone still leaves, and its default still follows
-   * the graph.
+   * ⚠⚠ **New node/constraint inputs are declared ONLY for a component with no
+   * authored list.** One whose author has run `COMPPARAM Add` or `Remove` declares
+   * exactly what they listed (`BlockDefinition.explicitParams`).
    */
   if (!def.explicitParams) {
     for (const [key, v] of Object.entries(fresh)) if (!(key in params)) params[key] = v;
   }
 
-  const out: BlockDefinition = { ...def, graph, params };
+  const out: BlockDefinition = { ...def, params };
+  if (graph) out.graph = graph;
+  else if (!def.graph) delete out.graph;
+  if (activeConstraints?.length) out.constraints = [...activeConstraints];
+  else delete out.constraints;
 
-  // ⚠ Presentation only for what SURVIVED. A kept entry is kept whole: its
-  // name, its visibility and its range were each set by hand in `COMPPARAM`.
+  // ⚠ Presentation for what SURVIVED: keep hand-edited entries whole, and seed
+  // typed defaults for newly declared dimensional constraints without an entry.
+  // Also preserve explicit schema entries provided on an initial declaration
+  // whose `def.params` had not yet been populated.
+  const keptKey = (key: string) => survivors.has(key) || (key in params && !(key in (def.params ?? {})));
+  const seeded = constraintDefaultSchemas(activeConstraints);
   const schema: Record<string, ParamSchema> = {};
   for (const [key, entry] of Object.entries(def.paramSchema ?? {})) {
-    if (!survivors.has(key)) continue;
-    /**
-     * ⚠⚠ **A formula naming a parameter that did NOT survive loses the
-     * formula** — and only the formula; the name, kind and range stay. Kept,
-     * it would name an id `NODEADD` is free to hand out again, and the next
-     * node added would silently start driving this parameter. The parameter
-     * keeps its default and is typeable again; `parameterChanges` reports it.
-     */
-    if (entry.formula && formulaRefs(entry.formula).some((r) => !survivors.has(r))) {
+    if (!keptKey(key)) continue;
+    if (entry.formula && formulaRefs(entry.formula).some((r) => !keptKey(r))) {
       const { formula: _gone, ...rest } = entry;
       if (Object.keys(rest).length) schema[key] = rest;
       continue;
     }
     schema[key] = entry;
+  }
+  for (const [key, entry] of Object.entries(seeded)) {
+    if (key in params && !(key in schema)) {
+      schema[key] = entry;
+    }
   }
   if (Object.keys(schema).length) out.paramSchema = schema;
   else delete out.paramSchema;
@@ -150,7 +165,7 @@ export function redeclareParameters(def: BlockDefinition, graph: NodeGraph): Blo
   if (def.configurations) {
     out.configurations = def.configurations.map((c) => ({
       name: c.name,
-      params: Object.fromEntries(Object.entries(c.params).filter(([k]) => survivors.has(k))),
+      params: Object.fromEntries(Object.entries(c.params).filter(([k]) => keptKey(k))),
     }));
   }
   return out;
@@ -438,13 +453,17 @@ export function declareParameter(
   entry: ParamSchema,
 ): BlockDefinition {
   const graph = def.graph ? withNodeValue(def.graph, id, value) : undefined;
-  const moved = def.graph ? graphParameters(def.graph)[id] !== value : false;
+  const constraints = def.constraints?.length ? withConstraintParamValue(def.constraints, id, value) : undefined;
+  const graphMoved = def.graph ? graphParameters(def.graph)[id] !== value : false;
+  const constraintMoved = def.constraints?.length ? constraintParameters(def.constraints)[id] !== value : false;
+  const moved = graphMoved || constraintMoved;
   const schema: Record<string, ParamSchema> = { ...(def.paramSchema ?? {}) };
   if (Object.keys(entry).length) schema[id] = entry;
   else delete schema[id];
   const out: BlockDefinition = {
     ...def,
     ...(graph ? { graph } : {}),
+    ...(constraints ? { constraints } : {}),
     params: { ...(def.params ?? {}), [id]: value },
     explicitParams: true,
   };
@@ -454,32 +473,15 @@ export function declareParameter(
   return out;
 }
 
-/**
- * `COMPPARAM Remove` — the definition without one parameter: out of
- * `params`, `paramSchema` and every configuration (the configuration keeps
- * its name, `redeclareParameters`' rule). The list becomes authored, so the
- * next `BCLOSE` does not declare it again merely because its node is there.
- *
- * ⚠⚠ **The declared DEFAULT is written into the graph**, so every instance
- * that never overrode the parameter draws exactly as before. Removing a
- * parameter says "this is wiring, not a thing to turn", not "go back to what
- * the node held": `effectiveParams` wrote the default over the node, and a
- * file saved before `BCLOSE` re-declared could hold a node at 50 under a
- * default of 36 — letting the node's value show through would move every door
- * in the drawing. What instances with their OWN value lose is the caller's to
- * apply — `instancesLosing` and `definitionsLosing`, as `BCLOSE` does.
- */
 export function undeclareParameter(def: BlockDefinition, id: string): BlockDefinition {
   const params = Object.fromEntries(Object.entries(def.params ?? {}).filter(([k]) => k !== id));
-  /**
-   * ⚠ For a DERIVED parameter, the value its formula gives at the defaults —
-   * which is what every instance that never overrode an input draws. Its
-   * stored default is only the formula's fallback.
-   */
   const kept = def.params && id in def.params ? effectiveParams(def, {})[id] : undefined;
   const out: BlockDefinition = { ...def, params, explicitParams: true };
   if (def.graph && kept !== undefined && graphParameters(def.graph)[id] !== kept) {
     out.graph = withNodeValue(def.graph, id, kept);
+  }
+  if (def.constraints?.length && kept !== undefined && constraintParameters(def.constraints)[id] !== kept) {
+    out.constraints = withConstraintParamValue(def.constraints, id, kept);
   }
   const schema = Object.fromEntries(Object.entries(def.paramSchema ?? {}).filter(([k]) => k !== id));
   if (Object.keys(schema).length) out.paramSchema = schema;

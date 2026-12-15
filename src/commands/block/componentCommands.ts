@@ -9,7 +9,7 @@ import {
   type DeclaredParameter,
   type RefParams,
 } from "../../engine/scene/component";
-import type { BlockDefinition, ParamValue } from "../../engine/scene/block";
+import { isParametricDefinition, type BlockDefinition, type ParamValue } from "../../engine/scene/block";
 import type { BlockRefEntity } from "../../engine/scene/entity";
 import type { CommandContext, CommandDef } from "../types";
 import { formulaText } from "../../engine/scene/componentFormula";
@@ -242,7 +242,7 @@ function pickComponent(
     ctx.echo(t("att.refuse.definitionMissing"), "error");
     return null;
   }
-  if (!def.graph || !Object.keys(def.params ?? {}).length) {
+  if (!isParametricDefinition(def) || !Object.keys(def.params ?? {}).length) {
     // ⚠ NAMED rather than silently doing nothing. An ordinary block has no
     // parameters to turn, and the drafter needs to be told that here — where the
     // absence is — rather than left wondering why nothing was asked.

@@ -17,7 +17,7 @@ import { STANDARD_PATTERNS, patternByName } from "../hatch/pattern";
 import { hatchLoops } from "./hatch";
 import type { StringKey } from "../../i18n/catalog";
 import { t } from "../../i18n/t";
-import type { BlockDefinition, ParamValue } from "./block";
+import { isParametricDefinition, type BlockDefinition, type ParamValue } from "./block";
 import { effectiveParams, exposedParameters, formulaOf, isDerived, paramLabel, rangeProblem } from "./component";
 import { formulaText } from "./componentFormula";
 import {
@@ -347,6 +347,96 @@ export function fieldNamed<K extends Field["kind"]>(
   return found as Extract<Field, { kind: K }>;
 }
 
+function readSerializedNurbsMeta(raw: unknown): {
+  degreeU: number;
+  degreeV: number;
+  nu: number;
+  nv: number;
+  corners: readonly { x: number; y: number; z: number }[];
+} | null {
+  if (!raw || typeof raw !== "object") return null;
+  const r = raw as {
+    degreeU?: unknown;
+    degreeV?: unknown;
+    controls?: unknown;
+  };
+  if (
+    typeof r.degreeU !== "number" ||
+    typeof r.degreeV !== "number" ||
+    !Array.isArray(r.controls) ||
+    r.controls.length === 0
+  ) {
+    return null;
+  }
+  const firstRow = r.controls[0];
+  if (!Array.isArray(firstRow) || firstRow.length === 0) return null;
+  const nu = r.controls.length;
+  const nv = firstRow.length;
+  const lastRow = r.controls[nu - 1] as unknown[];
+  const rawCorners = [firstRow[0], firstRow[nv - 1], lastRow[0], lastRow[nv - 1]];
+  const corners: { x: number; y: number; z: number }[] = [];
+  for (const c of rawCorners) {
+    if (!c || typeof c !== "object") return null;
+    const p = c as { x?: unknown; y?: unknown; z?: unknown };
+    if (typeof p.x !== "number" || typeof p.y !== "number" || typeof p.z !== "number") return null;
+    corners.push({ x: p.x, y: p.y, z: p.z });
+  }
+  return { degreeU: r.degreeU, degreeV: r.degreeV, nu, nv, corners };
+}
+
+function distToRing3D(
+  pt: { readonly x: number; readonly y: number; readonly z: number },
+  ring: readonly { readonly x: number; readonly y: number; readonly z: number }[],
+): number {
+  if (ring.length === 0) return Infinity;
+  if (ring.length === 1) {
+    const q = ring[0]!;
+    return Math.hypot(pt.x - q.x, pt.y - q.y, pt.z - q.z);
+  }
+  let best = Infinity;
+  for (let i = 0; i < ring.length; i++) {
+    const a = ring[i]!;
+    const b = ring[(i + 1) % ring.length]!;
+    const vx = b.x - a.x;
+    const vy = b.y - a.y;
+    const vz = b.z - a.z;
+    const len2 = vx * vx + vy * vy + vz * vz;
+    const tSeg =
+      len2 <= 1e-24
+        ? 0
+        : Math.max(0, Math.min(1, ((pt.x - a.x) * vx + (pt.y - a.y) * vy + (pt.z - a.z) * vz) / len2));
+    const d = Math.hypot(pt.x - (a.x + tSeg * vx), pt.y - (a.y + tSeg * vy), pt.z - (a.z + tSeg * vz));
+    if (d < best) best = d;
+  }
+  return best;
+}
+
+function isSerializedSurfaceFaceTrimmed(
+  rings: readonly (readonly { readonly x: number; readonly y: number; readonly z: number }[])[],
+  corners: readonly { readonly x: number; readonly y: number; readonly z: number }[],
+): boolean {
+  if (rings.length > 1) return true;
+  if (rings.length === 0 || corners.length === 0) return false;
+  let minX = Infinity,
+    minY = Infinity,
+    minZ = Infinity,
+    maxX = -Infinity,
+    maxY = -Infinity,
+    maxZ = -Infinity;
+  for (const c of corners) {
+    if (c.x < minX) minX = c.x;
+    if (c.y < minY) minY = c.y;
+    if (c.z < minZ) minZ = c.z;
+    if (c.x > maxX) maxX = c.x;
+    if (c.y > maxY) maxY = c.y;
+    if (c.z > maxZ) maxZ = c.z;
+  }
+  const diag = Math.hypot(maxX - minX, maxY - minY, maxZ - minZ);
+  const tol = Math.max(diag * 0.02, 1e-2);
+  const outer = rings[0]!;
+  return corners.some((c) => distToRing3D(c, outer) > tol);
+}
+
 /**
  * §16.1's PLANE, made visible — the elevation an entity sits at along its own
  * normal.
@@ -626,15 +716,31 @@ function typeFields(e: Entity): Field[] {
           : []),
       ];
 
-    case "surface":
-      // ⚠⚠ PLACEMENT ONLY. A surface has no volume, so nothing here may offer one
-      // — see `refusesVolume`. Its faces are the file's geometry and are not
-      // editable fields; offering a row that rewrote them would be editing the
-      // model rather than the drawing.
-      return [
+    case "surface": {
+      // ⚠⚠ PLACEMENT ONLY + READ-ONLY IDENTITY/TOPOLOGY. A surface has no
+      // volume or area, so nothing here may offer either — see `refusesVolume`.
+      // Faces are not editable fields here; read-only readings expose face count
+      // and NURBS identity without offering a geometry rewrite box.
+      const baseFields: Field[] = [
         coord("X", "prop.x", (x) => (x as typeof e).at.x, (x, v) => ({ ...(x as typeof e), at: { ...(x as typeof e).at, x: v } })),
         coord("Y", "prop.y", (x) => (x as typeof e).at.y, (x, v) => ({ ...(x as typeof e), at: { ...(x as typeof e).at, y: v } })),
+        reading("Faces", "properties.surface.faces", (x) => String((x as typeof e).faces.length)),
       ];
+      const firstFace = e.faces[0];
+      const nurbs = readSerializedNurbsMeta(firstFace?.surface);
+      if (firstFace && nurbs) {
+        baseFields.push(
+          reading("Degree (U, V)", "properties.surface.degree", () => `${nurbs.degreeU}, ${nurbs.degreeV}`),
+          reading("Control grid", "properties.surface.controlGrid", () => `${nurbs.nu} × ${nurbs.nv}`),
+          reading("Trimmed", "properties.surface.trimmed", () =>
+            isSerializedSurfaceFaceTrimmed(firstFace.rings, nurbs.corners)
+              ? t("properties.surface.trimmedYes")
+              : t("properties.surface.trimmedNo"),
+          ),
+        );
+      }
+      return baseFields;
+    }
     case "solid":
       return [
         coord("X", "prop.x", (x) => (x as typeof e).at.x, (x, v) => ({ ...(x as typeof e), at: { ...(x as typeof e).at, x: v } })),
@@ -1281,7 +1387,7 @@ export function componentParamFields(
    */
   units: UnitSettings = DEFAULT_UNITS,
 ): ComponentParamRow[] {
-  if (!def.graph) return [];
+  if (!isParametricDefinition(def)) return [];
   const write = (e: Entity, id: string, v: ParamValue): Entity | null => {
     if (e.type !== "blockref") return null;
     const params: Record<string, ParamValue> = { ...(e.params ?? {}) };

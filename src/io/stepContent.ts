@@ -19,9 +19,11 @@ const WRITABLE: ReadonlySet<Entity["type"]> = new Set([
   "polyline",
   "spline",
   "region",
+  "solid",
+  "surface",
 ]);
 
-/** Is there anything a wireframe STEP file could hold? Asked BEFORE the chooser. */
+/** Is there anything a STEP file could hold? Asked BEFORE the chooser. */
 export function hasStepContent(drawing: Drawing): boolean {
   for (const e of drawing.modelSpace().all()) {
     if (WRITABLE.has(e.type)) return true;

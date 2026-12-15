@@ -187,6 +187,9 @@
     "baselineSpacing": 8,
     "leaderLanding": 3,
     "decimalPlaces": null,
+    "footInchForm": "feet-and-inches",
+    "showZeroFeet": true,
+    "metricUnit": null,
     "prefix": "",
     "suffix": "",
     "fit": "both-outside"
@@ -212,6 +215,9 @@
     "baselineSpacing": 8,
     "leaderLanding": 3,
     "decimalPlaces": null,
+    "footInchForm": "feet-and-inches",
+    "showZeroFeet": true,
+    "metricUnit": null,
     "prefix": "",
     "suffix": "",
     "fit": "both-outside"
@@ -462,6 +468,20 @@
    }
   ],
   "wires": [],
+  "constraints": [
+   {
+    "id": "gc1",
+    "kind": "horizontal",
+    "a": {
+     "entityId": "p1",
+     "part": "start"
+    },
+    "b": {
+     "entityId": "p1",
+     "part": "end"
+    }
+   }
+  ],
   "units": {
    "lengthType": "decimal",
    "decimalPlaces": 4,

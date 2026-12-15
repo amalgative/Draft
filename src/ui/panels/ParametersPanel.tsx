@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { t } from "../../i18n/t";
+import type { StringKey } from "../../i18n/catalog";
 import { useLanguage } from "../../i18n/useLanguage";
 import type { Drawing } from "../../engine/scene/drawing";
 import type { CommandSession } from "../../commands/session";
@@ -27,6 +28,8 @@ import { useSettingsStore } from "../../state/settingsStore";
 import { Toggle } from "../common/Toggle";
 import { ContextMenu } from "../SurfaceMenu";
 import { panelLevelItems } from "./panelLevelMenu";
+import type { Constraint2D, DimensionalConstraint } from "../../engine/constraints/types";
+import { applyConstraintEdit, ConstraintEditCommand } from "../../engine/commands/constraintCommands";
 
 /**
  * **The Parameters panel — *System Definition Spec* §3.3's live flex.**
@@ -84,6 +87,47 @@ function read(d: DeclaredParameter, text: string, current: ParamValue): ParamVal
 const valueKey = (drawing: Drawing, id: string): string =>
   JSON.stringify(drawing.system ? currentValues(drawing.system)[id] : undefined);
 
+const constraintKey = (drawing: Drawing, id: string): string =>
+  JSON.stringify(drawing.constraints().find((c) => c.id === id));
+
+function isDimensionalConstraint(c: Constraint2D): c is DimensionalConstraint {
+  return (
+    c.kind === "distance" ||
+    c.kind === "dx" ||
+    c.kind === "dy" ||
+    c.kind === "angle" ||
+    c.kind === "radius"
+  );
+}
+
+function shownDimValue(c: DimensionalConstraint, units: UnitSettings): string {
+  return c.kind === "angle" ? formatAngle(c.value, units) : formatLength(c.value, units);
+}
+
+const CONSTRAINT_KIND_KEYS: Record<Constraint2D["kind"], StringKey> = {
+  coincident: "parametersPanel.constraints.kind.coincident",
+  fix: "parametersPanel.constraints.kind.fix",
+  horizontal: "parametersPanel.constraints.kind.horizontal",
+  vertical: "parametersPanel.constraints.kind.vertical",
+  parallel: "parametersPanel.constraints.kind.parallel",
+  perpendicular: "parametersPanel.constraints.kind.perpendicular",
+  collinear: "parametersPanel.constraints.kind.collinear",
+  equal: "parametersPanel.constraints.kind.equal",
+  concentric: "parametersPanel.constraints.kind.concentric",
+  midpoint: "parametersPanel.constraints.kind.midpoint",
+  tangent: "parametersPanel.constraints.kind.tangent",
+  symmetric: "parametersPanel.constraints.kind.symmetric",
+  distance: "parametersPanel.constraints.kind.distance",
+  dx: "parametersPanel.constraints.kind.dx",
+  dy: "parametersPanel.constraints.kind.dy",
+  angle: "parametersPanel.constraints.kind.angle",
+  radius: "parametersPanel.constraints.kind.radius",
+};
+
+function constraintKindKey(kind: Constraint2D["kind"]): StringKey {
+  return CONSTRAINT_KIND_KEYS[kind];
+}
+
 export function ParametersPanel({ drawing, session }: { drawing: Drawing; session?: CommandSession }) {
   useLanguage();
   const [, bump] = useState(0);
@@ -97,11 +141,13 @@ export function ParametersPanel({ drawing, session }: { drawing: Drawing; sessio
    * value it refused against, so a change from ANY door retires it.
    */
   const [refused, setRefused] = useState<{ id: string; text: string; was: string } | null>(null);
+  const [refusedConstraint, setRefusedConstraint] = useState<{ id: string; text: string; was: string } | null>(null);
   useEffect(
     () =>
       drawing.subscribe(() => {
         bump((n) => n + 1);
         setRefused((r) => (r && valueKey(drawing, r.id) === r.was ? r : null));
+        setRefusedConstraint((r) => (r && constraintKey(drawing, r.id) === r.was ? r : null));
       }),
     [drawing],
   );
@@ -115,11 +161,26 @@ export function ParametersPanel({ drawing, session }: { drawing: Drawing; sessio
     setMenu({ x: e.clientX, y: e.clientY });
   };
 
+  const constraints = drawing.constraints();
+  const hasEmptyBody = !system || !system.parameters.length;
+  const compactNoticeStyle: React.CSSProperties | undefined =
+    hasEmptyBody && constraints.length > 0
+      ? { minHeight: "auto", padding: "8px 10px", borderTop: "1px solid var(--border)" }
+      : undefined;
+
   let body: React.ReactNode;
   if (!system) {
-    body = <div className="palette-empty">{t("parametersPanel.notASystem", { command: "NEWSYSTEM" })}</div>;
+    body = (
+      <div className="palette-empty" style={compactNoticeStyle}>
+        {t("parametersPanel.notASystem", { command: "NEWSYSTEM" })}
+      </div>
+    );
   } else if (!system.parameters.length) {
-    body = <div className="palette-empty">{t("parametersPanel.empty", { command: "PARAM" })}</div>;
+    body = (
+      <div className="palette-empty" style={compactNoticeStyle}>
+        {t("parametersPanel.empty", { command: "PARAM" })}
+      </div>
+    );
   } else {
     const now = resolvedValues(system);
     const current = currentValues(system);
@@ -220,13 +281,167 @@ export function ParametersPanel({ drawing, session }: { drawing: Drawing; sessio
     );
   }
 
+  let constraintsSection: React.ReactNode = null;
+  if (constraints.length > 0) {
+    const solved = drawing.solveConstraintsNow();
+    const diag = solved.diagnostics;
+    const statusText =
+      diag.conflictingIds.length > 0
+        ? t("parametersPanel.constraints.conflicting")
+        : diag.redundantIds.length > 0
+          ? t("parametersPanel.constraints.redundant")
+          : diag.dof === 0
+            ? t("parametersPanel.constraints.fullyConstrained")
+            : t("parametersPanel.constraints.dof", { n: diag.dof });
+    const statusColor =
+      diag.conflictingIds.length > 0
+        ? "var(--danger, #d05)"
+        : diag.redundantIds.length > 0
+          ? "var(--lane-2, #d6a13a)"
+          : "var(--text-dim)";
+
+    constraintsSection = (
+      <div
+        className="param-constraints"
+        style={hasEmptyBody ? undefined : { marginTop: 8, borderTop: "1px solid var(--border)" }}
+      >
+        <div
+          style={{
+            display: "flex",
+            justifyContent: "space-between",
+            alignItems: "center",
+            padding: "6px 6px 4px",
+            borderBottom: "1px solid var(--border)",
+            fontWeight: 500,
+          }}
+        >
+          <span>{t("parametersPanel.constraints.heading")}</span>
+          <span data-constraint-status style={{ fontSize: 11, color: statusColor }}>
+            {statusText}
+          </span>
+        </div>
+        {constraints.map((c) => {
+          const dim = isDimensionalConstraint(c);
+          const param =
+            dim && c.parameterId
+              ? system?.parameters.find((x) => x.id === c.parameterId || x.name === c.parameterId)
+              : undefined;
+          const note = refusedConstraint?.id === c.id ? refusedConstraint.text : null;
+          return (
+            <div
+              key={c.id}
+              data-constraint={c.id}
+              style={{ padding: "4px 6px", borderBottom: "1px solid var(--border)" }}
+            >
+              <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                <span style={{ flex: "1 1 auto", minWidth: 0, overflowWrap: "anywhere", fontWeight: 500 }}>
+                  {c.id}
+                </span>
+                <span style={{ color: "var(--text-dim)", fontSize: 11, whiteSpace: "nowrap" }}>
+                  {t(constraintKindKey(c.kind))}
+                </span>
+                {dim && (
+                  <div style={{ width: "38%", minWidth: 64 }}>
+                    {c.parameterId ? (
+                      <span
+                        data-constraint-param
+                        title={t("parametersPanel.constraints.paramLinked", {
+                          param: param ? nameOf(param) : c.parameterId,
+                        })}
+                        style={{ color: "var(--text-dim)", fontSize: 11 }}
+                      >
+                        {param ? nameOf(param) : c.parameterId} ({shownDimValue(c, units)})
+                      </span>
+                    ) : (
+                      <ValueBox
+                        key={`${c.id}:${String(c.value)}`}
+                        text={shownDimValue(c, units)}
+                        label={c.id}
+                        onCommit={(text) => {
+                          const parsed = c.kind === "angle" ? parseAngle(text) : parseLength(text);
+                          if (parsed === null || !Number.isFinite(parsed)) {
+                            setRefusedConstraint({
+                              id: c.id,
+                              text: t("parametersPanel.constraints.unreadable", { id: c.id, text }),
+                              was: constraintKey(drawing, c.id),
+                            });
+                            return false;
+                          }
+                          if ((c.kind === "distance" || c.kind === "radius") && parsed <= 0) {
+                            setRefusedConstraint({
+                              id: c.id,
+                              text: t("parametersPanel.constraints.positive", { id: c.id }),
+                              was: constraintKey(drawing, c.id),
+                            });
+                            return false;
+                          }
+                          const nextList = constraints.map((item) =>
+                            item.id === c.id ? ({ ...item, value: parsed } as Constraint2D) : item,
+                          );
+                          const res = applyConstraintEdit(drawing, nextList, "DIMCONSTRAINT");
+                          if (!res.ok) {
+                            setRefusedConstraint({
+                              id: c.id,
+                              text: t(res.refusal.key, res.refusal.params),
+                              was: constraintKey(drawing, c.id),
+                            });
+                            return false;
+                          }
+                          historyFor(drawing).execute(res.command);
+                          setRefusedConstraint(null);
+                          return true;
+                        }}
+                      />
+                    )}
+                  </div>
+                )}
+                <button
+                  type="button"
+                  aria-label={t("parametersPanel.constraints.delete")}
+                  title={t("parametersPanel.constraints.delete")}
+                  onClick={() => {
+                    const nextList = constraints.filter((item) => item.id !== c.id);
+                    const res = applyConstraintEdit(drawing, nextList, "DELCONSTRAINT");
+                    const cmd = res.ok
+                      ? res.command
+                      : new ConstraintEditCommand(drawing, constraints, nextList, [], [], "DELCONSTRAINT");
+                    historyFor(drawing).execute(cmd);
+                    setRefusedConstraint(null);
+                  }}
+                  style={deleteBtn}
+                >
+                  ×
+                </button>
+              </div>
+              {note && (
+                <div role="alert" style={{ color: "var(--danger, #d05)", whiteSpace: "normal", fontSize: 11 }}>
+                  {note}
+                </div>
+              )}
+            </div>
+          );
+        })}
+      </div>
+    );
+  }
+
   return (
     <div
       className="parameters-panel"
       onContextMenu={onMenu}
       style={{ height: "100%", overflow: "auto", font: "12px/1.5 system-ui, sans-serif" }}
     >
-      {body}
+      {hasEmptyBody && constraints.length > 0 ? (
+        <>
+          {constraintsSection}
+          {body}
+        </>
+      ) : (
+        <>
+          {body}
+          {constraintsSection}
+        </>
+      )}
       {system && (
         <div style={{ ...detail, padding: "6px 8px", whiteSpace: "normal" }}>
           {t("parametersPanel.footer", { flex: "FLEX", test: "FLEXTEST" })}
@@ -332,6 +547,16 @@ const td: React.CSSProperties = { padding: "4px 6px 0", verticalAlign: "middle" 
  * from (`MaterialsPanel`'s `nameTd`, measured in WebKitGTK).
  */
 const nameTd: React.CSSProperties = { ...td, fontWeight: 500, overflowWrap: "anywhere" };
+const deleteBtn: React.CSSProperties = {
+  background: "transparent",
+  border: "1px solid var(--border)",
+  color: "var(--text-dim)",
+  cursor: "pointer",
+  font: "inherit",
+  lineHeight: 1,
+  padding: "1px 5px",
+  borderRadius: 2,
+};
 const detail: React.CSSProperties = {
   padding: "0 6px 4px",
   color: "var(--text-dim)",

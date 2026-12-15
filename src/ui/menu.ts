@@ -320,22 +320,19 @@ function authoredMenus(): Menu[] {
        */
       title: "Window",
       items: [
-        // ⚠ `WINDOW_NOT_PANEL` is FILTERED OUT rather than mapped: those
-        // panels already have an explicit row below, and generating one here put
-        // `panel.nodegraph` — a command no registry answers to — directly above
-        // the `graph.nodeWindow` row that opens the very same window.
-        //
-        // ⚠⚠ **The set is EMPTY since 2026-09-10** and this menu now carries BOTH
-        // graph rows, which is deliberate rather than the duplication the note
-        // above describes: the generated row reads "Node graph" and DOCKS, the
-        // explicit one reads "Node Graph Window" and FLOATS. **Two rows for two
-        // positions, told apart by the one word that differs** — the same shape as
-        // §11.3a's Collapse against Hide.
-        // ⚠ The third position, the pane mode, is NOT here: it replaces the
-        // drawing, so it lives on the drawing pane's own menu. Stated and accepted
-        // (2026-09-10) — nothing shows a drafter that three exist.
-        ...VISIBLE_PANELS.filter((p) => !WINDOW_NOT_PANEL.has(p.id)).map((p) => ({
-          ...item(`panel.${p.id}`, panelLabelCanonical(p), false, panelLabelKey(p.id) as StringKey),
+        // ⛔ fix/112: one row per toolbar, each a toggle — placed at the top of
+        // Window so toolbar visibility toggles are immediately reachable.
+        {
+          label: "Toolbars",
+          labelKey: "menuItem.toolbars",
+          children: TOOLBAR_IDS.map((id) => ({
+            toolbar: id,
+            label: TOOLBAR_CANONICAL[id],
+            labelKey: `toolbar.name.${id}` as StringKey,
+          })),
+        },
+        ...VISIBLE_PANELS.filter((p) => !WINDOW_NOT_PANEL.has(p.id)).map((p, idx) => ({
+          ...item(`panel.${p.id}`, panelLabelCanonical(p), idx === 0, panelLabelKey(p.id) as StringKey),
           ...(isPanelBadged(p) ? { preview: true } : {}),
         })),
         // §17.7's node editor as a floating window. ⚠ It is HERE rather than
@@ -345,21 +342,6 @@ function authoredMenus(): Menu[] {
         // fast path from the pane it belongs to — and both ask `NODEWINDOW`.
         item("graph.nodeWindow", "Node Graph Window", true, "menuItem.graph.nodeWindow"),
         item("view.vports", "Viewports…", true, "menuItem.view.vports"),
-        // ⚠ A DOOR for the recovery path. A drafter whose layout is broken is
-        // the least likely person to know a command name for it, and one that
-        // could only be typed would be missing exactly when it is needed.
-        // ⛔ fix/112: one row per toolbar, each a toggle — the conventional
-        //   "which bars are shown" list, here as on every bar's right-click menu.
-        {
-          label: "Toolbars",
-          labelKey: "menuItem.toolbars",
-          separatorBefore: true,
-          children: TOOLBAR_IDS.map((id) => ({
-            toolbar: id,
-            label: TOOLBAR_CANONICAL[id],
-            labelKey: `toolbar.name.${id}` as StringKey,
-          })),
-        },
         item("settings.workspace", "Workspaces…", true, "menuItem.settings.workspace"),
         item("settings.wsreset", "Reset Workspace", false, "menuItem.settings.wsreset"),
       ],
@@ -520,9 +502,31 @@ export function aliasOf(i: MenuItem): string {
  * type: the whole point of a two-letter alias is that it is what the hand
  * learns.
  *
- * **141 of the 263 commands this menu names have one**, out of 164 in the whole
- * registry of 345 — the shorthands re-measured 2026-10-03, after the merge
+ * **170 of the 294 commands this menu names have one**, out of 193 in the whole
+ * registry of 376 — the shorthands re-measured 2026-10-03, after the merge
  * below, with `shorthandAlias(def, registry.aliasOverrides()) !== ""`.
+ *
+ * ⚠ 2026-12-14 (Track 2): `SURFREBUILD` (`srebuild`), `SURFEXTRACTISO` (`sextractiso`),
+ * `SURFUNTRIM` (`suntrim`), and `SURFBLEND` (`sblend`) joined Model:
+ * 372 → 376, 166 → 170 / 290 → 294, 189 → 193.
+ *
+ * ⚠ 2026-12-14 (Track 1): `AUTOCONSTRAIN` (`aconstrain`) joined Modify ▸ Constraints:
+ * 371 → 372, 165 → 166 / 289 → 290, 188 → 189.
+ *
+ * ⚠ 2026-12-14 (Option 3): 11 1-click 2D constraint commands joined Modify ▸ Constraints
+ * (`gccoincident`..`dcangle`): 360 → 371, 155 → 165 / 278 → 289, 178 → 188.
+ *
+ * ⚠ 2026-12-14 (Option 2): `SURFSPLIT` (`ssplit`), `SURFNETWORK` (`snetwork`/`gordon`),
+ * and `SURFCVEDIT` (`scvedit`) joined Model: 357 → 360, 152 → 155 / 275 → 278, 175 → 178.
+ *
+ * ⚠ 2026-12-14 (Phase 4): `SURFINTERSECT` (`sintersect`) and `SURFTRIM` (`strim`) joined Model ▸ Edit:
+ * 355 → 357, 150 → 152 / 273 → 275, and 173 → 175.
+ *
+ * ⚠ 2026-12-13 (Phase 3): 8 NURBS surface commands joined Model (`surfextrude`..`surfsculpt`):
+ * 347 → 355, 143 → 150 / 265 → 273, and 166 → 173 (7 have shorthands; `thicken` has none).
+ *
+ * ⚠ 2026-12-13 (Phase 2): GEOCONSTRAINT (`gc`) and DIMCONSTRAINT (`dc`) joined
+ * Modify ▸ Edit: 345 → 347, 141 → 143 / 263 → 265, and 164 → 166.
  *
  * ⚠ 2026-10-31 (fix/125): THEME (`settings.theme`) joined the registry, in no
  * menu (Settings ▸ Interface ▸ Theme is its other door): 344 → 345. Its one

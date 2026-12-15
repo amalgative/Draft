@@ -28,6 +28,7 @@ import {
   instancesLosing,
   undeclareParameter,
 } from "../../engine/scene/componentRedeclare";
+import { constraintParameters } from "../../engine/scene/componentConstraints";
 import { RestoreCommand } from "../../engine/commands/restoreCommand";
 import { tableRowOf } from "../../engine/version/versionLog";
 import type { CommandContext, CommandDef } from "../types";
@@ -516,7 +517,11 @@ async function kind(ctx: CommandContext, def: BlockDefinition, p: DeclaredParame
  * and then invisible on every surface would read as `Add` having failed.
  */
 async function add(ctx: CommandContext, def: BlockDefinition): Promise<void> {
-  const inputs = Object.entries(graphParameters(def.graph!)).filter(([k]) => !(k in (def.params ?? {})));
+  const available = {
+    ...(def.graph ? graphParameters(def.graph) : {}),
+    ...constraintParameters(def.constraints),
+  };
+  const inputs = Object.entries(available).filter(([k]) => !(k in (def.params ?? {})));
   if (!inputs.length) {
     ctx.echo(t("compparam.echo.nothingToAdd", { name: def.name }));
     return;

@@ -28,6 +28,7 @@ import {
 } from "../engine/geometry/gripMode";
 import { registerHotGrip } from "../commands/hotGripInput";
 import { gripRoles, gripStretchLabel } from "../engine/geometry/gripEdit";
+import { solveConstrainedGripDrag } from "../engine/constraints/gripSolve";
 import { ModifyEntitiesCommand } from "../engine/commands/entityCommands";
 import { historyFor } from "../engine/commands/historyFor";
 import { gripPoints, type Entity } from "../engine/scene/entity";
@@ -38,6 +39,7 @@ import { overlapsExactlyAt } from "../engine/geometry/exactOverlap";
 import { gripsAt, type GripCandidate, type GripTarget } from "../engine/geometry/gripPick";
 import { constraintBase } from "./constraintBase";
 import { drawExtensionLead, drawSnapMarker, drawTrackingVector } from "../engine/render/snapMarker";
+import { drawConstraints } from "../engine/render/constraintRenderer";
 import { drawPaperSpaceIcon, drawUcsIcon } from "../engine/render/ucsIcon";
 import { constrain, type ConstraintSettings } from "../engine/snap/constrain";
 import { acquire, type Acquisition } from "../engine/snap/extension";
@@ -77,6 +79,8 @@ import { cssVar } from "./common/cssVar";
 import { gripColors } from "./gripColors";
 import { gripUnder, paintSolidGrips, selectedSolidGrips } from "./solidGripOverlay";
 import { solidGripCommand } from "../commands/draw3d/solidGripCommand";
+import { cvGripUnder, paintSurfaceCvGrips, selectedSurfaceCvGrips } from "./surfaceCvGripOverlay";
+import { surfaceCvGripCommand } from "../commands/draw3d/surfaceCvGripCommand";
 import {
   DRAWING_PANE,
   activeViewport,
@@ -568,6 +572,16 @@ export function DrawingView({
             },
           },
         );
+        if (!onPaper && drawing.constraints().length > 0) {
+          drawConstraints(ctx, cam, drawing, {
+            bg: cssVar("--bg-panel", "#16181d"),
+            border: cssVar("--border", "#384152"),
+            text: cssVar("--text", "#e6e8ec"),
+            accent: cssVar("--accent", "#00a2ff"),
+            redundant: cssVar("--lane-2", "#d6a13a"),
+            conflict: cssVar("--danger", "#ef5350"),
+          });
+        }
       });
     };
 
@@ -625,6 +639,13 @@ export function DrawingView({
           (p) => worldToScreen(cam, p.x, p.y),
           gripColors().grip,
           screenToWorldDist(cam, 18),
+        );
+        paintSurfaceCvGrips(
+          ctx,
+          selectedSurfaceCvGrips(drawing, session.isBusy),
+          (p) => worldToScreen(cam, p.x, p.y),
+          gripColors().grip,
+          cssVar("--text-dim", "#9aa0ab"),
         );
         const m = marqueeRef.current;
         if (m) {
@@ -1177,34 +1198,47 @@ export function DrawingView({
       if (!at) return;
       session.ghost.clear();
       const tol = 0.33 / icam().scale;
-      // Every target previewed, so a corner shows BOTH lines following the
-      // cursor — the picture is half of what makes the gesture legible.
-      for (const t of edit.targets) {
-        const next = applyGripMode(t.original, { ...edit, indices: t.indices }, at, (bid) =>
-          drawing.block(bid),
-        // ⚠⚠ The SCALE the drop was measured at. A table's grips are derived
-        // from `colWidths`/`rowHeights`, which `atScale` scales, so an
-        // annotative table's edge sits somewhere the authored numbers do not
-        // know about — without this a column landed at twice the distance it
-        // was dragged. ⚠ Both call sites, and they must stay the same one: a
-        // commit that landed anywhere other than where the ghost showed would
-        // be the worst of both.
-        drawing.annotationScale,
-        );
-        // ⚠ PROJECTED before it is drawn. The edited entity is still in its own
-        // plane; the ghost layer paints in the pane's plan. Without this a
-        // tilted preview drew at the entity's raw ordinates — somewhere else
-        // entirely — while the committed result landed correctly.
-        // ⚠⚠ The PREVIEW seam, not `flatten`. A table's grips are exactly what
-        // the note above is about, and `flatten` returns nothing for a table —
-        // so dragging a column edge previewed NOTHING while the commit landed
-        // correctly. `flatten` answers what TRIM may cut; this asks what the
-        // entity looks like. ⚠ The same `tol` on both sides of the seam: the
-        // context's tolerance governs the annotation half.
-        if (next) {
-          const ctx = previewContext(drawing, tol);
+      const constrainedDrag =
+        edit.mode === "stretch" && edit.targets.length > 0 && drawing.constraints().length > 0
+          ? solveConstrainedGripDrag(drawing, edit.targets[0].original, edit.targets[0].indices[0], at)
+          : null;
+      if (constrainedDrag) {
+        const ctx = previewContext(drawing, tol);
+        for (const next of constrainedDrag.after) {
           for (const span of previewPaths(projectToPlan(next), tol, ctx)) {
             session.ghost.polyline(span);
+          }
+        }
+      } else {
+        // Every target previewed, so a corner shows BOTH lines following the
+        // cursor — the picture is half of what makes the gesture legible.
+        for (const t of edit.targets) {
+          const next = applyGripMode(t.original, { ...edit, indices: t.indices }, at, (bid) =>
+            drawing.block(bid),
+          // ⚠⚠ The SCALE the drop was measured at. A table's grips are derived
+          // from `colWidths`/`rowHeights`, which `atScale` scales, so an
+          // annotative table's edge sits somewhere the authored numbers do not
+          // know about — without this a column landed at twice the distance it
+          // was dragged. ⚠ Both call sites, and they must stay the same one: a
+          // commit that landed anywhere other than where the ghost showed would
+          // be the worst of both.
+          drawing.annotationScale,
+          );
+          // ⚠ PROJECTED before it is drawn. The edited entity is still in its own
+          // plane; the ghost layer paints in the pane's plan. Without this a
+          // tilted preview drew at the entity's raw ordinates — somewhere else
+          // entirely — while the committed result landed correctly.
+          // ⚠⚠ The PREVIEW seam, not `flatten`. A table's grips are exactly what
+          // the note above is about, and `flatten` returns nothing for a table —
+          // so dragging a column edge previewed NOTHING while the commit landed
+          // correctly. `flatten` answers what TRIM may cut; this asks what the
+          // entity looks like. ⚠ The same `tol` on both sides of the seam: the
+          // context's tolerance governs the annotation half.
+          if (next) {
+            const ctx = previewContext(drawing, tol);
+            for (const span of previewPaths(projectToPlan(next), tol, ctx)) {
+              session.ghost.polyline(span);
+            }
           }
         }
       }
@@ -1272,47 +1306,59 @@ export function DrawingView({
       // identical sentences would bury the one that matters.
       const refusals = new Set<StringKey>();
       const after: Entity[] = [];
-      for (const t of edit.targets) {
-        const next = applyGripMode(t.original, { ...edit, indices: t.indices }, at, (bid) =>
-          drawing.block(bid),
-        // ⚠⚠ The SCALE the drop was measured at. A table's grips are derived
-        // from `colWidths`/`rowHeights`, which `atScale` scales, so an
-        // annotative table's edge sits somewhere the authored numbers do not
-        // know about — without this a column landed at twice the distance it
-        // was dragged. ⚠ Both call sites, and they must stay the same one: a
-        // commit that landed anywhere other than where the ghost showed would
-        // be the worst of both.
-        drawing.annotationScale,
-        );
-        // ⚠ Per target rather than all-or-nothing: a corner whose second line
-        // would become degenerate must not stop the first from moving. Each
-        // entity's own `applyGripMode` already refuses its own degenerate case.
-        if (next) {
-          /**
-           * ⚠⚠ **§8.8's PER-SCALE POSITION IS AUTHORED HERE AND NOWHERE ELSE.**
-           *
-           * The format owner's documented rule is the design: *"you can only
-           * modify the representation that matches the current annotation scale
-           * with grip editing. Standard editing commands, such as MOVE and SCALE,
-           * cannot be used to modify representations of an annotative object."*
-           * So this seam is the whole of it, and `translateEntity`'s twelve other
-           * callers keep moving whole objects, which is what they are for.
-           *
-           * ⚠ Both entities handed over DISPLAYED, because that is the grip the
-           * drafter grabbed: `classifyGripEdit` subtracts displayed from displayed,
-           * so an existing nudge is not folded into the new one and doubled.
-           */
-          const outcome = classifyGripEdit(
-            t.original,
-            drawing.displayed(t.original),
-            drawing.displayed(next),
-            { ...edit, indices: t.indices },
-            drawing.annotationScale,
-            (bid) => drawing.block(bid),
+      const constrainedDrag =
+        !gesture &&
+        edit.mode === "stretch" &&
+        edit.targets.length > 0 &&
+        drawing.constraints().length > 0
+          ? solveConstrainedGripDrag(drawing, edit.targets[0].original, edit.targets[0].indices[0], at)
+          : null;
+      if (constrainedDrag) {
+        before.push(...constrainedDrag.before);
+        after.push(...constrainedDrag.after);
+      } else {
+        for (const t of edit.targets) {
+          const next = applyGripMode(t.original, { ...edit, indices: t.indices }, at, (bid) =>
+            drawing.block(bid),
+          // ⚠⚠ The SCALE the drop was measured at. A table's grips are derived
+          // from `colWidths`/`rowHeights`, which `atScale` scales, so an
+          // annotative table's edge sits somewhere the authored numbers do not
+          // know about — without this a column landed at twice the distance it
+          // was dragged. ⚠ Both call sites, and they must stay the same one: a
+          // commit that landed anywhere other than where the ghost showed would
+          // be the worst of both.
+          drawing.annotationScale,
           );
-          if (outcome.kind === "refused") refusals.add(outcome.key);
-          before.push(t.original);
-          after.push(outcome.kind === "nudge" ? outcome.entity : next);
+          // ⚠ Per target rather than all-or-nothing: a corner whose second line
+          // would become degenerate must not stop the first from moving. Each
+          // entity's own `applyGripMode` already refuses its own degenerate case.
+          if (next) {
+            /**
+             * ⚠⚠ **§8.8's PER-SCALE POSITION IS AUTHORED HERE AND NOWHERE ELSE.**
+             *
+             * The format owner's documented rule is the design: *"you can only
+             * modify the representation that matches the current annotation scale
+             * with grip editing. Standard editing commands, such as MOVE and SCALE,
+             * cannot be used to modify representations of an annotative object."*
+             * So this seam is the whole of it, and `translateEntity`'s twelve other
+             * callers keep moving whole objects, which is what they are for.
+             *
+             * ⚠ Both entities handed over DISPLAYED, because that is the grip the
+             * drafter grabbed: `classifyGripEdit` subtracts displayed from displayed,
+             * so an existing nudge is not folded into the new one and doubled.
+             */
+            const outcome = classifyGripEdit(
+              t.original,
+              drawing.displayed(t.original),
+              drawing.displayed(next),
+              { ...edit, indices: t.indices },
+              drawing.annotationScale,
+              (bid) => drawing.block(bid),
+            );
+            if (outcome.kind === "refused") refusals.add(outcome.key);
+            before.push(t.original);
+            after.push(outcome.kind === "nudge" ? outcome.entity : next);
+          }
         }
       }
       gripEditRef.current = null;
@@ -1607,6 +1653,26 @@ export function DrawingView({
           // Caught, not claimed `void-safe` — see the same call in `View3D`.
           session
             .run(solidGripCommand(hit.solidId, hit.grip.id))
+            .catch((err: unknown) => reportError(err));
+          return;
+        }
+        const cvHit = cvGripUnder(
+          selectedSurfaceCvGrips(drawing, false).grips,
+          (p) => worldToScreen(cam, p.x, p.y),
+          { x: e.clientX - r.left, y: e.clientY - r.top },
+          GRIP_PX,
+        );
+        if (cvHit) {
+          solidGripDragRef.current = { x: e.clientX, y: e.clientY };
+          session
+            .run(
+              surfaceCvGripCommand(
+                cvHit.surfaceId,
+                cvHit.grip.faceIndex,
+                cvHit.grip.uIndex,
+                cvHit.grip.vIndex,
+              ),
+            )
             .catch((err: unknown) => reportError(err));
           return;
         }

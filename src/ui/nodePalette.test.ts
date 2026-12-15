@@ -59,7 +59,7 @@ describe("each shelf's rule is true of everything on it", () => {
   it("OUTPUT: hands nothing back, or hands back a solid", () => {
     for (const d of on("output")) {
       expect(
-        d.outputs.length === 0 || d.outputs[0].kind === "solid",
+        d.outputs.length === 0 || d.outputs[0].kind === "solid" || d.outputs[0].kind === "surface",
         `${d.type} is on the output shelf`,
       ).toBe(true);
     }

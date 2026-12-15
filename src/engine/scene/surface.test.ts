@@ -7,8 +7,11 @@ import {
   type SurfaceFace,
 } from "./surface";
 import { entityBounds, hitTest, gripPoints, DEFAULT_APPEARANCE, type Entity } from "./entity";
-import { displayFields } from "./properties";
+import { displayFields, editableFields } from "./properties";
 import { rotateEntity, scaleEntity, translateEntity } from "../geometry/transform";
+import { defaultNurbsTol, makeNurbsSurfaceEntity, surfExtrude } from "../nurbs/surfaceOps";
+import { trimNurbsSurface } from "../nurbs/brepOps";
+import { nurbsCurve, v3 } from "@amalgative/geometry-kernel";
 
 /**
  * ⚠⚠ **A SURFACE IS NOT A LESSER SOLID; IT IS A DIFFERENT THING.**
@@ -95,6 +98,45 @@ describe("⚠⚠ a surface has no volume, and nothing may answer as if it did", 
     // ⚠ Non-vacuity: it must offer SOMETHING, or "no volume row" is satisfied by
     // a panel that renders nothing at all.
     expect(labels.length, "no properties at all — the check above proves nothing").toBeGreaterThan(0);
+    expect(labels).toContain("faces");
+  });
+
+  it("exposes read-only NURBS surface degree, CV grid, and trimmed status without editable geometry or area/volume", () => {
+    const tol = defaultNurbsTol();
+    const prof = nurbsCurve({ degree: 1, controls: [v3(0, 0, 0), v3(10, 0, 0)], knots: [0, 0, 1, 1] }, tol);
+    if (!prof.ok) throw new Error(prof.refusal.key);
+    const s = surfExtrude(prof.value, v3(0, 8, 0), tol);
+    if (!s.ok) throw new Error(s.reason);
+    const ent = makeNurbsSurfaceEntity("sNurbs", [s.value], "Sheet", "0", tol);
+    if (!ent.ok) throw new Error(ent.reason);
+
+    const shown = displayFields(ent.value);
+    const byLabel = new Map(shown.map((f) => [f.label, f]));
+    expect(byLabel.get("Faces")?.kind).toBe("reading");
+    expect((byLabel.get("Faces") as Extract<typeof shown[number], { kind: "reading" }>).get(ent.value)).toBe("1");
+    expect((byLabel.get("Degree (U, V)") as Extract<typeof shown[number], { kind: "reading" }>).get(ent.value)).toBe("1, 1");
+    expect((byLabel.get("Control grid") as Extract<typeof shown[number], { kind: "reading" }>).get(ent.value)).toBe("2 × 2");
+    expect((byLabel.get("Trimmed") as Extract<typeof shown[number], { kind: "reading" }>).get(ent.value)).toBe("No");
+    expect(editableFields(ent.value).map((f) => f.label)).toEqual(["X", "Y"]);
+
+    const cutProf = nurbsCurve({ degree: 1, controls: [v3(4, -1, -2), v3(4, 9, -2)], knots: [0, 0, 1, 1] }, tol);
+    if (!cutProf.ok) throw new Error(cutProf.refusal.key);
+    const cutSurf = surfExtrude(cutProf.value, v3(0, 0, 4), tol);
+    if (!cutSurf.ok) throw new Error(cutSurf.reason);
+    const cutEnt = makeNurbsSurfaceEntity("cutNurbs", [cutSurf.value], "Cut", "0", tol);
+    if (!cutEnt.ok) throw new Error(cutEnt.reason);
+    const trimmed = trimNurbsSurface(ent.value, cutEnt.value, 0, "trimmedNurbs", "0", tol);
+    if (!trimmed.ok) throw new Error(trimmed.reason);
+
+    const shownTrimmed = displayFields(trimmed.value);
+    const trimmedField = shownTrimmed.find((f) => f.label === "Trimmed");
+    expect(trimmedField?.kind).toBe("reading");
+    if (trimmedField?.kind === "reading") {
+      expect(trimmedField.get(trimmed.value)).toBe("Yes");
+    }
+    const labels = shownTrimmed.map((f) => f.label.toLowerCase());
+    expect(labels.some((l) => l.includes("volume"))).toBe(false);
+    expect(labels.some((l) => l.includes("area"))).toBe(false);
   });
 
   it("its single grip is its placement", () => {

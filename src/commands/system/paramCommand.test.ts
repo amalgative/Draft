@@ -182,3 +182,85 @@ describe("⛔⛔ PARAM Remove", () => {
     expect(currentValues(h.drawing.system!)["a-1"]).toBe(900);
   });
 });
+
+describe("⛔⛔ PARAM Edit", () => {
+  it("⛔ renames a parameter without breaking formulas that read it", async () => {
+    const doubled: SystemParameter = { ...DEPTH, id: "a-4", name: "Double", drives: "n2.value", range: undefined, formula: "[a-1] * 2" };
+    const h = harness(frameSystem([WIDTH, doubled]));
+    await run(h.session, paramCommand, ["Edit", "Width", "Name", "Span"]);
+    expect(h.errors()).toBe("");
+    expect(h.drawing.system!.parameters[0]!.name).toBe("Span");
+    await run(h.session, flexCommand, ["Span", "1000"]);
+    expect(h.errors()).toBe("");
+    expect(currentValues(h.drawing.system!)["a-1"]).toBe(1000);
+    expect(h.drawing.nodeGraph().nodes.find((n) => n.id === "n2")!.params.value).toBe(2000);
+  });
+
+  it("⛔ refuses duplicate names across parameters on Name", async () => {
+    const h = harness(frameSystem([WIDTH, HEIGHT]));
+    await run(h.session, paramCommand, ["Edit", "Width", "Name", "height", "Span"]);
+    expect(h.errors()).toContain("already has a parameter called height");
+    expect(h.drawing.system!.parameters[0]!.name).toBe("Span");
+  });
+
+  it("⛔ edits Default and regenerates bound geometry in ONE undoable step", async () => {
+    const h = harness(frameSystem([WIDTH]));
+    await run(h.session, paramCommand, ["Edit", "Width", "Default", "1350"]);
+    expect(h.errors()).toBe("");
+    expect(h.drawing.system!.parameters[0]!.default).toBe(1350);
+    expect(widthDrawn(h.drawing)).toBe(1350);
+    historyFor(h.drawing).undo();
+    expect(h.drawing.system!.parameters[0]!.default).toBe(900);
+    expect(widthDrawn(h.drawing)).toBe(900);
+  });
+
+  it("⛔ sets and clears Formula, refuses cycles, and blocks Default while derived", async () => {
+    const h = harness(frameSystem([WIDTH, HEIGHT]));
+    await run(h.session, paramCommand, ["Edit", "Height", "Formula", "Width * 2.5"]);
+    expect(h.errors()).toBe("");
+    const derived = h.drawing.system!.parameters[1]!;
+    expect(derived.formula).toBe("[a-1] * 2.5");
+    expect(derived.default).toBe(2250);
+
+    // Cycle refused, naming both parameters
+    await run(h.session, paramCommand, ["Edit", "Width", "Formula", "Height / 2.5"]);
+    expect(h.errors()).toContain("Width → Height → Width");
+
+    // Default refused while formula-driven
+    await run(h.session, paramCommand, ["Edit", "Height", "Default"]);
+    expect(h.errors()).toContain("Height is set by");
+
+    // Clear restores typeability at current value
+    await run(h.session, paramCommand, ["Edit", "Height", "Formula", "Clear"]);
+    expect(h.drawing.system!.parameters[1]!.formula).toBeUndefined();
+    expect(h.drawing.system!.parameters[1]!.default).toBe(2250);
+  });
+
+  it("⛔ edits Kind (with integer check), Range, Scope, Drives, and Hide/Show", async () => {
+    const nonWhole: SystemParameter = { ...WIDTH, default: 900.5 };
+    const h = harness(frameSystem([nonWhole, HEIGHT]));
+    await run(h.session, paramCommand, ["Edit", "Width", "Kind", "Integer"]);
+    expect(h.errors()).toContain("whole number");
+    expect(h.drawing.system!.parameters[0]!.kind).toBe("length");
+
+    await run(h.session, paramCommand, ["Edit", "Width", "Default", "900"]);
+    await run(h.session, paramCommand, ["Edit", "Width", "Kind", "Integer"]);
+    expect(h.drawing.system!.parameters[0]!.kind).toBe("integer");
+
+    await run(h.session, paramCommand, ["Edit", "Width", "Range", "400", "2000"]);
+    expect(h.drawing.system!.parameters[0]!.range).toEqual({ min: 400, max: 2000 });
+
+    await run(h.session, paramCommand, ["Edit", "Width", "Scope", "Instance"]);
+    expect(h.drawing.system!.parameters[0]!.scope).toBe("instance");
+
+    await run(h.session, paramCommand, ["Edit", "Width", "Drives", "None"]);
+    expect(h.drawing.system!.parameters[0]!.drives).toBeUndefined();
+    await run(h.session, paramCommand, ["Edit", "Width", "Drives", "n1.value"]);
+    expect(h.drawing.system!.parameters[0]!.drives).toBe("n1.value");
+
+    await run(h.session, paramCommand, ["Edit", "Width", "Hide"]);
+    expect(h.drawing.system!.parameters[0]!.visible).toBe(false);
+    await run(h.session, paramCommand, ["Edit", "Width", "Show"]);
+    expect(h.drawing.system!.parameters[0]!.visible).toBeUndefined();
+  });
+});

@@ -18,6 +18,29 @@ Versions are `X.Y.Z` with a channel suffix: **B**eta, **RC**, **R**elease.
 
 ---
 
+## 0.6.12 — 2026-12-15
+### Added
+
+**2D geometric & dimensional constraint solver and parametric blocks.** Added `GEOCONSTRAINT`, `DIMCONSTRAINT`, `AUTOCONSTRAIN`, and 11 one-click constraint ribbon/toolbar buttons with live constrained grip dragging, automatic constraint pruning on erase, a `2D Constraints` section in the `Parameters` panel, and parametric block/component integration (`BLOCK`, `BEDIT`, `COMPPARAM`, `COMPEDIT`, `COMPSTATE`).
+
+**Freeform NURBS surface modeling & B-rep editing.** Added 17 NURBS surface commands (`SURFEXTRUDE`, `SURFREVOLVE`, `SURFSWEEP`, `SURFLOFT`, `SURFPATCH`, `SURFNETWORK`, `SURFBLEND`, `SURFOFFSET`, `THICKEN`, `SURFSCULPT`, `SURFINTERSECT`, `SURFTRIM`, `SURFSPLIT`, `SURFCVEDIT`, `SURFREBUILD`, `SURFEXTRACTISO`, `SURFUNTRIM`), direct 3D CV grip editing, read-only NURBS surface properties, and NURBS surface nodes plus 3D solid nodes and `PARAM Edit` in the Node Graph.
+
+**Full B-rep STEP export.** `STEPOUT` now exports exact NURBS B-rep surfaces and solids alongside analytic geometry.
+
+**Ribbon button names toggle, scrollable menus & Intel macOS builds.** Added a persisted `Button names` (`On` / `Off`) toggle to the ribbon right-click menu, viewport-clamped scrollable dropdown and submenu lists, and automated Intel (`x64`) macOS release builds alongside Apple Silicon (`aarch64`).
+
+### Changed
+
+**Organized modeling menus, ribbon & toolbars.** Grouped all 17 NURBS surface commands into a dedicated `Surfaces` section across `Commands -> Model`, the `Model` ribbon tab, and the `Model` toolbar; added `Constraints` to the `Modify` toolbar; moved `Toolbars` to the top of the `Window` dropdown; and locked ribbon button label height to a static two-line box so switching tabs never shifts the canvas.
+
+### Fixed
+
+**3D modeling, Node Graph & UI fixes.** Fixed `3DMOUT` (`rhino3dm` ES module loading), enabled `3DROTATE` and 3D gizmo anchors on smooth `FILLETSOLID` solids, added 3D interior picking for `SOURCE`, fixed `NODEADD` and Node Graph palette buttons for camelCase node types (`surfExtrude`, `surfLoft`, `solidMove`, `collectCurves`, etc.), updated `SURFTRIM` and `SURFSPLIT` to replace the source surface in place without overlapping z-fighting, wrapped long command prompts (`NODEADD`) cleanly inside the command bar, focused `Create` by default in the New File dialog, and hoisted `2D Constraints` above the compact `NEWSYSTEM` notice in the `Parameters` panel.
+
+### Removed
+
+---
+
 ## 0.6.11 — 2026-12-13
 ### Added
 

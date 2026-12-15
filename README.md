@@ -83,6 +83,16 @@ any other format Draft reads is imported into a new tab, as IMPORT does. A file
 of a kind Draft does not read is refused with a sentence. When Draft is already
 running, the files open in that window rather than a second one.
 
+## Installing on macOS
+
+GitHub Releases provides unsigned macOS disk images for both Apple Silicon
+(`_aarch64.dmg`) and Intel (`_x64.dmg`), built on every release tag by
+`.github/workflows/macos.yml` with updater-key signatures for in-app updates.
+Signed macOS builds are distributed separately through the Mac App Store. Because
+the GitHub Releases `.app` bundle is not Apple-notarized, macOS Gatekeeper may
+warn on first launch: right-click the app in Applications and choose **Open**
+(or allow it in **System Settings → Privacy & Security → Open Anyway**).
+
 ## Tests
 
 ```sh
@@ -148,14 +158,17 @@ pull request from a fork is checked the same way.
 Installers are published on this repository's
 [Releases](https://github.com/amalgative/Draft/releases) page, one release per
 version, tagged `v<version>` (betas are marked as pre-releases). Pushing such a
-tag builds and signs the Linux and Windows packages (`.github/workflows/linux.yml`
-and `windows.yml`) and, once the gate has passed on the tagged commit, uploads
-them with `tools/publish.mjs`. An installed copy checks for updates at the
-update feed of its channel: a standing pre-release named `feed-beta` (or
-`feed-rc`, `feed-release`) whose files `tools/publish.mjs` replaces at each
-release; `tools/releaseLayout.mjs` has the addresses. The web version is
-deployed to GitHub Pages at https://draft.amalgative.com after the gate passes
-on `main` (`.github/workflows/web-deploy.yml`).
+tag builds the Linux, macOS (`aarch64` and `x64`), and Windows packages
+(`.github/workflows/linux.yml`, `macos.yml`, and `windows.yml`; Linux and
+Windows installers are signed, while GitHub Releases macOS builds are unsigned
+with updater signatures and signed macOS builds go to the Mac App Store) and,
+once the gate has passed on the tagged commit, uploads them with
+`tools/publish.mjs`. An installed copy checks for updates at the update feed of
+its channel: a standing pre-release named `updates-beta` (or `updates-rc`,
+`updates-release`) whose files `tools/publish.mjs` replaces at each release;
+`tools/releaseLayout.mjs` has the addresses. The web version is deployed to
+GitHub Pages at https://draft.amalgative.com after the gate passes on `main`
+(`.github/workflows/web-deploy.yml`).
 
 ## Licences of the components Draft ships
 

@@ -12,6 +12,7 @@ import {
 import { cycleText, formulaProblem, formulaText, type FormulaProblem } from "../scene/componentFormula";
 import { nodeTypeOf } from "../graph/nodeTypes";
 import type { NodeGraph } from "../graph/nodeGraph";
+import type { Constraint2D } from "../constraints/types";
 import type { SystemDefinition, SystemParameter } from "./systemDefinition";
 
 /**
@@ -320,12 +321,19 @@ export function formulaReaders(def: SystemDefinition, id: string): SystemParamet
  * parameters can be called unconsumed when its dimensions do read them.
  * `FLEXTEST` says so beside the warning rather than leaving it to look final.
  */
-export function unconsumedParameters(def: SystemDefinition, graph: NodeGraph): SystemParameter[] {
+export function unconsumedParameters(
+  def: SystemDefinition,
+  graph: NodeGraph,
+  constraints: readonly Constraint2D[] = [],
+): SystemParameter[] {
   const view = asDefinition(def);
   const read = new Set<string>();
   for (const p of def.parameters) {
     const f = formulaOf(view, p.id);
     if (f && isDerived(view, p.id)) for (const r of formulaRefs(f)) if (r !== p.id) read.add(r);
+  }
+  for (const c of constraints) {
+    if ("parameterId" in c && c.parameterId) read.add(c.parameterId);
   }
   return def.parameters.filter(
     (p) => !read.has(p.id) && !(drivesOf(p) !== undefined && !bindingProblem(graph, p)),

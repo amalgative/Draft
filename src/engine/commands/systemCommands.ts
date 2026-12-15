@@ -4,8 +4,13 @@ import type { SystemDefinition } from "../system/systemDefinition";
 import type { Entity } from "../scene/entity";
 import type { NodeGraph } from "../graph/nodeGraph";
 import { evaluateGraph, type EvalRefusal } from "../graph/evaluate";
-import { drivenGraph } from "../system/systemParameters";
+import { solveConstraints } from "../constraints/solver";
+import { drivenGraph, resolvedValues } from "../system/systemParameters";
 import { generatedEntities } from "./graphCommands";
+
+export type FlexRefusal =
+  | EvalRefusal
+  | { readonly key: "system.refuse.constraintUnsolvable"; readonly params: { readonly ids: string } };
 
 /**
  * One undoable change to a `.amsys` system definition's RECORD.
@@ -73,11 +78,14 @@ export class SystemFlexCommand implements Command {
     private readonly added: readonly Entity[],
     /** ⚠ CANONICAL ENGLISH (`Command.label`). */
     readonly label: string,
+    private readonly entitiesBefore: readonly Entity[] = [],
+    private readonly entitiesAfter: readonly Entity[] = [],
   ) {}
 
   do(): void {
     this.drawing.setSystem(this.after);
     this.drawing.setNodeGraph(this.graphAfter);
+    if (this.entitiesAfter.length) this.drawing.replaceMany(this.entitiesAfter);
     if (this.removed.length) this.drawing.remove(this.removed.map((e) => e.id));
     if (this.added.length) this.drawing.addMany(this.added);
   }
@@ -85,6 +93,7 @@ export class SystemFlexCommand implements Command {
   undo(): void {
     this.drawing.setSystem(this.before);
     this.drawing.setNodeGraph(this.graphBefore);
+    if (this.entitiesBefore.length) this.drawing.replaceMany(this.entitiesBefore);
     if (this.added.length) this.drawing.remove(this.added.map((e) => e.id));
     if (this.removed.length) this.drawing.addMany(this.removed);
   }
@@ -92,17 +101,10 @@ export class SystemFlexCommand implements Command {
 
 /**
  * Build the step that moves a system to the record `after` — its new current
- * values — regenerating what its graph makes. Or the refusal, when the graph
- * cannot run at those values, and then NOTHING changes: a value that would not
- * regenerate is refused at the gesture, and the drafter keeps the system they had.
- *
- * ⚠⚠ **The ONE door every flex goes through** — `FLEX` at the command line, the
- * Parameters panel's value field, and anything that drives either. §3.3:
- * *"Nothing here is reachable only by clicking"*; a panel with its own path
- * would be the second implementation that rule exists to forbid.
- *
- * ⚠ A system with no graph changes only its record: there is nothing to
- * regenerate, and a parameter feeding only formulas is still a value to keep.
+ * values — regenerating what its graph and parameterized constraints make. Or
+ * the refusal, when either cannot solve at those values, and then NOTHING
+ * changes: a value that would not regenerate is refused at the gesture, and
+ * the drafter keeps the system they had.
  */
 export function flexEdit(
   drawing: Drawing,
@@ -110,19 +112,64 @@ export function flexEdit(
   before: SystemDefinition,
   after: SystemDefinition,
   label: string,
-): { command: SystemFlexCommand; truncated: readonly string[] } | { refusal: EvalRefusal } {
+): { command: SystemFlexCommand; truncated: readonly string[] } | { refusal: FlexRefusal } {
   const graphBefore = drawing.nodeGraph();
-  if (!graphBefore.nodes.length) {
+  const constraints = drawing.constraints();
+  const hasParamConstraints = constraints.some((c) => "parameterId" in c && Boolean(c.parameterId));
+  if (!graphBefore.nodes.length && !hasParamConstraints) {
     return {
       command: new SystemFlexCommand(drawing, before, after, graphBefore, graphBefore, [], [], label),
       truncated: [],
     };
   }
+
+  let entitiesBefore: Entity[] = [];
+  let entitiesAfter: Entity[] = [];
+  const movedById = new Map<string, Entity>();
+  if (hasParamConstraints) {
+    const resolved = resolvedValues(after);
+    const solved = solveConstraints(constraints, (id) => drawing.get(id), { paramValues: resolved });
+    if (!solved.ok) {
+      return {
+        refusal: {
+          key: "system.refuse.constraintUnsolvable",
+          params: { ids: solved.diagnostics.conflictingIds.join(", ") || "-" },
+        },
+      };
+    }
+    for (const [id, updated] of solved.entities) {
+      const prev = drawing.get(id);
+      if (prev) {
+        entitiesBefore.push(prev);
+        entitiesAfter.push(updated);
+        movedById.set(id, updated);
+      }
+    }
+  }
+
+  if (!graphBefore.nodes.length) {
+    return {
+      command: new SystemFlexCommand(
+        drawing,
+        before,
+        after,
+        graphBefore,
+        graphBefore,
+        [],
+        [],
+        label,
+        entitiesBefore,
+        entitiesAfter,
+      ),
+      truncated: [],
+    };
+  }
+
   const graphAfter = drivenGraph(graphBefore, after);
   const result = evaluateGraph(graphAfter, {
     nextId: () => drawing.nextId(),
     layerId: drawing.activeLayer,
-    lookup: (id) => drawing.get(id),
+    lookup: (id) => movedById.get(id) ?? drawing.get(id),
     definition: (id) => drawing.block(id),
   });
   if (result.refusal) return { refusal: result.refusal };
@@ -136,6 +183,8 @@ export function flexEdit(
       generatedEntities(drawing),
       result.entities,
       label,
+      entitiesBefore,
+      entitiesAfter,
     ),
     truncated: result.truncated,
   };

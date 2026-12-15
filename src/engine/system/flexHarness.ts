@@ -2,6 +2,8 @@ import type { BlockDefinition, ParamValue } from "../scene/block";
 import { solidFacesOf, type Entity, type EntityId, type SolidEntity } from "../scene/entity";
 import type { NodeGraph, Refusal } from "../graph/nodeGraph";
 import { evaluateGraph } from "../graph/evaluate";
+import { solveConstraints } from "../constraints/solver";
+import type { Constraint2D } from "../constraints/types";
 import { evaluateExpression } from "../units/formula";
 import { formulaOf, isNumericKind, parsedFormula } from "../scene/component";
 import { isSelfIntersecting, loopIsFinite } from "../scene/regionSelfIntersect";
@@ -118,6 +120,12 @@ export type FlexFinding =
     }
   | { readonly severity: "error"; readonly check: "nested"; readonly cycle: readonly string[] }
   | {
+      readonly severity: "error";
+      readonly check: "constraint";
+      readonly sample: FlexSample;
+      readonly conflictingIds: readonly string[];
+    }
+  | {
       readonly severity: "warning";
       readonly check: "consumer";
       readonly parameter: string;
@@ -166,6 +174,10 @@ export interface FlexReport {
 export interface FlexInput {
   readonly system: SystemDefinition;
   readonly graph: NodeGraph;
+  /** §4's 2D geometric & dimensional constraints evaluated across samples when present. */
+  readonly constraints?: readonly Constraint2D[];
+  /** Drawing entities referenced by `constraints`. */
+  readonly entities?: readonly Entity[];
   /** The layer generated geometry is placed on — immaterial to every check. */
   readonly layerId?: string;
   /** §17's `pick` reads the drawing; without one a `pick` node refuses, which is reported. */
@@ -390,7 +402,7 @@ export function runFlexHarness(input: FlexInput): FlexReport {
   if (system.nested.some((n) => n.id === system.id)) {
     findings.push({ severity: "error", check: "nested", cycle: [system.meta.name, system.meta.name] });
   }
-  for (const p of unconsumedParameters(system, graph)) {
+  for (const p of unconsumedParameters(system, graph, input.constraints)) {
     const binding = bindingProblem(graph, p);
     findings.push({
       severity: "warning",
@@ -425,6 +437,21 @@ export function runFlexHarness(input: FlexInput): FlexReport {
         findings.push({ severity: "error", check: "formula", parameter: p.id, sample });
       }
     }
+    if (input.constraints?.length) {
+      const entityMap = input.entities ? new Map(input.entities.map((e) => [e.id, e])) : null;
+      const lookupEntity = (id: EntityId): Entity | undefined => entityMap?.get(id) ?? input.lookup?.(id);
+      const constraintRes = solveConstraints(input.constraints, lookupEntity, {
+        paramValues: resolved,
+      });
+      if (!constraintRes.ok) {
+        findings.push({
+          severity: "error",
+          check: "constraint",
+          sample,
+          conflictingIds: constraintRes.diagnostics.conflictingIds,
+        });
+      }
+    }
     if (!graph.nodes.length) continue;
     let n = 0;
     const started = now();
@@ -456,7 +483,9 @@ export function runFlexHarness(input: FlexInput): FlexReport {
   return {
     samples,
     findings,
-    notChecked: ["constraints", "referencePlanes", "nestedLibrary"],
+    notChecked: input.constraints?.length
+      ? ["referencePlanes", "nestedLibrary"]
+      : ["constraints", "referencePlanes", "nestedLibrary"],
     unsampled,
   };
 }

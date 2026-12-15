@@ -2,7 +2,9 @@ import { t } from "../../i18n/t";
 import type { Entity } from "./entity";
 import type { Layer, LayerId } from "./layer";
 import type { BlockDefinition } from "./block";
+import type { Constraint2D } from "../constraints/types";
 import type { NodeGraph } from "../graph/nodeGraph";
+import { constraintsForEntities } from "./componentConstraints";
 import { redeclareParameters } from "./componentRedeclare";
 
 /**
@@ -38,6 +40,10 @@ export function liftForEditing(def: BlockDefinition): Entity[] {
   return def.entities.map((e) => ({ ...e }));
 }
 
+export function liftConstraintsForEditing(def: BlockDefinition): Constraint2D[] {
+  return def.constraints ? (JSON.parse(JSON.stringify(def.constraints)) as Constraint2D[]) : [];
+}
+
 /**
  * The layer table the edit document opens with.
  *
@@ -69,7 +75,11 @@ export function seedLayers(hostLayers: readonly Layer[]): Layer[] {
  * is visible and fixable.
  */
 export function seedBlocks(hostBlocks: readonly BlockDefinition[]): BlockDefinition[] {
-  return hostBlocks.map((b) => ({ ...b, entities: b.entities.map((e) => ({ ...e })) }));
+  return hostBlocks.map((b) => ({
+    ...b,
+    entities: b.entities.map((e) => ({ ...e })),
+    ...(b.constraints ? { constraints: JSON.parse(JSON.stringify(b.constraints)) as Constraint2D[] } : {}),
+  }));
 }
 
 /**
@@ -123,35 +133,12 @@ export function captureEdit(
   def: BlockDefinition,
   edited: readonly Entity[],
   graph?: NodeGraph,
+  constraints?: readonly Constraint2D[],
 ): BlockDefinition {
   const out: BlockDefinition = { ...def, entities: edited.map((e) => ({ ...e })) };
-  /**
-   * §17.6's COMPONENT graph, carried back out.
-   *
-   * ⚠⚠ **Without this, promoting a graph was a ONE-WAY DOOR.** `NODEPROMOTE`
-   * moved a graph into a definition and nothing could ever open it again — the
-   * data was all there and there was no route to it, so a drafter who wanted a
-   * change had to delete the component and build the graph a second time.
-   *
-   * ⚠ Only when the definition HAD one. An ordinary §7.4 block edited in a tab
-   * that happens to have an empty graph must not acquire an empty `graph` field
-   * and start reading as a component — see `componentContents`, which decides
-   * what a definition draws by whether this exists.
-   */
-  // ⚠ No `?? def.graph` fallback: the spread above already carries the
-  // definition's own graph, so a caller that supplies none keeps it. A mutant
-  // proved the fallback could not fire, and a defence that cannot fire is one
-  // more thing for the next reader to believe.
-  /**
-   * ⚠⚠ **And the PARAMETERS are re-declared from it, which they were not.**
-   * Carrying the graph and keeping the promoted `params` beside it meant the
-   * stored defaults went on overriding the graph's own values: a width edited
-   * from 36 to 50 here still drew 36 at every instance, and a `COMPNEW`
-   * component, declared `{}`, never had a parameter at all. The rules for what
-   * is kept are `redeclareParameters`'; what it costs placed instances is
-   * `commitBlockEdit`'s to apply and say.
-   */
-  if (def.graph && graph) return redeclareParameters(out, graph);
+  const kept = constraints !== undefined ? constraintsForEntities(edited, constraints) : def.constraints;
+  if (def.graph && graph) return redeclareParameters(out, graph, kept);
+  if (kept?.length || def.constraints?.length) return redeclareParameters(out, undefined, kept ?? []);
   return out;
 }
 

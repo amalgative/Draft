@@ -1,7 +1,7 @@
 import { useSettingsStore } from "../state/settingsStore";
 import { setToolbarShown, toolbarVisible } from "./toolbarModel";
 import type { ToolbarId } from "./toolbarIds";
-import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
+import { Fragment, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { syncNativeMenu, useNativeMenuBar } from "./nativeMenu";
 import { aliasOf, keyOf, labelOf, menuBar, shorthandOf, type Menu, type MenuItem } from "./menu";
 import { registry } from "../commands/registry";
@@ -41,6 +41,31 @@ export function MenuBar({
   const [open, setOpen] = useState<string | null>(null);
   const [menus, setMenus] = useState<Menu[]>(() => menuBar());
   const barRef = useRef<HTMLDivElement>(null);
+  const dropdownRef = useRef<HTMLDivElement>(null);
+  const [dropStyle, setDropStyle] = useState<{ maxHeight?: number; left?: number }>({});
+
+  useLayoutEffect(() => {
+    const el = dropdownRef.current;
+    if (!open || !el) {
+      setDropStyle({});
+      return;
+    }
+    const update = () => {
+      const parent = el.parentElement;
+      const pRect = parent?.getBoundingClientRect();
+      const top = pRect ? pRect.bottom : el.getBoundingClientRect().top;
+      const maxHeight = Math.max(120, window.innerHeight - top - 8);
+      const width = el.offsetWidth;
+      let left: number | undefined;
+      if (pRect && width > 0 && pRect.left + width > window.innerWidth - 8) {
+        left = Math.max(-pRect.left + 8, window.innerWidth - 8 - width - pRect.left);
+      }
+      setDropStyle({ maxHeight, ...(left !== undefined ? { left } : {}) });
+    };
+    update();
+    window.addEventListener("resize", update);
+    return () => window.removeEventListener("resize", update);
+  }, [open]);
 
   /** Rebuilt when the registry may have changed — §12's plugins register late. */
   useEffect(() => bus.on("layout:changed", () => setMenus(menuBar())), []);
@@ -148,7 +173,7 @@ export function MenuBar({
             {menuTitle(m.title)}
           </button>
           {open === m.title && (
-            <div className="menu-dropdown" role="menu">
+            <div className="menu-dropdown" role="menu" ref={dropdownRef} style={dropStyle}>
               {m.items.map((i, n) => (
                 <Fragment key={`${n}:${i.command ?? i.label}`}>
                   {i.separatorBefore && n > 0 && <div className="menu-sep" />}
@@ -184,6 +209,42 @@ function MenuRow({
   unavailable: (id: string) => string | null;
 }) {
   const [openSub, setOpenSub] = useState(false);
+  const wrapRef = useRef<HTMLDivElement>(null);
+  const subRef = useRef<HTMLDivElement>(null);
+  const [subStyle, setSubStyle] = useState<{
+    position?: "fixed";
+    left?: number;
+    top?: number;
+    maxHeight?: number;
+  }>({});
+
+  useLayoutEffect(() => {
+    const wrap = wrapRef.current;
+    const sub = subRef.current;
+    if (!openSub || !wrap || !sub) {
+      setSubStyle({});
+      return;
+    }
+    const update = () => {
+      const wRect = wrap.getBoundingClientRect();
+      const sRect = sub.getBoundingClientRect();
+      const pad = 8;
+      const maxViewportHeight = Math.max(120, window.innerHeight - pad * 2);
+      const subWidth = sRect.width || sub.offsetWidth || 230;
+      const subHeight = Math.max(sub.scrollHeight, sRect.height);
+      let left = wRect.right - 2;
+      if (left + subWidth > window.innerWidth - pad) {
+        left = Math.max(pad, wRect.left - subWidth + 2);
+      }
+      const visibleHeight = Math.min(subHeight, maxViewportHeight);
+      const top = Math.max(pad, Math.min(wRect.top - 5, window.innerHeight - visibleHeight - pad));
+      const maxHeight = Math.max(120, window.innerHeight - top - pad);
+      setSubStyle({ position: "fixed", left, top, maxHeight });
+    };
+    update();
+    window.addEventListener("resize", update);
+    return () => window.removeEventListener("resize", update);
+  }, [openSub]);
 
   if (item.header) return <div className="menu-header">{labelOf(item)}</div>;
 
@@ -227,6 +288,7 @@ function MenuRow({
 
   return (
     <div
+      ref={wrapRef}
       className="menu-subwrap"
       onMouseEnter={() => setOpenSub(true)}
       onMouseLeave={() => setOpenSub(false)}
@@ -243,7 +305,7 @@ function MenuRow({
         <span className="menu-arrow">▸</span>
       </button>
       {openSub && (
-        <div className="menu-submenu" role="menu">
+        <div className="menu-submenu" role="menu" ref={subRef} style={subStyle}>
           {item.children.map((c, n) => (
             <Fragment key={`${n}:${c.command ?? c.label}`}>
               {c.separatorBefore && n > 0 && <div className="menu-sep" />}

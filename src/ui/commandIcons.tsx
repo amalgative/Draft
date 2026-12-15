@@ -12,7 +12,7 @@ import { PANEL_PATHS } from "./icons";
  * data-driven surface has — the ribbon reads `categories.ts` and `groups.ts` and
  * has nothing else to look an icon up by.
  *
- * **A missing icon is not an error.** 345 commands and no drawing tool needs a
+ * **A missing icon is not an error.** 376 commands and no drawing tool needs a
  * glyph for VIEWTRANS; a command with no icon shows its label alone, and the
  * ribbon lays out fine either way. *(⚠ This said **128** until 2026-08-30 —
  * `registry.all().length`, and it had doubled underneath the sentence.)* That is deliberate: the alternative is a
@@ -435,6 +435,95 @@ export const COMMAND_ICONS: Record<string, ReactNode> = {
       {dot(3, 16)}
       {dot(10, 8)}
       {dot(19, 12)}
+    </>
+  ),
+  "modify.geoconstraint": (
+    <>
+      <path d="M4 17L19 7" {...S} />
+      <path d="M4 21L19 11" {...REF} />
+      <circle cx="8" cy="7" r="2.2" {...S} />
+      <path d="M15 17h5M17.5 14.5v5" {...S} strokeWidth={1.3} />
+    </>
+  ),
+  "modify.dimconstraint": (
+    <>
+      <path d="M5 17h14" {...S} />
+      <path d="M5 7v10M19 7v10" {...REF} />
+      <path d="M5 10h14" {...S} strokeWidth={1.3} />
+      <rect x="9.5" y="7" width="5" height="6" rx="0.8" {...S} />
+    </>
+  ),
+  "modify.autoconstrain": (
+    <>
+      <path d="M5 18h14M5 18V6" {...S} />
+      <path d="M9 14l7-7" {...REF} />
+      <path d="M16 5v4M14 7h4" {...S} strokeWidth={1.3} />
+    </>
+  ),
+  "modify.gccoincident": (
+    <>
+      <circle cx="12" cy="12" r="3" {...S} />
+      <path d="M5 18l5-5M19 6l-5 5" {...REF} />
+    </>
+  ),
+  "modify.gchorizontal": (
+    <>
+      <path d="M4 15h16" {...S} />
+      <path d="M8 6v6M16 6v6M8 9h8" {...REF} />
+    </>
+  ),
+  "modify.gcvertical": (
+    <>
+      <path d="M12 4v16" {...S} />
+      <path d="M5 6l3 7 3-7" {...REF} />
+    </>
+  ),
+  "modify.gcperpendicular": (
+    <>
+      <path d="M5 18h14M12 18V6" {...S} />
+      <path d="M12 14h4v4" {...REF} />
+    </>
+  ),
+  "modify.gcparallel": (
+    <>
+      <path d="M5 18L13 6M11 18L19 6" {...S} />
+    </>
+  ),
+  "modify.gctangent": (
+    <>
+      <circle cx="12" cy="14" r="5" {...S} />
+      <path d="M4 9h16" {...S} />
+    </>
+  ),
+  "modify.gcequal": (
+    <>
+      <path d="M5 9h14M5 15h14" {...S} />
+    </>
+  ),
+  "modify.gcfix": (
+    <>
+      <rect x="7" y="11" width="10" height="8" rx="1.2" {...S} />
+      <path d="M9 11V8a3 3 0 0 1 6 0v3" {...S} />
+    </>
+  ),
+  "modify.dcdistance": (
+    <>
+      <path d="M5 17h14" {...S} />
+      <path d="M5 7v10M19 7v10" {...REF} />
+      <path d="M5 10h14" {...S} />
+    </>
+  ),
+  "modify.dcradius": (
+    <>
+      <circle cx="12" cy="12" r="7" {...REF} />
+      <path d="M12 12l5-5" {...S} />
+      {dot(12, 12)}
+    </>
+  ),
+  "modify.dcangle": (
+    <>
+      <path d="M5 18h14M5 18L16 6" {...S} />
+      <path d="M12 18a7 7 0 0 0-2-5" {...REF} />
     </>
   ),
   "modify.erase": (
@@ -1258,6 +1347,117 @@ export const COMMAND_ICONS: Record<string, ReactNode> = {
       <rect x="4" y="12" width="12" height="8" {...REF} />
       <path d="M4 12 8 8h12l-4 4" {...S} />
       <path d="M18 3v6M15.5 5.5 18 3l2.5 2.5" {...S} strokeWidth={1.3} />
+    </>
+  ),
+  "draw3d.surfextrude": (
+    <>
+      <path d="M4 18c4-4 8-4 12 0" {...REF} />
+      <path d="M8 10c4-4 8-4 12 0" {...S} />
+      <path d="M4 18 8 10M16 18 20 10" {...S} strokeWidth={1.3} />
+    </>
+  ),
+  "draw3d.surfrevolve": (
+    <>
+      <path d="M12 4v16" {...REF} strokeDasharray="2 2" />
+      <path d="M6 17c4 2 8 2 12 0" {...S} />
+      <path d="M7 8c3-2 7-2 10 0" {...S} />
+      <path d="M6 17c-1-4 0-7 1-9M18 17c1-4 0-7-1-9" {...S} strokeWidth={1.2} />
+    </>
+  ),
+  "draw3d.surfsweep": (
+    <>
+      <path d="M3 18c6 0 5-12 13-12" {...REF} />
+      <path d="M3 14c3 0 6 4 6 7" {...S} />
+      <path d="M16 6c2 0 4 2 4 5" {...S} strokeWidth={1.3} />
+    </>
+  ),
+  "draw3d.surfloft": (
+    <>
+      <path d="M4 18c4-3 12-3 16 0" {...S} />
+      <path d="M6 12c4-2 8-2 12 0" {...REF} />
+      <path d="M8 6c3-2 5-2 8 0" {...S} />
+      <path d="M4 18 8 6M20 18 16 6" {...S} strokeWidth={1.2} />
+    </>
+  ),
+  "draw3d.surfpatch": (
+    <>
+      <path d="M4 8c4-3 12-3 16 0M4 16c4 3 12 3 16 0" {...S} />
+      <path d="M4 8c-1 3-1 5 0 8M20 8c1 3 1 5 0 8" {...S} strokeWidth={1.3} />
+      <path d="M12 6v12" {...REF} />
+    </>
+  ),
+  "draw3d.surfoffset": (
+    <>
+      <path d="M4 15c4-3 12-3 16 0" {...REF} />
+      <path d="M4 9c4-3 12-3 16 0" {...S} />
+      <path d="M12 12V7.5M10 9.5 12 7l2 2.5" {...S} strokeWidth={1.3} />
+    </>
+  ),
+  "draw3d.thicken": (
+    <>
+      <path d="M4 14c4-3 12-3 16 0" {...REF} />
+      <path d="M4 10c4-3 12-3 16 0" {...S} />
+      <path d="M4 10v4M20 10v4" {...S} />
+    </>
+  ),
+  "draw3d.surfsculpt": (
+    <>
+      <path d="M4 10 12 6l8 4v6l-8 4-8-4z" {...S} />
+      <path d="M4 10 12 14l8-4M12 14v6" {...REF} />
+    </>
+  ),
+  "draw3d.surfintersect": (
+    <>
+      <path d="M4 8c4-3 12-3 16 0v6c-4 3-12 3-16 0z" {...REF} />
+      <path d="M7 16c3-4 7-6 10-8" {...S} />
+    </>
+  ),
+  "draw3d.surftrim": (
+    <>
+      <path d="M4 8h10l6 8H4z" {...S} />
+      <path d="M12 4v16" {...REF} />
+    </>
+  ),
+  "draw3d.surfsplit": (
+    <>
+      <path d="M4 8h6v8H4zM14 8h6v8h-6z" {...S} />
+      <path d="M12 4v16" {...REF} />
+    </>
+  ),
+  "draw3d.surfnetwork": (
+    <>
+      <path d="M4 7c5-2 11-2 16 0M4 12c5-2 11-2 16 0M4 17c5-2 11-2 16 0" {...S} />
+      <path d="M7 5v14M12 4v14M17 5v14" {...REF} />
+    </>
+  ),
+  "draw3d.surfcvedit": (
+    <>
+      <path d="M4 16c4-6 10-8 16-4" {...S} />
+      <path d="M4 16 10 6l10 6" {...REF} />
+      <circle cx="10" cy="6" r="2.2" {...S} />
+    </>
+  ),
+  "draw3d.surfrebuild": (
+    <>
+      <path d="M4 7h16M4 12h16M4 17h16M8 5v14M16 5v14" {...S} />
+    </>
+  ),
+  "draw3d.surfextractiso": (
+    <>
+      <path d="M4 7c5-2 11-2 16 0v10c-5-2-11-2-16 0z" {...REF} />
+      <path d="M12 5.5v13" {...S} />
+    </>
+  ),
+  "draw3d.surfuntrim": (
+    <>
+      <path d="M4 6h16v12H4z" {...S} />
+      <path d="M11 6c2 4 2 8 0 12" {...REF} strokeDasharray="2.5 2" />
+    </>
+  ),
+  "draw3d.surfblend": (
+    <>
+      <path d="M3 16c4 0 5-8 9-8s5 8 9 8" {...S} />
+      <path d="M3 16h4M17 16h4" {...REF} />
     </>
   ),
   /* ⚠ A CORNER with one rounded arc, not a rounded rectangle: the operation is

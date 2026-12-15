@@ -61,7 +61,7 @@ const kindOf = (s: { kind: string } | undefined) => s?.kind;
  *
  * The rules, in order, and each is a statement about what the node is FOR:
  *
- * 1. It hands nothing back, or hands back a solid — it is the end of a chain.
+ * 1. It hands nothing back, or hands back a solid or surface — it is the end of a chain.
  * 2. Its first output is a number, an angle or a vector — it answers a quantity,
  *    whatever it had to read to do that. `length` takes a curve and belongs here
  *    because what a drafter wants from it is the number.
@@ -72,7 +72,7 @@ const kindOf = (s: { kind: string } | undefined) => s?.kind;
  */
 export function nodeGroup(def: NodeType): NodeGroup {
   const out = kindOf(def.outputs[0]);
-  if (def.outputs.length === 0 || out === "solid") return "output";
+  if (def.outputs.length === 0 || out === "solid" || out === "surface") return "output";
   if (out === "number" || out === "angle" || out === "vector") return "values";
   if (out === "point") return "points";
   return def.inputs.some((i) => i.kind === "curve") ? "modify" : "curves";

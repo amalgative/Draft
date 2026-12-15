@@ -11,6 +11,7 @@ import {
 } from "./block";
 import { t } from "../../i18n/t";
 import type { Entity } from "./entity";
+import { constraintParamId, isDimensionalConstraint, solveComponentConstraints } from "./componentConstraints";
 
 /**
  * §17.6's COMPONENT — a block definition whose contents a graph makes.
@@ -343,6 +344,11 @@ function rangeOf(schema: ParamSchema | undefined): { range?: { min?: number; max
  * parameter name (`count` on an `array`), which already says what it is.
  */
 function drivesOf(def: BlockDefinition, node: string, param: string): string {
+  if (def.constraints?.length) {
+    const fullKey = param && node !== param ? `${node}.${param}` : node;
+    const dc = def.constraints.find((c) => isDimensionalConstraint(c) && constraintParamId(c) === fullKey);
+    if (dc) return dc.kind;
+  }
   const n = def.graph?.nodes.find((x) => x.id === node);
   if (n?.type !== "number" || param !== "value") return param;
   const sockets = [
@@ -464,32 +470,39 @@ export function componentContents(
   def: BlockDefinition,
   ref: RefParams,
 ): readonly Entity[] {
-  if (!def.graph) return def.entities;
-  const result = evaluateGraph(graphWithParams(def.graph, effectiveParams(def, ref)), {
-    nextId: idsFor(def.id),
-    // ⚠ The definition's entities are in its own table and carry their own
-    // layers; a component's regenerated ones take the layer of whatever the
-    // promotion put there, which `NODEPROMOTE` records on the definition.
-    layerId: def.entities[0]?.layerId ?? "0",
-  });
-  /**
-   * ⚠⚠ **A graph that computed geometry and committed NONE falls back to the
-   * stored entities, exactly as a refusal does** (§17.3).
-   *
-   * That state means one thing: the definition's graph has no `draw` node
-   * reached by its curves — either because it was authored before §17.3's sink
-   * existed, or because the node was deleted. Returning the empty result would
-   * make the component VANISH from every drawing that references it, silently,
-   * on the first edit after loading. A definition is not something a drafter is
-   * looking at while they change something else, so there is nobody to notice.
-   *
-   * ⚠ An intentionally empty graph is NOT this case and is not caught by it: a
-   * gate that empties its points makes the curve node produce nothing, so
-   * nothing was computed and `undrawn` is zero. The fallback fires only when
-   * geometry existed and had nowhere to go.
-   */
-  if (result.refusal || result.undrawn > 0) return def.entities;
-  return withHandDrawn(def.entities, result.entities);
+  if (!def.graph && !def.constraints?.length) return def.entities;
+  const eff = effectiveParams(def, ref);
+  let base: readonly Entity[] = def.entities;
+  if (def.graph) {
+    const result = evaluateGraph(graphWithParams(def.graph, eff), {
+      nextId: idsFor(def.id),
+      // ⚠ The definition's entities are in its own table and carry their own
+      // layers; a component's regenerated ones take the layer of whatever the
+      // promotion put there, which `NODEPROMOTE` records on the definition.
+      layerId: def.entities[0]?.layerId ?? "0",
+    });
+    /**
+     * ⚠⚠ **A graph that computed geometry and committed NONE falls back to the
+     * stored entities, exactly as a refusal does** (§17.3).
+     *
+     * That state means one thing: the definition's graph has no `draw` node
+     * reached by its curves — either because it was authored before §17.3's sink
+     * existed, or because the node was deleted. Returning the empty result would
+     * make the component VANISH from every drawing that references it, silently,
+     * on the first edit after loading. A definition is not something a drafter is
+     * looking at while they change something else, so there is nobody to notice.
+     *
+     * ⚠ An intentionally empty graph is NOT this case and is not caught by it: a
+     * gate that empties its points makes the curve node produce nothing, so
+     * nothing was computed and `undrawn` is zero. The fallback fires only when
+     * geometry existed and had nowhere to go.
+     */
+    base = result.refusal || result.undrawn > 0 ? def.entities : withHandDrawn(def.entities, result.entities);
+  }
+  if (def.constraints?.length) {
+    return solveComponentConstraints(base, def.constraints, eff);
+  }
+  return base;
 }
 
 /**

@@ -870,17 +870,19 @@ if (NO_BUILD) {
 /**
  * ⚠⚠ **Since 2026-10-27 a release is PUBLISHED FROM THE PUBLIC REPOSITORY.** The tag cut here
  * is the private repository's; the public one has no history, so the release is the snapshot
- * of this commit, pushed there and tagged there, and the tag push is what builds, signs and
- * publishes Linux and Windows (`linux.yml`, `windows.yml`). The order and the commands are
- * in `docs/internal/RELEASE.md`; this prints the outline so the last line of a cut says it.
+ * of this commit, pushed there and tagged there, and the tag push is what builds and
+ * publishes Linux, macOS (unsigned `aarch64` + `x64` with updater signature) and Windows
+ * (`linux.yml`, `macos.yml`, `windows.yml`). Signed macOS builds go to the Mac App Store
+ * separately. The order and the commands are in `docs/internal/RELEASE.md`; this prints the
+ * outline so the last line of a cut says it.
  */
 console.log(`\nrelease: ${to} is tagged and built, and NOTHING IS PUBLISHED YET.\n`);
 console.log("  next (docs/internal/RELEASE.md has the commands):");
 console.log(`    git push && git push origin v${to}           the private repository`);
 console.log(`    node tools/publicSnapshot.mjs <this commit>   the clean copy, built and checked`);
 console.log("    push the copy to github.com/amalgative/Draft main, and wait for its gate to go green");
-console.log(`    tag that commit v${to} there and push the tag  CI builds, signs and publishes Linux and Windows`);
-console.log("    macOS: build on the Mac, then `node tools/publish.mjs` there (gh logged in)");
+console.log(`    tag that commit v${to} there and push the tag  CI builds and publishes Linux, macOS and Windows`);
+console.log("    Mac App Store: signed macOS builds are submitted separately");
 console.log("");
 console.log("  ⚠ Publishing is deliberately a separate step. A tag can be deleted;");
 console.log("    an artifact somebody has already downloaded cannot.\n");

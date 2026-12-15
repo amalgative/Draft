@@ -38,6 +38,22 @@ import { styleCommand, textCommand, textEditCommand, textSizeCommand } from "./d
 import { tableCellCommand, tableCommand, tableEditCommand } from "./draw/tableCommands";
 import { eraseCommand } from "./modify/erase";
 import { detachCommand } from "./modify/detachCommand";
+import {
+  autoConstrainCommand,
+  dcAngleCommand,
+  dcDistanceCommand,
+  dcRadiusCommand,
+  dimConstraintCommand,
+  gcCoincidentCommand,
+  gcEqualCommand,
+  gcFixCommand,
+  gcHorizontalCommand,
+  gcParallelCommand,
+  gcPerpendicularCommand,
+  gcTangentCommand,
+  gcVerticalCommand,
+  geoConstraintCommand,
+} from "./constraints/constraintCommands";
 import { oopsCommand } from "./modify/oopsCommand";
 import { propertiesCommand } from "./modify/propertiesCommand";
 import {
@@ -157,6 +173,27 @@ import { revolveCommand } from "./draw3d/revolveCommand";
 import { sweepCommand } from "./draw3d/sweepCommand";
 import { loftCommand } from "./draw3d/loftCommand";
 import { pressPullCommand } from "./draw3d/pressPullCommand";
+import {
+  surfExtrudeCommand,
+  surfLoftCommand,
+  surfOffsetCommand,
+  surfPatchCommand,
+  surfRevolveCommand,
+  surfSculptCommand,
+  surfSweepCommand,
+  thickenCommand,
+} from "./draw3d/surfaceCommands";
+import {
+  surfBlendCommand,
+  surfCvEditCommand,
+  surfExtractIsoCommand,
+  surfIntersectCommand,
+  surfNetworkCommand,
+  surfRebuildCommand,
+  surfSplitCommand,
+  surfTrimCommand,
+  surfUntrimCommand,
+} from "./draw3d/brepCommands";
 import { intersectCommand, subtractCommand, unionCommand } from "./draw3d/booleanCommands";
 import { filletSolidCommand } from "./draw3d/filletCommand";
 import { chamferSolidCommand } from "./draw3d/chamferCommand";
@@ -332,6 +369,20 @@ registry.register(arcCommand);
 registry.register(ellipseCommand);
 registry.register(splineCommand);
 registry.register(splineEditCommand);
+registry.register(geoConstraintCommand);
+registry.register(dimConstraintCommand);
+registry.register(autoConstrainCommand);
+registry.register(gcCoincidentCommand);
+registry.register(gcHorizontalCommand);
+registry.register(gcVerticalCommand);
+registry.register(gcPerpendicularCommand);
+registry.register(gcParallelCommand);
+registry.register(gcTangentCommand);
+registry.register(gcEqualCommand);
+registry.register(gcFixCommand);
+registry.register(dcDistanceCommand);
+registry.register(dcRadiusCommand);
+registry.register(dcAngleCommand);
 registry.register(xlineCommand);
 registry.register(rayCommand);
 registry.register(rectangleCommand);
@@ -432,6 +483,23 @@ registry.register(revolveCommand);
 registry.register(sweepCommand);
 registry.register(loftCommand);
 registry.register(pressPullCommand);
+registry.register(surfExtrudeCommand);
+registry.register(surfRevolveCommand);
+registry.register(surfLoftCommand);
+registry.register(surfSweepCommand);
+registry.register(surfPatchCommand);
+registry.register(surfOffsetCommand);
+registry.register(thickenCommand);
+registry.register(surfSculptCommand);
+registry.register(surfIntersectCommand);
+registry.register(surfTrimCommand);
+registry.register(surfSplitCommand);
+registry.register(surfNetworkCommand);
+registry.register(surfCvEditCommand);
+registry.register(surfRebuildCommand);
+registry.register(surfExtractIsoCommand);
+registry.register(surfUntrimCommand);
+registry.register(surfBlendCommand);
 registry.register(unionCommand);
 registry.register(filletSolidCommand);
 registry.register(chamferSolidCommand);

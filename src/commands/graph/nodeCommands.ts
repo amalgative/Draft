@@ -155,11 +155,13 @@ async function add(ctx: CommandContext): Promise<void> {
     prompt: t("node.prompt.type", { types: types.join("/") }),
   });
   if (res.kind !== "string") return;
-  const type = res.value.trim().toLowerCase();
-  if (!nodeTypeOf(type)) {
-    ctx.echo(t("node.refuse.noType", { type: res.value.trim() }), "error");
+  const raw = res.value.trim();
+  const match = nodeTypeOf(raw) ?? NODE_TYPES.find((d) => d.type.toLowerCase() === raw.toLowerCase());
+  if (!match) {
+    ctx.echo(t("node.refuse.noType", { type: raw }), "error");
     return;
   }
+  const type = match.type;
   const g = ctx.drawing.nodeGraph();
   const id = nextNodeId(g);
   const node: NodeInstance = { id, type, params: {} };

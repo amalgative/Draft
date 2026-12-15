@@ -362,7 +362,7 @@ describe("§17.3 — what the graph makes is REAL entities", () => {
  */
 describe("⚠ every ValueKind has a name a drafter can read", () => {
   const KINDS: ValueKind[] = [
-    "number", "point", "vector", "angle", "string", "boolean", "curve", "solid",
+    "number", "point", "vector", "angle", "string", "boolean", "curve", "surface", "solid",
   ];
 
   it("the list here IS the union — a new kind fails this before it ships", () => {
@@ -370,7 +370,7 @@ describe("⚠ every ValueKind has a name a drafter can read", () => {
     // record stops satisfying `Record<ValueKind, true>` and tsc says so.
     const seen: Record<ValueKind, true> = {
       number: true, point: true, vector: true, angle: true,
-      string: true, boolean: true, curve: true, solid: true,
+      string: true, boolean: true, curve: true, surface: true, solid: true,
     };
     expect(Object.keys(seen).sort()).toEqual([...KINDS].sort());
   });

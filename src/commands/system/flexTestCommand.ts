@@ -118,6 +118,15 @@ function echoFinding(ctx: CommandContext, def: SystemDefinition, f: FlexFinding,
     case "nested":
       ctx.echo(t("system.flexTest.nested", { cycle: f.cycle.join(" → ") }), "error");
       return;
+    case "constraint":
+      ctx.echo(
+        t("system.flexTest.constraint", {
+          sample: sampleText(def, f.sample),
+          ids: f.conflictingIds.join(", ") || "-",
+        }),
+        "error",
+      );
+      return;
     case "consumer": {
       const p = def.parameters.find((x) => x.id === f.parameter)!;
       if (f.binding) ctx.echo(t("system.flexTest.consumerBinding", { why: bindingMessage(p, f.binding) }));
@@ -247,6 +256,8 @@ export const flexTestCommand: CommandDef = {
     const report = runFlexHarness({
       system: def,
       graph: drawing.nodeGraph(),
+      constraints: drawing.constraints(),
+      entities: [...drawing.modelSpace().all()],
       layerId: drawing.activeLayer,
       lookup: (id) => drawing.get(id),
       definition: (id) => drawing.block(id),

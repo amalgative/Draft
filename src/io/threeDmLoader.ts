@@ -1,4 +1,5 @@
-import threeDmLibrary from "rhino3dm";
+// @ts-expect-error rhino3dm declares types only on its CJS main entry; rhino3dm.module.js exports the identical ESM factory
+import threeDmLibrary from "rhino3dm/rhino3dm.module.js";
 import wasmUrl from "rhino3dm/rhino3dm.wasm?url";
 import type { ThreeDmLike } from "./threeDmImport";
 import type { ThreeDmWriteLike } from "./threeDmExport";

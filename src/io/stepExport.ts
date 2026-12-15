@@ -8,8 +8,11 @@ import {
   type PolylineEntity,
   type PolyVertex,
   type RegionEntity,
+  type SolidEntity,
   type SplineEntity,
+  type SurfaceEntity,
 } from "../engine/scene/entity";
+import { emitSolidBrep, emitSurfaceBrep } from "./stepBrepExport";
 import { arcSweep, bulgeToArc, pointAtAngle } from "../engine/geometry/arc";
 import { ellipsePointAt, ellipseSweep, isFullEllipse } from "../engine/geometry/ellipse";
 import { normalizeAngle, TAU } from "../engine/geometry/vec";
@@ -139,6 +142,10 @@ export interface StepExportResult {
    * rest of the arithmetic.
    */
   objects: number;
+  /** `MANIFOLD_SOLID_BREP` solid bodies written. */
+  solids: number;
+  /** `SHELL_BASED_SURFACE_MODEL` surface models written. */
+  surfaces: number;
   /** `PRESENTATION_LAYER_ASSIGNMENT` records written — layers that hold geometry. */
   layers: number;
   /** The length unit the file DECLARES. Geometry is not converted into it. */
@@ -696,6 +703,8 @@ export function exportStep(
   const result: StepExportResult = {
     text: null,
     objects: 0,
+    solids: 0,
+    surfaces: 0,
     layers: 0,
     unit,
     unitAssumed: unit === "unitless",
@@ -705,20 +714,15 @@ export function exportStep(
   };
 
   const out = new Part21();
-  /** Curve and point ids in the order they were written, for the curve set. */
+  /** Curve and point ids in the order they were written, for the wireframe curve set. */
   const items: number[] = [];
+  /** B-rep solid / surface model ids for ADVANCED_BREP_SHAPE_REPRESENTATION. */
+  const brepItems: number[] = [];
   /** Which layer each item belongs to, for the layer assignments. */
   const byLayer = new Map<string, number[]>();
 
   const lookup = (id: string): Layer | undefined => drawing.layer(id);
-  /**
-   * ⚠⚠ **An entity whose layer the drawing does not list is still WRITTEN**, on
-   * the default layer, and counted. Refusing it would trade a misfiled curve for
-   * a missing one — `threeDmExport.ts` reached the same answer and records that
-   * the defect it was fixing was not the destination but the silence.
-   */
-  const place = (id: number, layerId: string): void => {
-    items.push(id);
+  const assignLayer = (id: number, layerId: string): void => {
     let target = layerId;
     if (lookup(layerId) === undefined) {
       note(result.approximated, "layerMissing");
@@ -727,7 +731,30 @@ export function exportStep(
     const list = byLayer.get(target);
     if (list) list.push(id);
     else byLayer.set(target, [id]);
+  };
+  /**
+   * ⚠⚠ **An entity whose layer the drawing does not list is still WRITTEN**, on
+   * the default layer, and counted. Refusing it would trade a misfiled curve for
+   * a missing one — `threeDmExport.ts` reached the same answer and records that
+   * the defect it was fixing was not the destination but the silence.
+   */
+  const place = (id: number, layerId: string): void => {
+    items.push(id);
+    assignLayer(id, layerId);
     result.objects++;
+  };
+  const placeBrep = (ids: readonly number[], layerId: string): void => {
+    for (const id of ids) {
+      brepItems.push(id);
+      assignLayer(id, layerId);
+      result.objects++;
+    }
+  };
+  const writer = {
+    add: (body: string) => out.add(body),
+    real: stepReal,
+    str: stepString,
+    compressKnots,
   };
 
   for (const e of drawing.modelSpace().all()) {
@@ -861,6 +888,29 @@ export function exportStep(
         }
         break;
       }
+      case "solid": {
+        const s = e as SolidEntity;
+        if (s.consumedBy) continue;
+        const emitted = emitSolidBrep(writer, s);
+        if (emitted !== null) {
+          placeBrep(emitted.ids, e.layerId);
+          result.solids++;
+          if (emitted.loss) note(result.approximated, emitted.loss);
+          wrote = true;
+        }
+        break;
+      }
+      case "surface": {
+        const s = e as SurfaceEntity;
+        const emitted = emitSurfaceBrep(writer, s);
+        if (emitted !== null) {
+          placeBrep(emitted.ids, e.layerId);
+          result.surfaces++;
+          if (emitted.loss) note(result.approximated, emitted.loss);
+          wrote = true;
+        }
+        break;
+      }
       default:
         // ⚠ Draft's OWN type name — what the properties panel calls it — so the
         // report names something the drafter can go and select.
@@ -870,7 +920,7 @@ export function exportStep(
     if (!wrote) note(result.skipped, e.type);
   }
 
-  if (items.length === 0) return result;
+  if (items.length === 0 && brepItems.length === 0) return result;
 
   /**
    * ⚠⚠ **The geometry is written BEFORE the wrapper, so the wrapper's ids come
@@ -892,16 +942,24 @@ export function exportStep(
       `REPRESENTATION_CONTEXT('Context #1','3D Context with UNIT and UNCERTAINTY') )`,
   );
 
-  const curveSet = out.add(`GEOMETRIC_CURVE_SET('',(${items.map((i) => `#${i}`).join(",")}))`);
-  /**
-   * ⚠ Items are the curve SET alone. `GEOMETRICALLY_BOUNDED_WIREFRAME_SHAPE_REPRESENTATION`
-   * admits only points, curves, vertices, edges and geometric sets — an
-   * `AXIS2_PLACEMENT_3D` in the list, which a solid representation carries as
-   * its origin, fails the schema's own rule here.
-   */
-  const representation = out.add(
-    `GEOMETRICALLY_BOUNDED_WIREFRAME_SHAPE_REPRESENTATION('',(#${curveSet}),#${context})`,
-  );
+  const wireRep =
+    items.length > 0
+      ? (() => {
+          const curveSet = out.add(`GEOMETRIC_CURVE_SET('',(${items.map((i) => `#${i}`).join(",")}))`);
+          return out.add(
+            `GEOMETRICALLY_BOUNDED_WIREFRAME_SHAPE_REPRESENTATION('',(#${curveSet}),#${context})`,
+          );
+        })()
+      : null;
+
+  const brepRep =
+    brepItems.length > 0
+      ? (() => {
+          const originPlace = placement(out, { x: 0, y: 0 }, { x: 1, y: 0 });
+          const refs = [originPlace, ...brepItems].map((i) => `#${i}`).join(",");
+          return out.add(`ADVANCED_BREP_SHAPE_REPRESENTATION('',(${refs}),#${context})`);
+        })()
+      : null;
 
   const applicationContext = out.add(
     `APPLICATION_CONTEXT('core data for automotive mechanical design processes')`,
@@ -918,7 +976,8 @@ export function exportStep(
   );
   const definition = out.add(`PRODUCT_DEFINITION('design','',#${formation},#${definitionContext})`);
   const shape = out.add(`PRODUCT_DEFINITION_SHAPE('','',#${definition})`);
-  out.add(`SHAPE_DEFINITION_REPRESENTATION(#${shape},#${representation})`);
+  if (brepRep !== null) out.add(`SHAPE_DEFINITION_REPRESENTATION(#${shape},#${brepRep})`);
+  if (wireRep !== null) out.add(`SHAPE_DEFINITION_REPRESENTATION(#${shape},#${wireRep})`);
   out.add(`PRODUCT_RELATED_PRODUCT_CATEGORY('part',$,(#${product}))`);
 
   /**
@@ -960,11 +1019,12 @@ export function exportStep(
     }
   }
 
+  const modelKind = brepRep !== null ? "B-rep model" : "wireframe model";
   const stamp = stepTimestamp(options.now ?? new Date());
   const header = [
     "ISO-10303-21;",
     "HEADER;",
-    `FILE_DESCRIPTION(('${ORIGINATOR} wireframe model'),'2;1');`,
+    `FILE_DESCRIPTION(('${ORIGINATOR} ${modelKind}'),'2;1');`,
     `FILE_NAME(${name},'${stamp}',(''),(''),'${ORIGINATOR}','${ORIGINATOR}','');`,
     `FILE_SCHEMA(('AUTOMOTIVE_DESIGN { 1 0 10303 214 1 1 1 1 }'));`,
     "ENDSEC;",

@@ -171,6 +171,22 @@ describe("⚠⚠ an instruction a drafter reads names a command that EXISTS", ()
     expect(
       registry.all().length,
       "the registered command count moved — if you added one, say so here",
+      // 2026-12-14, Track 2: 372 -> 376. SURFREBUILD (`draw3d.surfrebuild`, `srebuild`),
+      // SURFEXTRACTISO (`draw3d.surfextractiso`, `sextractiso`), SURFUNTRIM (`draw3d.surfuntrim`, `suntrim`),
+      // and SURFBLEND (`draw3d.surfblend`, `sblend`).
+      // 2026-12-14, Track 1: 371 -> 372. AUTOCONSTRAIN (`modify.autoconstrain`, `aconstrain`).
+      // 2026-12-14, Option 3: 360 -> 371. 11 1-click 2D constraint ribbon buttons
+      // (`modify.gccoincident`..`modify.dcangle`) in Modify -> Constraints.
+      // 2026-12-14, Option 2: 357 -> 360. NURBS surface editing & network:
+      // SURFSPLIT (`ssplit`), SURFNETWORK (`snetwork`/`gordon`), SURFCVEDIT (`scvedit`).
+      // 2026-12-14, Phase 4: 355 -> 357. NURBS B-rep intersection and trimming:
+      // SURFINTERSECT (`sintersect`), SURFTRIM (`strim`).
+      // 2026-12-13, Phase 3: 347 -> 355. NURBS surface modeling commands:
+      // SURFEXTRUDE, SURFREVOLVE, SURFLOFT, SURFSWEEP, SURFPATCH, SURFOFFSET,
+      // THICKEN, SURFSCULPT.
+      // 2026-12-13, Phase 2: 345 -> 347. GEOCONSTRAINT (`modify.geoconstraint`,
+      // aliases `geoconstraint`, `gc`, `constraint`) and DIMCONSTRAINT
+      // (`modify.dimconstraint`, aliases `dimconstraint`, `dc`).
       // 2026-10-31, on `fix/125-theme-and-statusbar`: 344 -> 345. THEME, the
       // drafter's theme (Dark / Light / OLED / System).
       // 2026-10-31, on `fix/111-bar-menu-drag`: 343 -> 344. PROPBARSIZE
@@ -466,6 +482,6 @@ describe("⚠⚠ an instruction a drafter reads names a command that EXISTS", ()
       // back now that export writes R2000 by default. A setting rather than a
       // prompt on every save: which release a drafter needs is a property of who
       // they exchange files WITH, not of the drawing in front of them.
-    ).toBe(345);
+    ).toBe(376);
   });
 });

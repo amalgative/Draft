@@ -22,6 +22,7 @@ export type ValueKind =
   | "string"
   | "boolean"
   | "curve"
+  | "surface"
   | "solid";
 
 /** One value on one wire: a kind, and a flat list of items of that kind. */

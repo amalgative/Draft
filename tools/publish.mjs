@@ -2,8 +2,8 @@
 /**
  * Publish a built release to GitHub Releases, and write the update feeds.
  *
- *   github.com/amalgative/Draft/releases/download/v<canonical>/<artifact>            immutable
- *   github.com/amalgative/Draft/releases/download/feed-<channel>/<target>-<arch>.json   rewritten
+ *   github.com/amalgative/Draft/releases/download/v<canonical>/<artifact>              immutable
+ *   github.com/amalgative/Draft/releases/download/updates-<channel>/<target>-<arch>.json rewritten
  *
  * ⚠⚠ **MOVED TO GITHUB RELEASES, 2026-10-27.** Until then this uploaded to
  * dl.amalgative.com (DreamHost web hosting over SSH, and before that a DreamObjects plan
@@ -17,11 +17,13 @@
  * updater verified a signature against bytes that are no longer there, and every diagnosis
  * starts from a false premise. Re-publishing means bumping the version, which is cheap.
  *
- * ⚠ **Each run publishes the platforms it HAS, and only their feeds.** The Linux and
- * Windows builds publish from their own CI jobs (`linux.yml`, `windows.yml`) and macOS from
- * the Mac, each into the same version's release. A feed file is per platform
- * (`linux-x86_64.json`), so one platform's run cannot remove another's — the defect the old
- * `latest.json` guard existed for cannot happen here, and that file is gone (see below).
+ * ⚠ **Each run publishes the platforms it HAS, and only their feeds.** The Linux,
+ * macOS (unsigned `aarch64` + `x64` with updater signature) and Windows builds publish from
+ * their own CI jobs (`linux.yml`, `macos.yml`, `windows.yml`), each into the same version's
+ * release (`publish.mjs` can still be run manually from a Mac if needed). A feed file is
+ * per platform (`linux-x86_64.json`), so one platform's run cannot remove another's — the
+ * defect the old `latest.json` guard existed for cannot happen here, and that file is gone
+ * (see below).
  *
  * ⚠ **CREDENTIALS ARE `gh`'s.** A real run calls the GitHub CLI, which reads `GH_TOKEN` (in
  * CI, the job's own token with `contents: write`) or the owner's own `gh auth login`.
@@ -228,7 +230,7 @@ if (orphanSigs.length) {
 if (!artifacts.length) {
   console.error(
     `publish: no artifacts under ${BUNDLE_DIR}.\n` +
-      "  Run `npm run tauri build` first. On a release this is CI's job: linux.yml and windows.yml build AND publish from the tag.",
+      "  Run `npm run tauri build` first. On a release this is CI's job: linux.yml, macos.yml and windows.yml build AND publish from the tag.",
   );
   process.exit(1);
 }

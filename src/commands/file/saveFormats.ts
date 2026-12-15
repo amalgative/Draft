@@ -377,6 +377,8 @@ const STEP_LOSS: Readonly<Record<string, StringKey>> = {
  */
 const STEP_ENTITY_LOSS: Readonly<Record<string, StringKey>> = {
   regionBoundary: "export.step.regionBoundary",
+  solidFaceted: "export.step.solidFaceted",
+  surfaceFaceted: "export.step.surfaceFaceted",
 };
 
 /** The reasons whose count is a number of LAYERS. */
@@ -451,7 +453,9 @@ const STEP: SaveFormat = {
     // loss is reported once, where it happened — and all the channels, not just
     // the interesting one, or a drafter given only the approximations never
     // learns that their text did not leave at all.
-    ctx.echo(t("export.step.wireframeOnly"), "error");
+    if (result.solids === 0 && result.surfaces === 0) {
+      ctx.echo(t("export.step.wireframeOnly"), "error");
+    }
     if (result.unitAssumed) ctx.echo(t("export.step.unitAssumed"), "error");
     for (const [what, count] of result.unsupported) {
       ctx.echo(t("export.step.notWritten", { what, count }), "error");

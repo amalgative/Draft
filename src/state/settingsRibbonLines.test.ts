@@ -16,9 +16,11 @@ describe("⛔ ribbonLines and ribbonMinimized ride the settings file", () => {
   it("⛔ ship as 'automatic' and open, and a profile that never touched them writes nothing", () => {
     expect(defaults().ribbonLines).toEqual({ top: 0, bottom: 0, left: 0, right: 0 });
     expect(defaults().ribbonMinimized).toBe(false);
+    expect(defaults().ribbonShowLabels).toBe(true);
     const { settings } = filesFor(defaults(), defaults());
     expect(settings).not.toContain("ribbonLines");
     expect(settings).not.toContain("ribbonMinimized");
+    expect(settings).not.toContain("ribbonShowLabels");
   });
 
   it("⛔⛔ a dragged side and a minimised ribbon round-trip — and ONLY that side is written", () => {
@@ -26,15 +28,18 @@ describe("⛔ ribbonLines and ribbonMinimized ride the settings file", () => {
       ...defaults(),
       ribbonLines: { ...defaults().ribbonLines, left: 4 },
       ribbonMinimized: true,
+      ribbonShowLabels: false,
     };
     const { settings } = filesFor(defaults(), current);
     const written = JSON.parse(settings) as Record<string, unknown>;
     expect(written.ribbonLines, "the untouched sides were frozen into the file").toEqual({ left: 4 });
     expect(written.ribbonMinimized).toBe(true);
+    expect(written.ribbonShowLabels).toBe(false);
 
     const back = applyFiles(defaults(), settings, null);
     expect(back.ribbonLines).toEqual({ top: 0, bottom: 0, left: 4, right: 0 });
     expect(back.ribbonMinimized).toBe(true);
+    expect(back.ribbonShowLabels).toBe(false);
   });
 
   it("⛔ PER SIDE: the left and right keep their own counts", () => {
@@ -49,14 +54,15 @@ describe("⛔ ribbonLines and ribbonMinimized ride the settings file", () => {
     const rejected: string[] = [];
     const back = applyFiles(
       defaults(),
-      '{"ribbonLines": {"left": "wide", "right": 3}, "ribbonMinimized": "yes"}',
+      '{"ribbonLines": {"left": "wide", "right": 3}, "ribbonMinimized": "yes", "ribbonShowLabels": "no"}',
       null,
       rejected,
     );
     expect(back.ribbonLines.left).toBe(0);
     expect(back.ribbonLines.right, "a good side beside a bad one was lost").toBe(3);
     expect(back.ribbonMinimized).toBe(false);
-    expect(rejected.sort()).toEqual(["ribbonLines.left", "ribbonMinimized"]);
+    expect(back.ribbonShowLabels).toBe(true);
+    expect(rejected.sort()).toEqual(["ribbonLines.left", "ribbonMinimized", "ribbonShowLabels"]);
   });
 
   it("⚠ an absurd NUMBER is the right shape, so the reader clamps it rather than the cascade", () => {

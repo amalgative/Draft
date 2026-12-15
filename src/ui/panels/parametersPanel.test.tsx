@@ -4,7 +4,9 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { ParametersPanel } from "./ParametersPanel";
 import { Drawing } from "../../engine/scene/drawing";
-import type { PolylineEntity } from "../../engine/scene/entity";
+import type { LineEntity, PolylineEntity } from "../../engine/scene/entity";
+import { makeLine } from "../../engine/scene/entity";
+import { applyConstraintEdit } from "../../engine/commands/constraintCommands";
 import { historyFor } from "../../engine/commands/historyFor";
 import { graphEdit } from "../../engine/commands/graphCommands";
 import type { SystemDefinition, SystemParameter } from "../../engine/system/systemDefinition";
@@ -194,5 +196,76 @@ describe("⛔⛔ editing a value REGENERATES the geometry immediately (§3.3)", 
     expect(el.querySelector('[role="alert"]')!.textContent).toBe(
       "Width drives node n42, which the graph no longer has — it moves nothing.",
     );
+  });
+});
+
+describe("2D Constraints section in ParametersPanel", () => {
+  function renderConstrained() {
+    setLanguageSource(() => "en-US");
+    const drawing = new Drawing("d", "Constrained");
+    const l1 = makeLine("l1", { x: 0, y: 0 }, { x: 10, y: 0 }, drawing.activeLayer);
+    drawing.add(l1);
+    const res = applyConstraintEdit(
+      drawing,
+      [
+        { id: "gc1", kind: "fix", point: { entityId: "l1", part: "start" }, x: 0, y: 0 },
+        { id: "gc2", kind: "horizontal", a: { entityId: "l1", part: "start" }, b: { entityId: "l1", part: "end" } },
+        { id: "dc1", kind: "distance", a: { entityId: "l1", part: "start" }, b: { entityId: "l1", part: "end" }, value: 10 },
+      ],
+      "Setup",
+    );
+    if (!res.ok) throw new Error("setup conflict");
+    historyFor(drawing).execute(res.command);
+    historyFor(drawing).clear();
+    const session = new CommandSession(drawing, { onRepaint: () => {}, onPromptChange: () => {}, onEcho: () => {} });
+    host = document.createElement("div");
+    document.body.appendChild(host);
+    root = createRoot(host);
+    act(() => root!.render(<ParametersPanel drawing={drawing} session={session} />));
+    return { drawing, session, el: host };
+  }
+
+  it("renders constraints with DOF status and edits dimensional value as one undo step", () => {
+    const { drawing, el } = renderConstrained();
+    expect(el.querySelectorAll('[data-constraint]')).toHaveLength(3);
+    expect(el.querySelector('[data-constraint-status]')!.textContent).toBe("Fully constrained");
+    const box = inputNamed(el, "dc1");
+    expect(box.value).toBe("10.0000");
+
+    type(box, "25");
+    const updatedLine = drawing.get("l1") as LineEntity;
+    expect(Math.hypot(updatedLine.b.x - updatedLine.a.x, updatedLine.b.y - updatedLine.a.y)).toBeCloseTo(25, 5);
+    expect(inputNamed(el, "dc1").value).toBe("25.0000");
+
+    act(() => historyFor(drawing).undo());
+    const restoredLine = drawing.get("l1") as LineEntity;
+    expect(Math.hypot(restoredLine.b.x - restoredLine.a.x, restoredLine.b.y - restoredLine.a.y)).toBeCloseTo(10, 5);
+    expect(inputNamed(el, "dc1").value).toBe("10.0000");
+  });
+
+  it("refuses invalid dimensional edits inline and supports undoable deletion", () => {
+    const { drawing, el } = renderConstrained();
+    type(inputNamed(el, "dc1"), "-5");
+    expect(inputNamed(el, "dc1").value).toBe("10.0000");
+    expect(el.querySelector('[role="alert"]')!.textContent).toContain("greater than zero");
+
+    const delBtn = el.querySelector<HTMLButtonElement>('[data-constraint="dc1"] button')!;
+    act(() => delBtn.click());
+    expect(drawing.constraints().map((c) => c.id)).toEqual(["gc1", "gc2"]);
+    expect(el.querySelector('[data-constraint-status]')!.textContent).toBe("1 DOF");
+
+    act(() => historyFor(drawing).undo());
+    expect(drawing.constraints().map((c) => c.id)).toEqual(["gc1", "gc2", "dc1"]);
+  });
+
+  it("renders 2D Constraints above the compact NEWSYSTEM notice on non-system drawings", () => {
+    const { el } = renderConstrained();
+    const panel = el.querySelector<HTMLElement>(".parameters-panel")!;
+    const children = [...panel.children];
+    const constraintsIdx = children.findIndex((c) => c.classList.contains("param-constraints"));
+    const emptyIdx = children.findIndex((c) => c.classList.contains("palette-empty"));
+    expect(constraintsIdx).toBeGreaterThanOrEqual(0);
+    expect(emptyIdx).toBeGreaterThan(constraintsIdx);
+    expect((children[emptyIdx] as HTMLElement).style.minHeight).toBe("auto");
   });
 });

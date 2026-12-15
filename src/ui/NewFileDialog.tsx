@@ -47,7 +47,8 @@ export function NewFileDialog() {
   // ⚠ "Choose template…" opens the file chooser OVER this, and the chooser sits EARLIER in the
   // document — the case the hook's open-order rule exists for.
   const frameRef = useRef<HTMLDivElement | null>(null);
-  useModalFocus(frameRef, { open });
+  const createRef = useRef<HTMLButtonElement>(null);
+  useModalFocus(frameRef, { open, initial: createRef });
 
   if (!open) return null;
 
@@ -105,7 +106,7 @@ export function NewFileDialog() {
         <div className="modal-body newfile-body">
           <section className="newfile-group">
             <h3 className="newfile-head">{t("newFile.head.startFrom")}</h3>
-            <label className="frow">
+            <div className="frow">
               <span>
                 <span className="newfile-label">{t("newFile.label.template")}</span>
                 <span className="hint">
@@ -117,16 +118,16 @@ export function NewFileDialog() {
                 <span className="newfile-value">
                   {options.templatePath?.split("/").pop() ?? t("newFile.blank")}
                 </span>
-                <button className="btn" onClick={() => void chooseTemplate()}>
+                <button type="button" className="btn" onClick={() => void chooseTemplate()}>
                   {t("newFile.action.choose")}
                 </button>
                 {options.templatePath && (
-                  <button className="btn" onClick={() => set("templatePath", null)}>
+                  <button type="button" className="btn" onClick={() => set("templatePath", null)}>
                     {t("newFile.action.clear")}
                   </button>
                 )}
               </span>
-            </label>
+            </div>
           </section>
 
           <section className="newfile-group">
@@ -229,10 +230,10 @@ export function NewFileDialog() {
             {problem ?? describeNewFile(options)}
           </span>
           <span className="spacer" />
-          <button className="btn" onClick={() => finish(null)}>
+          <button type="button" className="btn" onClick={() => finish(null)}>
             {t("newFile.action.cancel")}
           </button>
-          <button className="btn btn-primary" disabled={!!problem} onClick={() => finish(options)}>
+          <button ref={createRef} type="button" className="btn btn-primary" disabled={!!problem} onClick={() => finish(options)}>
             {t("newFile.action.create")}
           </button>
         </footer>

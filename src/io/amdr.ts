@@ -717,6 +717,38 @@ const MaterialRow = z.object({
   source: z.enum(MATERIAL_SOURCES).optional().catch(undefined),
 });
 
+const ConstraintPointRefRow = z.discriminatedUnion("part", [
+  z.object({
+    entityId: z.string().min(1),
+    part: z.enum(["start", "end", "center", "position"]),
+  }),
+  z.object({
+    entityId: z.string().min(1),
+    part: z.literal("vertex"),
+    index: z.number().int().min(0),
+  }),
+]);
+
+const ConstraintRow = z.discriminatedUnion("kind", [
+  z.object({ id: z.string().min(1), kind: z.literal("coincident"), a: ConstraintPointRefRow, b: ConstraintPointRefRow }),
+  z.object({ id: z.string().min(1), kind: z.literal("fix"), point: ConstraintPointRefRow, x: z.number(), y: z.number() }),
+  z.object({ id: z.string().min(1), kind: z.literal("horizontal"), a: ConstraintPointRefRow, b: ConstraintPointRefRow }),
+  z.object({ id: z.string().min(1), kind: z.literal("vertical"), a: ConstraintPointRefRow, b: ConstraintPointRefRow }),
+  z.object({ id: z.string().min(1), kind: z.literal("parallel"), lineA: z.string().min(1), lineB: z.string().min(1) }),
+  z.object({ id: z.string().min(1), kind: z.literal("perpendicular"), lineA: z.string().min(1), lineB: z.string().min(1) }),
+  z.object({ id: z.string().min(1), kind: z.literal("collinear"), point: ConstraintPointRefRow, line: z.string().min(1) }),
+  z.object({ id: z.string().min(1), kind: z.literal("equal"), a: z.string().min(1), b: z.string().min(1) }),
+  z.object({ id: z.string().min(1), kind: z.literal("concentric"), a: z.string().min(1), b: z.string().min(1) }),
+  z.object({ id: z.string().min(1), kind: z.literal("midpoint"), point: ConstraintPointRefRow, a: ConstraintPointRefRow, b: ConstraintPointRefRow }),
+  z.object({ id: z.string().min(1), kind: z.literal("tangent"), a: z.string().min(1), b: z.string().min(1) }),
+  z.object({ id: z.string().min(1), kind: z.literal("symmetric"), a: ConstraintPointRefRow, b: ConstraintPointRefRow, axisLine: z.string().min(1) }),
+  z.object({ id: z.string().min(1), kind: z.literal("distance"), a: ConstraintPointRefRow, b: ConstraintPointRefRow, value: z.number(), parameterId: z.string().min(1).optional() }),
+  z.object({ id: z.string().min(1), kind: z.literal("dx"), a: ConstraintPointRefRow, b: ConstraintPointRefRow, value: z.number(), parameterId: z.string().min(1).optional() }),
+  z.object({ id: z.string().min(1), kind: z.literal("dy"), a: ConstraintPointRefRow, b: ConstraintPointRefRow, value: z.number(), parameterId: z.string().min(1).optional() }),
+  z.object({ id: z.string().min(1), kind: z.literal("angle"), lineA: z.string().min(1), lineB: z.string().min(1), value: z.number(), parameterId: z.string().min(1).optional() }),
+  z.object({ id: z.string().min(1), kind: z.literal("radius"), entityId: z.string().min(1), value: z.number(), parameterId: z.string().min(1).optional() }),
+]);
+
 const BlockRow = z.object({
   id: z.string(),
   name: z.string(),
@@ -796,6 +828,7 @@ const BlockRow = z.object({
    * again, and nothing already declared is lost.
    */
   explicitParams: z.boolean().optional().catch(undefined),
+  constraints: lenientRows(ConstraintRow).optional().catch(undefined),
   states: z
     .array(
       z.object({
@@ -1313,6 +1346,7 @@ const DocumentDto = z.object({
    */
   nodes: lenientRows(NodeRow).optional().catch(undefined),
   wires: lenientRows(WireRow).optional().catch(undefined),
+  constraints: lenientRows(ConstraintRow).optional().catch(undefined),
   layouts: lenientRows(LayoutRow).optional().catch(undefined),
   /**
    * Plot style tables (spec.md §13.1b). Optional for the same
@@ -1731,6 +1765,9 @@ export function serialize(
       // ⚠ Written only when TRUE, so every component nobody authored writes
       // exactly the bytes it wrote before this field existed.
       ...(b.explicitParams ? { explicitParams: true } : {}),
+      ...(b.constraints?.length
+        ? { constraints: JSON.parse(JSON.stringify(b.constraints)) as NonNullable<DocumentDto["constraints"]> }
+        : {}),
       ...(b.configurations?.length
         ? { states: b.configurations.map((c) => ({ name: c.name, params: { ...c.params } })) }
         : {}),
@@ -1752,6 +1789,13 @@ export function serialize(
             toNode: w.to.node,
             toSocket: w.to.socket,
           })),
+        }
+      : {}),
+    ...(drawing.constraints().length
+      ? {
+          constraints: JSON.parse(
+            JSON.stringify(drawing.constraints()),
+          ) as NonNullable<DocumentDto["constraints"]>,
         }
       : {}),
     units,
@@ -2784,6 +2828,7 @@ export function deserialize(
       if (Array.isArray(read)) {
         // ⚠ A block holds entities exactly as a space does, fillets included.
         const parsed = repairAll(read);
+        const blockConstraints = kept(row.constraints).rows;
         blocks.push({
           id: row.id,
           name: row.name,
@@ -2821,6 +2866,7 @@ export function deserialize(
             : {}),
           ...(row.aligns ? { aligns: true } : {}),
           ...(row.explicitParams ? { explicitParams: true } : {}),
+          ...(blockConstraints.length ? { constraints: blockConstraints } : {}),
           ...(row.states?.length ? { configurations: row.states } : {}),
         });
       }
@@ -3009,6 +3055,11 @@ export function deserialize(
     dropped.system = read.dropped;
   } else if (had("system")) {
     dropped.system = { ...NOTHING_LOST_FROM_SYSTEM, record: true };
+  }
+
+  const constraintRows = kept(dto.constraints);
+  if (constraintRows.rows.length) {
+    drawing.setConstraints(constraintRows.rows);
   }
 
   /**

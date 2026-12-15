@@ -5,6 +5,8 @@ import type { Layer } from "../scene/layer";
 import { tableRowOf, type TableKind, type TableRecord } from "../version/versionLog";
 import { MODEL_SPACE } from "../scene/layout";
 import { cloneMaterial, type Material } from "../scene/material";
+import { pruneConstraintsForEntities } from "../constraints/prune";
+import type { Constraint2D } from "../constraints/types";
 
 /**
  * `VRESTORE`'s step — entities and NAMED TABLES put back together, as ONE command
@@ -139,6 +141,8 @@ export class RestoreCommand implements Command {
   private materialsBefore: Material[] = [];
   /** The entities this step replaced, by id, so undo can put them back exactly. */
   private entitiesBefore: Entity[] = [];
+  private constraintsBefore: Constraint2D[] = [];
+  private constraintsPruned = false;
 
   constructor(
     private readonly drawing: Drawing,
@@ -171,6 +175,8 @@ export class RestoreCommand implements Command {
     };
     this.materialsBefore = this.drawing.materials().map(cloneMaterial);
     this.entitiesBefore = this.entities.before.map((e) => ({ ...e }));
+    this.constraintsBefore = [...this.drawing.constraints()];
+    this.constraintsPruned = false;
 
     // ⚠ **Tables FIRST, entities second, and the order is load-bearing.** A restore
     // that brought geometry back before its layer existed would, for the moment
@@ -185,6 +191,13 @@ export class RestoreCommand implements Command {
     // looking at, and `remove` reaches only the active space and the model.
     if (gone.length) this.drawing.removeAnywhere(gone);
     this.place(this.entities.after);
+    if (gone.length && this.constraintsBefore.length) {
+      const kept = pruneConstraintsForEntities(this.constraintsBefore, new Set(gone));
+      if (kept.length !== this.constraintsBefore.length) {
+        this.constraintsPruned = true;
+        this.drawing.setConstraints(kept);
+      }
+    }
   }
 
   undo(): void {
@@ -202,6 +215,9 @@ export class RestoreCommand implements Command {
     const added = this.entities.after.filter((e) => !beforeIds.has(e.id)).map((e) => e.id);
     if (added.length) this.drawing.removeAnywhere(added);
     this.place(this.entitiesBefore);
+    if (this.constraintsPruned) {
+      this.drawing.setConstraints(this.constraintsBefore);
+    }
   }
 
   /**

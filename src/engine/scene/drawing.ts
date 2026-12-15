@@ -33,7 +33,9 @@ import {
 import { lassoBounds, lassoCatches, type LassoMode } from "./lasso";
 import type { SelectionWindow } from "./selectionWindow";
 import type { SystemDefinition } from "../system/systemDefinition";
-import { drivenGraph } from "../system/systemParameters";
+import { drivenGraph, resolvedValues } from "../system/systemParameters";
+import { solveConstraints } from "../constraints/solver";
+import type { Constraint2D, DragTarget, SolveResult } from "../constraints/types";
 import { arrayItems, arrayPlacements, refusedPlacements } from "./arrayEntity";
 import { rotateEntity, translateEntity } from "../geometry/transform";
 import { DEFAULT_TEXT_STYLE_ID, defaultTextStyles, type TextStyle } from "./textStyle";
@@ -73,7 +75,7 @@ import {
   type PlotWindow,
 } from "../../ui/common/plotDialogModel";
 import { dimensionSources } from "./dimension";
-import type { BlockDefinition, BlockDefinitionId } from "./block";
+import type { BlockDefinition, BlockDefinitionId, ParamValue } from "./block";
 import { BlockTable } from "./blockTable";
 import { emptyGraph, type NodeGraph } from "../graph/nodeGraph";
 import { graphReads } from "../graph/nodeTypes";
@@ -1097,6 +1099,21 @@ export class Drawing {
     space.put(e);
     this.registerDependencies(e);
     this.propagate([e.id]);
+    this.notify();
+  }
+
+  /** Replace a batch of entities atomically and propagate dependencies once. */
+  replaceMany(es: readonly Entity[]): void {
+    if (es.length === 0) return;
+    const ids: EntityId[] = [];
+    for (const raw of es) {
+      const e = this.derive(raw);
+      const space = this.locate(e.id)?.space ?? this.model;
+      space.put(e);
+      this.registerDependencies(e);
+      ids.push(e.id);
+    }
+    this.propagate(ids);
     this.notify();
   }
 
@@ -2461,6 +2478,7 @@ export class Drawing {
      * a tab that held a system cannot leave the old record behind.
      */
     this.systemValue = other.system;
+    this.constraintList = [...other.constraints()];
     // Before the layouts below, which name these by string.
     this.setPageSetups(other.pageSetups());
 
@@ -2589,6 +2607,31 @@ export class Drawing {
   setSystem(def: SystemDefinition | null): void {
     this.systemValue = def;
     this.notify();
+  }
+
+  // --- 2D geometric & dimensional constraints -----------------------------
+
+  private constraintList: Constraint2D[] = [];
+
+  constraints(): readonly Constraint2D[] {
+    return this.constraintList;
+  }
+
+  setConstraints(list: readonly Constraint2D[]): void {
+    this.constraintList = [...list];
+    this.notify();
+  }
+
+  solveConstraintsNow(opts?: {
+    paramValues?: Readonly<Record<string, ParamValue>>;
+    drag?: DragTarget;
+  }): SolveResult {
+    const paramValues =
+      opts?.paramValues ?? (this.systemValue ? resolvedValues(this.systemValue) : undefined);
+    return solveConstraints(this.constraintList, (id) => this.get(id), {
+      paramValues,
+      drag: opts?.drag,
+    });
   }
 
   // --- layers -------------------------------------------------------------

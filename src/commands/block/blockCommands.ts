@@ -33,6 +33,8 @@ import { alignmentAt } from "../../engine/scene/blockAlign";
 import type { Point } from "../../engine/geometry/vec";
 import { pickTolerance } from "../pickTolerance";
 import { componentContents } from "../../engine/scene/component";
+import { constraintsForEntities } from "../../engine/scene/componentConstraints";
+import { redeclareParameters } from "../../engine/scene/componentRedeclare";
 import { blocked, needsBlockDefinition } from "../availability";
 import { ghostEntities } from "../ghost";
 import { angleFromUcs } from "../../engine/scene/ucs";
@@ -95,7 +97,7 @@ export const blockCommand: CommandDef = {
     // stored alongside, rather than the geometry being shifted to the origin.
     // That way a definition can be re-based later without moving every reference
     // to it.
-    const def: BlockDefinition = {
+    const baseDef: BlockDefinition = {
       id: name,
       name,
       basePoint: base.point,
@@ -105,6 +107,10 @@ export const blockCommand: CommandDef = {
       // whose other members are in somebody else's insertion.
       entities: entities.map((e) => ungrouped({ ...e })),
     };
+    const internalConstraints = constraintsForEntities(baseDef.entities, ctx.drawing.constraints());
+    const def: BlockDefinition = internalConstraints.length
+      ? redeclareParameters({ ...baseDef, constraints: internalConstraints }, undefined, internalConstraints)
+      : baseDef;
 
     /**
      * ⚠ **Checked before anything is executed**, then undone, because the

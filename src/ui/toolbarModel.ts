@@ -60,13 +60,13 @@ export interface ToolbarDef {
  */
 export const TOOLBAR_DEFS: Readonly<Record<ToolbarId, ToolbarDef>> = {
   draw: { id: "draw", category: "Draw", groups: ["Lines", "Curves"], nameKey: "toolbar.name.draw", shortKey: "category.Draw" },
-  modify: { id: "modify", category: "Modify", groups: ["Transform", "Trim and join"], nameKey: "toolbar.name.modify", shortKey: "category.Modify" },
+  modify: { id: "modify", category: "Modify", groups: ["Transform", "Trim and join", "Constraints"], nameKey: "toolbar.name.modify", shortKey: "category.Modify" },
   annotate: { id: "annotate", category: "Annotate", groups: ["Dimensions"], nameKey: "toolbar.name.annotate", shortKey: "category.Annotate" },
   structure: { id: "structure", category: "Structure", groups: ["Layers", "Groups"], nameKey: "toolbar.name.structure", shortKey: "category.Structure" },
   model: {
     id: "model",
     category: "Model",
-    groups: ["Primitives", "From profiles", "Booleans"],
+    groups: ["Primitives", "From profiles", "Surfaces", "Booleans"],
     nameKey: "toolbar.name.model",
     shortKey: "category.Model",
   },

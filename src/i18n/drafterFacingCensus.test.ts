@@ -709,7 +709,11 @@ const tally = (rows: Sentence[]): Record<string, number> => {
  *
  * ⚠ Not restructured to dodge the heuristic, for the reason recorded above.
  */
-const UNCOUNTED_CEILING = 176;
+/*
+ * ⚠ 176 → 175 on 2026-12-14, LOWERED (stepExport.ts 11 → 10 when FILE_DESCRIPTION's
+ * wireframe-model phrase was parameterised for B-rep vs wireframe STEP export).
+ */
+const UNCOUNTED_CEILING = 175;
 // ⚠ 133 → 132 on 2026-09-14, LOWERED because `src/version.ts` left the census —
 // it is generated, and the one string it contributed ("built", in the build
 // stamp) appeared only while unreleased. ⛔ The number did not improve; an

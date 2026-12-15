@@ -1,9 +1,8 @@
 import { t, tPlural } from "../../i18n/t";
 import type { Drawing } from "../../engine/scene/drawing";
-import type { BlockDefinitionId } from "../../engine/scene/block";
+import { isParametricDefinition, type BlockDefinition, type BlockDefinitionId } from "../../engine/scene/block";
 import { blocksToMerge, captureEdit, layersToMerge } from "../../engine/scene/blockEdit";
 import { definitionDependencies, wouldCycle } from "../../engine/scene/block";
-import type { BlockDefinition } from "../../engine/scene/block";
 import type { Entity } from "../../engine/scene/entity";
 import { historyFor } from "../../engine/commands/historyFor";
 import { BlockEditWriteBackCommand } from "../../engine/commands/blockCommands";
@@ -222,7 +221,7 @@ export function commitBlockEdit(editDrawingId: string, edit: Drawing): BlockEdit
     def.entities,
     (id) => link.host.block(id),
   );
-  const after = captureEdit(def, edited, edit.nodeGraph());
+  const after = captureEdit(def, edited, edit.nodeGraph(), edit.constraints());
   /**
    * ⚠⚠ **`setBlock` REFUSES a cycle, and that is a case a block editor makes
    * easy to reach**: open `doorsymbol`, insert `doorsymbol` into it. §7.4 refuses
@@ -255,7 +254,7 @@ export function commitBlockEdit(editDrawingId: string, edit: Drawing): BlockEdit
    * inert) in the SAME step as the redefinition, so one Ctrl+Z restores both —
    * and said below, so nothing leaves a drafter's placed components silently.
    */
-  const changes = def.graph ? parameterChanges(def, after) : null;
+  const changes = isParametricDefinition(def) || isParametricDefinition(after) ? parameterChanges(def, after) : null;
   const removed = new Set(changes?.removed.map((p) => p.id) ?? []);
   const refs = removed.size ? instancesLosing(link.host, def.id, removed) : { before: [], after: [] };
   const nested = removed.size

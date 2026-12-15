@@ -267,10 +267,13 @@ describe("export: DXF writes the world; DWG and STEP report a surface rather tha
     expect(exportDwg(d).unsupported.get("surface")).toBe(1);
   });
 
-  it("STEP: a surface is counted UNSUPPORTED by its type", () => {
+  it("STEP: exports tilted surface to B-rep and reads back in world space", () => {
     const d = new Drawing("d", "D");
     d.add({ ...tilted(), id: d.nextId(), layerId: d.activeLayer });
-    expect(exportStep(d, "millimeters").unsupported.get("surface")).toBe(1);
+    const out = exportStep(d, "millimeters");
+    expect(out.surfaces).toBe(1);
+    expect(out.unsupported.size).toBe(0);
+    expect(out.text).toContain("SHELL_BASED_SURFACE_MODEL");
   });
 });
 

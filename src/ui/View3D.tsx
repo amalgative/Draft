@@ -81,6 +81,8 @@ import { frozenProjector, paneProjector, paneRay } from "./paneRay";
 import { dynamicUcsAt } from "../engine/render3d/dynamicUcs";
 import { gripUnder, paintSolidGrips, selectedSolidGrips } from "./solidGripOverlay";
 import { CONSTRAINT, solidGripCommand } from "../commands/draw3d/solidGripCommand";
+import { cvGripUnder, paintSurfaceCvGrips, selectedSurfaceCvGrips } from "./surfaceCvGripOverlay";
+import { surfaceCvGripCommand } from "../commands/draw3d/surfaceCvGripCommand";
 import {
   armHandle,
   constrainPoint,
@@ -1590,6 +1592,13 @@ export function View3D({
       // §6.11's grips on a selected SOLID: an arrow per face, radius and height,
       // a diamond per corner. The gizmo still moves the whole body; these edit it.
       paintSolidGrips(ctx, solidGripsShown(), projector(), gripColors().grip, gizmoSize() * 0.35);
+      paintSurfaceCvGrips(
+        ctx,
+        selectedSurfaceCvGrips(drawing, session.isBusy),
+        projector(),
+        gripColors().grip,
+        cssVar("--text-dim", "#9aa0ab"),
+      );
       if (track) {
         // Drawn UNDER the marker, as the 2D pane does, so a snap glyph is never
         // obscured by the line that led to it. The direction is the axis's
@@ -1710,6 +1719,27 @@ export function View3D({
           // `void-safe` comment would be one more unverified claim.
           session
             .run(solidGripCommand(solidHit.solidId, solidHit.grip.id))
+            .catch((err: unknown) => reportError(err));
+          return;
+        }
+        const cvHit = cvGripUnder(
+          selectedSurfaceCvGrips(drawing, false).grips,
+          projector(),
+          at,
+          PICKBOX_PX + 2,
+        );
+        if (cvHit) {
+          e.preventDefault();
+          solidGripFrom = at;
+          session
+            .run(
+              surfaceCvGripCommand(
+                cvHit.surfaceId,
+                cvHit.grip.faceIndex,
+                cvHit.grip.uIndex,
+                cvHit.grip.vIndex,
+              ),
+            )
             .catch((err: unknown) => reportError(err));
           return;
         }

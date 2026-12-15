@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { createDrawing } from "../engine/scene/drawing";
 import { deserialize, serialize } from "./amdr";
-import { DEFAULT_APPEARANCE, makeLine } from "../engine/scene/entity";
+import { DEFAULT_APPEARANCE, makeLine, type LineEntity } from "../engine/scene/entity";
+import { componentContents } from "../engine/scene/component";
+import type { Constraint2D } from "../engine/constraints/types";
 import { makeBlockRefFields, type BlockDefinition } from "../engine/scene/block";
 import { pt } from "../engine/geometry/vec";
 import type { NodeGraph } from "../engine/graph/nodeGraph";
@@ -338,5 +340,41 @@ describe("a component REFERENCE survives the file", () => {
     });
     const ref = [...back.modelSpace().all()].find((e) => e.type === "blockref")!;
     expect("params" in ref).toBe(false);
+  });
+});
+
+describe("2D-constrained block definitions survive the file", () => {
+  it("round-trips constraints on BlockDefinition cleanly and keeps ordinary blocks sparse", () => {
+    const line = makeLine("l1", pt(0, 0), pt(10, 0), "0");
+    const constraints: Constraint2D[] = [
+      { id: "c1", kind: "fix", point: { entityId: "l1", part: "start" }, x: 0, y: 0 },
+      { id: "c2", kind: "horizontal", a: { entityId: "l1", part: "start" }, b: { entityId: "l1", part: "end" } },
+      { id: "c3", kind: "distance", a: { entityId: "l1", part: "start" }, b: { entityId: "l1", part: "end" }, value: 10, parameterId: "Length" },
+    ];
+    const source = createDrawing();
+    source.setBlock({
+      id: "Rod",
+      name: "Rod",
+      basePoint: pt(0, 0),
+      entities: [line],
+      constraints,
+      params: { Length: 10 },
+      paramSchema: { Length: { name: "Length", kind: "length" } },
+      configurations: [{ name: "Long", params: { Length: 24 } }],
+    });
+    source.setBlock(component({ id: "Plain", name: "Plain", graph: undefined, params: undefined }));
+
+    const disk = JSON.parse(JSON.stringify(serialize(source)));
+    expect("constraints" in disk.blocks[1]).toBe(false);
+
+    const { drawing: back } = deserialize(disk, "target");
+    const rod = back.block("Rod")!;
+    expect(rod.constraints).toEqual(constraints);
+    expect("constraints" in back.block("Plain")!).toBe(false);
+
+    const flexed = componentContents(rod, { params: { Length: 18 } });
+    expect((flexed[0] as LineEntity).b.x).toBeCloseTo(18, 4);
+    const cfg = componentContents(rod, { state: "Long" });
+    expect((cfg[0] as LineEntity).b.x).toBeCloseTo(24, 4);
   });
 });

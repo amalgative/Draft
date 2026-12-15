@@ -2,7 +2,7 @@ import { t } from "../../i18n/t";
 import { fmtLen } from "../format";
 import type { CommandContext } from "../types";
 import type { Drawing } from "../../engine/scene/drawing";
-import type { Entity, SolidEntity } from "../../engine/scene/entity";
+import { solidFacesOf, type Entity, type SolidEntity } from "../../engine/scene/entity";
 import type { Point3 } from "../../engine/scene/solid";
 import { hasHistory, meshEdit } from "../../engine/scene/meshEdit";
 import {
@@ -87,13 +87,39 @@ export function gizmoAnchorOf(
     return { origin: sub.origin, frame: sub.frame };
   }
   if (!entities.length) return null;
+  let minX = Infinity;
+  let minY = Infinity;
+  let minZ = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+  let maxZ = -Infinity;
+  const expand = (x: number, y: number, z: number) => {
+    if (x < minX) minX = x;
+    if (x > maxX) maxX = x;
+    if (y < minY) minY = y;
+    if (y > maxY) maxY = y;
+    if (z < minZ) minZ = z;
+    if (z > maxZ) maxZ = z;
+  };
   const b = buildWireframe(entities, { tolerance, colorOf: () => "#fff" }).bounds;
-  if (!b) return null;
+  if (b) {
+    expand(b.minX, b.minY, b.minZ);
+    expand(b.maxX, b.maxY, b.maxZ);
+  }
+  // Smooth solids (e.g. FILLETSOLID with tangent rounds, spheres, tori) can have empty crease
+  // wireframes; include their solid mesh vertices so gizmo and 3DROTATE always find their center.
+  for (const e of entities) {
+    if (e.type !== "solid") continue;
+    for (const face of solidFacesOf(e, tolerance)) {
+      for (const p of face) expand(p.x, p.y, p.z);
+    }
+  }
+  if (minX === Infinity) return null;
   return {
     origin: {
-      x: (b.minX + b.maxX) / 2,
-      y: (b.minY + b.maxY) / 2,
-      z: (b.minZ + b.maxZ) / 2,
+      x: (minX + maxX) / 2,
+      y: (minY + maxY) / 2,
+      z: (minZ + maxZ) / 2,
     },
     frame: WORLD_FRAME,
   };

@@ -298,6 +298,15 @@ describe("the desktop .amdr round trip", () => {
      * blob.
      */
     "lastPlotWindow",
+    /**
+     * ⛔ **2D geometric & dimensional constraints, added 2026-12-13** (Phase 2).
+     *
+     * Checked against `src-tauri/src/`: `amdr_write` removes only `layers` and
+     * `entities` and overlays `version`, `name`, `handleSeq`, `activeLayerId`
+     * and `doc`. No Rust key collides with `constraints`, and it rides the
+     * `doc` blob across desktop save/load.
+     */
+    "constraints",
   ];
 
   it("⚠ a NEW DTO field is noticed, so somebody checks it against the Rust", () => {

@@ -3,8 +3,61 @@ import { t, tPlural } from "../../i18n/t";
 import type { CommandDef } from "../types";
 import { blocked, needsSourceEdit } from "../availability";
 import type { Drawing } from "../../engine/scene/drawing";
+import { solidFacesOf, type SolidEntity } from "../../engine/scene/entity";
+import { constructionElevation, worldPoint } from "../../engine/scene/ucs";
+import type { Point } from "../../engine/geometry/vec";
 import { chamferAgain } from "../../engine/scene/chamfer";
 import { chamferRefusalMessage } from "./chamferCommand";
+
+const SOLID_PICK_PAD = 0.5;
+
+function pickSolidAtPoint(drawing: Drawing, point: Point, z?: number): SolidEntity | undefined {
+  const u = drawing.ucs.current;
+  const world = worldPoint(u, point, constructionElevation(u, z ?? drawing.currentElevation));
+  let best: { solid: SolidEntity; dist2: number } | null = null;
+  for (const e of drawing.all()) {
+    if (e.type !== "solid" || e.consumedBy || !drawing.visible(e) || !drawing.selectable(e)) continue;
+    let minX = Infinity;
+    let minY = Infinity;
+    let minZ = Infinity;
+    let maxX = -Infinity;
+    let maxY = -Infinity;
+    let maxZ = -Infinity;
+    for (const face of solidFacesOf(e, 0.25)) {
+      for (const p of face) {
+        if (p.x < minX) minX = p.x;
+        if (p.x > maxX) maxX = p.x;
+        if (p.y < minY) minY = p.y;
+        if (p.y > maxY) maxY = p.y;
+        if (p.z < minZ) minZ = p.z;
+        if (p.z > maxZ) maxZ = p.z;
+      }
+    }
+    if (minX === Infinity) continue;
+    if (
+      world.x < minX - SOLID_PICK_PAD ||
+      world.x > maxX + SOLID_PICK_PAD ||
+      world.y < minY - SOLID_PICK_PAD ||
+      world.y > maxY + SOLID_PICK_PAD
+    ) {
+      continue;
+    }
+    if (z !== undefined && (world.z < minZ - SOLID_PICK_PAD || world.z > maxZ + SOLID_PICK_PAD)) {
+      continue;
+    }
+    const cx = (minX + maxX) / 2;
+    const cy = (minY + maxY) / 2;
+    const cz = (minZ + maxZ) / 2;
+    const dx = world.x - cx;
+    const dy = world.y - cy;
+    const dz = z !== undefined ? world.z - cz : 0;
+    const dist2 = dx * dx + dy * dy + dz * dz;
+    if (!best || dist2 < best.dist2) {
+      best = { solid: e, dist2 };
+    }
+  }
+  return best?.solid;
+}
 
 /**
  * SOURCE and SOURCECLOSE — editing what a solid was made from (spec.md §16.11).
@@ -39,8 +92,11 @@ export const sourceEditCommand: CommandDef = {
     if (pick.kind !== "point") return;
 
     // The same world aperture SWEEP's path pick and LOFT's sections use, so a
-    // typed coordinate reaches it (§3.4's reasoning).
-    const found = ctx.drawing.pick(pick.point, 0.5);
+    // typed coordinate reaches it (§3.4's reasoning); fall back to 3D solid bounds
+    // so picks on shaded faces or smooth fillets also reach SOURCE.
+    const found =
+      ctx.drawing.pick(pick.point, 0.5) ??
+      pickSolidAtPoint(ctx.drawing, pick.point, pick.z);
     if (!found) {
       ctx.echo(t("sourceEdit.refuse.nothingThere"), "error");
       return;

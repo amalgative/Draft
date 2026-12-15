@@ -452,6 +452,7 @@ export function CommandLine({
         style={{
           height: lines * logLinePx,
           overflowY: "auto",
+          overflowX: "hidden",
           padding: "4px 10px 0",
           userSelect: "text",
           cursor: "text",
@@ -470,7 +471,7 @@ export function CommandLine({
         }}
       >
         {shown.slice(-200).map((l, i) => (
-          <div key={i} style={{ color: KIND_COLOR[l.kind], whiteSpace: "pre-wrap" }}>
+          <div key={i} style={{ color: KIND_COLOR[l.kind], whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>
             {l.kind === "input" ? "> " : ""}
             {paint(l)}
           </div>
@@ -509,11 +510,22 @@ export function CommandLine({
         />
       )}
 
-      <div style={{ display: "flex", alignItems: "center", gap: 6, padding: "4px 10px 6px" }}>
+      <div
+        data-cmd-prompt-row
+        style={{
+          display: "flex",
+          flexWrap: "wrap",
+          alignItems: "center",
+          gap: 6,
+          rowGap: 2,
+          padding: "4px 10px 6px",
+          minWidth: 0,
+        }}
+      >
         {/* The live prompt is highlighted by the same rule as the log, or the
             keyword list a drafter is reading right now would be the one place
             §10.5's colours do not reach. */}
-        <span style={{ color: "var(--text-dim)", whiteSpace: "pre" }}>
+        <span style={{ color: "var(--text-dim)", whiteSpace: "pre-wrap", overflowWrap: "anywhere", maxWidth: "100%" }}>
           {paint({ text: prompt || t("shell.commandPrompt"), kind: "prompt" })}
         </span>
         {/*
@@ -534,7 +546,7 @@ export function CommandLine({
           what a completion popup is — and `max-content` lets it be as small as
           its contents. The wrapper carries the `flex: 1` the input used to.
         */}
-        <div style={{ position: "relative", flex: 1 }}>
+        <div style={{ position: "relative", flex: "1 1 140px", minWidth: 140 }}>
           {suggestions.length > 0 && (
             <div
               style={{

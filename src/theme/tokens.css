@@ -4111,6 +4111,50 @@ input[type="checkbox"]:focus-visible {
   min-width: calc(230px * var(--ui-scale));
 }
 
+.menu-dropdown,
+.menu-submenu {
+  max-height: calc(100vh - 40px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  --menu-scroll-thumb: var(--text-dim);
+  --menu-scroll-track: transparent;
+  scrollbar-width: thin;
+  scrollbar-color: var(--menu-scroll-thumb) var(--menu-scroll-track);
+}
+
+.context-menu {
+  max-height: calc(100vh - 12px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  --menu-scroll-thumb: var(--text-dim);
+  --menu-scroll-track: transparent;
+  scrollbar-width: thin;
+  scrollbar-color: var(--menu-scroll-thumb) var(--menu-scroll-track);
+}
+
+@supports not (scrollbar-color: auto) {
+  .menu-dropdown,
+  .menu-submenu,
+  .context-menu {
+    scrollbar-width: auto;
+  }
+  .menu-dropdown::-webkit-scrollbar,
+  .menu-submenu::-webkit-scrollbar,
+  .context-menu::-webkit-scrollbar {
+    width: 8px;
+  }
+  .menu-dropdown::-webkit-scrollbar-thumb,
+  .menu-submenu::-webkit-scrollbar-thumb,
+  .context-menu::-webkit-scrollbar-thumb {
+    background: var(--menu-scroll-thumb);
+  }
+  .menu-dropdown::-webkit-scrollbar-track,
+  .menu-submenu::-webkit-scrollbar-track,
+  .context-menu::-webkit-scrollbar-track {
+    background: var(--menu-scroll-track);
+  }
+}
+
 /* The SHORTHAND beside a command's canonical name (spec.md §11.5, §15). Brighter
    than the name it follows, because it is the half a drafter actually types —
    `C` rather than `CIRCLE` — and the column would otherwise read as one dim
@@ -5402,6 +5446,9 @@ legend > .menu-chord {
   font: calc(9.5px * var(--ui-scale)) / 1.15 ui-sans-serif, system-ui, sans-serif;
   color: var(--text-dim);
   text-align: center;
+  /* Reserve two lines at 1.15 line-height so switching between 1-line and 2-line
+     tabs never shifts the ribbon height or moves the drawing canvas. */
+  height: 2.3em;
   /* Two lines maximum, so "Construction Line" does not make one button twice the
      height of the row it is in. */
   display: -webkit-box;
@@ -5427,6 +5474,32 @@ legend > .menu-chord {
 
 .ribbon-btn:hover .ribbon-btn-label {
   color: var(--text);
+}
+
+.ribbon.no-labels .ribbon-btn-label {
+  display: none;
+}
+
+.ribbon.no-labels .ribbon-btn {
+  gap: 0;
+  padding: 5px 4px;
+}
+
+.ribbon.no-labels.dock-top .ribbon-btn,
+.ribbon.no-labels.dock-bottom .ribbon-btn {
+  width: auto;
+  min-width: calc(34px * var(--ui-scale));
+  padding: 5px 6px;
+}
+
+.ribbon.no-labels.icons-small.dock-top .ribbon-btn,
+.ribbon.no-labels.icons-small.dock-bottom .ribbon-btn {
+  min-width: calc(28px * var(--ui-scale));
+}
+
+.ribbon.no-labels.icons-large.dock-top .ribbon-btn,
+.ribbon.no-labels.icons-large.dock-bottom .ribbon-btn {
+  min-width: calc(42px * var(--ui-scale));
 }
 
 /* Toolbars — icon only, always visible, no tab to switch.

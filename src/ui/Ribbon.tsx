@@ -165,6 +165,7 @@ export function Ribbon({ session }: { session: CommandSession }) {
   const vertical = isVertical(dock);
   const iconSize = useSettingsStore((st) => st.drafting.ribbonIconSize);
   const align = useSettingsStore((st) => st.drafting.ribbonAlign);
+  const showLabels = useSettingsStore((st) => st.drafting.ribbonShowLabels);
   const [tab, setTab] = useState<CommandCategory>("Draw");
   /**
    * §11.3's "minimize to tabs only", PERSISTED since 2026-10-07 — see
@@ -322,7 +323,7 @@ export function Ribbon({ session }: { session: CommandSession }) {
     // tall and narrow down the side. The cache is cleared with it below.
     // `lines` for the same reason as `iconSize`: a panel stacked in two columns
     // is a different height from the same panel in three.
-  }, [tab, collapsed, groups.length, shown, vertical, iconSize, lines]);
+  }, [tab, collapsed, groups.length, shown, vertical, iconSize, lines, showLabels]);
 
   // Measured widths belong to a DIRECTION, not just a tab. Keeping them across a
   // re-dock would fit vertical panels against horizontal measurements, which is
@@ -339,7 +340,7 @@ export function Ribbon({ session }: { session: CommandSession }) {
     // STACKED LINES are the fourth, and the whole point of the handle: a wider
     // strip makes every panel shorter, and the panels the `»` was holding come
     // back out as it widens.
-  }, [vertical, iconSize, collapsedSig, lines]);
+  }, [vertical, iconSize, collapsedSig, lines, showLabels]);
 
   // Click away or press Escape to close the flyout, which any popover has to do
   // or the first stray click leaves it floating over the drawing.
@@ -574,6 +575,22 @@ export function Ribbon({ session }: { session: CommandSession }) {
         onClick: () => setDrafting({ ribbonDock: d }),
       })),
     },
+    {
+      label: t("ribbon.menu.showLabels"),
+      onClick: () => {},
+      choices: [
+        {
+          label: t("propBar.menu.on"),
+          checked: showLabels,
+          onClick: () => setDrafting({ ribbonShowLabels: true }),
+        },
+        {
+          label: t("propBar.menu.off"),
+          checked: !showLabels,
+          onClick: () => setDrafting({ ribbonShowLabels: false }),
+        },
+      ],
+    },
     ...(collapsed
       ? []
       : [{ label: t("ribbon.menu.fit"), onClick: fitAll }]),
@@ -661,7 +678,7 @@ export function Ribbon({ session }: { session: CommandSession }) {
   const language = useLanguage();
   useLayoutEffect(() => {
     markCollidingLabels(bodyRef.current, vertical);
-  }, [tab, shown, vertical, iconSize, lines, collapsed, collapsedSig, hidden, language]);
+  }, [tab, shown, vertical, iconSize, lines, collapsed, collapsedSig, hidden, language, showLabels]);
 
   const visible = groups.slice(0, shown);
   // Named for what it is rather than "hidden": these panels are OVERFLOWED,
@@ -671,7 +688,7 @@ export function Ribbon({ session }: { session: CommandSession }) {
   return (
     <div
       ref={rootRef}
-      className={`ribbon dock-${dock} icons-${iconSize} align-${align}`}
+      className={`ribbon dock-${dock} icons-${iconSize} align-${align}${showLabels ? "" : " no-labels"}`}
       role="toolbar"
       aria-label={t("shell.aria.ribbon")}
       data-tip-side={TIP_SIDE[dock]}

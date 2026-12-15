@@ -115,6 +115,7 @@ const CARRIED = [
    * its next SAVE would write it without the record.
    */
   "systemValue",
+  "constraintList",
   /**
    * ⛔ The view the drawing was SAVED with (added 2026-10-02: reopen the saved
    * view). Dropped at OPEN, every drawing would reopen on its extents and the

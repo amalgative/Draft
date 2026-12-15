@@ -27,7 +27,7 @@ const LINE_PX = 12 * 1.5; // the shipped font size × line height, as CommandLin
 let root: Root | null = null;
 let host: HTMLDivElement | null = null;
 
-const render = () => {
+const render = (prompt = "") => {
   const session = new CommandSession(new Drawing("d", "D"), {
     onRepaint: () => {},
     onPromptChange: () => {},
@@ -40,7 +40,7 @@ const render = () => {
       <CommandLine
         session={session}
         log={[{ kind: "info", text: "ready" }]}
-        prompt=""
+        prompt={prompt}
         busy={false}
         onSubmit={() => {}}
         onCancel={() => {}}
@@ -185,5 +185,17 @@ describe("⚠⚠ a DRAG updates the setting, and the setting persists", () => {
     // The rule that makes a changed default land at all: only the DIFF is stored.
     // A profile carrying `"commandLines": 5` from the old default would keep five.
     expect(filesFor(shipped(), shipped()).settings).not.toContain("commandLines");
+  });
+
+  it("wraps long command prompts cleanly instead of pushing the input off-screen", () => {
+    const longPrompt = `Specify node type [${Array.from({ length: 47 }, (_, i) => `node${i}`).join("/")}]: `;
+    const el = render(longPrompt);
+    const row = el.querySelector<HTMLElement>("[data-cmd-prompt-row]");
+    expect(row).not.toBeNull();
+    expect(row!.style.flexWrap).toBe("wrap");
+    const span = row!.querySelector<HTMLElement>("span");
+    expect(span!.style.whiteSpace).toBe("pre-wrap");
+    expect(span!.style.overflowWrap).toBe("anywhere");
+    expect(row!.querySelector("input")).not.toBeNull();
   });
 });

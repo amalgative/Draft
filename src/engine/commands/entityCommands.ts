@@ -2,6 +2,8 @@ import type { Command } from "./history";
 import type { Drawing } from "../scene/drawing";
 import type { SpaceId } from "../scene/layout";
 import type { Entity, EntityId } from "../scene/entity";
+import type { Constraint2D } from "../constraints/types";
+import { splitPrunedConstraints } from "../constraints/prune";
 
 /**
  * Undoable mutations over a Drawing (plan.md §3.3 — tools and commands never
@@ -57,6 +59,10 @@ export class DeleteEntitiesCommand implements Command {
    * one OOPS read would be the one nobody noticed was stale.
    */
   readonly erased: readonly Entity[];
+  /** Any 2D constraints referencing the erased entities, captured for undo. */
+  readonly prunedConstraints: readonly Constraint2D[];
+  private readonly beforeConstraints: readonly Constraint2D[];
+  private readonly afterConstraints: readonly Constraint2D[];
 
   constructor(
     private readonly drawing: Drawing,
@@ -68,14 +74,27 @@ export class DeleteEntitiesCommand implements Command {
     this.label = this.removed.length > 1 ? `Erase ${this.removed.length} objects` : "Erase";
     this.detail = this.removed[0]?.type;
     this.erased = this.removed;
+    this.beforeConstraints = drawing.constraints();
+    const { kept, pruned } = splitPrunedConstraints(
+      this.beforeConstraints,
+      new Set(this.removed.map((e) => e.id)),
+    );
+    this.prunedConstraints = pruned;
+    this.afterConstraints = kept;
   }
 
   do(): void {
     this.drawing.remove(this.removed.map((e) => e.id));
+    if (this.prunedConstraints.length > 0) {
+      this.drawing.setConstraints(this.afterConstraints);
+    }
   }
 
   undo(): void {
     this.drawing.addMany(this.removed);
+    if (this.prunedConstraints.length > 0) {
+      this.drawing.setConstraints(this.beforeConstraints);
+    }
   }
 }
 
@@ -92,6 +111,8 @@ export class DeleteEntitiesCommand implements Command {
 export class ModifyEntitiesCommand implements Command {
   readonly label: string;
   readonly detail?: string;
+  private readonly beforeConstraints: readonly Constraint2D[] | null;
+  private readonly afterConstraints: readonly Constraint2D[] | null;
 
   constructor(
     private readonly drawing: Drawing,
@@ -101,6 +122,17 @@ export class ModifyEntitiesCommand implements Command {
   ) {
     this.label = label;
     this.detail = after[0]?.type ?? before[0]?.type;
+    const afterIds = new Set(after.map((e) => e.id));
+    const dropped = before.filter((e) => !afterIds.has(e.id)).map((e) => e.id);
+    if (dropped.length > 0 && drawing.constraints().length > 0) {
+      const prev = drawing.constraints();
+      const { kept, pruned } = splitPrunedConstraints(prev, new Set(dropped));
+      this.beforeConstraints = pruned.length > 0 ? prev : null;
+      this.afterConstraints = pruned.length > 0 ? kept : null;
+    } else {
+      this.beforeConstraints = null;
+      this.afterConstraints = null;
+    }
   }
 
   /** Apply `to`, removing anything in `from` that `to` does not mention. */
@@ -122,9 +154,11 @@ export class ModifyEntitiesCommand implements Command {
 
   do(): void {
     this.swap(this.before, this.after);
+    if (this.afterConstraints) this.drawing.setConstraints(this.afterConstraints);
   }
 
   undo(): void {
     this.swap(this.after, this.before);
+    if (this.beforeConstraints) this.drawing.setConstraints(this.beforeConstraints);
   }
 }

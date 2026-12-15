@@ -207,7 +207,7 @@ export function evaluateGraph(
 
     for (const [name, v] of Object.entries(r.outputs ?? {})) {
       outputs.set(`${node.id}/${name}`, v);
-      if (v.kind === "curve") curvesProduced += v.items.length;
+      if (v.kind === "curve" || v.kind === "surface") curvesProduced += v.items.length;
     }
     for (const e of r.entities ?? []) {
       // §17.3's stamp, applied HERE rather than by each node: a node that had to

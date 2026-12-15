@@ -57,7 +57,7 @@ describe("⛔⛔ a toolbar's buttons ARE its groups' commands", () => {
     for (const id of TOOLBAR_IDS) {
       const all = COMMAND_GROUPS[TOOLBAR_DEFS[id].category].flatMap((g) => g.commands).length;
       expect(toolbarCommands(id).length, id).toBeLessThan(all);
-      expect(toolbarGroups(id).length, id).toBeLessThanOrEqual(3);
+      expect(toolbarGroups(id).length, id).toBeLessThanOrEqual(4);
     }
   });
 
