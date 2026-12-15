@@ -15,10 +15,12 @@ import { DEFAULT_ZOOM_SPEED } from "../engine/viewport/zoomSpeed";
 import type { Workspace } from "../engine/workspace";
 import type { KeyBinding } from "../commands/keybindings";
 import {
+  DEFAULT_RIBBON_ORDER,
   NOTHING_COLLAPSED,
   NOTHING_HIDDEN,
   type CollapsedRibbon,
   type HiddenRibbon,
+  type RibbonOrder,
 } from "../ui/ribbonCustom";
 import { CORNER3D_DEFAULT } from "../ui/corner3dSize";
 import {
@@ -521,6 +523,11 @@ export interface DraftingSettings {
    * ribbon into a drafter's settings the first time they hid anything.
    */
   hiddenRibbon: HiddenRibbon;
+  /**
+   * User-promoted categories (`groups`) and individual tools (`tools`) brought
+   * forward from the ribbon overflow (`>>`).
+   */
+  ribbonOrder: RibbonOrder;
   /**
    * §11.3a's per-panel collapse — a separate key from `hiddenRibbon` on purpose.
    *
@@ -1031,6 +1038,7 @@ export const useSettingsStore = create<SettingsStore>((set) => ({
     macros: {},
     commandHistory: [],
     hiddenRibbon: NOTHING_HIDDEN,
+    ribbonOrder: DEFAULT_RIBBON_ORDER,
     collapsedRibbon: NOTHING_COLLAPSED,
     collapsedPropBar: NOTHING_COLLAPSED,
     pinnedPropBar: NOTHING_COLLAPSED,

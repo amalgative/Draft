@@ -80,22 +80,122 @@ export function collapseGroup(c: CollapsedRibbon, key: string, collapse = true):
 }
 
 /**
+ * User-promoted categories (`groupKey`) and individual tools (`commandId`)
+ * brought forward from overflow (`>>`) to the front of their ribbon tab.
+ */
+export interface RibbonOrder {
+  /** `groupKey` values promoted to the front of their tab (most recently promoted first). */
+  readonly groups: readonly string[];
+  /** Command ids promoted into a compact front Pinned panel on their tab (most recently promoted first). */
+  readonly tools: readonly string[];
+}
+
+export const DEFAULT_RIBBON_ORDER: RibbonOrder = { groups: [], tools: [] };
+
+export const PINNED_GROUP_TITLE = "__pinned__";
+
+const promote = (list: readonly string[], value: string): string[] => [
+  value,
+  ...list.filter((v) => v !== value),
+];
+
+const demote = (list: readonly string[], value: string): string[] =>
+  list.filter((v) => v !== value);
+
+/** Move a panel (`groupKey`) to the front of its tab. */
+export function bringGroupForward(order: RibbonOrder, key: string): RibbonOrder {
+  return { ...order, groups: promote(order.groups, key) };
+}
+
+/** Send a previously promoted panel back to its canonical position. */
+export function sendGroupBack(order: RibbonOrder, key: string): RibbonOrder {
+  return { ...order, groups: demote(order.groups, key) };
+}
+
+export const isGroupPromoted = (order: RibbonOrder, key: string): boolean =>
+  order.groups.includes(key);
+
+/** Move an individual tool (`commandId`) into the front Pinned panel on its tab. */
+export function bringToolForward(order: RibbonOrder, id: string): RibbonOrder {
+  return { ...order, tools: promote(order.tools, id) };
+}
+
+/** Remove an individual tool from the front Pinned panel back to its original panel. */
+export function sendToolBack(order: RibbonOrder, id: string): RibbonOrder {
+  return { ...order, tools: demote(order.tools, id) };
+}
+
+export const isToolPromoted = (order: RibbonOrder, id: string): boolean =>
+  order.tools.includes(id);
+
+export const resetRibbonOrder = (): RibbonOrder => DEFAULT_RIBBON_ORDER;
+
+export const reorderedCount = (order: RibbonOrder): number =>
+  order.groups.length + order.tools.length;
+
+/**
  * The panels a tab shows: not hidden, and not EMPTIED by hiding.
  *
  * **A group whose every tool is hidden disappears too**, rather than leaving a
  * titled panel with nothing in it. A drafter who hides all six line tools has
  * said what they meant, and an empty "Lines" panel taking width would be the
  * customisation failing to do the one thing it was for.
+ *
+ * When `order` has promoted tools or panels for this category:
+ * - Promoted tools ( belonging to non-hidden groups of this category ) appear in
+ *   a front `PINNED_GROUP_TITLE` panel at index 0 and are omitted from their
+ *   original groups so buttons never duplicate.
+ * - Promoted panels appear immediately after the Pinned panel in `order.groups`
+ *   order, followed by remaining panels in canonical `COMMAND_GROUPS` order.
  */
 export function visibleGroups(
   category: CommandCategory,
   h: HiddenRibbon,
   known: (id: string) => boolean,
+  order: RibbonOrder = DEFAULT_RIBBON_ORDER,
 ): CommandGroup[] {
-  return COMMAND_GROUPS[category].filter((g) => {
-    if (h.groups.includes(groupKey(category, g.title))) return false;
-    return visibleCommands(g, h, known).length > 0;
-  });
+  const baseGroups = COMMAND_GROUPS[category].filter(
+    (g) => !h.groups.includes(groupKey(category, g.title)),
+  );
+
+  const availableInCategory = new Set<string>();
+  for (const g of baseGroups) {
+    for (const id of visibleCommands(g, h, known)) availableInCategory.add(id);
+  }
+
+  const pinnedIds = order.tools.filter((id) => availableInCategory.has(id));
+  const pinnedSet = new Set(pinnedIds);
+
+  const remaining: CommandGroup[] = [];
+  for (const g of baseGroups) {
+    const cmds = pinnedSet.size > 0 ? g.commands.filter((id) => !pinnedSet.has(id)) : g.commands;
+    const filteredGroup = cmds === g.commands ? g : { ...g, commands: cmds };
+    if (visibleCommands(filteredGroup, h, known).length > 0) remaining.push(filteredGroup);
+  }
+
+  let ordered: CommandGroup[];
+  if (order.groups.length === 0) {
+    ordered = remaining;
+  } else {
+    const byKey = new Map(remaining.map((g) => [groupKey(category, g.title), g] as const));
+    const promoted: CommandGroup[] = [];
+    const promotedKeys = new Set<string>();
+    for (const key of order.groups) {
+      const g = byKey.get(key);
+      if (g) {
+        promoted.push(g);
+        promotedKeys.add(key);
+      }
+    }
+    ordered = [
+      ...promoted,
+      ...remaining.filter((g) => !promotedKeys.has(groupKey(category, g.title))),
+    ];
+  }
+
+  return pinnedIds.length > 0
+    ? [{ title: PINNED_GROUP_TITLE, commands: pinnedIds }, ...ordered]
+    : ordered;
 }
 
 /**

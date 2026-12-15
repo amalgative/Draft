@@ -1,4 +1,5 @@
 import { setUnderlayForget, setUnderlaySheetReader } from "../commands/xref/underlayCommands";
+import { isImageUnderlayPath, openImageUnderlaySheet } from "./imageUnderlay";
 import {
   invalidateUnderlayRasters,
   setUnderlayPainter,
@@ -91,6 +92,15 @@ function openSheetOrReason(source: UnderlaySource): Promise<UnderlayOpen> {
   const held = sheets.get(key);
   if (held) return held;
   const opening = (async (): Promise<UnderlayOpen> => {
+    if (isImageUnderlayPath(source.path)) {
+      let bytes: Uint8Array;
+      try {
+        bytes = await readFileBytes(source.path);
+      } catch {
+        return { ok: false, reason: "unreadable" };
+      }
+      return openImageUnderlaySheet(bytes, source.page);
+    }
     const lib = await pdfjs();
     if (!lib) return { ok: false, reason: "no-reader" };
     let bytes: Uint8Array;

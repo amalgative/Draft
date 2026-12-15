@@ -898,7 +898,7 @@ export function View3D({
       // ⚠ ONE colour for every selection, a command's pending pick included —
       // the 2D pane's rule (`selectionHighlight.ts`). It was grey mid-command,
       // and reported 2026-10-30 as "just slightly gray".
-      const selectionColor = cssVar("--selection", "#00a2ff");
+      const selectionColor = cssVar("--selection", "#a78bfa");
       const selected = drawing.selected;
       const colorOf = (e: Parameters<typeof hasFaces>[0]) =>
         selected.has(e.id)
@@ -1526,7 +1526,7 @@ export function View3D({
       const at = (p: Point) => project(placeOnPlane(p, f, elev));
 
       ctx.save();
-      ctx.strokeStyle = cssVar("--accent", "#00a2ff");
+      ctx.strokeStyle = cssVar("--accent", "#a78bfa");
       ctx.lineWidth = 1;
       ctx.setLineDash([]);
       ctx.beginPath();
@@ -2688,7 +2688,7 @@ export function View3D({
             // Inset rather than a border, so the pane's own size never changes
             // when it becomes active — a layout that shifts under the pointer is
             // worse than no indicator at all.
-            boxShadow: "inset 0 0 0 2px var(--accent, #3b82f6)",
+            boxShadow: "inset 0 0 0 2px var(--accent, #a78bfa)",
           }}
         />
       )}
@@ -2706,7 +2706,7 @@ export function View3D({
               y1={a.y}
               x2={b.x}
               y2={b.y}
-              stroke="var(--selection, #00a2ff)"
+              stroke="var(--selection, #a78bfa)"
               strokeWidth={3}
               strokeLinecap="round"
             />
@@ -2717,7 +2717,7 @@ export function View3D({
               cx={p.x}
               cy={p.y}
               r={4.5}
-              fill="var(--selection, #00a2ff)"
+              fill="var(--selection, #a78bfa)"
               stroke="#fff"
               strokeWidth={1}
             />
@@ -2813,8 +2813,8 @@ export function View3D({
             // must not have to relearn a gesture because the pane is 3D.
             border:
               marqueeRect.current.x < marqueeRect.start.x
-                ? "1px dashed var(--selection, #00a2ff)"
-                : "1px solid var(--selection, #00a2ff)",
+                ? "1px dashed var(--selection, #a78bfa)"
+                : "1px solid var(--selection, #a78bfa)",
             background:
               marqueeRect.current.x < marqueeRect.start.x
                 ? "rgba(0,162,255,0.10)"

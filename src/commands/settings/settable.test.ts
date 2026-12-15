@@ -95,6 +95,7 @@ const NOT_A_SETTING: Record<string, string> = {
   aliasOverrides: "§11.1's alias table. ALIAS owns it — a map, not a value",
   keyOverrides: "§11.1's keybinding table. KEYBIND owns it — a list, not a value",
   hiddenRibbon: "§11.3's per-tool hiding, written by right-clicking a button and by RIBBONTOOLS",
+  ribbonOrder: "User-promoted ribbon panels and tools brought forward from overflow via right-click",
   toolbarOrder:
     "fix/113's order of the toolbars along their edges — a list, written by dragging a toolbar's grip to its place among the others",
   toolbarPalette:

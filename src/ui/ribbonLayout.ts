@@ -404,6 +404,68 @@ export function sideFlyoutPlace(
   return { left, top, maxHeight, scrolls, extraWidth };
 }
 
+/** A top/bottom flyout's place, in viewport px. */
+export interface HorizontalFlyoutPlace {
+  readonly left: number;
+  readonly top: number | null;
+  readonly bottom: number | null;
+  readonly width: number | null;
+  readonly maxWidth: number;
+  readonly maxHeight: number;
+}
+
+/**
+ * Where a top or bottom dock's flyout opens.
+ *
+ * For the `>>` overflow flyout (`fullWidth: true`), the flyout spans the full
+ * viewport width (`0 .. viewport.width`) instead of shooting off the left edge,
+ * and clamps `maxHeight` to the remaining vertical room so every wrapped button
+ * stays reachable inside the window. For a collapsed single-panel flyout
+ * (`fullWidth: false`), it anchors near `anchor.left` and clamps inside the
+ * viewport with a horizontal margin.
+ */
+export function horizontalFlyoutPlace(
+  dock: "top" | "bottom",
+  anchor: { readonly left: number; readonly right: number },
+  strip: { readonly top: number; readonly bottom: number },
+  flyout: { readonly width: number; readonly height: number },
+  viewport: { readonly width: number; readonly height: number },
+  fullWidth: boolean,
+): HorizontalFlyoutPlace {
+  const top = dock === "top" ? Math.max(0, strip.bottom) : null;
+  const bottom = dock === "bottom" ? Math.max(0, viewport.height - strip.top) : null;
+  const maxHeight =
+    dock === "top"
+      ? Math.max(120, viewport.height - (top ?? 0) - FLYOUT_PAD_PX)
+      : Math.max(120, strip.top - FLYOUT_PAD_PX);
+
+  if (fullWidth) {
+    return {
+      left: 0,
+      top,
+      bottom,
+      width: viewport.width,
+      maxWidth: viewport.width,
+      maxHeight,
+    };
+  }
+
+  const maxWidth = Math.max(0, viewport.width - 2 * FLYOUT_PAD_PX);
+  const clampedW = Math.min(flyout.width, maxWidth);
+  const left = Math.max(
+    FLYOUT_PAD_PX,
+    Math.min(anchor.left, viewport.width - FLYOUT_PAD_PX - clampedW),
+  );
+  return {
+    left,
+    top,
+    bottom,
+    width: null,
+    maxWidth,
+    maxHeight,
+  };
+}
+
 /**
  * One button's label along a row of the strip (fix/115), in viewport px: the
  * button's own box, the label's NATURAL extent (what it covers unbroken — a

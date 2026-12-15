@@ -3921,6 +3921,8 @@ export const CATALOG = {
   "underlay.extract.none": "There is no underlay in this drawing to extract from.",
   "underlay.extract.prompt.select": "Select the underlay to extract from",
   "underlay.extract.notUnderlay": "That is not an underlay.",
+  "underlay.extract.refuseImage":
+    "Image underlays are raster images and have no vector geometry to extract.",
   "underlay.extract.prompt.corner": "First corner of the area to extract",
   "underlay.extract.prompt.opposite": "Opposite corner",
   /**
@@ -3970,7 +3972,7 @@ export const CATALOG = {
    * xref.validate.pathOrBrowse exactly. A translated keyword the parser rejects
    * has bitten this project before.
    */
-  "underlay.attach.prompt.pathOrBrowse": "Enter the PDF to attach, or",
+  "underlay.attach.prompt.pathOrBrowse": "Enter the PDF or image to attach, or",
   "underlay.attach.prompt.page": "Page to attach",
   "underlay.attach.prompt.at": "Specify insertion point",
   "underlay.attach.prompt.scale": "Specify scale factor",
@@ -3978,10 +3980,11 @@ export const CATALOG = {
   "underlay.attach.validate.path": "Enter a path, or B to browse.",
   "underlay.attach.validate.page": "A page number is a whole number, 1 or more.",
   "underlay.attach.validate.scale": "A scale factor must be greater than zero.",
-  "underlay.attach.pick.title": "Attach a PDF underlay",
-  "underlay.attach.pick.label": "PDF",
+  "underlay.attach.pick.title": "Attach a PDF or image underlay",
+  "underlay.attach.pick.label": "PDF or image",
   "underlay.attach.echo.nothingChosen": "Nothing chosen.",
   "underlay.attach.echo.attached": "Attached page {page} of {file}.",
+  "underlay.attach.echo.attachedImage": "Attached image underlay {file}.",
   "underlay.attach.label": "Attach underlay",
 
   /* ── blocks ───────────────────────────────────────────────────────────  */
@@ -10364,6 +10367,12 @@ export const CATALOG = {
   /*   rows (added 2026-10-07), and the menu item that does its double-click. */
   "ribbon.menu.fit": "Fit every panel",
   "ribbon.menu.showLabels": "Button names",
+  "ribbon.group.pinned": "Pinned",
+  "ribbon.bringToolForward": "Bring {name} forward",
+  "ribbon.sendToolBack": "Send {name} back",
+  "ribbon.bringGroupForward": "Bring the {name} panel forward",
+  "ribbon.sendGroupBack": "Send the {name} panel back",
+  "ribbon.resetOrder": "Reset ribbon order",
   "ribbon.grip.aria": "Ribbon size",
   /* ── ui/ — the ActivityBar's tooltips, and the nine PURPOSES that live in commands/panels.ts ─── */
   "shell.panel.tooltip": "{label} — {purpose}",
@@ -10598,6 +10607,7 @@ export const CATALOG = {
    * The same trap as xclip.echo.clipped's participle, caught while drafting.
    */
   "underlaysPanel.echo.selected": "Selected {file}, page {page}.",
+  "underlaysPanel.echo.selectedImage": "Selected {file}.",
   "panel.views.purpose": "Named views, restorable by clicking",
   "panel.nodegraph.purpose": "The node editor — the one panel that is a canvas rather than a list",
   "panel.filter.purpose": "What can be picked, plus the criteria FILTER sets",

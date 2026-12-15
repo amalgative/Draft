@@ -46,37 +46,25 @@ export const THEME_PRESETS: Record<ThemePreset, ThemeColors> = {
     border: "#2a2e37",
     text: "#e6e8ec",
     textDim: "#9aa0ab",
-    accent: "#00a2ff",
-    selection: "#00a2ff",
-    grip: "#00a2ff",
+    accent: "#a78bfa",
+    selection: "#a78bfa",
+    grip: "#a78bfa",
     gripHot: "#ff5c5c",
     gripHover: "#ff5c5c",
     danger: "#ff5c5c",
   },
   /**
-   * ⚠⚠ **The accent and danger here are DARKER than the obvious iOS-blue/red, and that
+   * ⚠⚠ **The accent and danger here are DARKER than a bright violet/red, and that
    * is deliberate — `themeContrast.test.ts` fails if they are lightened back.**
    *
-   * Measured 2026-09-19: `#0a84ff` reached only **3.05:1** against `bgElev` and
-   * `#d92d20` only **4.04:1**, both under WCAG AA's 4.5:1 for normal text. Not a
-   * theoretical reading — **18 rules in `tokens.css` set `color: var(--accent)`** and
-   * **8 set `color: var(--danger)`**; the sized accent rules are **9px, 10px, 11px and
-   * 0.85em** (`.mk-sort-caret`, `.pnl-link`, `.profile-active`, `.pnl-linkbtn`), far
-   * below the large-text threshold that would have allowed 3:1.
+   * Measured: `#8b5cf6` (Draft brand purple) reaches only **3.54:1** against `bgElev`
+   * and `#d92d20` only **4.04:1**, both under WCAG AA's 4.5:1 for normal text.
+   * `#7c3aed` clears **4.76:1** on `bgElev` (5.06:1 on `bgApp`, 5.70:1 on `bgPanel`),
+   * and `contrastColor("#7c3aed")` chooses light text (`#f5f7fa`, 5.31:1).
    *
    * ⚠ **The binding surface is `bgElev` (#e7ebf1), NOT white.** A dark foreground loses
    * contrast as the background darkens, so the panel white is the EASIEST of the three
    * and checking against it alone passes a failing palette. That is how this shipped.
-   *
-   * ⚠ Hue and saturation preserved (210° and 4°); only value moved, to the first step
-   * clearing 4.5:1 on all three surfaces rather than to a round number.
-   * ⚠⚠ **A VISIBLE change beyond the hue:** `contrastColor` flips on the darker accent,
-   * so accent-filled controls now carry light text (5.10:1) instead of near-black.
-   *
-   * ⚠⚠ **FOUND IN REDLINE FIRST and ported here** (`amalgative_redline@3064ed9f`). The
-   * palettes were byte-identical, so the defect was too — but this is a SEPARATE repo
-   * with its own gate, not a shared file, and Sequence carries a THIRD copy whose accent
-   * is never painted as text. Do not treat the three as one change.
    */
   light: {
     bgApp: "#eef1f5",
@@ -85,9 +73,9 @@ export const THEME_PRESETS: Record<ThemePreset, ThemeColors> = {
     border: "#ccd3dd",
     text: "#1b1f27",
     textDim: "#5b636f",
-    accent: "#0868c9",
-    selection: "#0868c9",
-    grip: "#0868c9",
+    accent: "#7c3aed",
+    selection: "#7c3aed",
+    grip: "#7c3aed",
     gripHot: "#c92a1e",
     gripHover: "#c92a1e",
     danger: "#c92a1e",
@@ -99,9 +87,9 @@ export const THEME_PRESETS: Record<ThemePreset, ThemeColors> = {
     border: "#26282e",
     text: "#e6e8ec",
     textDim: "#8b909a",
-    accent: "#00a2ff",
-    selection: "#00a2ff",
-    grip: "#00a2ff",
+    accent: "#a78bfa",
+    selection: "#a78bfa",
+    grip: "#a78bfa",
     gripHot: "#ff5c5c",
     gripHover: "#ff5c5c",
     danger: "#ff5c5c",

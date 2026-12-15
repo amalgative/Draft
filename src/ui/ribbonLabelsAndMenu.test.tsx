@@ -34,6 +34,8 @@ afterEach(() => {
     ribbonIconSize: initial.ribbonIconSize,
     ribbonMinimized: initial.ribbonMinimized,
     ribbonShowLabels: initial.ribbonShowLabels,
+    ribbonOrder: initial.ribbonOrder,
+    hiddenRibbon: initial.hiddenRibbon,
   });
 });
 
@@ -115,5 +117,74 @@ describe("Menus, Toolbars placement, Surfaces grouping & Ribbon labels toggle", 
     expect(menuScrollIdx).toBeGreaterThanOrEqual(0);
     const menuScrollBlock = css.slice(menuScrollIdx, css.indexOf("}", menuScrollIdx));
     expect(menuScrollBlock).toContain("overflow-y: auto;");
+  });
+
+  it("wraps top/bottom overflow flyout panels inside the viewport instead of clipping off-screen", () => {
+    const css = readFileSync("src/theme/tokens.css", "utf8") as string;
+    const flyoutIdx = css.indexOf(".ribbon.dock-top .ribbon-flyout,\n.ribbon.dock-bottom .ribbon-flyout {");
+    expect(flyoutIdx).toBeGreaterThanOrEqual(0);
+    const flyoutBlock = css.slice(flyoutIdx, css.indexOf("}", flyoutIdx));
+    expect(flyoutBlock).toContain("flex-wrap: wrap;");
+    expect(flyoutBlock).toContain("overflow-y: auto;");
+
+    const bodyIdx = css.indexOf(
+      ".ribbon.dock-top .ribbon-flyout .ribbon-panel-body,\n.ribbon.dock-bottom .ribbon-flyout .ribbon-panel-body {",
+    );
+    expect(bodyIdx).toBeGreaterThanOrEqual(0);
+    const bodyBlock = css.slice(bodyIdx, css.indexOf("}", bodyIdx));
+    expect(bodyBlock).toContain("display: flex;");
+    expect(bodyBlock).toContain("flex-wrap: wrap;");
+  });
+
+  it("brings forward an individual tool or category via context menu and resets order", () => {
+    const el = mountRibbon();
+    const btns = [...el.querySelectorAll<HTMLButtonElement>(".ribbon-panel .ribbon-btn")];
+    const secondPanel = el.querySelectorAll<HTMLElement>(".ribbon-panel")[1]!;
+    const targetBtn = secondPanel.querySelector<HTMLButtonElement>(".ribbon-btn")!;
+    const targetName = targetBtn.querySelector(".ribbon-btn-label")!.textContent!;
+    expect(btns.length).toBeGreaterThan(1);
+
+    const clickMenuItem = (label: string) => {
+      const item = [...document.querySelectorAll<HTMLElement>('.context-menu [role="menuitem"]')].find(
+        (b) => b.textContent === label,
+      );
+      expect(item, `Menu item "${label}" missing`).toBeDefined();
+      act(() => {
+        item!.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true, cancelable: true }));
+      });
+    };
+
+    act(() => {
+      targetBtn.dispatchEvent(
+        new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 30, clientY: 30 }),
+      );
+    });
+    clickMenuItem(t("ribbon.bringToolForward", { name: targetName }));
+
+    const firstTitleAfterTool = el.querySelector(".ribbon-panel .ribbon-panel-title")!.textContent;
+    expect(firstTitleAfterTool).toBe(t("ribbon.group.pinned"));
+    const pinnedFirstLabel = el.querySelector(".ribbon-panel .ribbon-btn-label")!.textContent;
+    expect(pinnedFirstLabel).toBe(targetName);
+
+    // Right-click a non-pinned group (third panel) and bring it forward, then reset order.
+    const panelsAfterPin = [...el.querySelectorAll<HTMLElement>(".ribbon-panel")];
+    const nonPinnedPanel = panelsAfterPin[2]!;
+    const panelTitle = nonPinnedPanel.querySelector(".ribbon-panel-title")!.textContent!;
+    act(() => {
+      nonPinnedPanel.dispatchEvent(
+        new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 50, clientY: 50 }),
+      );
+    });
+    clickMenuItem(t("ribbon.bringGroupForward", { name: panelTitle }));
+    expect(useSettingsStore.getState().drafting.ribbonOrder.groups).toHaveLength(1);
+
+    // Right-click ribbon tabs to reset ribbon order.
+    act(() => {
+      el.querySelector(".ribbon-tabs")!.dispatchEvent(
+        new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 20, clientY: 20 }),
+      );
+    });
+    clickMenuItem(t("ribbon.resetOrder"));
+    expect(useSettingsStore.getState().drafting.ribbonOrder).toEqual({ groups: [], tools: [] });
   });
 });

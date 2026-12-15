@@ -58,6 +58,12 @@ describe("dark and light surfaces", () => {
     // every accent-filled control was already being drawn with.
     expect(contrastColor("#ffffff")).toBe("#0a0a0a");
     expect(contrastColor("#000000")).toBe("#f5f7fa");
-    expect(contrastColor(THEME_PRESETS.dark.accent)).toBe(contrastColor("#00a2ff"));
+    expect(contrastColor(THEME_PRESETS.dark.accent)).toBe(contrastColor("#a78bfa"));
+  });
+
+  it("defaults built-in themes to Draft purple accents", () => {
+    expect(THEME_PRESETS.dark.accent).toBe("#a78bfa");
+    expect(THEME_PRESETS.oled.accent).toBe("#a78bfa");
+    expect(THEME_PRESETS.light.accent).toBe("#7c3aed");
   });
 });

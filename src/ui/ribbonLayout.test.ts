@@ -1,11 +1,13 @@
 import { describe, expect, it } from "vitest";
 import {
+  FLYOUT_PAD_PX,
   ICON_PX,
   OVERFLOW_WIDTH,
   RIBBON_ALIGNMENTS,
   RIBBON_DOCKS,
   RIBBON_ICON_SIZES,
   fitPanels,
+  horizontalFlyoutPlace,
   isVertical,
 } from "./ribbonLayout";
 
@@ -111,5 +113,63 @@ describe("§11.3's appearance settings", () => {
     for (const s of RIBBON_ICON_SIZES) {
       expect(ICON_PX[s], s).toBeGreaterThan(0);
     }
+  });
+});
+
+describe("horizontal flyout placement", () => {
+  it("spans the full viewport width for top and bottom >> overflow flyouts", () => {
+    const topPlace = horizontalFlyoutPlace(
+      "top",
+      { left: 760, right: 790 },
+      { top: 28, bottom: 112 },
+      { width: 1400, height: 220 },
+      { width: 800, height: 600 },
+      true,
+    );
+    expect(topPlace.left).toBe(0);
+    expect(topPlace.width).toBe(800);
+    expect(topPlace.maxWidth).toBe(800);
+    expect(topPlace.top).toBe(112);
+    expect(topPlace.bottom).toBeNull();
+    expect(topPlace.maxHeight).toBe(600 - 112 - FLYOUT_PAD_PX);
+
+    const bottomPlace = horizontalFlyoutPlace(
+      "bottom",
+      { left: 760, right: 790 },
+      { top: 488, bottom: 572 },
+      { width: 1400, height: 220 },
+      { width: 800, height: 600 },
+      true,
+    );
+    expect(bottomPlace.left).toBe(0);
+    expect(bottomPlace.width).toBe(800);
+    expect(bottomPlace.top).toBeNull();
+    expect(bottomPlace.bottom).toBe(600 - 488);
+    expect(bottomPlace.maxHeight).toBe(488 - FLYOUT_PAD_PX);
+  });
+
+  it("clamps a collapsed single-panel flyout within the viewport", () => {
+    const clamped = horizontalFlyoutPlace(
+      "top",
+      { left: 700, right: 760 },
+      { top: 28, bottom: 112 },
+      { width: 320, height: 100 },
+      { width: 800, height: 600 },
+      false,
+    );
+    expect(clamped.width).toBeNull();
+    expect(clamped.maxWidth).toBe(800 - 2 * FLYOUT_PAD_PX);
+    expect(clamped.left).toBe(800 - FLYOUT_PAD_PX - 320);
+
+    const wide = horizontalFlyoutPlace(
+      "top",
+      { left: 400, right: 460 },
+      { top: 28, bottom: 112 },
+      { width: 1200, height: 100 },
+      { width: 800, height: 600 },
+      false,
+    );
+    expect(wide.left).toBe(FLYOUT_PAD_PX);
+    expect(wide.maxWidth).toBe(800 - 2 * FLYOUT_PAD_PX);
   });
 });

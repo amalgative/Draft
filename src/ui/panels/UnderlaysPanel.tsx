@@ -5,6 +5,7 @@ import type { Drawing } from "../../engine/scene/drawing";
 import type { CommandSession } from "../../commands/session";
 import type { UnderlayEntity } from "../../engine/scene/entity";
 import type { PdfSheetOpen } from "../../io/pdfImport";
+import { isImageUnderlayPath } from "../../io/imageUnderlay";
 import {
   underlayForget,
   underlaySheetReader,
@@ -114,6 +115,13 @@ export function stateMessage(state: RowState): string {
       pages: tPlural("underlay.count.pages", state.pages),
     });
   return t("underlaysPanel.state.unreadable");
+}
+
+function selectedMessage(e: UnderlayEntity): string {
+  const file = baseName(e.source.path);
+  return isImageUnderlayPath(e.source.path)
+    ? t("underlaysPanel.echo.selectedImage", { file })
+    : t("underlaysPanel.echo.selected", { file, page: e.source.page });
 }
 
 export function UnderlaysPanel({
@@ -234,20 +242,17 @@ export function UnderlaysPanel({
               // them is to find the one they mean — which is selection.
               onClick={() => {
                 drawing.setSelection([e.id]);
-                session.echo(
-                  t("underlaysPanel.echo.selected", {
-                    file: baseName(e.source.path),
-                    page: e.source.page,
-                  }),
-                );
+                session.echo(selectedMessage(e));
               }}
             >
               <span className="views-text">
                 <span className="views-name">
-                  {t("underlaysPanel.row.name", {
-                    file: baseName(e.source.path),
-                    page: e.source.page,
-                  })}
+                  {isImageUnderlayPath(e.source.path)
+                    ? baseName(e.source.path)
+                    : t("underlaysPanel.row.name", {
+                        file: baseName(e.source.path),
+                        page: e.source.page,
+                      })}
                 </span>
                 <span
                   className="views-detail"

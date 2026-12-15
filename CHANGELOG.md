@@ -18,6 +18,25 @@ Versions are `X.Y.Z` with a channel suffix: **B**eta, **RC**, **R**elease.
 
 ---
 
+## 0.6.13 — 2026-12-15
+### Added
+
+**Ribbon overflow bring-forward & pinning.** Added persisted ordering for ribbon categories and individual tools (`Bring <tool> forward` / `Send <tool> back`, `Bring the <panel> panel forward` / `Send the <panel> panel back`, `Reset ribbon order` on right-click, plus a one-click `⇤` promote button beside overflowed panel titles inside `»`). Promoted tools sit in a compact front `Pinned` panel without duplicating buttons in their original group.
+
+**Image underlays.** `UNDERLAY` now accepts raster images (`PNG`, `JPG`, `JPEG`, `WebP`, `GIF`, `BMP`) alongside `PDF` files across desktop and web, skipping the page prompt, opening directly into the underlay fade/clip/mirror/plot pipeline, and appearing in the `Underlays` panel.
+
+### Changed
+
+**Draft purple default accent.** Switched the default theme accent, selection, and grip colors across the `dark`, `oled` (`#a78bfa`), and `light` (`#7c3aed`) presets from blue to WCAG AA-compliant Draft purple.
+
+### Fixed
+
+**Full-width wrapping ribbon overflow (`»`).** Fixed top- and bottom-docked `»` overflow flyouts extending past the left edge of the window; overflow flyouts now span the full window width, wrap both panels and wide button groups (such as `Surfaces`) across rows, and scroll vertically within viewport bounds so every button remains accessible.
+
+### Removed
+
+---
+
 ## 0.6.12 — 2026-12-15
 ### Added
 

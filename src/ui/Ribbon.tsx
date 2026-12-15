@@ -21,6 +21,7 @@ import {
   collapsedPanelGlyph,
   effectiveLines,
   fitPanels,
+  horizontalFlyoutPlace,
   isVertical,
   labelsThatCollide,
   linesForDrag,
@@ -38,12 +39,21 @@ import { ContextMenu, type ContextMenuItem } from "./common/ContextMenu";
 import { DockGrip, TOWARD_DRAWING, sizeBar, sizeForDrag } from "./barDrag";
 import { useSettingsStore } from "../state/settingsStore";
 import {
+  PINNED_GROUP_TITLE,
+  bringGroupForward,
+  bringToolForward,
   collapseGroup,
   groupKey,
   hiddenCount,
   hideGroup,
   hideTool,
   isGroupCollapsed,
+  isGroupPromoted,
+  isToolPromoted,
+  reorderedCount,
+  resetRibbonOrder,
+  sendGroupBack,
+  sendToolBack,
   showEverything,
   visibleCommands,
   visibleGroups,
@@ -198,6 +208,7 @@ export function Ribbon({ session }: { session: CommandSession }) {
   };
 
   const hidden = useSettingsStore((st) => st.drafting.hiddenRibbon);
+  const order = useSettingsStore((st) => st.drafting.ribbonOrder);
   const collapsedGroups = useSettingsStore((st) => st.drafting.collapsedRibbon);
   /**
    * A stable signature of what is collapsed, for the cache below. A string
@@ -205,9 +216,13 @@ export function Ribbon({ session }: { session: CommandSession }) {
    * read, and an effect keyed on identity would clear the cache every render.
    */
   const collapsedSig = [...collapsedGroups].sort().join("\u0000");
+  const orderSig = order.groups.join("\u0000") + "\u0001" + order.tools.join("\u0000");
   const setDrafting = useSettingsStore((st) => st.setDrafting);
   const known = (id: string) => registry.get(id) !== undefined;
-  const groups = visibleGroups(tab, hidden, known);
+  const groups = visibleGroups(tab, hidden, known, order);
+
+  const panelLabel = (category: CommandCategory, title: string): string =>
+    title === PINNED_GROUP_TITLE ? t("ribbon.group.pinned") : commandGroupTitle(category, title);
 
   /**
    * §11.3's right-click customisation.
@@ -222,20 +237,28 @@ export function Ribbon({ session }: { session: CommandSession }) {
 
   const restoreItem = (): ContextMenuItem[] => {
     const n = hiddenCount(hidden);
-    return n
-      ? [
-          {
-            // ⚠⚠ Found by DRIVING, 2026-08-27: the ONLY English left in this
-            // menu, sitting directly beside `ribbon.hideTool` and
-            // `ribbon.hideGroup`, which are keyed. A French drafter read
-            // *"Masquer le panneau Lignes"* and *"Show everything hidden (1)"*
-            // one line apart. ⚠ `tPlural` — the count is IN the sentence.
-            label: tPlural("ribbon.showEverything", n),
-            separatorBefore: true,
-            onClick: () => setDrafting({ hiddenRibbon: showEverything() }),
-          },
-        ]
-      : [];
+    const r = reorderedCount(order);
+    const items: ContextMenuItem[] = [];
+    if (n > 0) {
+      items.push({
+        // ⚠⚠ Found by DRIVING, 2026-08-27: the ONLY English left in this
+        // menu, sitting directly beside `ribbon.hideTool` and
+        // `ribbon.hideGroup`, which are keyed. A French drafter read
+        // *"Masquer le panneau Lignes"* and *"Show everything hidden (1)"*
+        // one line apart. ⚠ `tPlural` — the count is IN the sentence.
+        label: tPlural("ribbon.showEverything", n),
+        separatorBefore: true,
+        onClick: () => setDrafting({ hiddenRibbon: showEverything() }),
+      });
+    }
+    if (r > 0) {
+      items.push({
+        label: t("ribbon.resetOrder"),
+        separatorBefore: n === 0,
+        onClick: () => setDrafting({ ribbonOrder: resetRibbonOrder() }),
+      });
+    }
+    return items;
   };
 
   const openMenu = (e: React.MouseEvent, items: ContextMenuItem[]) => {
@@ -323,7 +346,7 @@ export function Ribbon({ session }: { session: CommandSession }) {
     // tall and narrow down the side. The cache is cleared with it below.
     // `lines` for the same reason as `iconSize`: a panel stacked in two columns
     // is a different height from the same panel in three.
-  }, [tab, collapsed, groups.length, shown, vertical, iconSize, lines, showLabels]);
+  }, [tab, collapsed, groups.length, shown, vertical, iconSize, lines, showLabels, orderSig]);
 
   // Measured widths belong to a DIRECTION, not just a tab. Keeping them across a
   // re-dock would fit vertical panels against horizontal measurements, which is
@@ -340,7 +363,7 @@ export function Ribbon({ session }: { session: CommandSession }) {
     // STACKED LINES are the fourth, and the whole point of the handle: a wider
     // strip makes every panel shorter, and the panels the `»` was holding come
     // back out as it widens.
-  }, [vertical, iconSize, collapsedSig, lines, showLabels]);
+  }, [vertical, iconSize, collapsedSig, lines, showLabels, orderSig]);
 
   // Click away or press Escape to close the flyout, which any popover has to do
   // or the first stray click leaves it floating over the drawing.
@@ -605,70 +628,97 @@ export function Ribbon({ session }: { session: CommandSession }) {
     //   toolbar rows live on the toolbars' own menus.
   ];
 
-  const panelProps = (g: CommandGroup) => ({
-    group: g,
-    // ⚠ The CATEGORY travels with the group because the caption's key needs
-    // both halves — `Edit` is a group in Modify and in Model. Same two parts
-    // as `groupKey`, which is what `hiddenRibbon` persists.
-    category: tab,
-    run,
-    unavailable,
-    known,
-    hidden,
-    collapsed: isGroupCollapsed(collapsedGroups, groupKey(tab, g.title)),
-    size: ICON_PX[iconSize],
-    dock,
-    onContext: (e: React.MouseEvent, id?: string) =>
-      openMenu(e, [
-        ...(id && registry.get(id)
-          ? [
-              {
-                label: t("ribbon.hideTool", { name: commandTitle(registry.get(id)!) }),
-                onClick: () => setDrafting({ hiddenRibbon: hideTool(hidden, id) }),
-              },
-            ]
-          : []),
-        {
-          /**
-           * ⛔ COLLAPSE sits directly above HIDE so the two can be read as a
-           * pair, which is the only place a drafter learns the difference: both
-           * persist, both live in settings, and only the labels say that one
-           * leaves the tools reachable.
-           *
-           * ⚠ There is deliberately no bulk "expand everything" to match
-           * `ribbon.showEverything`. A collapsed panel is still on the strip and
-           * still right-clickable, so `Expand` is one gesture away on each one;
-           * a hidden one is not, which is why the rescue command has to exist
-           * for hiding alone. **That asymmetry is the difference between the two
-           * features, rendered in the menu rather than argued in the labels.**
-           * ⚠ WATCHED, 2026-09-10: with persistence a drafter who collapses
-           * eight panels expands them one at a time. If that chafes in use it
-           * comes back as its own item — inventing a bulk expand now would blur
-           * the asymmetry that is carrying the distinction.
-           */
-          label: t(
-            isGroupCollapsed(collapsedGroups, groupKey(tab, g.title))
-              ? "ribbon.expandGroup"
-              : "ribbon.collapseGroup",
-            { name: commandGroupTitle(tab, g.title) },
-          ),
-          onClick: () =>
-            setDrafting({
-              collapsedRibbon: collapseGroup(
-                collapsedGroups,
-                groupKey(tab, g.title),
-                !isGroupCollapsed(collapsedGroups, groupKey(tab, g.title)),
-              ),
-            }),
-        },
-        {
-          // ⚠ `commandGroupTitle`, not `g.title`: the drafter reads this line
-          // and `g.title` is the canonical identity that goes into `hiddenRibbon`.
-          label: t("ribbon.hideGroup", { name: commandGroupTitle(tab, g.title) }),
-          onClick: () => setDrafting({ hiddenRibbon: hideGroup(hidden, groupKey(tab, g.title)) }),
-        },
-      ]),
-  });
+  const panelProps = (g: CommandGroup, index: number, inOverflow: boolean) => {
+    const isPinned = g.title === PINNED_GROUP_TITLE;
+    const key = groupKey(tab, g.title);
+    const caption = panelLabel(tab, g.title);
+    const promotedGroup = !isPinned && isGroupPromoted(order, key);
+    const canBringGroupForward = !isPinned && !promotedGroup && (inOverflow || index > 0);
+    return {
+      group: g,
+      // ⚠ The CATEGORY travels with the group because the caption's key needs
+      // both halves — `Edit` is a group in Modify and in Model. Same two parts
+      // as `groupKey`, which is what `hiddenRibbon` persists.
+      category: tab,
+      run,
+      unavailable,
+      known,
+      hidden,
+      collapsed: isGroupCollapsed(collapsedGroups, key),
+      size: ICON_PX[iconSize],
+      dock,
+      onBringGroupForward:
+        inOverflow && !isPinned && !promotedGroup
+          ? () => setDrafting({ ribbonOrder: bringGroupForward(order, key) })
+          : undefined,
+      onContext: (e: React.MouseEvent, id?: string) => {
+        const toolDef = id ? registry.get(id) : undefined;
+        const toolItems: ContextMenuItem[] =
+          id && toolDef
+            ? [
+                isToolPromoted(order, id)
+                  ? {
+                      label: t("ribbon.sendToolBack", { name: commandTitle(toolDef) }),
+                      onClick: () => setDrafting({ ribbonOrder: sendToolBack(order, id) }),
+                    }
+                  : {
+                      label: t("ribbon.bringToolForward", { name: commandTitle(toolDef) }),
+                      onClick: () => setDrafting({ ribbonOrder: bringToolForward(order, id) }),
+                    },
+                {
+                  label: t("ribbon.hideTool", { name: commandTitle(toolDef) }),
+                  onClick: () => setDrafting({ hiddenRibbon: hideTool(hidden, id) }),
+                },
+              ]
+            : [];
+        const groupOrderItems: ContextMenuItem[] = isPinned
+          ? []
+          : promotedGroup
+            ? [
+                {
+                  label: t("ribbon.sendGroupBack", { name: caption }),
+                  onClick: () => setDrafting({ ribbonOrder: sendGroupBack(order, key) }),
+                },
+              ]
+            : canBringGroupForward
+              ? [
+                  {
+                    label: t("ribbon.bringGroupForward", { name: caption }),
+                    onClick: () => setDrafting({ ribbonOrder: bringGroupForward(order, key) }),
+                  },
+                ]
+              : [];
+        openMenu(e, [
+          ...toolItems,
+          ...groupOrderItems,
+          {
+            label: t(
+              isGroupCollapsed(collapsedGroups, key)
+                ? "ribbon.expandGroup"
+                : "ribbon.collapseGroup",
+              { name: caption },
+            ),
+            onClick: () =>
+              setDrafting({
+                collapsedRibbon: collapseGroup(
+                  collapsedGroups,
+                  key,
+                  !isGroupCollapsed(collapsedGroups, key),
+                ),
+              }),
+          },
+          ...(isPinned
+            ? []
+            : [
+                {
+                  label: t("ribbon.hideGroup", { name: caption }),
+                  onClick: () => setDrafting({ hiddenRibbon: hideGroup(hidden, key) }),
+                },
+              ]),
+        ]);
+      },
+    };
+  };
 
   /**
    * ⛔ fix/115: a label that would run into a neighbour breaks inside its button
@@ -678,12 +728,13 @@ export function Ribbon({ session }: { session: CommandSession }) {
   const language = useLanguage();
   useLayoutEffect(() => {
     markCollidingLabels(bodyRef.current, vertical);
-  }, [tab, shown, vertical, iconSize, lines, collapsed, collapsedSig, hidden, language, showLabels]);
+  }, [tab, shown, vertical, iconSize, lines, collapsed, collapsedSig, hidden, language, showLabels, orderSig]);
 
   const visible = groups.slice(0, shown);
   // Named for what it is rather than "hidden": these panels are OVERFLOWED,
   // which is a different thing from §11.3's hiding and shares the strip with it.
   const overflowed = groups.slice(shown === Infinity ? groups.length : shown);
+  const flyoutOpen = flyout && overflowed.length > 0;
 
   return (
     <div
@@ -770,8 +821,8 @@ export function Ribbon({ session }: { session: CommandSession }) {
           // is no button left to click.
           onContextMenu={(e) => openMenu(e, [])}
         >
-          {visible.map((g) => (
-            <AnyPanel key={g.title} {...panelProps(g)} />
+          {visible.map((g, index) => (
+            <AnyPanel key={g.title} {...panelProps(g, index, false)} />
           ))}
           {overflowed.length > 0 && (
             <div className="ribbon-overflow">
@@ -779,11 +830,11 @@ export function Ribbon({ session }: { session: CommandSession }) {
                 type="button"
                 className="ribbon-more"
                 aria-label={t("ribbon.morePanels")}
-                aria-expanded={flyout}
+                aria-expanded={flyoutOpen}
                 // ⚠ The TOOLTIP lists what is hidden behind the button, so it
                 // takes the display names; the panels themselves keep their
                 // canonical titles for `hiddenRibbon`.
-                title={overflowed.map((g) => commandGroupTitle(tab, g.title)).join(", ")}
+                title={overflowed.map((g) => panelLabel(tab, g.title)).join(", ")}
                 // Stopped, or the window-level close below would fire on the
                 // same gesture that opened it and nothing would ever appear.
                 onPointerDown={(e) => e.stopPropagation()}
@@ -791,20 +842,20 @@ export function Ribbon({ session }: { session: CommandSession }) {
               >
                 »
               </button>
-              {flyout && (
+              {flyoutOpen && (
                 // The flyout holds the WHOLE panel, not a list of names. A
                 // drafter who reaches past the edge of a narrow window is
                 // looking for a tool, and a menu of group titles would make
                 // them guess which group it is in before they can see it.
-                <RibbonFlyout dock={dock} onClose={() => setFlyout(false)}>
+                <RibbonFlyout dock={dock} fullWidth onClose={() => setFlyout(false)}>
                   {/*
                     ⛔ A collapsed panel stays collapsed INSIDE the flyout. It is
                     the same panel in a different container, and expanding it
                     here would make the flyout disagree with the ribbon about a
                     state the drafter set.
                   */}
-                  {overflowed.map((g) => (
-                    <AnyPanel key={g.title} {...panelProps(g)} />
+                  {overflowed.map((g, index) => (
+                    <AnyPanel key={g.title} {...panelProps(g, visible.length + index, true)} />
                   ))}
                 </RibbonFlyout>
               )}
@@ -861,6 +912,7 @@ function Panel({
   hidden,
   onContext,
   size,
+  onBringGroupForward,
 }: {
   group: CommandGroup;
   category: CommandCategory;
@@ -870,6 +922,7 @@ function Panel({
   hidden: HiddenRibbon;
   onContext: (e: React.MouseEvent, id?: string) => void;
   size: number;
+  onBringGroupForward?: () => void;
   /**
    * The ribbon's dock, which a collapsed panel's flyout needs: it decides which
    * way the flyout opens and which way hints open from it. Optional so a panel
@@ -879,6 +932,10 @@ function Panel({
 }) {
   const live = visibleCommands(group, hidden, known);
   if (!live.length) return null;
+  const caption =
+    group.title === PINNED_GROUP_TITLE
+      ? t("ribbon.group.pinned")
+      : commandGroupTitle(category, group.title);
   return (
     <div className="ribbon-panel" onContextMenu={(e) => onContext(e)}>
       <div className="ribbon-panel-body">
@@ -920,7 +977,25 @@ function Panel({
           `hiddenRibbon` persists `groupKey(category, group.title)`; a caption
           translated in place would unhide every panel a drafter had hidden the
           moment they changed language. See `shellText.ts`. */}
-      <div className="ribbon-panel-title">{commandGroupTitle(category, group.title)}</div>
+      {onBringGroupForward ? (
+        <div className="ribbon-panel-title ribbon-panel-title-row">
+          <span>{caption}</span>
+          <button
+            type="button"
+            className="ribbon-panel-promote"
+            title={t("ribbon.bringGroupForward", { name: caption })}
+            aria-label={t("ribbon.bringGroupForward", { name: caption })}
+            onClick={(e) => {
+              e.stopPropagation();
+              onBringGroupForward();
+            }}
+          >
+            ⇤
+          </button>
+        </div>
+      ) : (
+        <div className="ribbon-panel-title">{caption}</div>
+      )}
     </div>
   );
 }
@@ -960,7 +1035,10 @@ export function AnyPanel({ collapsed, ...rest }: PanelProps & { collapsed: boole
 export function CollapsedPanel(props: PanelProps) {
   const { group, category, onContext, hidden, known } = props;
   const [open, setOpen] = useState(false);
-  const label = commandGroupTitle(category, group.title);
+  const label =
+    group.title === PINNED_GROUP_TITLE
+      ? t("ribbon.group.pinned")
+      : commandGroupTitle(category, group.title);
 
   // Click away or Escape, the same contract the overflow flyout keeps — a
   // popover that survives a stray click floats over the drawing.
@@ -1108,10 +1186,12 @@ function markCollidingLabels(container: HTMLElement | null, vertical: boolean): 
 
 function RibbonFlyout({
   dock,
+  fullWidth,
   onClose,
   children,
 }: {
   dock: RibbonDock | undefined;
+  fullWidth?: boolean;
   onClose: () => void;
   children: React.ReactNode;
 }) {
@@ -1121,62 +1201,105 @@ function RibbonFlyout({
   // fix/115: a flyout's labels are held like the strip's.
   useLayoutEffect(() => markCollidingLabels(ref.current, side));
   useLayoutEffect(() => {
-    if (!side) return;
-    const el = ref.current;
-    const anchor = el?.parentElement;
-    const strip = el?.closest(".ribbon");
-    if (!el || !anchor || !strip) return;
-    const a = anchor.getBoundingClientRect();
-    const s = strip.getBoundingClientRect();
-    const f = el.getBoundingClientRect();
-    /**
-     * ⚠ The scrollbar's width, because the engine draws it INSIDE the box
-     * (fix/115). Zero where scrollbars overlay, and in jsdom.
-     *
-     * ⛔ Measured on a throwaway PROBE, not by forcing a scrollbar onto the
-     * flyout and taking it off again: WebKitGTK laid the panels out for the
-     * narrower box and did not lay them out again when the scrollbar went, so
-     * a collapsed panel's flyout opened twice its height, mostly empty. The
-     * scrollbar is styled globally (`::-webkit-scrollbar`), so a probe measures
-     * the same one.
-     */
-    const scrollbar = (() => {
-      if (f.height <= window.innerHeight - 2 * FLYOUT_PAD_PX) return 0;
-      const probe = document.createElement("div");
-      probe.style.cssText = "position:fixed;top:0;left:0;width:100px;height:50px;overflow-y:scroll;visibility:hidden";
-      document.body.appendChild(probe);
-      const sb = probe.offsetWidth - probe.clientWidth;
-      probe.remove();
-      return Math.max(0, sb);
-    })();
-    const p = sideFlyoutPlace(
-      dock === "right" ? "right" : "left",
-      a.top,
-      s,
-      f,
-      { width: window.innerWidth, height: window.innerHeight },
-      scrollbar,
-    );
-    setPlace({
-      position: "fixed",
-      top: p.top,
-      left: p.left,
-      right: "auto",
-      bottom: "auto",
-      maxHeight: p.maxHeight,
-      overflowY: p.scrolls ? "auto" : undefined,
-      // ⚠ Widened by the scrollbar so the panels keep the strip's columns.
-      ...(p.extraWidth > 0 ? { width: f.width + p.extraWidth } : {}),
-    });
-  }, [side, dock]);
+    const updatePlace = () => {
+      const el = ref.current;
+      const anchor = el?.parentElement;
+      const strip = el?.closest(".ribbon");
+      if (!el || !anchor || !strip) return;
+      const a = anchor.getBoundingClientRect();
+      const s = strip.getBoundingClientRect();
+      const f = el.getBoundingClientRect();
+      if (side) {
+        /**
+         * ⚠ The scrollbar's width, because the engine draws it INSIDE the box
+         * (fix/115). Zero where scrollbars overlay, and in jsdom.
+         *
+         * ⛔ Measured on a throwaway PROBE, not by forcing a scrollbar onto the
+         * flyout and taking it off again: WebKitGTK laid the panels out for the
+         * narrower box and did not lay them out again when the scrollbar went, so
+         * a collapsed panel's flyout opened twice its height, mostly empty. The
+         * scrollbar is styled globally (`::-webkit-scrollbar`), so a probe measures
+         * the same one.
+         */
+        const scrollbar = (() => {
+          if (f.height <= window.innerHeight - 2 * FLYOUT_PAD_PX) return 0;
+          const probe = document.createElement("div");
+          probe.style.cssText =
+            "position:fixed;top:0;left:0;width:100px;height:50px;overflow-y:scroll;visibility:hidden";
+          document.body.appendChild(probe);
+          const sb = probe.offsetWidth - probe.clientWidth;
+          probe.remove();
+          return Math.max(0, sb);
+        })();
+        const p = sideFlyoutPlace(
+          dock === "right" ? "right" : "left",
+          a.top,
+          s,
+          f,
+          { width: window.innerWidth, height: window.innerHeight },
+          scrollbar,
+        );
+        setPlace({
+          position: "fixed",
+          top: p.top,
+          left: p.left,
+          right: "auto",
+          bottom: "auto",
+          maxHeight: p.maxHeight,
+          overflowY: p.scrolls ? "auto" : undefined,
+          // ⚠ Widened by the scrollbar so the panels keep the strip's columns.
+          ...(p.extraWidth > 0 ? { width: f.width + p.extraWidth } : {}),
+        });
+        return;
+      }
+
+      if (!(window.innerWidth > 0) || !(s.width > 0)) {
+        setPlace(fullWidth ? { position: "fixed", left: 0, right: 0 } : {});
+        return;
+      }
+
+      const p = horizontalFlyoutPlace(
+        dock === "bottom" ? "bottom" : "top",
+        a,
+        s,
+        f,
+        { width: window.innerWidth, height: window.innerHeight },
+        Boolean(fullWidth),
+      );
+      setPlace({
+        position: "fixed",
+        left: p.left,
+        right: fullWidth ? 0 : "auto",
+        top: p.top ?? "auto",
+        bottom: p.bottom ?? "auto",
+        maxWidth: p.maxWidth,
+        maxHeight: p.maxHeight,
+        overflowY: "auto",
+        ...(p.width !== null ? { width: p.width } : {}),
+      });
+    };
+
+    updatePlace();
+    const repositionFlyout = () => updatePlace();
+    window.addEventListener("resize", repositionFlyout);
+    return () => window.removeEventListener("resize", repositionFlyout);
+  }, [side, dock, fullWidth]);
   return (
     <div
       ref={ref}
-      className="ribbon-flyout"
+      className={fullWidth && !side ? "ribbon-flyout ribbon-flyout-full" : "ribbon-flyout"}
       data-tip-side={dock ? TIP_SIDE[dock] : undefined}
-      // Measured hidden on the first frame, then placed: no flash at the
-      // stylesheet's position before the fixed one is known.
-      style={side ? (place ?? { position: "fixed", top: 0, left: 0, visibility: "hidden" }) : undefined}
+      // Measured hidden on the first frame, then placed: no flash before the fixed
+      // coordinates are known.
+      style={
+        place ?? {
+          position: "fixed",
+          top: 0,
+          left: 0,
+          ...(fullWidth && !side ? { right: 0 } : {}),
+          visibility: "hidden",
+        }
+      }
       onPointerDown={(e) => e.stopPropagation()}
       onClick={onClose}
     >

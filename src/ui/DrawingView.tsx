@@ -534,7 +534,7 @@ export function DrawingView({
           visibleBounds(cam, size.w, size.h),
           {
             defaultStroke: cssVar("--text", "#e6e8ec"),
-            selection: cssVar("--selection", "#00a2ff"),
+            selection: cssVar("--selection", "#a78bfa"),
             ...gripColors(),
             // §8.2's mask matches the surface it is drawn on, and on screen
             // that surface is the canvas.
@@ -577,7 +577,7 @@ export function DrawingView({
             bg: cssVar("--bg-panel", "#16181d"),
             border: cssVar("--border", "#384152"),
             text: cssVar("--text", "#e6e8ec"),
-            accent: cssVar("--accent", "#00a2ff"),
+            accent: cssVar("--accent", "#a78bfa"),
             redundant: cssVar("--lane-2", "#d6a13a"),
             conflict: cssVar("--danger", "#ef5350"),
           });
@@ -612,7 +612,7 @@ export function DrawingView({
         // ⚠ One colour for every selection, a command's pending pick included
         // (`selectionHighlight.ts`). The CANVAS beside it is the surface the
         // highlight is measured against in model space; a sheet's is its paper.
-        selection: cssVar("--selection", "#00a2ff"),
+        selection: cssVar("--selection", "#a78bfa"),
         canvasBackground: cssVar("--canvas-bg", "#14161a"),
         ...gripColors(),
       };
@@ -654,7 +654,7 @@ export function DrawingView({
           const crossing = m.current.x < m.start.x;
           ctx.save();
           ctx.setLineDash(crossing ? [5, 4] : []);
-          ctx.strokeStyle = crossing ? "#3cc85a" : cssVar("--selection", "#00a2ff");
+          ctx.strokeStyle = crossing ? "#3cc85a" : cssVar("--selection", "#a78bfa");
           ctx.fillStyle = crossing
             ? cssVar("--selection-crossing", "rgba(60,200,90,0.12)")
             : cssVar("--selection-window", "rgba(0,122,255,0.12)");
@@ -681,9 +681,9 @@ export function DrawingView({
         const snapColor =
           useSettingsStore.getState().drafting.snapMarkerColor || cssVar("--snap-marker", "#ffd24a");
         session.paintGhost(ctx, cam, {
-          ghost: cssVar("--accent", "#00a2ff"),
+          ghost: cssVar("--accent", "#a78bfa"),
           marker: snapColor,
-          window: cssVar("--selection", "#00a2ff"),
+          window: cssVar("--selection", "#a78bfa"),
           windowFill: cssVar("--selection-window", "rgba(0,122,255,0.12)"),
           crossing: "#3cc85a",
           crossingFill: cssVar("--selection-crossing", "rgba(60,200,90,0.12)"),
@@ -691,7 +691,7 @@ export function DrawingView({
 
         // Tracking vector under the marker, so a snap glyph is never obscured.
         const tr = trackRef.current;
-        if (tr) drawTrackingVector(ctx, cam, tr.base, tr.angle, cssVar("--accent", "#00a2ff"));
+        if (tr) drawTrackingVector(ctx, cam, tr.base, tr.angle, cssVar("--accent", "#a78bfa"));
         const sn = snapRef.current;
         // §2.5's EXTENSION lead-line, under the marker for the same reason: the
         // point is out in empty space, and the dashed line back to the acquired
@@ -722,7 +722,7 @@ export function DrawingView({
           if (drawing.activeSpace === MODEL_SPACE) {
             drawUcsIcon(ctx, cam, drawing.ucs.current, w, h, {
               idle: cssVar("--text-dim", "#8b93a1"),
-              active: cssVar("--accent", "#00a2ff"),
+              active: cssVar("--accent", "#a78bfa"),
               background: cssVar("--canvas-bg", "#14161a"),
             });
           } else {
@@ -732,7 +732,7 @@ export function DrawingView({
              * `drawPaperSpaceIcon`, where two rounds of looking settled it.
              */
             drawPaperSpaceIcon(ctx, cam, w, h, {
-              ink: cssVar("--accent", "#00a2ff"),
+              ink: cssVar("--accent", "#a78bfa"),
               background: cssVar("--canvas-bg", "#14161a"),
             });
           }
@@ -2489,7 +2489,7 @@ export function DrawingView({
             position: "absolute",
             inset: 0,
             pointerEvents: "none",
-            boxShadow: "inset 0 0 0 2px var(--accent, #3b82f6)",
+            boxShadow: "inset 0 0 0 2px var(--accent, #a78bfa)",
           }}
         />
       )}

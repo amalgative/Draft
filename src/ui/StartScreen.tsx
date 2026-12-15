@@ -245,9 +245,9 @@ export function StartUpdateButton({ base }: { base: React.CSSProperties }) {
       className="start-update"
       style={{
         ...base,
-        background: "var(--accent, #3b82f6)",
+        background: "var(--accent, #a78bfa)",
         color: "var(--accent-fg, #ffffff)",
-        borderColor: "var(--accent, #3b82f6)",
+        borderColor: "var(--accent, #a78bfa)",
         fontWeight: 600,
       }}
       onClick={() => bus.emit("updater:open", {})}

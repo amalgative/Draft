@@ -497,7 +497,7 @@ export const SETTINGS_TREE: readonly SettingGroup[] = [
            * before that a grip was painted in the ACCENT and could not be moved
            * without moving every accent-coloured control. Empty follows the theme.
            */
-          { key: "gripColor", label: "Grip color", hint: "The grab points on a selected object. Left unset it follows the theme.", labelKey: "settings.gripColor.label", hintKey: "settings.gripColor.hint", command: "GRIPCOLOR", control: { kind: "color", themeVar: "--grip", themeFallback: "#00a2ff" } },
+          { key: "gripColor", label: "Grip color", hint: "The grab points on a selected object. Left unset it follows the theme.", labelKey: "settings.gripColor.label", hintKey: "settings.gripColor.hint", command: "GRIPCOLOR", control: { kind: "color", themeVar: "--grip", themeFallback: "#a78bfa" } },
           { key: "gripHotColor", label: "Hot grip color", hint: "The grip a click has made active. Left unset it follows the theme.", labelKey: "settings.gripHotColor.label", hintKey: "settings.gripHotColor.hint", command: "GRIPCOLOR", control: { kind: "color", themeVar: "--grip-hot", themeFallback: "#ff5c5c" } },
           { key: "gripHoverColor", label: "Grip hover outline", hint: "The ring around the grip under the cursor. Left unset it follows the theme.", labelKey: "settings.gripHoverColor.label", hintKey: "settings.gripHoverColor.hint", command: "GRIPCOLOR", control: { kind: "color", themeVar: "--grip-hover", themeFallback: "#ff5c5c" } },
         ],

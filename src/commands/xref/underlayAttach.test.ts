@@ -179,4 +179,50 @@ describe("§7.5b UNDERLAY (attach)", () => {
     historyFor(d).undo();
     expect(underlayIn(d), "one undo did not remove it").toBeUndefined();
   });
+
+  it("attaches an image underlay without prompting for a page and records page 1", async () => {
+    const imageSheet = { page: 1, width: 1600, height: 900 } as unknown as PdfSheet;
+    let seenSource: unknown = null;
+    setUnderlaySheetReader(async (source) => {
+      seenSource = source;
+      return { ok: true, sheet: imageSheet };
+    });
+    const d = new Drawing("d", "D");
+    d.add(makeLine("wall", { x: 0, y: 0 }, { x: 10, y: 0 }, "0") as Entity);
+    // Answers: path, insertion point, scale, rotation — NO page prompt!
+    const log = await attach(d, ["/scans/site-plan.png", "5,10", "2", "0"]);
+    expect(seenSource).toEqual({ path: "/scans/site-plan.png", page: 1 });
+    const u = underlayIn(d);
+    expect(u).toBeDefined();
+    expect(u!.source).toEqual({ path: "/scans/site-plan.png", page: 1 });
+    expect(u!.size).toEqual({ width: 1600, height: 900 });
+    expect(d.ordered().map((e) => e.type)).toEqual(["underlay", "line"]);
+    expect(log.join(" ")).toContain("Attached image underlay /scans/site-plan.png.");
+  });
+
+  it("refuses UNDERLAYEXTRACT cleanly on image underlays", async () => {
+    const d = new Drawing("d", "D");
+    d.add({
+      id: "u_img",
+      layerId: "0",
+      ...({ color: "ByLayer", linetype: "ByLayer", lineweight: "ByLayer" } as const),
+      type: "underlay",
+      source: { path: "/scans/site-plan.png", page: 1 },
+      at: { x: 0, y: 0 },
+      rotation: 0,
+      scale: 1,
+      size: { width: 100, height: 80 },
+      fade: DEFAULT_UNDERLAY_FADE,
+    } as Entity);
+    const log: string[] = [];
+    const session = new CommandSession(d, {
+      onRepaint: () => {},
+      onPromptChange: () => {},
+      onEcho: (text, kind) => {
+        if (kind === "error") log.push(text);
+      },
+    });
+    await session.run(registry.get("underlay.extract")!);
+    expect(log.join(" ")).toContain("raster images");
+  });
 });

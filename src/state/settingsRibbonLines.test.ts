@@ -74,4 +74,17 @@ describe("⛔ ribbonLines and ribbonMinimized ride the settings file", () => {
       "a dock Draft does not have was accepted",
     ).toBeUndefined();
   });
+
+  it("persists ribbonOrder brought-forward groups and tools via the settings cascade", () => {
+    const custom = {
+      ...defaults(),
+      ribbonOrder: { groups: ["Model/Surfaces"], tools: ["draw3d.surftrim"] },
+    };
+    const { settings } = filesFor(defaults(), custom);
+    const back = applyFiles(defaults(), settings, null);
+    expect(back.ribbonOrder).toEqual({
+      groups: ["Model/Surfaces"],
+      tools: ["draw3d.surftrim"],
+    });
+  });
 });

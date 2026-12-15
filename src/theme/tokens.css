@@ -48,9 +48,9 @@
   --border-strong: #676a70;
   --text: #e6e8ec;
   --text-dim: #9aa0ab;
-  --accent: #00a2ff;
-  --accent-fg: #001018; /* auto-set to a contrasting color by the theme engine */
-  --selection: #00a2ff; /* selected-item highlight */
+  --accent: #a78bfa;
+  --accent-fg: #0a0a0a; /* auto-set to a contrasting color by the theme engine */
+  --selection: #a78bfa; /* selected-item highlight */
   --danger: #ff5c5c;
   /* Branch lanes in the version graph (§18). Four, because a fifth branch
      visible at once is rare and reusing a colour is better than a fifth that
@@ -4501,7 +4501,7 @@ legend > .menu-chord {
 }
 
 .propbar .uisel:hover {
-  border-color: var(--accent, #3b82f6);
+  border-color: var(--accent, #a78bfa);
 }
 
 /* Enough for "ByLayer", "Continuous" and "1.58 mm" without the bar reflowing as
@@ -4611,13 +4611,13 @@ legend > .menu-chord {
 }
 
 .propbar-gtoggle:hover {
-  border-color: var(--accent, #3b82f6);
+  border-color: var(--accent, #a78bfa);
 }
 
 .propbar-gtoggle[aria-pressed="true"] {
-  background: var(--accent, #3b82f6);
+  background: var(--accent, #a78bfa);
   color: var(--accent-fg, #001018);
-  border-color: var(--accent, #3b82f6);
+  border-color: var(--accent, #a78bfa);
 }
 
 /* ⚠ Keyboard focus: a 2px ring flush OUTSIDE the border — offset 0, because
@@ -4625,7 +4625,7 @@ legend > .menu-chord {
    button in its 24px. An accent ring would vanish against an accent fill, so a
    lit toggle's ring is the text colour instead. */
 .propbar-gtoggle:focus-visible {
-  outline: 2px solid var(--accent, #3b82f6);
+  outline: 2px solid var(--accent, #a78bfa);
   outline-offset: 0;
 }
 
@@ -5029,12 +5029,12 @@ legend > .menu-chord {
 }
 
 .ribbon.dock-left .ribbon-tab.active {
-  border-right-color: var(--accent, #3b82f6);
+  border-right-color: var(--accent, #a78bfa);
   background: var(--bg-elev);
 }
 
 .ribbon.dock-right .ribbon-tab.active {
-  border-left-color: var(--accent, #3b82f6);
+  border-left-color: var(--accent, #a78bfa);
   background: var(--bg-elev);
 }
 
@@ -5259,7 +5259,7 @@ legend > .menu-chord {
 
 .ribbon-tab.active {
   color: var(--text);
-  border-bottom-color: var(--accent, #3b82f6);
+  border-bottom-color: var(--accent, #a78bfa);
 }
 
 .ribbon-spacer {
@@ -5337,6 +5337,59 @@ legend > .menu-chord {
   box-shadow: 0 6px 20px rgb(0 0 0 / 35%);
 }
 
+/* Across top/bottom docks, the overflow (`>>`) and collapsed-panel flyouts wrap
+   their panels and buttons inside the viewport width and scroll vertically if
+   needed, rather than projecting off the left edge of the window. */
+.ribbon.dock-top .ribbon-flyout,
+.ribbon.dock-bottom .ribbon-flyout {
+  box-sizing: border-box;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  align-content: flex-start;
+  row-gap: 6px;
+  padding: 6px 8px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(--border) transparent;
+}
+
+@supports not (scrollbar-color: auto) {
+  .ribbon.dock-top .ribbon-flyout::-webkit-scrollbar,
+  .ribbon.dock-bottom .ribbon-flyout::-webkit-scrollbar {
+    width: 8px;
+  }
+  .ribbon.dock-top .ribbon-flyout::-webkit-scrollbar-thumb,
+  .ribbon.dock-bottom .ribbon-flyout::-webkit-scrollbar-thumb {
+    background: var(--border);
+    border-radius: 4px;
+  }
+}
+
+.ribbon-flyout.ribbon-flyout-full {
+  border-left: 0;
+  border-right: 0;
+  border-radius: 0;
+}
+
+.ribbon.dock-top .ribbon-flyout .ribbon-panel,
+.ribbon.dock-bottom .ribbon-flyout .ribbon-panel {
+  flex: 0 1 auto;
+  max-width: 100%;
+  min-width: 0;
+}
+
+/* Override the single-column grid inside the main horizontal strip so wide
+   overflowed panels (such as Surfaces) wrap buttons across rows inside the
+   window-wide flyout rather than overflowing horizontally. */
+.ribbon.dock-top .ribbon-flyout .ribbon-panel-body,
+.ribbon.dock-bottom .ribbon-flyout .ribbon-panel-body {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 1px;
+}
+
 /* Panels hold their NATURAL width and do not shrink, which §11.3's overflow
    depends on: a flex item that squeezes measures as whatever the window allowed,
    so the fit computation would read widths that already fitted and never
@@ -5367,6 +5420,30 @@ legend > .menu-chord {
   font: calc(9px * var(--ui-scale)) / 1 ui-sans-serif, system-ui, sans-serif;
   text-transform: uppercase;
   letter-spacing: 0.05em;
+}
+
+.ribbon-panel-title-row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+}
+
+.ribbon-panel-promote {
+  border: 1px solid transparent;
+  border-radius: 3px;
+  background: transparent;
+  color: var(--text-dim);
+  font: inherit;
+  line-height: 1;
+  padding: 1px 4px;
+  cursor: pointer;
+}
+
+.ribbon-panel-promote:hover {
+  color: var(--accent, #a78bfa);
+  border-color: var(--accent, #a78bfa);
+  background: var(--bg-elev);
 }
 
 /* ── A COLLAPSED panel (spec.md §11.3a) ───────────────────────────────────────
@@ -5793,7 +5870,7 @@ legend > .menu-chord {
    showing rather than only what it could show. */
 .activity-btn.open {
   color: var(--text);
-  border-left-color: var(--accent, #3b82f6);
+  border-left-color: var(--accent, #a78bfa);
 }
 
 .activity-btn:disabled {
@@ -5815,7 +5892,7 @@ legend > .menu-chord {
   border-right: 2px solid transparent;
 }
 .activitybar-right .activity-btn.open {
-  border-right-color: var(--accent, #3b82f6);
+  border-right-color: var(--accent, #a78bfa);
 }
 .activitybar-top,
 .activitybar-bottom {
@@ -5835,13 +5912,13 @@ legend > .menu-chord {
   border-top: 2px solid transparent;
 }
 .activitybar-top .activity-btn.open {
-  border-top-color: var(--accent, #3b82f6);
+  border-top-color: var(--accent, #a78bfa);
 }
 .activitybar-bottom .activity-btn {
   border-bottom: 2px solid transparent;
 }
 .activitybar-bottom .activity-btn.open {
-  border-bottom-color: var(--accent, #3b82f6);
+  border-bottom-color: var(--accent, #a78bfa);
 }
 .activity-more {
   font-size: calc(14px * var(--ui-scale));
@@ -7191,7 +7268,7 @@ legend > .menu-chord {
 }
 
 .propbar-mark:hover:not(:disabled) {
-  border-color: var(--accent, #3b82f6);
+  border-color: var(--accent, #a78bfa);
 }
 
 .propbar-mark:disabled {
@@ -7219,7 +7296,7 @@ legend > .menu-chord {
    ⚠ The WORDS are in the control's title ("…overridden on the text"), so the
    marking is never colour alone; this is the glance, the title is the meaning. */
 .propbar .propbar-override {
-  box-shadow: inset calc(3px * var(--ui-scale)) 0 0 var(--accent, #3b82f6);
+  box-shadow: inset calc(3px * var(--ui-scale)) 0 0 var(--accent, #a78bfa);
 }
 
 /* The FONT dropdown, wider than the bar's 84px basis: its inherited label is
@@ -7266,9 +7343,9 @@ legend > .menu-chord {
    `--accent-fg` is the theme engine's contrasting pair, but a drafter scanning
    the bar sees the outline first. */
 .propbar-mark[aria-pressed="true"] {
-  background: var(--accent, #3b82f6);
+  background: var(--accent, #a78bfa);
   color: var(--accent-fg, #001018);
-  border-color: var(--accent, #3b82f6);
+  border-color: var(--accent, #a78bfa);
 }
 
 /* A newer web version is on the server. ⚠ FIXED, so it never reflows the canvas

@@ -2,12 +2,22 @@ import { describe, expect, it } from "vitest";
 import { registry } from "../commands/registry";
 import { COMMAND_GROUPS } from "../commands/groups";
 import {
+  DEFAULT_RIBBON_ORDER,
   NOTHING_HIDDEN,
+  PINNED_GROUP_TITLE,
+  bringGroupForward,
+  bringToolForward,
   groupKey,
   groupTitle,
   hiddenCount,
   hideGroup,
   hideTool,
+  isGroupPromoted,
+  isToolPromoted,
+  reorderedCount,
+  resetRibbonOrder,
+  sendGroupBack,
+  sendToolBack,
   showEverything,
   visibleCommands,
   visibleGroups,
@@ -101,5 +111,70 @@ describe("the way back", () => {
       visibleGroups("Draw", NOTHING_HIDDEN, known).length,
     );
     expect(hiddenCount(h)).toBe(2);
+  });
+});
+
+describe("bringing forward categories and items", () => {
+  it("moves promoted groups to the front of their tab without duplicating", () => {
+    const groups = COMMAND_GROUPS.Draw;
+    const last = groups[groups.length - 1];
+    const key = groupKey("Draw", last.title);
+    let o = bringGroupForward(DEFAULT_RIBBON_ORDER, key);
+    o = bringGroupForward(o, key);
+    expect(o.groups).toEqual([key]);
+    expect(isGroupPromoted(o, key)).toBe(true);
+
+    const ordered = visibleGroups("Draw", NOTHING_HIDDEN, known, o);
+    expect(ordered[0]?.title).toBe(last.title);
+    expect(ordered.filter((g) => g.title === last.title)).toHaveLength(1);
+
+    o = sendGroupBack(o, key);
+    expect(isGroupPromoted(o, key)).toBe(false);
+    expect(visibleGroups("Draw", NOTHING_HIDDEN, known, o).map((g) => g.title)).toEqual(
+      visibleGroups("Draw", NOTHING_HIDDEN, known).map((g) => g.title),
+    );
+  });
+
+  it("places promoted tools into a front Pinned group and omits duplicates from original groups", () => {
+    const groups = COMMAND_GROUPS.Model;
+    const surfacesGroup = groups.find((g) => g.title === "Surfaces")!;
+    const surfTrim = surfacesGroup.commands.find((id) => id === "draw3d.surftrim" && known(id))!;
+    expect(surfTrim).toBeDefined();
+
+    let o = bringToolForward(DEFAULT_RIBBON_ORDER, surfTrim);
+    o = bringToolForward(o, surfTrim);
+    expect(o.tools).toEqual([surfTrim]);
+    expect(isToolPromoted(o, surfTrim)).toBe(true);
+
+    const ordered = visibleGroups("Model", NOTHING_HIDDEN, known, o);
+    expect(ordered[0]).toEqual({ title: PINNED_GROUP_TITLE, commands: [surfTrim] });
+    const orderedSurfaces = ordered.find((g) => g.title === "Surfaces")!;
+    expect(orderedSurfaces.commands).not.toContain(surfTrim);
+
+    // Sending back removes it from Pinned and restores it to Surfaces.
+    o = sendToolBack(o, surfTrim);
+    expect(isToolPromoted(o, surfTrim)).toBe(false);
+    const restored = visibleGroups("Model", NOTHING_HIDDEN, known, o);
+    expect(restored[0]?.title).not.toBe(PINNED_GROUP_TITLE);
+    expect(restored.find((g) => g.title === "Surfaces")!.commands).toContain(surfTrim);
+  });
+
+  it("ignores promoted tools that were hidden or whose parent group was hidden", () => {
+    const surfacesGroup = COMMAND_GROUPS.Model.find((g) => g.title === "Surfaces")!;
+    const surfTrim = surfacesGroup.commands[0];
+    const o = bringToolForward(DEFAULT_RIBBON_ORDER, surfTrim);
+
+    const hiddenTool = hideTool(NOTHING_HIDDEN, surfTrim);
+    expect(visibleGroups("Model", hiddenTool, known, o)[0]?.title).not.toBe(PINNED_GROUP_TITLE);
+
+    const hiddenGroup = hideGroup(NOTHING_HIDDEN, groupKey("Model", "Surfaces"));
+    expect(visibleGroups("Model", hiddenGroup, known, o)[0]?.title).not.toBe(PINNED_GROUP_TITLE);
+  });
+
+  it("counts and resets promoted tools and groups together", () => {
+    let o = bringGroupForward(DEFAULT_RIBBON_ORDER, groupKey("Model", "Surfaces"));
+    o = bringToolForward(o, "draw.line");
+    expect(reorderedCount(o)).toBe(2);
+    expect(reorderedCount(resetRibbonOrder())).toBe(0);
   });
 });

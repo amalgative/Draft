@@ -7,6 +7,7 @@ import {
   type UnderlaySource,
 } from "../../engine/scene/underlay";
 import { DEFAULT_EXTRACT_CAP } from "../../io/pdfExtractCap";
+import { isImageUnderlayPath, UNDERLAY_EXTENSIONS } from "../../io/imageUnderlay";
 import type { PdfSheetOpen } from "../../io/pdfImport";
 import { placePageEntity } from "../../engine/geometry/transform";
 import { place } from "../../engine/scene/drawOrder";
@@ -189,6 +190,11 @@ export const underlayExtractCommand: CommandDef = {
       }
     }
 
+    if (isImageUnderlayPath(chosen.source.path)) {
+      ctx.echo(t("underlay.extract.refuseImage"), "error");
+      return;
+    }
+
     // ⚠⚠ THE PAGE IS OPENED BEFORE THE RECTANGLE IS ASKED FOR, and the order is
     // the whole point: asking a drafter to rubber-band an area and only then
     // saying the file cannot be read is a wasted gesture, which is the same
@@ -277,6 +283,12 @@ export const underlayExtractCommand: CommandDef = {
  * inventory failed on this file: I had cited `xclipModeMessage` as the precedent
  * while missing the only part of it the detector can see.
  */
+function attachedMessage(image: boolean, file: string, page: number): string {
+  return image
+    ? t("underlay.attach.echo.attachedImage", { file })
+    : t("underlay.attach.echo.attached", { file, page });
+}
+
 function refusalMessage(
   opened: Extract<PdfSheetOpen, { ok: false }>,
   file: string,
@@ -334,7 +346,7 @@ export const underlayAttachCommand: CommandDef = {
       path = await pickFileToRead(
         t("underlay.attach.pick.title"),
         t("underlay.attach.pick.label"),
-        ["pdf"],
+        [...UNDERLAY_EXTENSIONS],
       );
       if (!path) {
         ctx.echo(t("underlay.attach.echo.nothingChosen"));
@@ -344,16 +356,20 @@ export const underlayAttachCommand: CommandDef = {
       path = typed.value.trim();
     }
 
-    // ⚠ ONE-BASED, and asked for even when a file has one page, because nothing
-    // here knows how many it has until it is opened — see the refusal below.
-    const pageRes = await ctx.getValue({
-      prompt: t("underlay.attach.prompt.page"),
-      defaultValue: 1,
-      validate: (v) =>
-        Number.isInteger(v) && v >= 1 ? null : t("underlay.attach.validate.page"),
-    });
-    if (pageRes.kind === "cancelled") return;
-    const page = pageRes.kind === "keyword" ? 1 : pageRes.value;
+    const image = isImageUnderlayPath(path);
+    let page = 1;
+    if (!image) {
+      // ⚠ ONE-BASED, and asked for even when a file has one page, because nothing
+      // here knows how many it has until it is opened — see the refusal below.
+      const pageRes = await ctx.getValue({
+        prompt: t("underlay.attach.prompt.page"),
+        defaultValue: 1,
+        validate: (v) =>
+          Number.isInteger(v) && v >= 1 ? null : t("underlay.attach.validate.page"),
+      });
+      if (pageRes.kind === "cancelled") return;
+      page = pageRes.kind === "keyword" ? 1 : pageRes.value;
+    }
 
     const source: UnderlaySource = { path, page };
     const opened = await open(source);
@@ -434,6 +450,6 @@ export const underlayAttachCommand: CommandDef = {
       ...(back.order !== 0 ? { order: back.order } : {}),
     };
     ctx.commit([entity], t("underlay.attach.label"));
-    ctx.echo(t("underlay.attach.echo.attached", { file: path, page }));
+    ctx.echo(attachedMessage(image, path, page));
   },
 };

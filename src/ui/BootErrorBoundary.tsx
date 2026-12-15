@@ -70,7 +70,7 @@ export function BootErrorView({ error }: { error: unknown }) {
             fontSize: 13,
             fontWeight: 500,
             cursor: "pointer",
-            background: "var(--accent, #00a2ff)",
+            background: "var(--accent, #a78bfa)",
             color: "var(--accent-fg, #f5f7fa)",
             border: "none",
             borderRadius: 4,
