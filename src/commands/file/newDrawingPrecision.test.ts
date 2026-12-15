@@ -114,13 +114,13 @@ describe("⛔ withPrecisionDefaults: the kind of drawing picks the setting", () 
   });
 
   it("⚠ unitsFor without the settings is what it always was", () => {
-    expect(unitsFor({ ...defaultNewFileOptions(), baseUnit: "millimeters" }).decimalPlaces).toBe(DEFAULT_UNITS.decimalPlaces);
+    expect(unitsFor({ ...defaultNewFileOptions(), lengthType: "decimal", baseUnit: "millimeters" }).decimalPlaces).toBe(DEFAULT_UNITS.decimalPlaces);
   });
 });
 
 describe("⛔⛔ NEW makes the drawing in the drafter's precision; its default style prints in it", () => {
   it("⛔ a new millimeter drawing's 1200 prints 1200 — the readout's precision too", async () => {
-    const made = await runNew({ baseUnit: "millimeters" });
+    const made = await runNew({ lengthType: "decimal", baseUnit: "millimeters" });
     const u = unitsOf(made);
     expect(u.decimalPlaces).toBe(0);
     expect(fmt(u)(1200, made.dimStyle("Standard"), "length")).toBe("1200");
@@ -128,17 +128,24 @@ describe("⛔⛔ NEW makes the drawing in the drafter's precision; its default s
   });
 
   it("⛔ changed to 2, the NEXT new drawing prints 1200.00 — and the one already open does not move", async () => {
-    const before = await runNew({ baseUnit: "millimeters" });
+    const before = await runNew({ lengthType: "decimal", baseUnit: "millimeters" });
     useSettingsStore.getState().setDrafting({ precisionMillimeters: 2 });
-    const after = await runNew({ baseUnit: "millimeters" });
+    const after = await runNew({ lengthType: "decimal", baseUnit: "millimeters" });
     expect(fmt(unitsOf(after))(1200, STD, "length")).toBe("1200.00");
     expect(unitsOf(before).decimalPlaces, "a drawing already open keeps its own").toBe(0);
     expect(fmt(unitsOf(before))(1200, STD, "length")).toBe("1200");
   });
 
   it("⛔ centimeters and meters take theirs", async () => {
-    expect(unitsOf(await runNew({ baseUnit: "centimeters" })).decimalPlaces).toBe(1);
-    expect(fmt(unitsOf(await runNew({ baseUnit: "meters" })))(1.2, STD, "length")).toBe("1.200");
+    expect(unitsOf(await runNew({ lengthType: "decimal", baseUnit: "centimeters" })).decimalPlaces).toBe(1);
+    expect(fmt(unitsOf(await runNew({ lengthType: "decimal", baseUnit: "meters" })))(1.2, STD, "length")).toBe("1.200");
+  });
+
+  it("⛔ default new drawing uses architectural format with 1/16\" precision", async () => {
+    const def = await runNew({});
+    expect(unitsOf(def).lengthType).toBe("architectural");
+    expect(unitsOf(def).fractionDenominator).toBe(16);
+    expect(fmt(unitsOf(def))(66.53125, STD, "length")).toBe(`5'-6 9/16"`);
   });
 
   it("⛔ architectural at 1/16 prints 66.53125\" as 5'-6 9/16\"; at 1/128, 5'-6 17/32\"", async () => {
@@ -167,7 +174,7 @@ describe("⛔ saved work keeps what it has", () => {
   });
 
   it("⚠ a style with its own precision keeps it in a new drawing", async () => {
-    const made = await runNew({ baseUnit: "millimeters" });
+    const made = await runNew({ lengthType: "decimal", baseUnit: "millimeters" });
     expect(fmt(unitsOf(made))(1200, { ...STD, decimalPlaces: 3 }, "length")).toBe("1200.000");
   });
 });

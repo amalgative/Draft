@@ -2123,6 +2123,8 @@ export const OVERLAY: Partial<Record<StringKey, string>> = {
     "xref.refuse.couldNotReference": "Impossible de référencer {path} : {problem}",
     "xref.refuse.noGeometry":
       "Il n'y a aucune géométrie d'espace objet dans {path} — rien ne serait affiché.",
+    "xref.refuse.unsupportedFormat":
+      "Impossible de référencer {path} : format de fichier non pris en charge.",
     "xref.prompt.insertionPoint": "Indiquez le point d'insertion ou",
     "xref.echo.loadedNotPlaced":
       "Chargée mais non placée : {name}. Relancez XREF pour la placer.",
@@ -7474,6 +7476,7 @@ export const OVERLAY: Partial<Record<StringKey, string>> = {
     "fileDialog.format.amdr": "Dessin Amalgative",
     "fileDialog.format.amsys": "Définition de système Amalgative",
     "fileDialog.format.draftDocuments": "Fichiers Amalgative Draft",
+    "fileDialog.format.referenceDrawings": "Dessins de référence",
     "fileDialog.format.camProfiles": "Profils de découpe laser",
     "fileDialog.format.camProfilesSvg": "Profils de découpe laser (SVG)",
     "rightClick.enter": "Entrée",

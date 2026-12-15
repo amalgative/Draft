@@ -13,7 +13,8 @@ import {
   xrefPrefix,
   type XrefMode,
 } from "../../engine/scene/xref";
-import { loadXref, type ReadDrawing, type XrefLoad } from "../../io/xrefLoad";
+import { loadXref, type LoadExternalDrawing, type ReadDrawing, type XrefLoad } from "../../io/xrefLoad";
+import { loadExternalXrefDrawing } from "./xrefImport";
 import { amdrRead, pickDrawing } from "../../ipc/commands";
 import { useSettingsStore } from "../../state/settingsStore";
 import { flattenBlockRef } from "../../engine/scene/blockGeometry";
@@ -128,6 +129,7 @@ export async function reloadXref(
   def: BlockDefinition,
   read: ReadDrawing = readDrawing,
   visretain = useSettingsStore.getState().drafting.visretain,
+  loadExternal: LoadExternalDrawing = loadExternalXrefDrawing,
 ): Promise<XrefReloadResult> {
   const src = def.source;
   if (!src) return { ok: false, message: t("xref.echo.notAReference", { name: def.name }) };
@@ -145,6 +147,7 @@ export async function reloadXref(
     mode: src.mode,
     hostPath: drawing.filePath,
     read,
+    loadExternal,
   });
   if (load.definition.source!.status === "unresolved") {
     // The DEFINITION is not replaced — only its status. Swapping in the empty
@@ -181,9 +184,12 @@ export async function reloadXref(
 export async function reloadAll(
   drawing: Drawing,
   read: ReadDrawing = readDrawing,
+  loadExternal: LoadExternalDrawing = loadExternalXrefDrawing,
 ): Promise<XrefReloadResult[]> {
   const out: XrefReloadResult[] = [];
-  for (const def of directXrefs(drawing)) out.push(await reloadXref(drawing, def, read));
+  for (const def of directXrefs(drawing)) {
+    out.push(await reloadXref(drawing, def, read, useSettingsStore.getState().drafting.visretain, loadExternal));
+  }
   return out;
 }
 
@@ -233,7 +239,13 @@ async function attach(ctx: CommandContext, mode: XrefMode, browse = false): Prom
     return;
   }
 
-  const load = await loadXref({ path, mode, hostPath: ctx.drawing.filePath, read: readDrawing });
+  const load = await loadXref({
+    path,
+    mode,
+    hostPath: ctx.drawing.filePath,
+    read: readDrawing,
+    loadExternal: loadExternalXrefDrawing,
+  });
   const src = load.definition.source!;
   if (src.status === "unresolved") {
     ctx.echo(t("xref.refuse.couldNotReference", { path, problem: src.problem ?? "" }), "error");

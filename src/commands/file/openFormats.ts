@@ -57,8 +57,43 @@ export const OPEN_FORMAT_LABEL_KEYS = {
  */
 export const SYSTEM_DOOR = "amsys" as const;
 
-/** What a live reference (XREF) may name: a drawing, never a system definition. */
-export const REFERENCE_EXTENSIONS = ["amdr"] as const;
+/** External drawing/model formats that XREF can attach or overlay alongside `.amdr`. */
+export const XREF_IMPORT_FORMATS: readonly {
+  readonly label: string;
+  readonly extensions: readonly string[];
+}[] = [
+  { label: "DWG", extensions: ["dwg"] },
+  { label: "DXF", extensions: ["dxf"] },
+  { label: "3DM", extensions: ["3dm"] },
+  { label: "AI", extensions: ["ai"] },
+  { label: "SVG", extensions: ["svg"] },
+  { label: "IFC", extensions: ["ifc"] },
+  { label: "STEP", extensions: ["step", "stp"] },
+  { label: "STL", extensions: ["stl"] },
+  { label: "OBJ", extensions: ["obj"] },
+];
+
+export const XREF_IMPORT_EXTENSIONS = [
+  "dwg",
+  "dxf",
+  "3dm",
+  "ai",
+  "svg",
+  "ifc",
+  "step",
+  "stp",
+  "stl",
+  "obj",
+] as const;
+
+/** What a live reference (XREF) may name: a drawing or supported CAD/vector file, never a system definition. */
+export const REFERENCE_EXTENSIONS = ["amdr", ...XREF_IMPORT_EXTENSIONS] as const;
+
+/** True when `path` uses one of the non-`.amdr` drawing/model extensions imported via `importFormats`. */
+export function isExternalXrefPath(path: string): boolean {
+  const ext = pathExtension(path);
+  return (XREF_IMPORT_EXTENSIONS as readonly string[]).includes(ext);
+}
 
 /** Does this path name a `.amsys` system definition, by its extension? */
 export function isSystemPath(path: string): boolean {

@@ -40,14 +40,14 @@ export const DEFAULT_BRANCH = "main";
 /**
  * What the form starts with.
  *
- * ⚠ **The unit defaults are the app's own**, not a guess: `DEFAULT_UNITS` is
- * what every drawing already gets, so opening New File and pressing Create must
- * produce exactly the drawing that `createDrawing` would have.
+ * ⚠ **New drawings default to Architectural inches** (`lengthType:
+ * "architectural"`, `baseUnit: DEFAULT_UNITS.baseUnit`), while `DEFAULT_UNITS`
+ * remains the engine's decimal fallback for serialization/DWG/headless contexts.
  */
 export function defaultNewFileOptions(): NewFileOptions {
   return {
     templatePath: null,
-    lengthType: DEFAULT_UNITS.lengthType,
+    lengthType: "architectural",
     baseUnit: DEFAULT_UNITS.baseUnit,
     authorTag: "",
     branchName: "",

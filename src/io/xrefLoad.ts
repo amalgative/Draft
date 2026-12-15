@@ -1,6 +1,8 @@
 import { t } from "../i18n/t";
 import { failureText } from "../failureText";
 import { deserialize } from "./amdr";
+import { isExternalXrefPath } from "../commands/file/openFormats";
+import type { Drawing } from "../engine/scene/drawing";
 import type { BlockDefinition } from "../engine/scene/block";
 import type { Entity } from "../engine/scene/entity";
 import type { Layer } from "../engine/scene/layer";
@@ -36,6 +38,11 @@ import {
 
 /** How a file is read. `null` means it is not there — not an error. */
 export type ReadDrawing = (path: string) => Promise<string | null>;
+
+/** Loader for non-`.amdr` drawing/model formats (DWG, DXF, 3DM, AI, SVG, IFC, STEP, STL, OBJ). */
+export type LoadExternalDrawing = (
+  path: string,
+) => Promise<{ drawing: Drawing; notes?: string[] } | { failed: string }>;
 
 /** A file's contents, in ITS OWN namespace, with its own references resolved. */
 interface XrefContent {
@@ -81,13 +88,14 @@ export async function loadXref(opts: {
   mode: XrefMode;
   hostPath: string | null;
   read: ReadDrawing;
+  loadExternal?: LoadExternalDrawing;
 }): Promise<XrefLoad> {
-  const { path, mode, hostPath, read } = opts;
+  const { path, mode, hostPath, read, loadExternal } = opts;
   const prefix = xrefPrefix(path);
   const chain = hostPath ? [hostPath] : [];
   const source: XrefSource = { path, mode, status: "loaded", via: [] };
 
-  const content = await resolveFile(path, chain, read);
+  const content = await resolveFile(path, chain, read, loadExternal);
   if ("failed" in content) {
     // An UNRESOLVED reference still gets a definition and therefore still gets a
     // row in the panel and a name in the list. A reference that vanished from
@@ -162,9 +170,24 @@ async function resolveFile(
   path: string,
   chain: readonly string[],
   read: ReadDrawing,
+  loadExternal?: LoadExternalDrawing,
 ): Promise<XrefContent | { failed: string }> {
   const cycle = cycleAt(chain, path);
   if (cycle !== null) return { failed: describeCycle(chain, path) };
+
+  if (loadExternal && isExternalXrefPath(path)) {
+    const extRes = await loadExternal(path);
+    if ("failed" in extRes) return { failed: extRes.failed };
+    const extDrawing = extRes.drawing;
+    return {
+      entities: [...extDrawing.modelSpace().ordered()],
+      blocks: [...extDrawing.blocks()],
+      layers: [...extDrawing.layers()],
+      dimStyles: [...extDrawing.dimStyles()],
+      textStyles: [...extDrawing.textStyles()],
+      notes: extRes.notes ?? [],
+    };
+  }
 
   let json: string | null;
   try {

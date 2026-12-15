@@ -3681,6 +3681,8 @@ export const CATALOG = {
   /*   noun with the path behind a preposition (rule 1).                       */
   "xref.refuse.noGeometry":
     "There is no model-space geometry in {path} — nothing would be shown.",
+  "xref.refuse.unsupportedFormat":
+    "Cannot reference {path}: unsupported file format.",
   "xref.prompt.insertionPoint": "Specify insertion point or",
   /* ⚠ Reworded to a LABEL for the same reason — *"{name} is loaded but not    */
   /*   placed"* puts two participles after a hole that decides their gender.   */
@@ -11337,6 +11339,7 @@ export const CATALOG = {
   "fileDialog.format.amsys": "Amalgative system definition",
   /** OPEN's first row: every format OPEN takes, so no door is hidden behind the dropdown. */
   "fileDialog.format.draftDocuments": "Amalgative Draft files",
+  "fileDialog.format.referenceDrawings": "Reference drawings",
   /** EXPORT's laser row (`cam.profileout`). It writes `.dxf`, as the DXF row does. */
   "fileDialog.format.camProfiles": "Laser profiles",
   /** EXPORT's SVG laser row and PROFILESVG's save dialog (`cam.profilesvg`). */

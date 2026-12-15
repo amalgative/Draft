@@ -6,6 +6,7 @@ import {
   OPEN_EXTENSIONS,
   OPEN_FORMAT_LABEL_KEYS,
   REFERENCE_EXTENSIONS,
+  XREF_IMPORT_FORMATS,
 } from "../commands/file/openFormats";
 import { invoke } from "@tauri-apps/api/core";
 import { queryGrantedLocalFonts, webFontBytesFor } from "./localFonts";
@@ -533,15 +534,13 @@ export async function pickDrawing(): Promise<string | null> {
  */
 export function referenceDrawingRequest() {
   const open = openDrawingRequest();
-  const references: readonly string[] = REFERENCE_EXTENSIONS;
   return {
     ...open,
-    // ⚠ WHOLE rows only: the all-of-Draft row is dropped rather than trimmed,
-    // because trimmed it would duplicate the drawing row under a label that
-    // promises system definitions too.
-    formats: open.formats.filter(
-      (f) => f.extensions.length > 0 && f.extensions.every((e) => references.includes(e)),
-    ),
+    formats: [
+      { label: t("fileDialog.format.referenceDrawings"), extensions: [...REFERENCE_EXTENSIONS] },
+      { label: t("fileDialog.format.amdr"), extensions: ["amdr"] },
+      ...XREF_IMPORT_FORMATS.map((f) => ({ label: f.label, extensions: [...f.extensions] })),
+    ],
   };
 }
 

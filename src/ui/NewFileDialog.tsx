@@ -165,7 +165,17 @@ export function NewFileDialog() {
                   { value: "meters", label: t("units.base.meters") },
                   { value: "unitless", label: t("units.base.unitless") },
                 ]}
-                onChange={(v: string) => set("baseUnit", v as NewFileOptions["baseUnit"])}
+                onChange={(v: string) => {
+                  const baseUnit = v as NewFileOptions["baseUnit"];
+                  const metric = baseUnit === "millimeters" || baseUnit === "centimeters" || baseUnit === "meters";
+                  setOptions((o) => ({
+                    ...o,
+                    baseUnit,
+                    ...(metric && (o.lengthType === "architectural" || o.lengthType === "engineering")
+                      ? { lengthType: "decimal" }
+                      : {}),
+                  }));
+                }}
               />
             </label>
           </section>

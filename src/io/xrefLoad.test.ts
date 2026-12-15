@@ -333,3 +333,39 @@ describe("a nested file that cannot be read", () => {
     expect(load.notes.join(" ")).toMatch(/The copy saved in site is being used instead/);
   });
 });
+
+describe("multi-format external XREF resolution", () => {
+  it("delegates DWG, DXF, 3DM, AI, and SVG paths to loadExternal and mangles their entities and layers", async () => {
+    for (const ext of ["dwg", "dxf", "3dm", "ai", "svg"]) {
+      const path = `/plans/consultant.${ext}`;
+      const extDrawing = drawingWith("consultant", "ARCH-WALL", 15);
+      const load = await loadXref({
+        path,
+        mode: "attach",
+        hostPath: "/plans/host.amdr",
+        read: async () => null,
+        loadExternal: async (p) => {
+          expect(p).toBe(path);
+          return { drawing: extDrawing };
+        },
+      });
+      expect(load.definition.source?.status).toBe("loaded");
+      expect(load.definition.name).toBe("consultant");
+      expect(load.definition.entities.map((e) => e.layerId)).toEqual(["consultant|ARCH-WALL"]);
+      expect(load.layers.map((l) => l.id)).toContain("consultant|ARCH-WALL");
+    }
+  });
+
+  it("marks an external XREF unresolved when loadExternal returns failed", async () => {
+    const load = await loadXref({
+      path: "/plans/broken.dwg",
+      mode: "overlay",
+      hostPath: "/plans/host.amdr",
+      read: async () => null,
+      loadExternal: async () => ({ failed: "Corrupt DWG header" }),
+    });
+    expect(load.definition.source?.status).toBe("unresolved");
+    expect(load.definition.source?.problem).toBe("Corrupt DWG header");
+    expect(load.definition.entities).toEqual([]);
+  });
+});

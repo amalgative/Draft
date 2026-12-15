@@ -4,6 +4,8 @@ import { makeLine } from "../../engine/scene/entity";
 import { defaultLayers, type Layer } from "../../engine/scene/layer";
 import { serialize } from "../../io/amdr";
 import { loadXref, type ReadDrawing } from "../../io/xrefLoad";
+import { rememberFile } from "../../ipc/browserFiles";
+import { loadExternalXrefDrawing } from "./xrefImport";
 import { applyXref, describeLoad, directXrefs, reloadXref, xrefs } from "./xrefCommands";
 import { describeXref } from "../../ui/panels/XrefsPanel";
 import { describeUse } from "../../ui/panels/BlocksPanel";
@@ -274,5 +276,40 @@ describe("the command surface", () => {
 
   it("gives VISRETAIN a command, so the field the merge reads can be written", () => {
     expect(registry.resolve("visretain")?.id).toBe("settings.visretain");
+  });
+
+  it("loads and reloads a real DXF file through loadExternalXrefDrawing", async () => {
+    const dxf = [
+      "0", "SECTION", "2", "ENTITIES",
+      "0", "LINE", "8", "EXT-WALL",
+      "10", "0", "20", "0", "30", "0",
+      "11", "120", "21", "0", "31", "0",
+      "0", "ENDSEC", "0", "EOF",
+    ].join("\n");
+    const path = rememberFile({
+      name: "plan.dxf",
+      arrayBuffer: async () => new TextEncoder().encode(dxf).buffer,
+    });
+    const host = new Drawing("host", "Host");
+    const first = await loadXref({
+      path,
+      mode: "attach",
+      hostPath: "/work/host.amdr",
+      read: async () => null,
+      loadExternal: loadExternalXrefDrawing,
+    });
+    expect(first.definition.source?.status).toBe("loaded");
+    expect(first.definition.entities.length).toBeGreaterThan(0);
+    expect(first.layers.map((l) => l.id)).toContain("plan|EXT-WALL");
+
+    applyXref(host, first, true);
+    const reloaded = await reloadXref(
+      host,
+      host.block("plan")!,
+      async () => null,
+      true,
+      loadExternalXrefDrawing,
+    );
+    expect(reloaded.ok).toBe(true);
   });
 });

@@ -161,12 +161,12 @@ describe("⛔⛔ NEW from a template keeps the TEMPLATE's units", () => {
   const withTemplate = () => ({ ...defaultNewFileOptions(), templatePath: TPL });
 
   it("⛔⛔ the dialog's dropdowns do NOT overwrite them", async () => {
-    await seedTemplate("architectural");
-    useSettingsStore.getState().setUnits({ ...DEFAULT_UNITS, lengthType: "decimal" });
+    await seedTemplate("decimal");
+    useSettingsStore.getState().setUnits({ ...DEFAULT_UNITS, lengthType: "architectural" });
     expect(
       defaultNewFileOptions().lengthType,
-      "the dialog default is not decimal — this case cannot distinguish",
-    ).toBe("decimal");
+      "the dialog default is not architectural — this case cannot distinguish",
+    ).toBe("architectural");
 
     const off = serveDocuments(() => makeDoc("made"));
     const offNew = serveNewFile((resolve) => resolve(withTemplate()));
@@ -174,8 +174,8 @@ describe("⛔⛔ NEW from a template keeps the TEMPLATE's units", () => {
       await newFileCommand.run(contextFor(addDocument(makeDoc("first")), []));
       expect(
         useSettingsStore.getState().units.lengthType,
-        "the template asked for architectural and the dialog's dropdown overwrote it",
-      ).toBe("architectural");
+        "the template asked for decimal and the dialog's dropdown overwrote it",
+      ).toBe("decimal");
     } finally {
       offNew();
       off();
@@ -183,19 +183,18 @@ describe("⛔⛔ NEW from a template keeps the TEMPLATE's units", () => {
   });
 
   /**
-   * ⚠⚠ **THE CONTROL, and it is the point of the pair.** A decimal template
-   * leaves the store decimal — which is what THREE of the four shipped
-   * templates would have shown, and it is indistinguishable from the defect.
-   * Without this case somebody could "confirm" the fix on the wrong template.
+   * ⚠⚠ **THE CONTROL, and it is the point of the pair.** An architectural template
+   * leaves the store architectural, confirming the non-default fixture above is
+   * what distinguishes template-wins from dialog-wins.
    */
-  it("⚠⚠ a DECIMAL template is the fixture that cannot distinguish", async () => {
-    await seedTemplate("decimal");
-    useSettingsStore.getState().setUnits({ ...DEFAULT_UNITS, lengthType: "architectural" });
+  it("⚠⚠ an ARCHITECTURAL template is the fixture that cannot distinguish", async () => {
+    await seedTemplate("architectural");
+    useSettingsStore.getState().setUnits({ ...DEFAULT_UNITS, lengthType: "decimal" });
     const off = serveDocuments(() => makeDoc("made"));
     const offNew = serveNewFile((resolve) => resolve(withTemplate()));
     try {
       await newFileCommand.run(contextFor(addDocument(makeDoc("first")), []));
-      expect(useSettingsStore.getState().units.lengthType).toBe("decimal");
+      expect(useSettingsStore.getState().units.lengthType).toBe("architectural");
     } finally {
       offNew();
       off();

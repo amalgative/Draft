@@ -134,14 +134,22 @@ describe("⛔⛔ OPEN has a door for .amsys — and it is OPEN's own door", () =
 });
 
 describe("⛔⛔ §10 — XREF's chooser never offers a system definition", () => {
-  it("⛔⛔ the reference chooser offers drawings and nothing that OPEN alone takes", () => {
-    const offered = referenceDrawingRequest().formats.flatMap((f) => [...f.extensions]);
+  it("⛔⛔ the reference chooser offers drawings and foreign CAD/vector formats, and NEVER system definitions", () => {
+    const offered = referenceDrawingRequest().formats[0]!.extensions;
     expect(offered).not.toContain("amsys");
-    expect(offered).toEqual([...REFERENCE_EXTENSIONS]);
+    expect([...offered]).toEqual([...REFERENCE_EXTENSIONS]);
+    for (const ext of ["amdr", "dwg", "dxf", "3dm", "ai", "svg", "ifc", "step", "stp", "stl", "obj"]) {
+      expect(offered).toContain(ext);
+    }
   });
 
-  it("⚠ and keeps the DRAWING row's own label, not the all-of-Draft one", () => {
-    expect(referenceDrawingRequest().formats.map((f) => f.label)).toEqual(["Amalgative drawing"]);
+  it("⚠ includes Amalgative drawing and foreign format rows, and never Amalgative system definition", () => {
+    const labels = referenceDrawingRequest().formats.map((f) => f.label);
+    expect(labels).toContain("Amalgative drawing");
+    expect(labels).toContain("DWG");
+    expect(labels).toContain("3DM");
+    expect(labels).toContain("AI");
+    expect(labels).not.toContain("Amalgative system definition");
   });
 });
 

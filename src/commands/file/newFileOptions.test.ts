@@ -23,12 +23,11 @@ const opts = (over: Partial<ReturnType<typeof defaultNewFileOptions>> = {}) => (
 });
 
 describe("what the form starts with", () => {
-  it("⚠ is the app's OWN defaults, so Create with no changes makes the usual drawing", () => {
-    // If these drifted from `DEFAULT_UNITS`, opening New File and pressing
-    // Create would quietly produce a different drawing from the one Draft opens
-    // with — and nothing would say so.
+  it("⚠ defaults to architectural inches while keeping engine baseUnit and valid options", () => {
+    // New drawings default to Architectural inches; NewFileDialog auto-switches
+    // to decimal if a metric baseUnit is picked.
     const d = defaultNewFileOptions();
-    expect(d.lengthType).toBe(DEFAULT_UNITS.lengthType);
+    expect(d.lengthType).toBe("architectural");
     expect(d.baseUnit).toBe(DEFAULT_UNITS.baseUnit);
     expect(d.templatePath).toBeNull();
     expect(newFileProblem(d)).toBeNull();

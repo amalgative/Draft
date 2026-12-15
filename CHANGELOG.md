@@ -18,6 +18,21 @@ Versions are `X.Y.Z` with a channel suffix: **B**eta, **RC**, **R**elease.
 
 ---
 
+## 0.6.14 — 2026-12-15
+### Added
+
+**Multi-format external references (XREFs).** `XREF` Attach, Overlay, Reload, `XCLIP`, and `VISRETAIN` now accept `.dwg`, `.dxf`, `.3dm`, `.ai`, `.svg`, `.ifc`, `.step`/`.stp`, `.stl`, and `.obj` alongside native `.amdr` files, with an updated reference file picker offering an all-supported filter and per-format rows.
+
+### Changed
+
+**Architectural default length format for new drawings.** New blank drawings created from the Start Screen, `File → New…`, or `NEW` now default to Architectural format (inches), while choosing a metric base unit (`mm`, `cm`, `m`) in the New File dialog automatically switches the length format to Decimal.
+
+### Fixed
+
+### Removed
+
+---
+
 ## 0.6.13 — 2026-12-15
 ### Added
 
