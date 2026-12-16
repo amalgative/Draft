@@ -13,6 +13,8 @@ import {
   type SurfaceEntity,
 } from "../engine/scene/entity";
 import { emitSolidBrep, emitSurfaceBrep } from "./stepBrepExport";
+import { parseColor } from "../engine/export/dxfColor";
+import { resolveEntityMaterial } from "../engine/render3d/pbrMaterials";
 import { arcSweep, bulgeToArc, pointAtAngle } from "../engine/geometry/arc";
 import { ellipsePointAt, ellipseSweep, isFullEllipse } from "../engine/geometry/ellipse";
 import { normalizeAngle, TAU } from "../engine/geometry/vec";
@@ -720,8 +722,25 @@ export function exportStep(
   const brepItems: number[] = [];
   /** Which layer each item belongs to, for the layer assignments. */
   const byLayer = new Map<string, number[]>();
+  /** B-rep item ids carrying explicit/layer/material RGB color for AP214 styling. */
+  const styledItems: { itemId: number; rgb: readonly [number, number, number] }[] = [];
 
   const lookup = (id: string): Layer | undefined => drawing.layer(id);
+  const resolveRgb = (e: SolidEntity | SurfaceEntity): [number, number, number] | null => {
+    const rawColor = e.color;
+    if (typeof rawColor === "string" && rawColor.startsWith("#")) {
+      const c = parseColor(rawColor);
+      if (c) return [c[0] / 255, c[1] / 255, c[2] / 255];
+    }
+    const mat = resolveEntityMaterial(e, drawing);
+    if (mat) return [mat.diffuse.r, mat.diffuse.g, mat.diffuse.b];
+    const layer = lookup(e.layerId);
+    if (layer && !UNCHOSEN_COLORS.has(layer.color)) {
+      const c = parseColor(layer.color);
+      if (c) return [c[0] / 255, c[1] / 255, c[2] / 255];
+    }
+    return null;
+  };
   const assignLayer = (id: number, layerId: string): void => {
     let target = layerId;
     if (lookup(layerId) === undefined) {
@@ -894,6 +913,10 @@ export function exportStep(
         const emitted = emitSolidBrep(writer, s);
         if (emitted !== null) {
           placeBrep(emitted.ids, e.layerId);
+          const rgb = resolveRgb(s);
+          if (rgb) {
+            for (const bid of emitted.ids) styledItems.push({ itemId: bid, rgb });
+          }
           result.solids++;
           if (emitted.loss) note(result.approximated, emitted.loss);
           wrote = true;
@@ -905,6 +928,10 @@ export function exportStep(
         const emitted = emitSurfaceBrep(writer, s);
         if (emitted !== null) {
           placeBrep(emitted.ids, e.layerId);
+          const rgb = resolveRgb(s);
+          if (rgb) {
+            for (const bid of emitted.ids) styledItems.push({ itemId: bid, rgb });
+          }
           result.surfaces++;
           if (emitted.loss) note(result.approximated, emitted.loss);
           wrote = true;
@@ -979,6 +1006,30 @@ export function exportStep(
   if (brepRep !== null) out.add(`SHAPE_DEFINITION_REPRESENTATION(#${shape},#${brepRep})`);
   if (wireRep !== null) out.add(`SHAPE_DEFINITION_REPRESENTATION(#${shape},#${wireRep})`);
   out.add(`PRODUCT_RELATED_PRODUCT_CATEGORY('part',$,(#${product}))`);
+
+  if (styledItems.length > 0) {
+    const styleByColor = new Map<string, number>();
+    const styledRefs: number[] = [];
+    for (const entry of styledItems) {
+      const [r, g, b] = entry.rgb;
+      const key = `${r.toFixed(4)},${g.toFixed(4)},${b.toFixed(4)}`;
+      let psa = styleByColor.get(key);
+      if (psa === undefined) {
+        const col = out.add(`COLOUR_RGB('',${stepReal(r)},${stepReal(g)},${stepReal(b)})`);
+        const fac = out.add(`FILL_AREA_STYLE_COLOUR('',#${col})`);
+        const fas = out.add(`FILL_AREA_STYLE('',(#${fac}))`);
+        const ssfa = out.add(`SURFACE_STYLE_FILL_AREA(#${fas})`);
+        const sss = out.add(`SURFACE_SIDE_STYLE('',(#${ssfa}))`);
+        const ssu = out.add(`SURFACE_STYLE_USAGE(.BOTH.,#${sss})`);
+        psa = out.add(`PRESENTATION_STYLE_ASSIGNMENT((#${ssu}))`);
+        styleByColor.set(key, psa);
+      }
+      styledRefs.push(out.add(`STYLED_ITEM('',(#${psa}),#${entry.itemId})`));
+    }
+    out.add(
+      `MECHANICAL_DESIGN_GEOMETRIC_PRESENTATION_REPRESENTATION('',(${styledRefs.map((i) => `#${i}`).join(",")}),#${context})`,
+    );
+  }
 
   /**
    * ⚠⚠ **Layer NAMES travel and nothing else about a layer does.**

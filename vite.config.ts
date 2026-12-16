@@ -159,6 +159,18 @@ export default defineConfig(async () => ({
     alias: { ws: fileURLToPath(new URL("./src/io/threeDmWsStub.ts", import.meta.url)) },
   },
 
+  build: {
+    rollupOptions: {
+      output: {
+        manualChunks(id: string) {
+          if (/[\\/]node_modules[\\/]three[\\/]/.test(id)) return "vendor-three";
+          if (/[\\/]node_modules[\\/](react|react-dom|scheduler)[\\/]/.test(id)) return "vendor-react";
+          return undefined;
+        },
+      },
+    },
+  },
+
   // Vite options tailored for Tauri development and only applied in `tauri dev` or `tauri build`
   //
   // 1. prevent Vite from obscuring rust errors

@@ -79,6 +79,8 @@ import {
 import type { ViewportEntity } from "../engine/scene/entity";
 import { cssVar } from "./common/cssVar";
 import { gripColors } from "./gripColors";
+import { paintPeerPresence } from "./collabOverlay";
+import { currentPeers, currentShare, onPresenceChange, publishLocalPresence } from "../commands/version/shareCommands";
 import { gripUnder, paintSolidGrips, selectedSolidGrips } from "./solidGripOverlay";
 import { solidGripCommand } from "../commands/draw3d/solidGripCommand";
 import { cvGripUnder, paintSurfaceCvGrips, selectedSurfaceCvGrips } from "./surfaceCvGripOverlay";
@@ -762,6 +764,10 @@ export function DrawingView({
               fg: cssVar("--text", "#e6e9ef"),
             });
           }
+        }
+
+        if (draftingRef.current.collabShowCursors && drawing.activeSpace === MODEL_SPACE) {
+          paintPeerPresence(ctx, cam, drawing, currentPeers());
         }
 
         // The UCS icon last, so it reads over everything (spec.md §16.3). On the
@@ -1926,6 +1932,7 @@ export function DrawingView({
     /** The middle-drag in progress, as a history run — see `onPointerMove`. */
     let panSeq = 0;
     let panRun = "pan0";
+    let lastPresenceSent = 0;
 
     const onPointerMove = (e: PointerEvent) => {
       // ZOOM's REAL-TIME drag: about the centre of what the drag moves — the
@@ -2018,6 +2025,13 @@ export function DrawingView({
         };
       }
       session.pointerMove(world);
+      if (currentShare()) {
+        const now = Date.now();
+        if (now - lastPresenceSent >= 80) {
+          lastPresenceSent = now;
+          publishLocalPresence(world, [...drawing.selected]);
+        }
+      }
       scheduleOverlay();
     };
 
@@ -2521,6 +2535,7 @@ export function DrawingView({
       }
     }));
     const offRepaint = bus.on("session:repaint", scheduleOverlay);
+    const offPresence = onPresenceChange(scheduleOverlay);
     // Grips come and go with the COMMAND (`GripState.hidden`), and starting one
     // changes no geometry, so nothing else would repaint them.
     const offState = bus.on("session:state", scheduleOverlay);
@@ -2563,6 +2578,7 @@ export function DrawingView({
       offShowView();
       offRealtime();
       offRepaint();
+      offPresence();
       stack.destroy();
       stackRef.current = null;
     };

@@ -4,18 +4,14 @@ import type { StringKey } from "../i18n/catalog";
 import { useEffect, useRef, useState } from "react";
 import { Select } from "./common/Select";
 import {
-  AmbientLight,
-  BackSide,
-  BoxGeometry,
   BufferAttribute,
   BufferGeometry,
   type Camera,
   Color,
   DataTexture,
-  DirectionalLight,
   DoubleSide,
   FrontSide,
-  HemisphereLight,
+  Group,
   LineBasicMaterial,
   LineSegments,
   type Material,
@@ -26,8 +22,6 @@ import {
   NoColorSpace,
   OrthographicCamera,
   PerspectiveCamera,
-  Plane,
-  PMREMGenerator,
   RepeatWrapping,
   RGBAFormat,
   Scene,
@@ -36,7 +30,6 @@ import {
   TextureLoader,
   Vector3,
   WebGLRenderer,
-  type WebGLRenderTarget,
 } from "three";
 import { buildWireframe, silhouetteOf, type Bounds3, type Point3, type Wireframe } from "../engine/render3d/wireframe";
 /**
@@ -50,12 +43,10 @@ import { LineSegmentsGeometry } from "three/examples/jsm/lines/LineSegmentsGeome
 import { LineMaterial } from "three/examples/jsm/lines/LineMaterial.js";
 import { groupByWidth } from "../engine/render3d/wireWidthGroups";
 import {
-  clipPlaneVector,
   getLightingState,
-  iblPaletteForPreset,
   sunDirectionFromAngles,
-  type LightingRigState,
 } from "../engine/render3d/lightingRig";
+import { createLightingController } from "./view3d/setupLighting";
 import {
   extractPbrProps,
   generateBoxUVs,
@@ -64,6 +55,7 @@ import {
   resolveEntityMaterial,
 } from "../engine/render3d/pbrMaterials";
 import { registerRender3DCapture } from "../engine/render3d/renderCapture";
+import { capture3DViewportPng } from "./view3d/capture3d";
 import type { Material as SceneMaterial, MaterialTexture } from "../engine/scene/material";
 import { readFileBytes } from "../ipc/commands";
 import type { Entity } from "../engine/scene/entity";
@@ -159,6 +151,12 @@ import {
 import { cssVar } from "./common/cssVar";
 import { activeLimits, type GridColors, type GridStyle } from "../engine/render/grid";
 import { grid3d } from "../engine/render3d/grid3d";
+import { activeRefPlaneId, onActiveRefPlaneChange, resolveReferencePlanes } from "../engine/system/referencePlanes";
+import {
+  buildRefPlaneVisuals,
+  snapPointOnReferencePlane,
+  type RefPlaneVisual,
+} from "../engine/render3d/refPlaneVisuals";
 import { srgbToLinearInPlace } from "../engine/render3d/colorSpace";
 import {
   MAIN_3D_PANE,
@@ -498,11 +496,15 @@ export function View3D({
     const perspCamera = new PerspectiveCamera(45, 1, 0.1, 100000);
     const activeCamera = (): Camera =>
       getLightingState().projection === "perspective" ? perspCamera : camera;
-    const sectionPlane = new Plane(new Vector3(0, 0, -1), 0);
-    let activeClipPlanes: Plane[] = [];
-    let pmrem: PMREMGenerator | null = null;
-    let envRt: WebGLRenderTarget | null = null;
-    let envPreset: string | null = null;
+    const lighting = createLightingController({
+      scene,
+      renderer,
+      background: BACKGROUND,
+      getBasePbrMaterials: () => [solidPbr, surfacePbr],
+      getClippedMaterials: () => [solidShade, solidPbr, surfaceShade, surfacePbr, xray, occlude],
+      getLineMaterials: () => [...edges, ...silhouettes].map((m) => m.material),
+      getCustomPbrMaterials: () => customPbrMeshes.map((e) => e.mat),
+    });
     /**
      * §16.7's edges, as one batch per SCREEN WIDTH.
      *
@@ -547,7 +549,7 @@ export function View3D({
             worldUnits: false,
             linewidth: g.widthPx,
           });
-          mat.clippingPlanes = activeClipPlanes;
+          mat.clippingPlanes = lighting.getActiveClipPlanes();
           /*
            * ⚠⚠ **NO `mat.resolution.set(...)` HERE, AND THAT IS MEASURED.**
            *
@@ -655,11 +657,6 @@ export function View3D({
     // visible faces of a box make the SAME angle with the view direction, so a
     // pure headlight shades them identically and the form does not read at all —
     // in the one projection a drafter uses most.
-    const ambient = new AmbientLight(0xffffff, 0.85);
-    const headlight = new DirectionalLight(0xffffff, 1.9);
-    const hemisphere = new HemisphereLight(0xffffff, 0x333740, 0);
-    const fillLight = new DirectionalLight(0xdbeafe, 0);
-    scene.add(ambient, headlight, hemisphere, fillLight);
     /** How far off the view axis, as a fraction of the camera distance. */
     const LIGHT_OFFSET = { right: 0.55, up: 0.4 };
 
@@ -683,51 +680,6 @@ export function View3D({
       roughness: 0.45,
       metalness: 0.15,
     });
-
-    const syncIbl = (rig: LightingRigState) => {
-      if (!rig.pbrEnabled || !rig.iblEnabled) {
-        scene.environment = null;
-        solidPbr.envMapIntensity = 0;
-        surfacePbr.envMapIntensity = 0;
-        return;
-      }
-      if (envPreset !== rig.preset) {
-        envRt?.dispose();
-        envRt = null;
-        try {
-          pmrem ??= new PMREMGenerator(renderer);
-          const pal = iblPaletteForPreset(rig.preset);
-          const envScene = new Scene();
-          const roomGeo = new BoxGeometry(10, 10, 10);
-          const roomMat = new MeshBasicMaterial({ color: pal.wall, side: BackSide });
-          const ceilingMat = new MeshBasicMaterial({ color: pal.ceiling, side: BackSide });
-          const floorMat = new MeshBasicMaterial({ color: pal.floor, side: BackSide });
-          const room = new Mesh(roomGeo, [roomMat, roomMat, ceilingMat, floorMat, roomMat, roomMat]);
-          const panelGeo = new BoxGeometry(3.5, 0.2, 3.5);
-          const keyMat = new MeshBasicMaterial({ color: pal.keyPanel });
-          const fillMat = new MeshBasicMaterial({ color: pal.fillPanel });
-          const keyPanel = new Mesh(panelGeo, keyMat);
-          keyPanel.position.set(2.5, 3.8, 2);
-          const fillPanel = new Mesh(panelGeo, fillMat);
-          fillPanel.position.set(-2.5, 2.5, -2.5);
-          envScene.add(room, keyPanel, fillPanel);
-          envRt = pmrem.fromScene(envScene, 0.04);
-          roomGeo.dispose();
-          roomMat.dispose();
-          ceilingMat.dispose();
-          floorMat.dispose();
-          panelGeo.dispose();
-          keyMat.dispose();
-          fillMat.dispose();
-          envPreset = rig.preset;
-        } catch {
-          envRt = null;
-        }
-      }
-      scene.environment = envRt?.texture ?? null;
-      solidPbr.envMapIntensity = rig.iblIntensity;
-      surfacePbr.envMapIntensity = rig.iblIntensity;
-    };
 
     /**
      * Hidden-line removal. The faces are painted in the BACKGROUND colour, so
@@ -757,46 +709,7 @@ export function View3D({
     });
 
     const applyLightingRig = () => {
-      const rig = getLightingState();
-      ambient.intensity = rig.ambientIntensity;
-      hemisphere.color.setHex(rig.hemisphereSky);
-      hemisphere.groundColor.setHex(rig.hemisphereGround);
-      hemisphere.intensity = rig.hemisphereIntensity;
-      headlight.color.setHex(rig.keyColor);
-      headlight.intensity = rig.keyIntensity;
-      headlight.castShadow = rig.shadowsEnabled;
-      fillLight.color.setHex(rig.fillColor);
-      fillLight.intensity = rig.fillIntensity;
-      solidPbr.roughness = rig.defaultRoughness;
-      solidPbr.metalness = rig.defaultMetalness;
-      surfacePbr.roughness = rig.defaultRoughness;
-      surfacePbr.metalness = rig.defaultMetalness;
-      if (renderer.shadowMap) {
-        renderer.shadowMap.enabled = rig.shadowsEnabled;
-      }
-      if ("toneMappingExposure" in renderer) {
-        (renderer as unknown as { toneMappingExposure: number }).toneMappingExposure = rig.exposure;
-      }
-      syncIbl(rig);
-      const cv = clipPlaneVector(rig.clipPlane);
-      renderer.localClippingEnabled = cv !== null;
-      if (cv) sectionPlane.setComponents(cv.normal[0], cv.normal[1], cv.normal[2], cv.constant);
-      activeClipPlanes = cv ? [sectionPlane] : [];
-      for (const m of [solidShade, solidPbr, surfaceShade, surfacePbr, xray, occlude]) {
-        m.clippingPlanes = activeClipPlanes;
-        m.needsUpdate = true;
-      }
-      for (const entry of customPbrMeshes) {
-        entry.mat.clippingPlanes = activeClipPlanes;
-        entry.mat.envMapIntensity = rig.pbrEnabled && rig.iblEnabled ? rig.iblIntensity : 0;
-        entry.mat.needsUpdate = true;
-      }
-      for (const m of edges) {
-        m.material.clippingPlanes = activeClipPlanes;
-      }
-      for (const m of silhouettes) {
-        m.material.clippingPlanes = activeClipPlanes;
-      }
+      lighting.apply(getLightingState());
     };
 
     let solidMesh: Mesh | null = null;
@@ -1036,6 +949,66 @@ export function View3D({
       scene.add(gridMesh);
     };
 
+    const refPlaneGroup = new Group();
+    refPlaneGroup.renderOrder = -1;
+    scene.add(refPlaneGroup);
+    let refPlaneVisuals: RefPlaneVisual[] = [];
+    let refPlaneKey = "";
+    const clearRefPlanes = () => {
+      while (refPlaneGroup.children.length > 0) {
+        const child = refPlaneGroup.children.pop()!;
+        if ("geometry" in child && child.geometry && typeof (child.geometry as BufferGeometry).dispose === "function") {
+          (child.geometry as BufferGeometry).dispose();
+        }
+        if ("material" in child && child.material && typeof (child.material as Material).dispose === "function") {
+          (child.material as Material).dispose();
+        }
+        refPlaneGroup.remove(child);
+      }
+    };
+    const syncRefPlanes = () => {
+      const sys = drawing.system;
+      const activeId = activeRefPlaneId(drawing.id);
+      const resolved = sys ? resolveReferencePlanes(sys) : [];
+      const extent = Math.max(orbit.halfHeight * 0.85, 25);
+      const accentHex = cssVar("--accent", "#8b5cf6");
+      const key = JSON.stringify([activeId, Math.round(extent), accentHex, resolved]);
+      if (key === refPlaneKey) return;
+      refPlaneKey = key;
+      clearRefPlanes();
+      refPlaneVisuals = buildRefPlaneVisuals(resolved, activeId, extent);
+      for (const vis of refPlaneVisuals) {
+        const [c0, c1, c2, c3] = vis.corners;
+        const qPos = new Float32Array([
+          c0.x, c0.y, c0.z, c1.x, c1.y, c1.z, c2.x, c2.y, c2.z,
+          c0.x, c0.y, c0.z, c2.x, c2.y, c2.z, c3.x, c3.y, c3.z,
+        ]);
+        const quadGeo = new BufferGeometry();
+        quadGeo.setAttribute("position", new BufferAttribute(qPos, 3));
+        const quadMat = new MeshBasicMaterial({
+          color: vis.active ? accentHex : "#7c8696",
+          transparent: true,
+          opacity: vis.active ? 0.14 : 0.05,
+          side: DoubleSide,
+          depthWrite: false,
+        });
+        refPlaneGroup.add(new Mesh(quadGeo, quadMat));
+
+        const lineFloats = new Float32Array(vis.borderSegments.length + vis.normalSegment.length);
+        lineFloats.set(vis.borderSegments, 0);
+        lineFloats.set(vis.normalSegment, vis.borderSegments.length);
+        const lineGeo = new BufferGeometry();
+        lineGeo.setAttribute("position", new BufferAttribute(lineFloats, 3));
+        const lineMat = new LineBasicMaterial({
+          color: vis.active ? accentHex : "#7c8696",
+          transparent: true,
+          opacity: vis.active ? 0.85 : 0.45,
+          depthWrite: false,
+        });
+        refPlaneGroup.add(new LineSegments(lineGeo, lineMat));
+      }
+    };
+
     /**
      * Repaint the chrome canvas — assigned once `drawOverlay` exists below. A
      * forward reference rather than a call, because `draw` runs during setup
@@ -1045,6 +1018,7 @@ export function View3D({
     const draw = () => {
       const { w, h } = size();
       syncGrid(h);
+      syncRefPlanes();
       // The ViewCube shows the same orientation the camera has, so it reads what
       // the camera IS rather than what it was last asked for — an orbit drag
       // moves both without either telling the other.
@@ -1079,29 +1053,29 @@ export function View3D({
       const reach = camera.position.distanceTo(orbit.target);
       const rig = getLightingState();
       if (rig.preset === "draft") {
-        headlight.position
+        lighting.headlight.position
           .copy(camera.position)
           .addScaledVector(right, reach * LIGHT_OFFSET.right)
           .addScaledVector(up, reach * LIGHT_OFFSET.up);
-        headlight.target.position.copy(orbit.target);
-        headlight.target.updateMatrixWorld();
+        lighting.headlight.target.position.copy(orbit.target);
+        lighting.headlight.target.updateMatrixWorld();
       } else {
         const [dx, dy, dz] = sunDirectionFromAngles(rig.sunAzimuth, rig.sunElevation);
         const sunDist = Math.max(reach * 2, 100);
-        headlight.position.set(
+        lighting.headlight.position.set(
           orbit.target.x + dx * sunDist,
           orbit.target.y + dy * sunDist,
           orbit.target.z + dz * sunDist,
         );
-        headlight.target.position.copy(orbit.target);
-        headlight.target.updateMatrixWorld();
-        fillLight.position.set(
+        lighting.headlight.target.position.copy(orbit.target);
+        lighting.headlight.target.updateMatrixWorld();
+        lighting.fillLight.position.set(
           orbit.target.x - dx * sunDist * 0.7,
           orbit.target.y - dy * sunDist * 0.7,
           orbit.target.z + sunDist * 0.35,
         );
-        fillLight.target.position.copy(orbit.target);
-        fillLight.target.updateMatrixWorld();
+        lighting.fillLight.target.position.copy(orbit.target);
+        lighting.fillLight.target.updateMatrixWorld();
       }
       refreshSilhouettes();
       if (rig.projection === "perspective") {
@@ -1372,7 +1346,7 @@ export function View3D({
               ...(emissiveMap ? { emissiveMap } : {}),
               ...(aoMap ? { aoMap, aoMapIntensity: props.aoTex?.blend ?? 1 } : {}),
               envMapIntensity: rig.iblEnabled ? rig.iblIntensity : 0,
-              clippingPlanes: activeClipPlanes,
+              clippingPlanes: lighting.getActiveClipPlanes(),
               side,
             });
 
@@ -1391,35 +1365,29 @@ export function View3D({
       }
       draw();
     };
-    const offCapture = registerRender3DCapture(paneId, async (capW, capH) => {
-      if (disposed) return null;
-      const prev = size();
-      const prevDpr = renderer.getPixelRatio();
-      try {
-        renderer.setPixelRatio(1);
-        renderer.setSize(capW, capH, false);
-        const capAspect = capH > 0 ? capW / capH : 1;
-        place(camera, orbit, capAspect);
-        if (getLightingState().projection === "perspective") {
-          perspCamera.aspect = capAspect;
-          perspCamera.updateProjectionMatrix();
-        }
-        renderer.render(scene, activeCamera());
-        const dataUrl = renderer.domElement.toDataURL("image/png");
-        const b64 = dataUrl.split(",")[1];
-        if (!b64) return null;
-        const bin = atob(b64);
-        const bytes = new Uint8Array(bin.length);
-        for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-        return bytes;
-      } catch {
-        return null;
-      } finally {
-        renderer.setPixelRatio(prevDpr);
-        renderer.setSize(prev.w, prev.h, false);
-        draw();
-      }
-    });
+    const offCapture = registerRender3DCapture(paneId, (capW, capH, options) =>
+      capture3DViewportPng(
+        {
+          renderer,
+          scene,
+          activeCamera,
+          getSize: size,
+          placeCameras: (capAspect) => {
+            place(camera, orbit, capAspect);
+            if (getLightingState().projection === "perspective") {
+              perspCamera.aspect = capAspect;
+              perspCamera.updateProjectionMatrix();
+            }
+          },
+          applyLighting: applyLightingRig,
+          redraw: draw,
+          isDisposed: () => disposed,
+        },
+        capW,
+        capH,
+        options,
+      ),
+    );
 
     const offStyle = bus.on("theme:changed", sync);
     // §16.7's style is per PANE now, so a rebuild is triggered by the event that
@@ -1879,6 +1847,21 @@ export function View3D({
         const hit = nearestOnLineToRay(along.origin, along.dir, ray);
         if (hit) return { pick: worldToPlane(u, hit.point), snap: null, lock: null };
       }
+      const activeRpId = activeRefPlaneId(drawing.id);
+      const activeRp =
+        activeRpId && drawing.system
+          ? resolveReferencePlanes(drawing.system).find((p) => p.id === activeRpId) ?? null
+          : null;
+      if (activeRp) {
+        const rpHit = snapPointOnReferencePlane(
+          activeRp,
+          ray,
+          d.gridSnap && d.snapSpacing > 0 ? d.snapSpacing : undefined,
+        );
+        if (rpHit) {
+          return { pick: worldToPlane(u, rpHit), snap: null, lock: null };
+        }
+      }
       const onPlane = rayToPlane(u, drawing.currentElevation, ray);
       if (!onPlane) return { pick: null, snap: null, lock: null };
       let point = onPlane;
@@ -2012,6 +1995,28 @@ export function View3D({
       if (!ctx) return;
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       ctx.clearRect(0, 0, w, h);
+      if (refPlaneVisuals.length > 0) {
+        const proj = projector();
+        ctx.save();
+        ctx.font = "11px system-ui, sans-serif";
+        ctx.textBaseline = "middle";
+        for (const vis of refPlaneVisuals) {
+          const corner2 = proj(vis.corners[2]);
+          if (!corner2) continue;
+          const label = vis.active ? `* ${vis.name}` : vis.name;
+          const tw = ctx.measureText(label).width;
+          const px = Math.min(Math.max(8, corner2.x - tw - 12), w - tw - 16);
+          const py = Math.min(Math.max(12, corner2.y + 12), h - 14);
+          ctx.fillStyle = vis.active ? "rgba(139, 92, 246, 0.22)" : "rgba(24, 28, 36, 0.65)";
+          ctx.strokeStyle = vis.active ? cssVar("--accent", "#8b5cf6") : "rgba(124, 134, 150, 0.55)";
+          ctx.lineWidth = 1;
+          ctx.fillRect(px - 4, py - 8, tw + 8, 16);
+          ctx.strokeRect(px - 4, py - 8, tw + 8, 16);
+          ctx.fillStyle = vis.active ? "#ffffff" : "#cbd5e1";
+          ctx.fillText(label, px, py);
+        }
+        ctx.restore();
+      }
       drawGhost(ctx);
       // §6.11's grips on a selected SOLID: an arrow per face, radius and height,
       // a diamond per corner. The gizmo still moves the whole body; these edit it.
@@ -3018,6 +3023,10 @@ export function View3D({
     const observer = new ResizeObserver(resize);
     observer.observe(host);
     const unsubscribe = drawing.subscribe(sync);
+    const offActiveRefPlane = onActiveRefPlaneChange(() => {
+      syncRefPlanes();
+      draw();
+    });
 
     resize();
     sync();
@@ -3027,6 +3036,8 @@ export function View3D({
 
     return () => {
       unsubscribe();
+      offActiveRefPlane();
+      clearRefPlanes();
       offPreset();
       offRestore();
       offGlide();
@@ -3077,8 +3088,7 @@ export function View3D({
       surfacePbr.dispose();
       occlude.dispose();
       xray.dispose();
-      envRt?.dispose();
-      pmrem?.dispose();
+      lighting.dispose();
       renderer.dispose();
       renderer.domElement.remove();
       overlay.remove();

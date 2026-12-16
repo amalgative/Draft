@@ -1,11 +1,16 @@
 import { SystemEditCommand } from "../../engine/commands/systemCommands";
 import { isNumericKind } from "../../engine/scene/component";
+import { WORLD_UCS } from "../../engine/scene/ucs";
+import { ucsFromReferencePlane } from "../../engine/render3d/refPlaneVisuals";
 import {
+  activeRefPlaneId,
   addReferencePlane,
+  createFaceAlignedPlane,
   defaultOriginPlanes,
   referencePlanesOf,
   removeReferencePlane,
   resolveReferencePlanes,
+  setActiveRefPlaneId,
   type ReferencePlaneRow,
   type Vec3,
 } from "../../engine/system/referencePlanes";
@@ -14,6 +19,17 @@ import { findParameter } from "../../engine/system/systemParameters";
 import { t, tPlural } from "../../i18n/t";
 import { fmtLen } from "../format";
 import type { CommandContext, CommandDef } from "../types";
+
+function parseVec3Text(raw: string): Vec3 | null {
+  const parts = raw
+    .trim()
+    .split(/[,\s]+/)
+    .filter(Boolean);
+  if (parts.length !== 3) return null;
+  const nums = parts.map(Number);
+  if (nums.some((n) => !Number.isFinite(n))) return null;
+  return { x: nums[0]!, y: nums[1]!, z: nums[2]! };
+}
 
 const ORIENTATIONS: Record<string, Vec3> = {
   XY: { x: 0, y: 0, z: 1 },
@@ -74,12 +90,81 @@ export const refPlaneCommand: CommandDef = {
 
     const actionRes = await ctx.getString({
       prompt: t("refplane.prompt.action"),
-      keywords: existing.length ? ["Add", "Origins", "Remove"] : ["Add", "Origins"],
+      keywords: existing.length
+        ? ["Add", "Face", "Origins", "Activate", "World", "Remove"]
+        : ["Add", "Face", "Origins", "World"],
       defaultValue: "Add",
       validate: () => t("refplane.validate.action"),
     });
     if (actionRes.kind === "cancelled") return;
     const action = actionRes.kind === "keyword" ? actionRes.keyword : actionRes.value;
+
+    if (action === "World") {
+      setActiveRefPlaneId(ctx.drawing.id, null);
+      ctx.drawing.setUcs(WORLD_UCS);
+      ctx.echo(t("refplane.echo.world"));
+      return;
+    }
+
+    if (action === "Activate") {
+      const resolved = resolveReferencePlanes(def);
+      const pickRes = await ctx.getString({
+        prompt: t("refplane.prompt.activateWhich"),
+        validate: (v) => {
+          const q = v.trim().toLowerCase();
+          const hit = resolved.find((p) => p.id.toLowerCase() === q || p.name.toLowerCase() === q);
+          return hit ? null : t("refplane.validate.notFound", { text: v.trim() });
+        },
+      });
+      if (pickRes.kind !== "string") return;
+      const q = pickRes.value.trim().toLowerCase();
+      const target = resolved.find((p) => p.id.toLowerCase() === q || p.name.toLowerCase() === q)!;
+      setActiveRefPlaneId(ctx.drawing.id, target.id);
+      ctx.drawing.setUcs(ucsFromReferencePlane(target));
+      ctx.echo(t("refplane.echo.activated", { name: target.name }));
+      return;
+    }
+
+    if (action === "Face") {
+      const nameRes = await ctx.getString({
+        prompt: t("refplane.prompt.name"),
+        validate: (v) => {
+          const s = v.trim();
+          if (!s) return t("refplane.validate.nameEmpty");
+          const clash = existing.some((p) => p.name.toLowerCase() === s.toLowerCase());
+          return clash ? t("refplane.validate.nameTaken", { name: s }) : null;
+        },
+      });
+      if (nameRes.kind !== "string") return;
+      const faceName = nameRes.value.trim();
+
+      const originRes = await ctx.getString({
+        prompt: t("refplane.prompt.origin"),
+        defaultValue: "0,0,0",
+        validate: (v) => (parseVec3Text(v) ? null : t("refplane.validate.vec3")),
+      });
+      if (originRes.kind !== "string") return;
+      const origin = parseVec3Text(originRes.value)!;
+
+      const normalRes = await ctx.getString({
+        prompt: t("refplane.prompt.normal"),
+        defaultValue: "0,0,1",
+        validate: (v) => {
+          const vec = parseVec3Text(v);
+          if (!vec) return t("refplane.validate.vec3");
+          if (Math.hypot(vec.x, vec.y, vec.z) <= 1e-12) return t("refplane.validate.zeroNormal");
+          return null;
+        },
+      });
+      if (normalRes.kind !== "string") return;
+      const faceNormal = parseVec3Text(normalRes.value)!;
+
+      const row = createFaceAlignedPlane(origin, faceNormal, faceName, () => ctx.drawing.nextId());
+      const after = addReferencePlane(def, row);
+      ctx.history.execute(new SystemEditCommand(ctx.drawing, def, after, `REFPLANE ${row.id}`));
+      ctx.echo(t("refplane.echo.faceAdded", { name: faceName }));
+      return;
+    }
 
     if (action === "Origins") {
       const takenNames = new Set(existing.map((p) => p.name.trim().toLowerCase()));
@@ -120,6 +205,10 @@ export const refPlaneCommand: CommandDef = {
       if (pickRes.kind !== "string") return;
       const q = pickRes.value.trim().toLowerCase();
       const target = existing.find((p) => p.id.toLowerCase() === q || p.name.toLowerCase() === q)!;
+      if (activeRefPlaneId(ctx.drawing.id) === target.id) {
+        setActiveRefPlaneId(ctx.drawing.id, null);
+        ctx.drawing.setUcs(WORLD_UCS);
+      }
       const after = removeReferencePlane(def, target.id);
       ctx.history.execute(new SystemEditCommand(ctx.drawing, def, after, `REFPLANE ${target.id}`));
       ctx.echo(t("refplane.echo.removed", { name: target.name }));

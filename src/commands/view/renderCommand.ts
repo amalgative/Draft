@@ -1,7 +1,9 @@
 import {
   captureActive3DRender,
   hasActiveRender3DCapture,
+  type RenderCaptureOptions,
 } from "../../engine/render3d/renderCapture";
+import { parseLightingPreset } from "../../engine/render3d/lightingRig";
 import { t } from "../../i18n/t";
 import { pickSaveFormats, writeFileBytes } from "../../ipc/commands";
 import { exportBaseName } from "../../state/documents";
@@ -14,6 +16,8 @@ const RESOLUTIONS: Record<string, readonly [number, number]> = {
   "4K": [3840, 2160],
 };
 
+const STYLE_KEYWORDS = ["Current", "Studio", "Daylight", "Warm", "Night", "Transparent"] as const;
+
 function matchResolution(raw: string): readonly [number, number] | null {
   const norm = raw.trim().toLowerCase();
   for (const [k, dims] of Object.entries(RESOLUTIONS)) {
@@ -24,7 +28,7 @@ function matchResolution(raw: string): readonly [number, number] | null {
 
 /**
  * RENDER — capture the active 3D viewport at a high-resolution preset (HD / FullHD / QHD / 4K)
- * and export it to a PNG image file.
+ * with optional lighting preset or transparent background override, exported to PNG.
  */
 export const renderCommand: CommandDef = {
   id: "view.render",
@@ -53,6 +57,24 @@ export const renderCommand: CommandDef = {
       return;
     }
 
+    const styleAns = await ctx.getString({
+      prompt: t("view.render.prompt.style"),
+      keywords: [...STYLE_KEYWORDS],
+      defaultValue: "Current",
+    });
+    if (styleAns.kind === "cancelled") return;
+    const styleWord = (styleAns.kind === "keyword" ? styleAns.keyword : styleAns.value).trim();
+    const styleNorm = styleWord.toLowerCase();
+    let captureOpts: RenderCaptureOptions | undefined;
+    if (styleNorm && !styleNorm.startsWith("c")) {
+      if (styleNorm.startsWith("t")) {
+        captureOpts = { transparentBackground: true };
+      } else {
+        const preset = parseLightingPreset(styleWord);
+        if (preset) captureOpts = { lightingPreset: preset };
+      }
+    }
+
     const [width, height] = dims;
     const baseName = exportBaseName(ctx.drawing);
     const targetPath = await pickSaveFormats(
@@ -62,7 +84,7 @@ export const renderCommand: CommandDef = {
     );
     if (!targetPath) return;
 
-    const png = await captureActive3DRender(width, height);
+    const png = await captureActive3DRender(width, height, captureOpts);
     if (!png || png.byteLength === 0) {
       ctx.echo(t("view.render.echo.failed"), "error");
       return;

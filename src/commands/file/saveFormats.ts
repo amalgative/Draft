@@ -157,6 +157,7 @@ const THREE_DM_LOSS: Readonly<Record<string, StringKey>> = {
   splineNurbs: "export.threeDm.splineNurbs",
   ellipseArc: "export.threeDm.ellipseArc",
   solidMesh: "export.threeDm.solidMesh",
+  surfaceMesh: "export.threeDm.surfaceMesh",
   polylineBulge: "export.threeDm.polylineBulge",
   // ⚠ Counts OBJECTS, not layers — it is the entities that were misfiled — so
   // it belongs here rather than in the table below.

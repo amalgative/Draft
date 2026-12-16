@@ -1151,4 +1151,26 @@ describe("⚠ the whole file, once", () => {
       refsOf(recordOf(shapes[0]!, "GEOMETRICALLY_BOUNDED_WIREFRAME_SHAPE_REPRESENTATION")!.params[1]),
     ).toHaveLength(1);
   });
+
+  it("emits AP214 COLOUR_RGB and STYLED_ITEM for colored or material-assigned 3D solids", () => {
+    const d = new Drawing("colored-solid", "test");
+    d.add({
+      id: id(),
+      type: "solid",
+      layerId: "0",
+      ...DEFAULT_APPEARANCE,
+      color: "#cc6633",
+      at: { x: 0, y: 0 },
+      rotation: 0,
+      primitive: { kind: "box", length: 10, width: 8, height: 6 },
+    });
+    const out = exportStep(d, "millimeters", { now: new Date(0) });
+    expect(out.solids).toBe(1);
+    expect(out.text).toContain("COLOUR_RGB");
+    expect(out.text).toContain("STYLED_ITEM");
+    expect(out.text).toContain("MECHANICAL_DESIGN_GEOMETRIC_PRESENTATION_REPRESENTATION");
+    expect(out.text).toContain("MANIFOLD_SOLID_BREP");
+    const parsed = parseStepFile(out.text!);
+    expect(parsed.ok).toBe(true);
+  });
 });

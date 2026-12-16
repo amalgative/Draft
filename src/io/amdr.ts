@@ -2109,7 +2109,10 @@ function uncapitalize(text: string): string {
 function joined(items: string[], separator: string): string {
   if (items.length <= MAX_NAMED_FAULTS) return items.join(separator);
   const rest = items.length - MAX_NAMED_FAULTS;
-  return `${items.slice(0, MAX_NAMED_FAULTS).join(separator)} and ${rest} more`;
+  return t("amdr.refuse.andMore", {
+    items: items.slice(0, MAX_NAMED_FAULTS).join(separator),
+    count: String(rest),
+  });
 }
 
 /**
@@ -2176,7 +2179,7 @@ function describeParseFailure(error: z.ZodError): string {
   const faults = issues.map((issue) => `"${fieldPath(issue.path)}" ${uncapitalize(issue.message)}`);
   return faults.length === 1
     ? `${faults[0]}.`
-    : `${faults.length} problems — ${joined(faults, "; ")}.`;
+    : t("amdr.refuse.problemsList", { count: String(faults.length), details: joined(faults, "; ") });
 }
 
 /**

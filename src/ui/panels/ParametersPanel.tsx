@@ -15,7 +15,14 @@ import {
   resolvedValues,
   shownFormula,
 } from "../../engine/system/systemParameters";
-import { resolveReferencePlanes } from "../../engine/system/referencePlanes";
+import {
+  activeRefPlaneId,
+  onActiveRefPlaneChange,
+  resolveReferencePlanes,
+  setActiveRefPlaneId,
+} from "../../engine/system/referencePlanes";
+import { WORLD_UCS } from "../../engine/scene/ucs";
+import { ucsFromReferencePlane } from "../../engine/render3d/refPlaneVisuals";
 import type { SystemParameter } from "../../engine/system/systemDefinition";
 import {
   bindingMessage,
@@ -457,6 +464,9 @@ export function ParametersPanel({ drawing, session }: { drawing: Drawing; sessio
   }
 
   const refPlanes = system ? resolveReferencePlanes(system) : [];
+  const [, bumpActivePlane] = useState(0);
+  useEffect(() => onActiveRefPlaneChange(() => bumpActivePlane((n) => n + 1)), []);
+  const activePlane = activeRefPlaneId(drawing.id);
   let refPlanesSection: React.ReactNode = null;
   if (system && refPlanes.length > 0) {
     refPlanesSection = (
@@ -475,6 +485,7 @@ export function ParametersPanel({ drawing, session }: { drawing: Drawing; sessio
           const boundParam = plane.parameterId
             ? system.parameters.find((p) => p.id === plane.parameterId)
             : undefined;
+          const isActive = activePlane === plane.id;
           return (
             <div
               key={plane.id}
@@ -491,10 +502,40 @@ export function ParametersPanel({ drawing, session }: { drawing: Drawing; sessio
               <span style={{ fontWeight: 500 }} title={[plane.normal.x, plane.normal.y, plane.normal.z].join(", ")}>
                 {plane.name}
               </span>
-              <span style={{ color: "var(--text-dim)", fontSize: 11 }}>
-                {formatLength(plane.offset, units)}
-                {boundParam ? " " : ""}
-                {boundParam ? t("parametersPanel.refPlanes.bound", { param: nameOf(boundParam) }) : ""}
+              <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+                <span style={{ color: "var(--text-dim)", fontSize: 11 }}>
+                  {formatLength(plane.offset, units)}
+                  {boundParam ? " " : ""}
+                  {boundParam ? t("parametersPanel.refPlanes.bound", { param: nameOf(boundParam) }) : ""}
+                </span>
+                <button
+                  type="button"
+                  data-refplane-activate={plane.id}
+                  aria-pressed={isActive}
+                  onClick={() => {
+                    if (isActive) {
+                      setActiveRefPlaneId(drawing.id, null);
+                      drawing.setUcs(WORLD_UCS);
+                    } else {
+                      setActiveRefPlaneId(drawing.id, plane.id);
+                      drawing.setUcs(ucsFromReferencePlane(plane));
+                    }
+                  }}
+                  style={{
+                    ...deleteBtn,
+                    fontSize: 10,
+                    padding: "1px 5px",
+                    ...(isActive
+                      ? {
+                          color: "var(--accent)",
+                          borderColor: "var(--accent)",
+                          fontWeight: 600,
+                        }
+                      : {}),
+                  }}
+                >
+                  {isActive ? t("parametersPanel.refPlanes.active") : t("parametersPanel.refPlanes.activate")}
+                </button>
               </span>
             </div>
           );

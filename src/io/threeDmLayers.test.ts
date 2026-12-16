@@ -858,6 +858,7 @@ describe("⚠⚠ every reason the writer counts has a sentence a drafter reads",
       "solidMesh",
       "splineFit",
       "splineNurbs",
+      "surfaceMesh",
     ]);
 
     const missing = [...reasons].filter(

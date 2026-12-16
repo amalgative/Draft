@@ -99,6 +99,29 @@ describe("LIGHTING command", () => {
     expect(getLightingState().projection).toBe("orthographic");
     expect(getLightingState().clipPlane.enabled).toBe(false);
 
+    session.submitText("ShadowSoftness");
+    await settle();
+    session.submitText("5");
+    await settle();
+    expect(getLightingState().shadowRadius).toBe(5);
+
+    session.submitText("EnvBg");
+    await settle();
+    expect(getLightingState().environmentBackground).toBe(true);
+
+    session.submitText("Bookmark");
+    await settle();
+    session.submitText("Save");
+    await settle();
+    session.submitText("Lobby");
+    await settle();
+    session.submitText("Bookmark");
+    await settle();
+    session.submitText("Delete");
+    await settle();
+    session.submitText("Lobby");
+    await settle();
+
     session.cancel();
     await running;
   });

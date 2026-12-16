@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { Drawing } from "../../engine/scene/drawing";
 import { historyFor } from "../../engine/commands/historyFor";
 import { newSystemDefinition } from "../../engine/system/systemDefinition";
-import { resolveReferencePlanes } from "../../engine/system/referencePlanes";
+import { activeRefPlaneId, resolveReferencePlanes } from "../../engine/system/referencePlanes";
 import { CommandSession } from "../session";
 import { registry } from "../registry";
 import { refPlaneCommand } from "./refPlaneCommand";
@@ -79,5 +79,30 @@ describe("REFPLANE command", () => {
     // Undo BackFace addition back to 3 planes
     historyFor(h.drawing).undo();
     expect(h.drawing.system!.framework.reference_planes).toHaveLength(3);
+  });
+
+  it("creates face-aligned planes, activates a workplane into UCS, and resets to World", async () => {
+    const h = harness(true);
+
+    await run(h.session, ["Face", "SlopedRoof", "0,10,20", "0,3,4"]);
+    expect(h.errors()).toBe("");
+    const planes = resolveReferencePlanes(h.drawing.system!);
+    expect(planes).toHaveLength(1);
+    const roof = planes[0]!;
+    expect(roof.name).toBe("SlopedRoof");
+    expect(roof.origin).toEqual({ x: 0, y: 10, z: 20 });
+    expect(roof.normal.y).toBeCloseTo(0.6);
+    expect(roof.normal.z).toBeCloseTo(0.8);
+
+    await run(h.session, ["Activate", "SlopedRoof"]);
+    expect(h.errors()).toBe("");
+    expect(activeRefPlaneId(h.drawing.id)).toBe(roof.id);
+    expect(h.drawing.ucs.current.name).toBe("SlopedRoof");
+    expect(h.drawing.ucs.current.origin).toEqual({ x: 0, y: 10, z: 20 });
+
+    await run(h.session, ["World"]);
+    expect(h.errors()).toBe("");
+    expect(activeRefPlaneId(h.drawing.id)).toBeNull();
+    expect(h.drawing.ucs.current.name).toBe("World");
   });
 });

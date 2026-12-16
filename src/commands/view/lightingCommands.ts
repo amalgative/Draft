@@ -1,4 +1,12 @@
 import { t } from "../../i18n/t";
+import { bus } from "../../ipc/bus";
+import { currentCamera } from "../../engine/render3d/currentView";
+import {
+  getCameraBookmark,
+  listCameraBookmarks,
+  removeCameraBookmark,
+  saveCameraBookmark,
+} from "../../engine/render3d/cameraBookmarks";
 import {
   LIGHTING_PRESETS,
   applyLightingPreset,
@@ -17,9 +25,12 @@ const OPTION_KEYWORDS = [
   "Preset",
   "Sun",
   "Shadows",
+  "ShadowSoftness",
   "Pbr",
+  "EnvBg",
   "Projection",
   "Clip",
+  "Bookmark",
   "Exposure",
   "Reset",
 ];
@@ -125,6 +136,101 @@ export const lightingCommand: CommandDef = {
           const cur = getLightingState();
           const next = updateLightingState({ shadowsEnabled: !cur.shadowsEnabled });
           echoLightingStatus(ctx, next);
+          break;
+        }
+        case "ShadowSoftness": {
+          const cur = getLightingState();
+          const radRes = await ctx.getValue({
+            prompt: t("lighting.prompt.shadowSoftness", { current: cur.shadowRadius.toFixed(1) }),
+            defaultValue: cur.shadowRadius,
+            validate: (v) => (v >= 1 && v <= 8 ? null : t("lighting.refuse.shadowSoftnessRange")),
+          });
+          if (radRes.kind !== "value") break;
+          const next = updateLightingState({ shadowRadius: radRes.value, shadowsEnabled: true });
+          echoLightingStatus(ctx, next);
+          break;
+        }
+        case "EnvBg": {
+          const cur = getLightingState();
+          const next = updateLightingState({ environmentBackground: !cur.environmentBackground });
+          ctx.echo(
+            t("lighting.echo.envBg", {
+              state: next.environmentBackground ? t("lighting.state.on") : t("lighting.state.off"),
+            }),
+          );
+          break;
+        }
+        case "Bookmark": {
+          const subRes = await ctx.getString({
+            prompt: t("lighting.prompt.bookmark"),
+            keywords: ["Save", "Recall", "Delete"],
+            defaultValue: "Save",
+            validate: () => t("lighting.refuse.unknownOption"),
+          });
+          if (subRes.kind === "cancelled") break;
+          const sub = (subRes.kind === "keyword" ? subRes.keyword : subRes.value).trim().toLowerCase();
+          if (sub.startsWith("s")) {
+            const nameRes = await ctx.getString({
+              prompt: t("lighting.prompt.bookmarkName"),
+              validate: (v) => (v.trim() ? null : t("lighting.validate.bookmarkEmpty")),
+            });
+            if (nameRes.kind !== "string") break;
+            const cam = currentCamera(ctx.drawing.id);
+            const rig = getLightingState();
+            const saved = saveCameraBookmark(ctx.drawing.id, {
+              name: nameRes.value.trim(),
+              orbit: {
+                azimuth: cam.azimuth,
+                elevation: cam.elevation,
+                roll: cam.roll ?? 0,
+                halfHeight: cam.halfHeight,
+                target: cam.target,
+              },
+              projection: rig.projection,
+              fov: rig.fov,
+            });
+            ctx.echo(t("lighting.echo.bookmarkSaved", { name: saved.name }));
+          } else if (sub.startsWith("r")) {
+            const all = listCameraBookmarks(ctx.drawing.id);
+            if (all.length === 0) {
+              ctx.echo(t("lighting.echo.bookmarkNone"));
+              break;
+            }
+            const nameRes = await ctx.getString({
+              prompt: t("lighting.prompt.bookmarkName"),
+              keywords: all.map((b) => b.name),
+            });
+            if (nameRes.kind === "cancelled") break;
+            const wanted = nameRes.kind === "keyword" ? nameRes.keyword : nameRes.value;
+            const bm = getCameraBookmark(ctx.drawing.id, wanted);
+            if (!bm) {
+              ctx.echo(t("lighting.echo.bookmarkMissing", { name: wanted.trim() }), "error");
+              break;
+            }
+            updateLightingState({ projection: bm.projection, fov: bm.fov });
+            bus.emit("view:restore", {
+              name: bm.name,
+              azimuth: bm.orbit.azimuth,
+              elevation: bm.orbit.elevation,
+              roll: bm.orbit.roll,
+              halfHeight: bm.orbit.halfHeight,
+              target: { ...bm.orbit.target },
+              visualStyle: "shaded",
+              ucs: ctx.drawing.ucs.current,
+              space: ctx.drawing.activeSpace,
+            });
+            ctx.echo(t("lighting.echo.bookmarkApplied", { name: bm.name }));
+          } else if (sub.startsWith("d")) {
+            const nameRes = await ctx.getString({
+              prompt: t("lighting.prompt.bookmarkName"),
+            });
+            if (nameRes.kind !== "string") break;
+            const removed = removeCameraBookmark(ctx.drawing.id, nameRes.value);
+            if (removed) ctx.echo(t("lighting.echo.bookmarkRemoved", { name: nameRes.value.trim() }));
+            else ctx.echo(t("lighting.echo.bookmarkMissing", { name: nameRes.value.trim() }), "error");
+          } else {
+            ctx.refuse(t("lighting.refuse.unknownOption"));
+          }
           break;
         }
         case "Pbr": {

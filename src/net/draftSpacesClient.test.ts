@@ -237,4 +237,34 @@ describe("draftSpacesClient", () => {
 
     expect((await deleteDraftSpace("http://localhost:8080", created.spaceId, joined.ticket, { fetchFn: fetchMock })).deleted).toBe(true);
   });
+
+  it("follows 302/307 presigned redirects without forwarding auth header on asset GET", async () => {
+    const payload = new Uint8Array([9, 8, 7, 6]);
+    const calls: { url: string; auth: string | null }[] = [];
+    const redirectFetch: FetchLike = async (input, init) => {
+      const url = String(input);
+      const authHeader = new Headers(init?.headers).get("authorization");
+      calls.push({ url, auth: authHeader });
+      if (url.includes("/draft-spaces/sp1/assets/as1")) {
+        return new Response(null, {
+          status: 307,
+          headers: { location: "https://cdn.example/presigned/as1?sig=ok" },
+        });
+      }
+      return new Response(payload, {
+        status: 200,
+        headers: { "content-type": "application/octet-stream", etag: '"r1"' },
+      });
+    };
+
+    const res = await fetchDraftSpaceAsset("http://localhost:8080", "sp1", "as1", "tk", undefined, {
+      fetchFn: redirectFetch,
+    });
+    expect(res.bytes).toEqual(payload);
+    expect(res.etag).toBe('"r1"');
+    expect(calls).toEqual([
+      { url: "http://localhost:8080/draft-spaces/sp1/assets/as1", auth: "Bearer tk" },
+      { url: "https://cdn.example/presigned/as1?sig=ok", auth: null },
+    ]);
+  });
 });

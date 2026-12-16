@@ -448,6 +448,65 @@ describe("contractKnots — the inverse of the reader's expandKnots", () => {
   });
 });
 
+describe("SurfaceEntity export with material mapping", () => {
+  it("exports surfaces as 3DM meshes and keeps layer and object material indices", () => {
+    const surfaceEntity: Entity = {
+      id: "surf-1" as EntityId,
+      type: "surface",
+      layerId: "L-SURF",
+      ...DEFAULT_APPEARANCE,
+      at: { x: 0, y: 0 },
+      rotation: 0,
+      file: "roof.stp",
+      name: "RoofPatch",
+      faces: [
+        {
+          faceId: 1,
+          surface: { kind: "planar", origin: { x: 0, y: 0, z: 0 }, normal: { x: 0, y: 0, z: 1 } },
+          rings: [],
+          worstDeviation: 0,
+          boundaryLimited: false,
+          mesh: {
+            verts: [0, 0, 0, 10, 0, 0, 10, 10, 0, 0, 10, 0],
+            tris: [0, 1, 2, 0, 2, 3],
+          },
+        },
+      ],
+    };
+    const d = new Drawing("d", "surf-test");
+    const matId = "mat-roof";
+    d.setMaterial({
+      id: matId,
+      name: "CopperRoof",
+      diffuse: { r: 0.72, g: 0.45, b: 0.25, a: 1 },
+      ambient: { r: 0.1, g: 0.1, b: 0.1, a: 1 },
+      emission: { r: 0, g: 0, b: 0, a: 1 },
+      specular: { r: 0.8, g: 0.8, b: 0.8, a: 1 },
+      reflection: { r: 0.2, g: 0.2, b: 0.2, a: 1 },
+      transparent: { r: 1, g: 1, b: 1, a: 1 },
+      shine: 120,
+      transparency: 0,
+      reflectivity: 0.3,
+      indexOfRefraction: 1.5,
+      fresnelIndexOfRefraction: 1.5,
+      fresnelReflections: false,
+      reflectionGlossiness: 1,
+      refractionGlossiness: 1,
+      disableLighting: false,
+      textures: [],
+    });
+    d.addLayer({ ...makeLayer("L-SURF"), id: "L-SURF", name: "Roof", material: matId });
+    d.addMany([surfaceEntity]);
+
+    expect(hasThreeDmContent(d)).toBe(true);
+    const { out, back } = roundTrip(d);
+    expect(out.approximated.get("surfaceMesh")).toBe(1);
+    expect(out.unsupported.get("surface")).toBeUndefined();
+    expect(back.entities).toHaveLength(1);
+    expect(back.layers.find((l) => l.name === "Roof")?.material).toBeTruthy();
+  });
+});
+
 /** The greatest y an entity reaches, however the reader chose to represent it. */
 function highestPointOf(e: Entity): number {
   switch (e.type) {

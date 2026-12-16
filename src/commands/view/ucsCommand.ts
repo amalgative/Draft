@@ -311,8 +311,8 @@ function adopt(ctx: CommandContext, u: Ucs): void {
  * `currentCamera()` had been exported since 2026-07-27 — in the very commit
  * that built §16.4, which `spec.md` §16.3 names as the precedent View "could
  * follow". THREE commands were already following it -- `PLAN`, `ORBIT` and the
- * view presets. **Four command modules read it today**, this one being the
- * fourth. (MODULES, not commands: this file declares two commands and only one
+ * view presets. **Five command modules read it today** (those three, `lightingCommands.ts`
+ * for camera bookmarks, and this file). (MODULES, not commands: this file declares two commands and only one
  * of them calls it, and attributing a call to one declaration needs a parser.
  * The gate caught that distinction by failing 4-against-5 on its first run.)
  * (Counted by asking who CALLS `currentCamera`, not what file the call sites

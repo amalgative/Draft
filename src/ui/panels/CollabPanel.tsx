@@ -21,7 +21,9 @@ import {
   wsToHttpBase,
   type ServerAuthActiveSession,
 } from "../../net/serverAuth";
-import { currentShare, onShareChange } from "../../commands/version/shareCommands";
+import { currentPeers, currentShare, onPresenceChange, onShareChange } from "../../commands/version/shareCommands";
+import { PeerRosterSection } from "./collab/PeerRosterSection";
+import { ServerCloudCard } from "./collab/ServerCloudCard";
 import {
   currentDraftSpace,
   leaveActiveDraftSpace,
@@ -79,6 +81,7 @@ export function CollabPanel({
   const [, bump] = useReducer((n: number) => n + 1, 0);
   useEffect(() => drawing.subscribe(bump), [drawing]);
   useEffect(() => onShareChange(bump), []);
+  useEffect(() => onPresenceChange(bump), []);
   useEffect(() => onDraftSpaceChange(bump), []);
   useEffect(() => onServerAuthChange(bump), []);
 
@@ -89,6 +92,7 @@ export function CollabPanel({
   const activeServer = wsToHttpBase(collabServerUrl.trim() || FALLBACK_SERVER_URL);
   const storedSession = getStoredServerSession(activeServer);
   const share = currentShare();
+  const peers = share ? currentPeers() : [];
   const space = currentDraftSpace();
   const currentBranch = session.versions.branch();
 
@@ -474,6 +478,14 @@ export function CollabPanel({
             )}
           </>
         )}
+      </SectionBox>
+
+      <SectionBox title={t("collabPanel.section.peers", { count: peers.length })}>
+        <PeerRosterSection sharing={!!share} peers={peers} />
+      </SectionBox>
+
+      <SectionBox title={t("collabPanel.section.serverInfo")}>
+        <ServerCloudCard serverUrl={activeServer} />
       </SectionBox>
 
       <SectionBox title={t("collabPanel.section.preferences")}>

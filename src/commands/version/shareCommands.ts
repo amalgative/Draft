@@ -4,6 +4,13 @@ import { DraftTransport, DRAFT_TRUNK } from "../../net/draftTransport";
 import { applyIncoming } from "../../net/applyIncoming";
 import { openDraftSocket } from "../../net/draftSocket";
 import {
+  peerColorFor,
+  PresenceTracker,
+  type PeerCursor,
+  type PeerMember,
+  type PeerPresence,
+} from "../../net/presenceState";
+import {
   clearStoredServerSession,
   getServerAuthConfig,
   getServerAuthSession,
@@ -57,6 +64,8 @@ export interface ShareSessionInfo {
   readonly url: string;
   readonly space?: DraftSpaceSessionContext;
   headOf(branch?: string): number;
+  peers(): PeerMember[];
+  publishPresence(cursor?: PeerCursor, selection?: readonly string[]): void;
 }
 
 export interface StartShareOptions {
@@ -67,14 +76,18 @@ export interface StartShareOptions {
 
 interface Session {
   readonly transport: DraftTransport;
-  readonly socket: { close(): void };
+  readonly socket: { close(): void; sendPresence?: (presence: PeerPresence) => void };
   readonly room: string;
   readonly url: string;
+  readonly displayName: string;
+  readonly color: string;
+  readonly presence: PresenceTracker;
   readonly space?: DraftSpaceSessionContext;
 }
 
 let session: Session | null = null;
 const shareListeners = new Set<() => void>();
+const presenceListeners = new Set<() => void>();
 
 /** Subscribe to live drawing share connect/disconnect changes. */
 export function onShareChange(fn: () => void): () => void {
@@ -84,8 +97,36 @@ export function onShareChange(fn: () => void): () => void {
   };
 }
 
+/** Subscribe to remote peer presence changes in the active room. */
+export function onPresenceChange(fn: () => void): () => void {
+  presenceListeners.add(fn);
+  return () => {
+    presenceListeners.delete(fn);
+  };
+}
+
+/** Active remote peers in the current room, or `[]` when not sharing. */
+export function currentPeers(): PeerMember[] {
+  return session ? session.presence.peers() : [];
+}
+
+/** Broadcast the local cursor / selection to peers in the active share room. */
+export function publishLocalPresence(cursor?: PeerCursor, selection?: readonly string[]): void {
+  if (!session?.socket.sendPresence) return;
+  session.socket.sendPresence({
+    name: session.displayName,
+    color: session.color,
+    ...(cursor !== undefined ? { cursor } : {}),
+    ...(selection !== undefined ? { selection: [...selection] } : {}),
+  });
+}
+
 function notifyShareListeners(): void {
   for (const fn of shareListeners) fn();
+}
+
+function notifyPresenceListeners(): void {
+  for (const fn of presenceListeners) fn();
 }
 
 /**
@@ -145,13 +186,17 @@ export function currentShare(): ShareSessionInfo | null {
     url: active.url,
     ...(active.space !== undefined ? { space: active.space } : {}),
     headOf: (branch = DRAFT_TRUNK) => active.transport.headOf(branch),
+    peers: () => active.presence.peers(),
+    publishPresence: (cursor, selection) => publishLocalPresence(cursor, selection),
   };
 }
 
 export function endShare(): void {
+  session?.presence.clear();
   session?.socket.close();
   session?.transport.dispose();
   session = null;
+  notifyPresenceListeners();
   notifyShareListeners();
 }
 
@@ -263,12 +308,23 @@ export function startShare(
     room,
   );
 
+  const configuredName = useSettingsStore.getState().drafting.collabDisplayName.trim();
+  const displayName = configuredName || opts?.identity || ctx.drawing.author || clientId;
+  const color = peerColorFor(displayName);
+  const presence = new PresenceTracker(clientId);
+
   const socket = open({
     url,
     room,
     clientId,
+    displayName,
+    color,
     ...(opts?.token ? { token: opts.token } : {}),
     ...(opts?.identity ? { identity: opts.identity } : {}),
+    onPresence: (members) => {
+      presence.applyBroadcast(members);
+      notifyPresenceListeners();
+    },
     /**
      * ⚠⚠ **The wording lives HERE, and used to live in `src/net/`.** That
      * directory imports no `t` and never has, so the four sentences it produced
@@ -324,6 +380,9 @@ export function startShare(
     socket,
     room,
     url,
+    displayName,
+    color,
+    presence,
     ...(opts?.space !== undefined ? { space: opts.space } : {}),
   };
   notifyShareListeners();

@@ -19,6 +19,21 @@ export interface ServerAuthConfig {
   readonly legacyJoinAllowed: boolean;
 }
 
+export interface ServerCloudCapabilities {
+  readonly enabled: boolean;
+  readonly provider?: string;
+  readonly oidcRoleMapping?: boolean;
+  readonly largeBlobOffload?: boolean;
+  readonly projectHub?: boolean;
+  readonly mentions?: boolean;
+}
+
+export interface ServerInfo {
+  readonly version: string;
+  readonly product?: string;
+  readonly cloud?: ServerCloudCapabilities;
+}
+
 export interface ServerAuthSessionInfo {
   readonly id?: string;
   readonly identity: string;
@@ -321,4 +336,46 @@ export function clearStoredServerSession(serverUrl: string): void {
   delete map[key];
   writeStore(map);
   notifyAuthListeners();
+}
+
+/**
+ * Fetch `GET /info` from an Amalgative Server, treating `capabilities.cloud` as
+ * strictly optional/additive so self-hosted open-core servers omit it cleanly.
+ */
+export async function fetchServerInfo(
+  serverUrl: string,
+  fetchFn: FetchLike = fetch,
+): Promise<ServerInfo | null> {
+  try {
+    const base = wsToHttpBase(serverUrl);
+    const res = await fetchFn(`${base}/info`, { method: "GET" });
+    if (!res.ok) return null;
+    const raw = (await res.json()) as Record<string, unknown> | null;
+    if (!raw || typeof raw !== "object") return null;
+    const version = typeof raw.version === "string" ? raw.version : "unknown";
+    const product = typeof raw.product === "string" ? raw.product : undefined;
+    const caps = raw.capabilities;
+    let cloud: ServerCloudCapabilities | undefined;
+    if (caps && typeof caps === "object") {
+      const c = (caps as Record<string, unknown>).cloud;
+      if (c && typeof c === "object") {
+        const co = c as Record<string, unknown>;
+        cloud = {
+          enabled: co.enabled !== false,
+          ...(typeof co.provider === "string" ? { provider: co.provider } : {}),
+          ...(typeof co.oidcRoleMapping === "boolean" ? { oidcRoleMapping: co.oidcRoleMapping } : {}),
+          ...(typeof co.largeBlobOffload === "boolean" ? { largeBlobOffload: co.largeBlobOffload } : {}),
+          ...(typeof co.projectHub === "boolean" ? { projectHub: co.projectHub } : {}),
+          ...(typeof co.mentions === "boolean" ? { mentions: co.mentions } : {}),
+        };
+      }
+    }
+    return {
+      version,
+      ...(product ? { product } : {}),
+      ...(cloud ? { cloud } : {}),
+    };
+  } catch {
+    return null;
+  }
 }

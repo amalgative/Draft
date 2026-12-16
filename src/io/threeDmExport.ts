@@ -14,7 +14,10 @@ import {
   type PolyVertex,
   type SolidEntity,
   type SplineEntity,
+  type SurfaceEntity,
 } from "../engine/scene/entity";
+import { surfaceWorldTriangles } from "../engine/scene/surface";
+import type { Point3 } from "../engine/geometry/plane";
 import { bulgeToArc } from "../engine/geometry/arc";
 import { ellipsePointAt, isFullEllipse } from "../engine/geometry/ellipse";
 import { splineSpans } from "../engine/geometry/spline";
@@ -136,10 +139,11 @@ import { threeDmLossesOf, type MaterialLoss } from "./acadMaterial";
  * ## ⚠ WHAT IS NOT WRITTEN AT ALL
  *
  * `xline` (3DM has no infinite curve), `region`, `text`, `dimension`,
- * `blockref`, `hatch`, `viewport`, `array`, `table`, `underlay`, `image` and
- * `surface`. Each is counted in `unsupported` under **Draft's own type name**,
+ * `blockref`, `hatch`, `viewport`, `array`, `table`, `underlay` and `image`.
+ * Each is counted in `unsupported` under **Draft's own type name**,
  * which is the name the drafter sees in the properties panel — the mirror of the
- * reader reporting the 3DM format's names for what it could not take.
+ * reader reporting the 3DM format's names for what it could not take. (`surface`
+ * now writes as a tessellated triangle mesh alongside `solid`.)
  */
 
 /**
@@ -786,8 +790,7 @@ function ellipsePoints(e: EllipseEntity): Point[] {
  * `addPoint3d` keeps the double; every other object this writer emits already
  * went out in doubles.
  */
-function meshOf(e: SolidEntity, threeDm: ThreeDmWriteLike): ThreeDmWriteMesh | null {
-  const faces = solidFacesOf(e, TOLERANCE);
+function buildMeshFromFaces(faces: readonly (readonly Point3[])[], threeDm: ThreeDmWriteLike): ThreeDmWriteMesh | null {
   if (!faces.length) return null;
   const mesh = new threeDm.Mesh();
   const v = mesh.vertices();
@@ -806,6 +809,14 @@ function meshOf(e: SolidEntity, threeDm: ThreeDmWriteLike): ThreeDmWriteMesh | n
     }
   }
   return wrote ? mesh : null;
+}
+
+function meshOf(e: SolidEntity, threeDm: ThreeDmWriteLike): ThreeDmWriteMesh | null {
+  return buildMeshFromFaces(solidFacesOf(e, TOLERANCE), threeDm);
+}
+
+function meshOfSurface(e: SurfaceEntity, threeDm: ThreeDmWriteLike): ThreeDmWriteMesh | null {
+  return buildMeshFromFaces(surfaceWorldTriangles(e), threeDm);
 }
 
 /**
@@ -1133,6 +1144,14 @@ export function exportThreeDm(
         if (mesh) {
           id = objects.addMesh(mesh, at);
           if (id) note(result.approximated, "solidMesh");
+        }
+        break;
+      }
+      case "surface": {
+        const mesh = meshOfSurface(e as SurfaceEntity, threeDm);
+        if (mesh) {
+          id = objects.addMesh(mesh, at);
+          if (id) note(result.approximated, "surfaceMesh");
         }
         break;
       }

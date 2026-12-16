@@ -1,3 +1,5 @@
+import { t } from "../i18n/t";
+
 /**
  * A drawing's §18 state as one line, for the file chooser.
  *
@@ -15,12 +17,12 @@ export interface VersionSummary {
 /** How long ago, in the coarsest unit that is still useful. */
 function ago(ms: number, now: number): string {
   const s = Math.max(0, Math.round((now - ms) / 1000));
-  if (s < 90) return "just now";
+  if (s < 90) return t("version.ago.justNow");
   const m = Math.round(s / 60);
-  if (m < 90) return `${m} min ago`;
+  if (m < 90) return t("version.ago.minutes", { count: m });
   const h = Math.round(m / 60);
-  if (h < 36) return `${h} h ago`;
-  return `${Math.round(h / 24)} d ago`;
+  if (h < 36) return t("version.ago.hours", { count: h });
+  return t("version.ago.days", { count: Math.round(h / 24) });
 }
 
 /**

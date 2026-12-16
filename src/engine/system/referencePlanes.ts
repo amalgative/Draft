@@ -135,3 +135,46 @@ export function defaultOriginPlanes(mintId: () => string): ReferencePlaneRow[] {
     { id: mintId(), name: "YZ", origin: { x: 0, y: 0, z: 0 }, normal: { x: 1, y: 0, z: 0 }, strong: true, offset: 0 },
   ];
 }
+
+/** Build a reference plane aligned to an arbitrary face/point normal. */
+export function createFaceAlignedPlane(
+  origin: Vec3,
+  normal: Vec3,
+  name: string,
+  mintId: () => string,
+  offset = 0,
+): ReferencePlaneRow {
+  return {
+    id: mintId(),
+    name: name.trim() || "Plane",
+    origin: { x: origin.x, y: origin.y, z: origin.z },
+    normal: normalizeVec3(normal),
+    offset,
+  };
+}
+
+const activePlanes = new Map<string, string>();
+const activeListeners = new Set<() => void>();
+
+/** Active workplane reference-plane ID for a drawing, or `null` when World/detached. */
+export function activeRefPlaneId(drawingId: string): string | null {
+  return activePlanes.get(drawingId) ?? null;
+}
+
+/** Set or clear the active reference workplane for `drawingId` and notify subscribers. */
+export function setActiveRefPlaneId(drawingId: string, planeId: string | null): void {
+  const prev = activePlanes.get(drawingId) ?? null;
+  if (planeId) activePlanes.set(drawingId, planeId);
+  else activePlanes.delete(drawingId);
+  if (prev !== (planeId ?? null)) {
+    for (const fn of activeListeners) fn();
+  }
+}
+
+/** Subscribe to active reference plane changes. */
+export function onActiveRefPlaneChange(fn: () => void): () => void {
+  activeListeners.add(fn);
+  return () => {
+    activeListeners.delete(fn);
+  };
+}

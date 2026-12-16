@@ -1,11 +1,15 @@
 import { describe, expect, it } from "vitest";
 import { newSystemDefinition, type SystemDefinition } from "./systemDefinition";
 import {
+  activeRefPlaneId,
   addReferencePlane,
+  createFaceAlignedPlane,
   defaultOriginPlanes,
+  onActiveRefPlaneChange,
   referencePlanesOf,
   removeReferencePlane,
   resolveReferencePlanes,
+  setActiveRefPlaneId,
 } from "./referencePlanes";
 import { unconsumedParameters } from "./systemParameters";
 
@@ -55,5 +59,28 @@ describe("3D reference planes", () => {
     expect(resolved[0]!.normal).toEqual({ x: 0, y: 0, z: 1 });
     expect(resolved[0]!.origin).toEqual({ x: 0, y: 0, z: 910 });
     expect(unconsumedParameters(def, { nodes: [], wires: [] })).toEqual([]);
+  });
+
+  it("tracks active workplane per drawing and builds face-aligned planes", () => {
+    const facePlane = createFaceAlignedPlane(
+      { x: 10, y: 20, z: 30 },
+      { x: 0, y: 3, z: 4 },
+      "SlopedRoof",
+      () => "rp-face",
+    );
+    expect(facePlane.normal.y).toBeCloseTo(0.6);
+    expect(facePlane.normal.z).toBeCloseTo(0.8);
+
+    let fired = 0;
+    const off = onActiveRefPlaneChange(() => {
+      fired++;
+    });
+    setActiveRefPlaneId("d-ref", "rp-face");
+    expect(activeRefPlaneId("d-ref")).toBe("rp-face");
+    expect(fired).toBe(1);
+    setActiveRefPlaneId("d-ref", null);
+    expect(activeRefPlaneId("d-ref")).toBeNull();
+    expect(fired).toBe(2);
+    off();
   });
 });

@@ -18,6 +18,7 @@ export const THREE_DM_WRITABLE: ReadonlySet<Entity["type"]> = new Set([
   "ellipse",
   "spline",
   "solid",
+  "surface",
 ]);
 
 /**

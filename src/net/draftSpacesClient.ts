@@ -317,13 +317,19 @@ export async function fetchDraftSpaceAsset(
   const headers: Record<string, string> = { ...bearer(ticket) };
   if (cached?.etag) headers["if-none-match"] = cached.etag;
 
-  const res = await fetchFn(
+  let res = await fetchFn(
     `${base}/draft-spaces/${encodeURIComponent(spaceId)}/assets/${encodeURIComponent(assetId)}`,
     {
       method: "GET",
       headers,
+      redirect: "follow",
     },
   );
+  // Support custom/mocked FetchLike implementations that surface 302/307 without auto-following.
+  if ((res.status === 302 || res.status === 307) && res.headers.get("location")) {
+    const targetUrl = res.headers.get("location")!;
+    res = await fetchFn(targetUrl, { method: "GET", redirect: "follow" });
+  }
   if (res.status === 304 && cached) {
     return { ...cached, fromCache: true };
   }

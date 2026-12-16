@@ -235,3 +235,20 @@ describe("⛔ the part-21 reader's refusals reach this importer", () => {
     );
   });
 });
+
+describe("3D IFC import mode preserves extruded solids and triangulated meshes", () => {
+  it("imports extruded solids and IFC_MESHONLY triangulated bodies when include3D is true", () => {
+    const walls3d = readIfcBodies(IFC_WALLS, () => `s${++n}`, "0", 1, { include3D: true });
+    expect(walls3d.ok).toBe(true);
+    if (!walls3d.ok) return;
+    expect(walls3d.value.report.solidsPlaced).toBeGreaterThanOrEqual(4);
+    expect(walls3d.value.entities.some((e) => e.type === "solid")).toBe(true);
+
+    n = 0;
+    const mesh3d = readIfcBodies(IFC_MESHONLY, () => `m${++n}`, "0", 1, { include3D: true });
+    expect(mesh3d.ok).toBe(true);
+    if (!mesh3d.ok) return;
+    expect(mesh3d.value.report.solidsPlaced).toBeGreaterThan(0);
+    expect(mesh3d.value.entities.some((e) => e.type === "solid")).toBe(true);
+  });
+});

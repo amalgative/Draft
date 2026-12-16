@@ -1,4 +1,16 @@
-export type Render3DCaptureFn = (width: number, height: number) => Promise<Uint8Array | null>;
+import type { LightingPresetId } from "./lightingRig";
+
+export interface RenderCaptureOptions {
+  readonly lightingPreset?: LightingPresetId;
+  readonly transparentBackground?: boolean;
+  readonly bookmarkName?: string;
+}
+
+export type Render3DCaptureFn = (
+  width: number,
+  height: number,
+  options?: RenderCaptureOptions,
+) => Promise<Uint8Array | null>;
 
 const captures = new Map<string, Render3DCaptureFn>();
 let activePaneId: string | null = null;
@@ -30,10 +42,11 @@ export function hasActiveRender3DCapture(): boolean {
 export async function captureActive3DRender(
   width: number,
   height: number,
+  options?: RenderCaptureOptions,
 ): Promise<Uint8Array | null> {
   const fn =
     (activePaneId ? captures.get(activePaneId) : undefined) ??
     captures.values().next().value;
   if (!fn) return null;
-  return fn(width, height);
+  return options ? fn(width, height, options) : fn(width, height);
 }

@@ -4,6 +4,7 @@ import {
   buildBrowserLoginUrl,
   clearStoredServerSession,
   extractTokenFromRedirect,
+  fetchServerInfo,
   getServerAuthConfig,
   getServerAuthSession,
   getStoredServerSession,
@@ -148,7 +149,46 @@ describe("serverAuth HTTP client", () => {
       expiresAt: Date.now() + 60_000,
     });
     expect(getStoredServerSession("http://localhost:8080")?.token).toBe("ams_saved");
-    clearStoredServerSession("http://localhost:8080");
+    clearStoredServerSession("ws://localhost:8080");
     expect(getStoredServerSession("http://localhost:8080")).toBeNull();
+  });
+
+  it("parses GET /info with optional additive capabilities.cloud cleanly", async () => {
+    const cloudInfo = await fetchServerInfo("ws://cloud.example", async () =>
+      jsonRes(200, {
+        version: "0.2.5",
+        product: "amalgative-server",
+        capabilities: {
+          cloud: {
+            enabled: true,
+            provider: "Amalgative Cloud",
+            oidcRoleMapping: true,
+            largeBlobOffload: true,
+            projectHub: true,
+          },
+        },
+      }),
+    );
+    expect(cloudInfo).toEqual({
+      version: "0.2.5",
+      product: "amalgative-server",
+      cloud: {
+        enabled: true,
+        provider: "Amalgative Cloud",
+        oidcRoleMapping: true,
+        largeBlobOffload: true,
+        projectHub: true,
+      },
+    });
+
+    const ossInfo = await fetchServerInfo("http://oss.example", async () =>
+      jsonRes(200, { version: "0.2.5" }),
+    );
+    expect(ossInfo).toEqual({ version: "0.2.5" });
+
+    const offline = await fetchServerInfo("http://down.example", async () => {
+      throw new Error("ECONNREFUSED");
+    });
+    expect(offline).toBeNull();
   });
 });

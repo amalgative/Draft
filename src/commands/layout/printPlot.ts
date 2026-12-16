@@ -136,7 +136,9 @@ export async function printPlot(
       // ⚠ Only when one was chosen — see the Rust, where naming a default tray
       // explicitly is not the same request on every driver.
       ...(options.tray ? { input_slot: options.tray } : {}),
-      job_name: set ? `${exportBaseName(drawing)} — ${set.length} sheets` : `${exportBaseName(drawing)} — ${layout.name}`,
+      job_name: set
+        ? t("layout.plot.jobSheets", { name: exportBaseName(drawing), count: set.length })
+        : t("layout.plot.jobSheet", { name: exportBaseName(drawing), sheet: layout.name }),
     });
 
     const page = plotPageRect(layout, options.window);

@@ -18,6 +18,24 @@ Versions are `X.Y.Z` with a channel suffix: **B**eta, **RC**, **R**elease.
 
 ---
 
+## 0.9.3 — 2026-12-16
+### Added
+
+- **3D Reference Plane visuals & workplane snapping:** Added live translucent 3D reference plane rendering in `View3D` with workplane activation and snapping from `REFPLANE` and the **Parameters** panel.
+- **Live multi-user presence & Server v0.2.5 readiness:** Added live peer cursor and selection overlays, peer roster and follow-peer controls in the **Collaboration** panel, optional `GET /info` `capabilities.cloud` detection, and HTTP 302/307 redirect handling for Draft Space asset downloads.
+- **PBR Materials & `RENDER` polish:** Added soft shadow radius (`LIGHTING` `ShadowSoftness`), toggleable IBL environment backdrop (`EnvBg`), named 3D camera bookmarks (`Bookmark`), an interactive 3D PBR preview sphere in **Materials**, and `RENDER` lighting style overrides.
+- **Interop parity closure (`.3dm`, AP214 STEP, IFC 3D, DXF/DWG):** `.3dm` export now writes open NURBS surfaces as triangle meshes (`surfaceMesh`), `STEPOUT` writes AP214 `COLOUR_RGB` and `STYLED_ITEM` presentation assignments for colored or material-assigned B-rep solids and surfaces, plus verified IFC `include3D` solid/mesh import and DXF R2000 / DWG parity round-trip coverage.
+
+### Changed
+
+- Split the Vite production bundle into separate `vendor-three` and `vendor-react` chunks, extracted `View3D` lighting/IBL setup into a dedicated controller, and migrated 12 additional drafter-facing strings across all 7 locales (`7,167` catalogue keys, `100%` coverage; uncounted census lowered `175 → 167`).
+
+### Fixed
+
+### Removed
+
+---
+
 ## 0.9.2 — 2026-12-16
 ### Added
 

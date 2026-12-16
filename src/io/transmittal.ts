@@ -255,7 +255,7 @@ function manifest(
    * were parked, not eleven. **Flagged rather than quietly left in English**,
    * because "translate most of it" is the failure this whole change corrected.
    */
-  const L = [`Transmittal for: ${title}`, `Drawing: ${drawingName}`, ""];
+  const L = [t("transmittal.manifest.title", { title }), `Drawing: ${drawingName}`, ""];
   L.push(...wrap(t("etransmit.manifest.stored")), "");
   L.push(...wrap(t("etransmit.manifest.flatPaths")), "");
 

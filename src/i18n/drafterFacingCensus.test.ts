@@ -713,7 +713,12 @@ const tally = (rows: Sentence[]): Record<string, number> => {
  * ⚠ 176 → 175 on 2026-12-14, LOWERED (stepExport.ts 11 → 10 when FILE_DESCRIPTION's
  * wireframe-model phrase was parameterised for B-rep vs wireframe STEP export).
  */
-const UNCOUNTED_CEILING = 175;
+/*
+ * ⚠ 175 → 167 on 2026-12-16, LOWERED (amdr.ts 2→0, inquiryCommands.ts 2→0,
+ * versionDetail.ts 1→0, printPlot.ts 2→0, transmittal.ts 1→0 — all genuine
+ * drafter-facing strings migrated into catalog.ts + all 6 overlays).
+ */
+const UNCOUNTED_CEILING = 167;
 // ⚠ 133 → 132 on 2026-09-14, LOWERED because `src/version.ts` left the census —
 // it is generated, and the one string it contributed ("built", in the build
 // stamp) appeared only while unreleased. ⛔ The number did not improve; an

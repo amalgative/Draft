@@ -448,8 +448,13 @@ export const listCommand: CommandDef = {
 export function describeEntity(ctx: CommandContext, e: Entity): string[] {
   const layer = ctx.drawing.layer(e.layerId);
   const lines = [
-    `${e.type.toUpperCase()}  layer ${layer?.name ?? e.layerId}  color ${e.color}  ` +
-      `linetype ${e.linetype}  lineweight ${e.lineweight === -1 ? "ByLayer" : e.lineweight}`,
+    t("inquiry.list.header", {
+      type: e.type.toUpperCase(),
+      layer: layer?.name ?? e.layerId,
+      color: e.color,
+      linetype: e.linetype,
+      lineweight: e.lineweight === -1 ? "ByLayer" : e.lineweight,
+    }),
   ];
   const fields = editableFields(e);
   if (fields.length) {
@@ -464,7 +469,9 @@ export function describeEntity(ctx: CommandContext, e: Entity): string[] {
               ? `${t(f.labelKey)} ${round(f.get(e))}`
               : f.kind === "choice"
                 ? `${t(f.labelKey)} ${f.get(e)}`
-                : `${t(f.labelKey)} ${f.get(e) ? "on" : "off"}`,
+                : t(f.get(e) ? "inquiry.list.flagOn" : "inquiry.list.flagOff", {
+                    label: t(f.labelKey),
+                  }),
           )
           .join("  "),
     );

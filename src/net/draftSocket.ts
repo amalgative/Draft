@@ -1,4 +1,10 @@
 import { DRAFT_SCHEMA_VERSION, type DraftClientMsg } from "./draftWire";
+import {
+  parsePresenceMembers,
+  peerColorFor,
+  type PeerMember,
+  type PeerPresence,
+} from "./presenceState";
 
 /**
  * The WebSocket a `DraftTransport` talks through (§18.5).
@@ -52,6 +58,9 @@ export interface DraftSocketOptions {
   clientId: string;
   token?: string;
   identity?: string;
+  displayName?: string;
+  color?: string;
+  onPresence?(members: readonly PeerMember[]): void;
   /**
    * WHAT HAPPENED, not what to say about it.
    *
@@ -110,7 +119,9 @@ export const RECONNECT_MAX_MS = 30_000;
  * `unshared` is durable and `connect` catches up before publishing — so this only
  * re-opens a socket.
  */
-export function openDraftSocket(opts: DraftSocketOptions): { close(): void } {
+export function openDraftSocket(
+  opts: DraftSocketOptions,
+): { close(): void; sendPresence?(presence: PeerPresence): void } {
   /** Set by `close()`. Stops the loop and makes a pending retry a no-op. */
   let stopped = false;
   /**
@@ -196,7 +207,10 @@ export function openDraftSocket(opts: DraftSocketOptions): { close(): void } {
           room: opts.room,
           clientId: opts.clientId,
           token: opts.token ?? "",
-          presence: { name: opts.clientId, color: "#0a0" },
+          presence: {
+            name: opts.displayName || opts.clientId,
+            color: opts.color || peerColorFor(opts.clientId),
+          },
           ...(opts.identity !== undefined ? { identity: opts.identity } : {}),
         }),
       );
@@ -225,7 +239,7 @@ export function openDraftSocket(opts: DraftSocketOptions): { close(): void } {
        * against a server too old to carry one. A drafter seeing nothing would believe
        * their work was shared.
        */
-      const o = parsed as { t?: unknown; code?: unknown; message?: unknown; fatal?: unknown };
+      const o = parsed as { t?: unknown; code?: unknown; message?: unknown; fatal?: unknown; members?: unknown };
       if (o?.t === "error") {
         opts.onStatus({ kind: "refused", code: String(o.code), message: String(o.message) });
         if (o.fatal === true) {
@@ -238,6 +252,10 @@ export function openDraftSocket(opts: DraftSocketOptions): { close(): void } {
           if (everConnected) opts.onClose();
           ws.close();
         }
+        return;
+      }
+      if (o?.t === "presence") {
+        opts.onPresence?.(parsePresenceMembers(o.members));
         return;
       }
       opts.onMessage(parsed);
@@ -292,6 +310,11 @@ export function openDraftSocket(opts: DraftSocketOptions): { close(): void } {
      * thing that was just deliberately closed.** A `close` event from this socket
      * would call `scheduleRetry`, which is a no-op only because of this line.
      */
+    sendPresence(presence: PeerPresence): void {
+      if (!stopped && live && (live as { readyState?: number }).readyState === 1) {
+        live.send(JSON.stringify({ t: "presence", presence }));
+      }
+    },
     close(): void {
       stopped = true;
       // ⚠ `stopped` already makes a fired retry a no-op; this is so a torn-down pane

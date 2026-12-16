@@ -23,8 +23,10 @@ export interface LightingRigState {
   readonly preset: LightingPresetId;
   readonly pbrEnabled: boolean;
   readonly shadowsEnabled: boolean;
+  readonly shadowRadius: number;
   readonly iblEnabled: boolean;
   readonly iblIntensity: number;
+  readonly environmentBackground: boolean;
   readonly projection: ProjectionMode;
   readonly fov: number;
   readonly clipPlane: ClipPlaneState;
@@ -48,8 +50,10 @@ export const LIGHTING_PRESETS: Record<LightingPresetId, LightingRigState> = {
     preset: "draft",
     pbrEnabled: false,
     shadowsEnabled: false,
+    shadowRadius: 1,
     iblEnabled: false,
     iblIntensity: 0,
+    environmentBackground: false,
     projection: "orthographic",
     fov: 45,
     clipPlane: { ...DEFAULT_CLIP_PLANE },
@@ -71,8 +75,10 @@ export const LIGHTING_PRESETS: Record<LightingPresetId, LightingRigState> = {
     preset: "studio",
     pbrEnabled: true,
     shadowsEnabled: true,
+    shadowRadius: 2.5,
     iblEnabled: true,
     iblIntensity: 0.85,
+    environmentBackground: false,
     projection: "orthographic",
     fov: 45,
     clipPlane: { ...DEFAULT_CLIP_PLANE },
@@ -94,8 +100,10 @@ export const LIGHTING_PRESETS: Record<LightingPresetId, LightingRigState> = {
     preset: "daylight",
     pbrEnabled: true,
     shadowsEnabled: true,
+    shadowRadius: 2.5,
     iblEnabled: true,
     iblIntensity: 0.95,
+    environmentBackground: false,
     projection: "orthographic",
     fov: 45,
     clipPlane: { ...DEFAULT_CLIP_PLANE },
@@ -117,8 +125,10 @@ export const LIGHTING_PRESETS: Record<LightingPresetId, LightingRigState> = {
     preset: "warm",
     pbrEnabled: true,
     shadowsEnabled: true,
+    shadowRadius: 2.5,
     iblEnabled: true,
     iblIntensity: 0.8,
+    environmentBackground: false,
     projection: "orthographic",
     fov: 45,
     clipPlane: { ...DEFAULT_CLIP_PLANE },
@@ -140,8 +150,10 @@ export const LIGHTING_PRESETS: Record<LightingPresetId, LightingRigState> = {
     preset: "night",
     pbrEnabled: true,
     shadowsEnabled: true,
+    shadowRadius: 3,
     iblEnabled: true,
     iblIntensity: 0.55,
+    environmentBackground: false,
     projection: "orthographic",
     fov: 45,
     clipPlane: { ...DEFAULT_CLIP_PLANE },
@@ -278,6 +290,7 @@ export function updateLightingState(
   currentState = {
     ...currentState,
     ...patch,
+    shadowRadius: Math.max(1, Math.min(8, patch.shadowRadius ?? currentState.shadowRadius)),
     iblIntensity: Math.max(0, Math.min(2, patch.iblIntensity ?? currentState.iblIntensity)),
     fov: Math.max(15, Math.min(90, patch.fov ?? currentState.fov)),
     clipPlane: patch.clipPlane

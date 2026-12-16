@@ -20,7 +20,6 @@ import {
   UpdateMaterialCommand,
 } from "../../engine/commands/materialCommands";
 import {
-  ATTACHABLE_TEXTURE_SLOTS,
   COLOR_CHANNELS,
   PBR_COLOR_CHANNELS,
   PBR_SCALAR_CHANNELS,
@@ -41,19 +40,16 @@ import {
   nextMaterialName,
   pbrPatch,
   rangeRefusal,
-  removeTexturePatch,
-  updateTexturePatch,
   type RangeRule,
 } from "../../engine/scene/materialEdit";
 import {
   MATERIAL_PRESET_NAMES,
-  PROCEDURAL_TEXTURE_IDS,
-  generateProceduralTextureData,
-  isProceduralTexturePath,
   makePresetMaterial,
   type MaterialPresetName,
   type ProceduralTextureId,
 } from "../../engine/render3d/pbrMaterials";
+import { MaterialPreviewBall } from "./materials/MaterialPreviewBall";
+import { TextureStackSection } from "./materials/TextureStackSection";
 import { ColorField, type ColorFieldText } from "../common/ColorField";
 import { type ContextMenuItem } from "../common/ContextMenu";
 import { ContextMenu } from "../SurfaceMenu";
@@ -424,6 +420,7 @@ export function MaterialsPanel({
             <button type="button" style={toolBtn} title={t("materialsPanel.tip.back")} onClick={back}>
               ‹ {t("materialsPanel.btn.back")}
             </button>
+            <MaterialPreviewBall material={editingMaterial} size={32} />
             <Chip color={editingMaterial.diffuse} />
             <span style={{ flex: 1, minWidth: 0 }}>
               {editing?.target === editingMaterial.id ? (
@@ -604,42 +601,6 @@ function Chip({ color }: { color: MaterialColor }) {
   );
 }
 
-function TextureSwatch({ path, procKind }: { path: string; procKind: ProceduralTextureId | null }) {
-  const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  useEffect(() => {
-    if (!procKind || !canvasRef.current) return;
-    const ctx = canvasRef.current.getContext("2d");
-    if (!ctx || typeof ImageData === "undefined") return;
-    const data = generateProceduralTextureData(procKind, 24);
-    ctx.putImageData(new ImageData(new Uint8ClampedArray(data.diffuse), 24, 24), 0, 0);
-  }, [procKind]);
-
-  const box: React.CSSProperties = {
-    width: 18,
-    height: 18,
-    flex: "none",
-    border: "1px solid var(--border)",
-    borderRadius: 2,
-    display: "inline-flex",
-    alignItems: "center",
-    justifyContent: "center",
-    fontSize: 9,
-    color: "var(--text-dim)",
-  };
-  if (procKind) {
-    return <canvas ref={canvasRef} width={24} height={24} style={box} aria-hidden="true" />;
-  }
-  if (/^(data:|https?:|blob:)/i.test(path)) {
-    return <img src={path} alt="" style={{ ...box, objectFit: "cover" }} />;
-  }
-  return <span style={box} aria-hidden="true">IMG</span>;
-}
-
-/**
- * The selected material's channels — every field the model holds, edited in
- * place. Keyed on the material's id by the caller, so switching rows resets
- * every half-typed box.
- */
 function MaterialDetail({
   material: m,
   drawing,
@@ -671,8 +632,6 @@ function MaterialDetail({
    * leaves its steps ungrouped.
    */
   const [texSlot, setTexSlot] = useState<TextureSlot>("diffuse");
-  const [expandedTex, setExpandedTex] = useState<number | null>(null);
-  const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const colorChange = (key: string, field: string, hex: string, patch: Partial<Material>) => {
     if (gesture.current?.key !== key) gesture.current = { key, mark: history.groupMark(), field, hex };
@@ -823,181 +782,28 @@ function MaterialDetail({
         </Section>
       )}
       <Section id="textures" name={t("materialsPanel.section.textures")}>
-        <div
-          style={{
-            display: "flex",
-            flexWrap: "wrap",
-            gap: 4,
-            alignItems: "center",
-            padding: "4px 10px 6px",
-          }}
-        >
-          <Select<TextureSlot>
-            ariaLabel={t("materialsPanel.texture.slot")}
-            value={texSlot}
-            options={ATTACHABLE_TEXTURE_SLOTS.map((s) => ({
-              value: s,
-              label: t(SLOT_KEYS[s]),
-            }))}
-            onChange={setTexSlot}
-          />
-          <button
-            type="button"
-            style={toolBtn}
-            onClick={() => fileInputRef.current?.click()}
-          >
-            {t("materialsPanel.texture.attachImage")}
-          </button>
-          <input
-            ref={fileInputRef}
-            type="file"
-            accept="image/png,image/jpeg,image/webp,image/gif,image/svg+xml"
-            aria-label={t("materialsPanel.texture.attachImage")}
-            style={{ display: "none" }}
-            onChange={(e) => {
-              const f = e.target.files?.[0];
-              if (f) attachImageFile(f);
-              e.target.value = "";
-            }}
-          />
-          <Select
-            ariaLabel={t("materialsPanel.texture.attachShader")}
-            value=""
-            buttonLabel={`+ ${t("materialsPanel.texture.attachShader")}`}
-            options={PROCEDURAL_TEXTURE_IDS.map((k) => ({ value: k, label: k }))}
-            onChange={(k) => {
-              if (k) attachShader(k as ProceduralTextureId);
-            }}
-          />
-        </div>
-        {m.textures.length === 0 ? (
-          <div style={emptyNote}>{t("materialsPanel.noTextures")}</div>
-        ) : (
-          m.textures.map((tx, i) => {
-            const procKind = isProceduralTexturePath(tx.path);
-            const isDataUrl = tx.path.startsWith("data:");
-            const labelText = procKind
-              ? t("materialsPanel.texture.shaderLabel", { kind: procKind })
-              : isDataUrl
-                ? t("materialsPanel.texture.embeddedImage")
-                : baseName(tx.path);
-            const displayLabel = tx.enabled ? labelText : [labelText, t("materialsPanel.textureOff")].join(" ");
-            const isExpanded = expandedTex === i;
-            return (
-              <div key={`${tx.slot}:${i}`} data-texture-row={tx.slot}>
-                <Row label={t(SLOT_KEYS[tx.slot])}>
-                  <div style={{ display: "flex", alignItems: "center", gap: 4, minWidth: 0 }}>
-                    <TextureSwatch path={tx.path} procKind={procKind} />
-                    <span
-                      title={tx.path}
-                      style={{
-                        flex: 1,
-                        minWidth: 0,
-                        overflow: "hidden",
-                        textOverflow: "ellipsis",
-                        whiteSpace: "nowrap",
-                      }}
-                    >
-                      {displayLabel}
-                    </span>
-                    <Toggle
-                      label=""
-                      ariaLabel={`${t(SLOT_KEYS[tx.slot])} ${t("materialsPanel.texture.enabled")}`}
-                      checked={tx.enabled}
-                      onChange={(v) => {
-                        const patch = updateTexturePatch(m, i, { enabled: v });
-                        if (patch) update(patch, "Toggle texture");
-                      }}
-                    />
-                    <button
-                      type="button"
-                      style={{ ...toolBtn, fontSize: 10, padding: "0 4px" }}
-                      aria-label={t("materialsPanel.texture.mapping")}
-                      title={t("materialsPanel.texture.mapping")}
-                      onClick={() => setExpandedTex(isExpanded ? null : i)}
-                    >
-                      UV
-                    </button>
-                    <button
-                      type="button"
-                      style={{ ...toolBtn, fontSize: 11, padding: "0 4px" }}
-                      aria-label={t("materialsPanel.texture.remove")}
-                      title={t("materialsPanel.texture.remove")}
-                      onClick={() => {
-                        const patch = removeTexturePatch(m, i);
-                        if (patch) {
-                          update(patch, "Remove texture");
-                          if (isExpanded) setExpandedTex(null);
-                          say(t("material.echo.textureRemoved", { name: m.name, slot: t(SLOT_KEYS[tx.slot]) }));
-                        }
-                      }}
-                    >
-                      ×
-                    </button>
-                  </div>
-                </Row>
-                {isExpanded && (
-                  <div style={{ paddingLeft: 12, paddingBottom: 4 }}>
-                    <NumberRow
-                      label={t("materialsPanel.texture.repeatU")}
-                      value={tx.repeat.u}
-                      rule="positive"
-                      onCommit={(v) => {
-                        const patch = updateTexturePatch(m, i, { repeat: { u: v, v: tx.repeat.v } });
-                        if (patch) update(patch, "Texture UV");
-                      }}
-                    />
-                    <NumberRow
-                      label={t("materialsPanel.texture.repeatV")}
-                      value={tx.repeat.v}
-                      rule="positive"
-                      onCommit={(v) => {
-                        const patch = updateTexturePatch(m, i, { repeat: { u: tx.repeat.u, v: v } });
-                        if (patch) update(patch, "Texture UV");
-                      }}
-                    />
-                    <NumberRow
-                      label={t("materialsPanel.texture.offsetU")}
-                      value={tx.offset.u}
-                      rule="finite"
-                      onCommit={(v) => {
-                        const patch = updateTexturePatch(m, i, { offset: { u: v, v: tx.offset.v } });
-                        if (patch) update(patch, "Texture UV");
-                      }}
-                    />
-                    <NumberRow
-                      label={t("materialsPanel.texture.offsetV")}
-                      value={tx.offset.v}
-                      rule="finite"
-                      onCommit={(v) => {
-                        const patch = updateTexturePatch(m, i, { offset: { u: tx.offset.u, v: v } });
-                        if (patch) update(patch, "Texture UV");
-                      }}
-                    />
-                    <NumberRow
-                      label={t("materialsPanel.texture.rotation")}
-                      value={tx.rotation}
-                      rule="finite"
-                      onCommit={(v) => {
-                        const patch = updateTexturePatch(m, i, { rotation: v });
-                        if (patch) update(patch, "Texture UV");
-                      }}
-                    />
-                    <NumberRow
-                      label={t("materialsPanel.texture.blend")}
-                      value={tx.blend ?? 1}
-                      rule="unit"
-                      onCommit={(v) => {
-                        const patch = updateTexturePatch(m, i, { blend: v });
-                        if (patch) update(patch, "Texture blend");
-                      }}
-                    />
-                  </div>
-                )}
-              </div>
-            );
-          })
-        )}
+        <TextureStackSection
+          material={m}
+          slotKeys={SLOT_KEYS}
+          texSlot={texSlot}
+          setTexSlot={setTexSlot}
+          onAttachImageFile={attachImageFile}
+          onAttachShader={attachShader}
+          onUpdate={update}
+          onSay={say}
+          renderRow={(label, child) => <Row label={label}>{child}</Row>}
+          renderNumberRow={(nr) => (
+            <NumberRow
+              key={nr.label}
+              label={nr.label}
+              value={nr.value}
+              rule={nr.rule}
+              onCommit={nr.onCommit}
+            />
+          )}
+          toolBtnStyle={toolBtn}
+          emptyNoteStyle={emptyNote}
+        />
       </Section>
     </div>
   );
@@ -1075,8 +881,6 @@ function NumberRow({
 
 /** Display only — the stored value is never rounded. */
 const round = (v: number) => Math.round(v * 1e6) / 1e6;
-
-const baseName = (p: string) => p.split(/[\\/]/).pop() || p;
 
 /** The editor's sections, by the key `collapsedMaterialSections` stores. */
 type SectionId = "colors" | "surface" | "pbr" | "textures";

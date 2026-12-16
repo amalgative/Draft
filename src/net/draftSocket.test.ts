@@ -350,4 +350,62 @@ describe("⚠⚠ the reconnection loop — what crosses to the transport", () =>
     expect(FakeSocket.live).toHaveLength(2);
     sock.close();
   });
+
+  it("sends display presence on hello/sendPresence and delivers incoming peer presence", () => {
+    const status: NetStatus[] = [];
+    let latestPeers: { clientId: string; name: string }[] = [];
+    const sock = openDraftSocket({
+      url: "ws://localhost:9999",
+      room: "doc:p/d",
+      clientId: "c1",
+      displayName: "Ada Lovelace",
+      color: "#f59e0b",
+      onStatus: (s) => status.push(s),
+      onPresence: (members) => {
+        latestPeers = members.map((m) => ({ clientId: m.clientId, name: m.presence.name }));
+      },
+      onMessage: () => {},
+      onOpen: () => {},
+      onClose: () => {},
+    });
+    const ws = last();
+    (ws as unknown as { readyState: number }).readyState = 1;
+    ws.fire("open", {});
+    expect(JSON.parse(ws.sent[0]!).presence).toEqual({
+      name: "Ada Lovelace",
+      color: "#f59e0b",
+    });
+
+    sock.sendPresence?.({
+      name: "Ada Lovelace",
+      color: "#f59e0b",
+      cursor: { x: 42, y: 18 },
+      selection: ["e-9"],
+    });
+    expect(JSON.parse(ws.sent[1]!)).toEqual({
+      t: "presence",
+      presence: {
+        name: "Ada Lovelace",
+        color: "#f59e0b",
+        cursor: { x: 42, y: 18 },
+        selection: ["e-9"],
+      },
+    });
+
+    ws.fire("message", {
+      data: JSON.stringify({
+        t: "presence",
+        members: [
+          { clientId: "c1", presence: { name: "Ada Lovelace", color: "#f59e0b" } },
+          { clientId: "c2", presence: { name: "Grace", color: "#10b981", cursor: { x: 1, y: 2 } } },
+        ],
+      }),
+    });
+    expect(latestPeers).toEqual([
+      { clientId: "c1", name: "Ada Lovelace" },
+      { clientId: "c2", name: "Grace" },
+    ]);
+    expect(status[0]).toEqual({ kind: "connected", room: "doc:p/d" });
+    sock.close();
+  });
 });

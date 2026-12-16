@@ -93,11 +93,19 @@ describe("lightingRig", () => {
     expect(resolved).toEqual({ roughness: 0.2, metalness: 0.9, opacity: 1 });
   });
 
-  it("clamps elevation, exposure, and wraps azimuth in updateLightingState", () => {
-    const next = updateLightingState({ sunAzimuth: -30, sunElevation: 95, exposure: 10 });
+  it("clamps elevation, exposure, shadowRadius, and wraps azimuth in updateLightingState", () => {
+    const next = updateLightingState({
+      sunAzimuth: -30,
+      sunElevation: 95,
+      exposure: 10,
+      shadowRadius: 12,
+      environmentBackground: true,
+    });
     expect(next.sunAzimuth).toBe(330);
     expect(next.sunElevation).toBe(90);
     expect(next.exposure).toBe(3);
+    expect(next.shadowRadius).toBe(8);
+    expect(next.environmentBackground).toBe(true);
   });
 
   it("computes clipPlaneVector for X/Y/Z and flipped orientation, and preserves projection/clip across presets", () => {

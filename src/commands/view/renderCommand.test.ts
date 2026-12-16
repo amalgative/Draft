@@ -53,6 +53,8 @@ describe("RENDER command", () => {
       const runDefault = session.run(renderCommand);
       await settle();
       session.submitText("");
+      await settle();
+      session.submitText("");
       await runDefault;
       expect(captureSpy).toHaveBeenCalledWith(1920, 1080);
       expect(writeFileBytes).toHaveBeenCalledWith("/tmp/render-out.png", expect.any(Uint8Array));
@@ -61,8 +63,10 @@ describe("RENDER command", () => {
       const run4k = session.run(renderCommand);
       await settle();
       session.submitText("4K");
+      await settle();
+      session.submitText("Studio");
       await run4k;
-      expect(captureSpy).toHaveBeenCalledWith(3840, 2160);
+      expect(captureSpy).toHaveBeenCalledWith(3840, 2160, { lightingPreset: "studio" });
     } finally {
       unregister();
     }
@@ -77,6 +81,8 @@ describe("RENDER command", () => {
       const run = session.run(renderCommand);
       await settle();
       session.submitText("HD");
+      await settle();
+      session.submitText("Transparent");
       await run;
       expect(captureSpy).not.toHaveBeenCalled();
       expect(writeFileBytes).not.toHaveBeenCalled();
