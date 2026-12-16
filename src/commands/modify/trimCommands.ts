@@ -55,21 +55,48 @@ function applyOutcome(ctx: CommandContext, target: Entity, outcome: TrimOutcome)
  * through its VIEW projection — see `cutterPlane.ts`. Filtered per TARGET rather
  * than once per command, because "coplanar" is a question about a pair.
  */
-const cuttersOf = (ctx: CommandContext, target: Entity): Entity[] =>
+type PickTargetResult =
+  | { kind: "keyword"; keyword: string }
+  | { kind: "pick"; entity: Entity; at: Point; shift: boolean }
+  | null;
+
+const cuttersOf = (
+  ctx: CommandContext,
+  target: Entity,
+  explicitBoundaryIds?: ReadonlySet<string> | null,
+): Entity[] =>
   cuttersFor(
     target,
-    [...ctx.drawing.all()].filter((e) => ctx.drawing.visible(e)),
+    [...ctx.drawing.all()].filter(
+      (e) => ctx.drawing.visible(e) && (!explicitBoundaryIds || explicitBoundaryIds.has(e.id)),
+    ),
     useSettingsStore.getState().drafting.trimAcrossPlanes,
   );
+
+/** Prompt the user to select explicit cutting or boundary edges; empty reverts to quick mode. */
+async function pickExplicitBoundaries(
+  ctx: CommandContext,
+  mode: "trim" | "extend",
+  current: ReadonlySet<string> | null,
+): Promise<ReadonlySet<string> | null> {
+  const res = await ctx.getSelection({
+    prompt: mode === "trim" ? t("trim.prompt.selectBoundarySet") : t("extend.prompt.selectBoundarySet"),
+    useExisting: false,
+  });
+  if (res.kind === "selection" && res.ids.length > 0) {
+    ctx.echo(tPlural("trim.echo.boundarySelected", res.ids.length));
+    return new Set(res.ids);
+  }
+  if (current !== null) ctx.echo(t("trim.echo.quickMode"));
+  return null;
+}
 
 /** Pick an entity by clicking it, using the same pickbox the view uses. */
 async function pickTarget(
   ctx: CommandContext,
   prompt: string,
   keywords?: readonly string[],
-): Promise<
-  { entity: Entity; at: { x: number; y: number }; shift: boolean } | "keyword" | null
-> {
+): Promise<PickTargetResult> {
   const res = await ctx.getPoint({
     prompt,
     keywords,
@@ -81,7 +108,7 @@ async function pickTarget(
       ghost.marker(p);
     },
   });
-  if (res.kind === "keyword") return "keyword";
+  if (res.kind === "keyword") return { kind: "keyword", keyword: res.keyword };
   if (res.kind !== "point") return null;
   const entity = pickAtPlanePoint(ctx, res.point, pickTolerance(ctx));
   if (!entity) {
@@ -96,7 +123,7 @@ async function pickTarget(
   // point on the construction plane; comparing it with an entity's coordinates
   // means something only when the two share a plane (§16.1).
   if (!requireSamePlane(ctx, [entity])) return null;
-  return { entity, at: res.point, shift: res.shift === true };
+  return { kind: "pick", entity, at: res.point, shift: res.shift === true };
 }
 
 /**
@@ -121,54 +148,55 @@ export const trimCommand: CommandDef = {
 
   async run(ctx) {
     ctx.echo(t("trim.prompt.selectCutting"));
+    let explicitBoundaries: ReadonlySet<string> | null = null;
     let count = 0;
     for (;;) {
-      const target = await pickTarget(ctx, t("trim.prompt.selectOne"), ["Fence"]);
-      if (target === "keyword") {
-        count += await trimAlongFence(ctx);
+      const target = await pickTarget(ctx, t("trim.prompt.selectOne"), ["Fence", "Cutting"]);
+      if (target?.kind === "keyword") {
+        if (target.keyword === "Cutting") {
+          explicitBoundaries = await pickExplicitBoundaries(
+            ctx,
+            "trim",
+            explicitBoundaries,
+          );
+        } else {
+          count += await runFencePass(ctx, "trim", explicitBoundaries);
+        }
         continue;
       }
       if (!target) {
         if (count) ctx.echo(tPlural("trim.echo.trimmed", count));
         return;
       }
-      // §6.8's Shift inversion. The prompt has advertised it since TRIM was
-      // written and nothing read the modifier, so the command line was
-      // describing a gesture that did nothing — which is worse than not
-      // offering it. A pick is a pointer gesture, so a TYPED point cannot hold
-      // Shift and simply trims, as it always did.
+      // §6.8's Shift inversion. A pick is a pointer gesture, so a TYPED point
+      // cannot hold Shift and simply trims, as it always did.
+      const boundaries = cuttersOf(ctx, target.entity, explicitBoundaries);
       const outcome = target.shift
-        ? extendEntity(target.entity, cuttersOf(ctx, target.entity), target.at)
-        : trimEntity(target.entity, cuttersOf(ctx, target.entity), target.at, () => ctx.nextId());
+        ? extendEntity(target.entity, boundaries, target.at)
+        : trimEntity(target.entity, boundaries, target.at, () => ctx.nextId());
       if (applyOutcome(ctx, target.entity, outcome)) count++;
     }
   },
 };
 
 /**
- * §6.8's **Fence**: "draw a temporary fence line; every segment it crosses is
- * trimmed."
- *
- * The fence is a SELECTOR and an AIM at once, and that is what makes it fit TRIM
- * without a second mechanism. Everything visible is already an implicit cutting
- * edge, and the click coordinate is what decides which portion of an object goes
- * — so where the fence crosses an object is exactly the click TRIM would have
- * wanted. Nothing about trimming had to learn that fences exist.
- *
- * One trim per object, at the FIRST crossing along the fence. A fence that
- * crosses the same object twice has two answers and no way to say which the
- * drafter meant; taking the first is predictable, and a second pass takes the
- * rest. Ordered along the fence, so a run of trims happens in the order they were
- * drawn.
+ * §6.8's **Fence**: draw a temporary fence polyline; every segment it crosses
+ * is trimmed or extended at its first fence crossing, respecting active
+ * explicit boundary edges if chosen.
  */
-async function trimAlongFence(ctx: CommandContext): Promise<number> {
+async function runFencePass(
+  ctx: CommandContext,
+  mode: "trim" | "extend",
+  explicitBoundaries: ReadonlySet<string> | null,
+): Promise<number> {
   const points: Point[] = [];
   for (;;) {
     const res = await ctx.getPoint({
-      // ⚠⚠ Both branches KEYED. A bare literal in a ternary was invisible to
-      // the prompt inventory until 2026-08-26, and TRIM's fence pair is one of
-      // the six prompts that had been English in a French app ever since.
-      prompt: points.length ? t("trim.prompt.fenceNext") : t("trim.prompt.fenceFirst"),
+      prompt: points.length
+        ? mode === "trim"
+          ? t("trim.prompt.fenceNext")
+          : t("extend.prompt.fenceNext")
+        : t("trim.prompt.fenceFirst"),
       basePoint: points[points.length - 1] ?? null,
       onPreview: (p, ghost) => {
         if (points.length) ghost.polyline([...points, p]);
@@ -185,10 +213,7 @@ async function trimAlongFence(ctx: CommandContext): Promise<number> {
     return 0;
   }
 
-  // Resolved BEFORE any trimming, so the fence acts on the drawing as the
-  // drafter drew it across. Trimming as we go would let an early cut change what
-  // the fence finds later on, and the same gesture would do different things
-  // depending on which end it started from.
+  // Resolved BEFORE any modification, so the fence acts on the drawing as drawn.
   const caught = ctx.drawing
     .pickLasso(points, "fence")
     .filter((e) => ctx.drawing.selectable(e));
@@ -197,12 +222,19 @@ async function trimAlongFence(ctx: CommandContext): Promise<number> {
   for (const entity of caught) {
     const at = fenceCrossings(entity, points)[0];
     if (!at) continue;
-    // Cutters read fresh per object, so a trim just made is a boundary for the
-    // next — the same rule the click-at-a-time path follows.
-    const outcome = trimEntity(entity, cuttersOf(ctx, entity), at, () => ctx.nextId());
+    // Cutters read fresh per object, so an earlier trim/extend is seen by the next.
+    const boundaries = cuttersOf(ctx, entity, explicitBoundaries);
+    const outcome =
+      mode === "trim"
+        ? trimEntity(entity, boundaries, at, () => ctx.nextId())
+        : extendEntity(entity, boundaries, at);
     if (applyOutcome(ctx, entity, outcome)) count++;
   }
-  ctx.echo(count ? tPlural("trim.echo.fenceTrimmed", count) : t("trim.echo.fenceNothing"));
+  if (mode === "trim") {
+    ctx.echo(count ? tPlural("trim.echo.fenceTrimmed", count) : t("trim.echo.fenceNothing"));
+  } else {
+    ctx.echo(count ? tPlural("extend.echo.fenceExtended", count) : t("extend.echo.fenceNothing"));
+  }
   return count;
 }
 
@@ -213,15 +245,31 @@ export const extendCommand: CommandDef = {
 
   async run(ctx) {
     ctx.echo(t("extend.prompt.selectBoundary"));
+    let explicitBoundaries: ReadonlySet<string> | null = null;
     let count = 0;
     for (;;) {
-      const target = await pickTarget(ctx, t("extend.prompt.selectOne"));
-      // EXTEND offers no keywords, so `pickTarget` cannot answer one here.
-      if (!target || target === "keyword") {
+      const target = await pickTarget(ctx, t("extend.prompt.selectOne"), ["Fence", "Boundary"]);
+      if (target?.kind === "keyword") {
+        if (target.keyword === "Boundary") {
+          explicitBoundaries = await pickExplicitBoundaries(
+            ctx,
+            "extend",
+            explicitBoundaries,
+          );
+        } else {
+          count += await runFencePass(ctx, "extend", explicitBoundaries);
+        }
+        continue;
+      }
+      if (!target) {
         if (count) ctx.echo(tPlural("extend.echo.extended", count));
         return;
       }
-      const outcome = extendEntity(target.entity, cuttersOf(ctx, target.entity), target.at);
+      const outcome = extendEntity(
+        target.entity,
+        cuttersOf(ctx, target.entity, explicitBoundaries),
+        target.at,
+      );
       if (applyOutcome(ctx, target.entity, outcome)) count++;
     }
   },
@@ -262,7 +310,7 @@ export const offsetCommand: CommandDef = {
       const target = await pickTarget(ctx, t("offset.prompt.selectOne"));
       // OFFSET offers no keywords at this prompt, so `pickTarget` cannot answer
       // one here — the Through option is asked for separately, above.
-      if (!target || target === "keyword") {
+      if (!target || target.kind === "keyword") {
         if (count) ctx.echo(tPlural("offset.echo.created", count));
         // ⚠ AFTER the count, so the drafter reads what happened before how
         // closely — and only when something was actually fitted.

@@ -147,6 +147,7 @@ const NOT_CARRIED: Record<string, string> = {
   textStyleOf: "a bound method — `textStyle` as a lookup for a table's walk — not state",
   dirty: "OPEN marks the drawing saved",
   rebuiltUnsaved: "OPEN sets it from what the READER rebuilt (noteRebuiltOnOpen), after markSaved — it is this session's copy disagreeing with the file, not drawing state",
+  refreshingAssocViews: "transient re-entrancy guard during live associative view updates",
   edits: "a counter of changes this session has seen, for the autosave scheduler",
   listeners: "the live instance's subscribers — what adoptFrom keeps them for",
   lastCreatedIds: "the last command's result, a session fact",

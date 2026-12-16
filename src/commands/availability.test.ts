@@ -120,12 +120,15 @@ describe("what the registry says", () => {
       "block.attext",
       "block.insert",
       "block.purge",
+      "draw3d.detailview",
       "draw3d.flatshot",
+      "draw3d.sectionview",
       // §16.13's SOLIDEDIT is the one whose precondition is not a fact about
       // the drawing: it needs a face, edge or vertex SUB-SELECTED, which is a
       // pointer gesture in the 3D pane, so the reason names the gesture.
       "draw3d.solidedit",
       "draw3d.sourceclose",
+      "draw3d.viewbase",
       "edit.redo",
       "edit.undo",
       "layout.mspace",

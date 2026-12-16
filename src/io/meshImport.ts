@@ -209,7 +209,7 @@ function bump(into: Map<string, number>, what: string, by = 1): void {
 }
 
 /** An empty report, so every exit from this module carries the same shape. */
-function emptyReport(): {
+export function emptyMeshReport(): {
   triangles: number;
   vertices: number;
   distinctPositions: number;
@@ -235,7 +235,7 @@ function emptyReport(): {
   };
 }
 
-/** The unit normal implied by a triangle's winding, unnormalised. */
+const emptyReport = emptyMeshReport;
 function windingNormal(
   ax: number, ay: number, az: number,
   bx: number, by: number, bz: number,
@@ -535,7 +535,7 @@ function readAsciiStl(text: string): MeshOutcome {
  * own three vertices per triangle and OBJ indexes into a shared list, so where
  * the coordinates GO is the one thing the two formats genuinely disagree about.
  */
-function facetIsReal(
+export function facetIsReal(
   normal: number[] | null,
   tri: readonly number[],
   report: { normalsDisagreeing: number; normalsZero: number; skipped: Map<string, number> },
@@ -618,7 +618,7 @@ export function openEdgesOf(mesh: MeshCache): number {
 }
 
 /** Total the per-body figures and drop the bodies that hold nothing. */
-function finish(bodies: MeshBodyRead[], report: ReturnType<typeof emptyReport>): MeshOutcome {
+export function finalizeMeshBodies(bodies: MeshBodyRead[], report: ReturnType<typeof emptyMeshReport>): MeshOutcome {
   /**
    * ⚠⚠ **A BODY WITH NO TRIANGLES IS NOT A BODY** — `stepImport.ts`'s rule, and
    * it is load-bearing here for a reason that file did not have: a `.obj` with
@@ -648,6 +648,8 @@ function finish(bodies: MeshBodyRead[], report: ReturnType<typeof emptyReport>):
   }
   return { ok: true, value: { bodies: kept, report } };
 }
+
+const finish = finalizeMeshBodies;
 
 /**
  * Wavefront OBJ.

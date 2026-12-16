@@ -6,6 +6,7 @@ import { serialize } from "../../io/amdr";
 import { loadXref, type ReadDrawing } from "../../io/xrefLoad";
 import { rememberFile } from "../../ipc/browserFiles";
 import { loadExternalXrefDrawing } from "./xrefImport";
+import { zipStore } from "../../io/zipStore";
 import { applyXref, describeLoad, directXrefs, reloadXref, xrefs } from "./xrefCommands";
 import { describeXref } from "../../ui/panels/XrefsPanel";
 import { describeUse } from "../../ui/panels/BlocksPanel";
@@ -311,5 +312,30 @@ describe("the command surface", () => {
       loadExternalXrefDrawing,
     );
     expect(reloaded.ok).toBe(true);
+  });
+
+  it("attaches a .dwfx package through loadExternalXrefDrawing", async () => {
+    const fpage = [
+      `<FixedPage Width="960" Height="960" xmlns="http://schemas.microsoft.com/xps/2005/06">`,
+      `  <Path Data="M 0 0 L 192 0" Stroke="#FF0000FF" />`,
+      `</FixedPage>`,
+    ].join("\n");
+    const dwfx = zipStore([
+      { name: "Documents/1/Pages/1.fpage", bytes: new TextEncoder().encode(fpage) },
+    ]);
+    const path = rememberFile({
+      name: "sheet.dwfx",
+      arrayBuffer: async () => dwfx.slice().buffer,
+    });
+    const first = await loadXref({
+      path,
+      mode: "attach",
+      hostPath: "/work/host.amdr",
+      read: async () => null,
+      loadExternal: loadExternalXrefDrawing,
+    });
+    expect(first.definition.source?.status).toBe("loaded");
+    expect(first.definition.entities).toHaveLength(1);
+    expect(first.definition.entities[0]!.type).toBe("line");
   });
 });

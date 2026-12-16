@@ -1,0 +1,65 @@
+import { afterEach, describe, expect, it } from "vitest";
+import { CommandSession } from "../session";
+import { Drawing } from "../../engine/scene/drawing";
+import { getLightingState, resetLightingStateForTests } from "../../engine/render3d/lightingRig";
+import { lightingCommand } from "./lightingCommands";
+
+function harness() {
+  const drawing = new Drawing("d1", "LightingTest");
+  const log: string[] = [];
+  const session = new CommandSession(drawing, {
+    onRepaint: () => {},
+    onPromptChange: () => {},
+    onEcho: (text) => log.push(text),
+  });
+  return { drawing, session, log };
+}
+
+const settle = () => new Promise((r) => setTimeout(r, 0));
+
+describe("LIGHTING command", () => {
+  afterEach(() => {
+    resetLightingStateForTests();
+  });
+
+  it("switches presets, sets sun angles & exposure, toggles shadows, and resets cleanly", async () => {
+    const { session } = harness();
+    const running = session.run(lightingCommand);
+    await settle();
+
+    session.submitText("Preset");
+    await settle();
+    session.submitText("Studio");
+    await settle();
+    expect(getLightingState().preset).toBe("studio");
+    expect(getLightingState().pbrEnabled).toBe(true);
+    expect(getLightingState().shadowsEnabled).toBe(true);
+
+    session.submitText("Sun");
+    await settle();
+    session.submitText("210");
+    await settle();
+    session.submitText("60");
+    await settle();
+    expect(getLightingState().sunAzimuth).toBe(210);
+    expect(getLightingState().sunElevation).toBe(60);
+
+    session.submitText("Exposure");
+    await settle();
+    session.submitText("1.4");
+    await settle();
+    expect(getLightingState().exposure).toBe(1.4);
+
+    session.submitText("Shadows");
+    await settle();
+    expect(getLightingState().shadowsEnabled).toBe(false);
+
+    session.submitText("Reset");
+    await settle();
+    expect(getLightingState().preset).toBe("draft");
+    expect(getLightingState().pbrEnabled).toBe(false);
+
+    session.cancel();
+    await running;
+  });
+});

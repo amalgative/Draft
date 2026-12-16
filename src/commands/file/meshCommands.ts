@@ -87,3 +87,53 @@ export const objOutCommand: CommandDef = {
     await exportMesh(ctx, "obj");
   },
 };
+
+export const plyOutCommand: CommandDef = {
+  id: "file.plyout",
+  title: "PLY Export",
+  aliases: ["plyout", "ply"],
+
+  async run(ctx) {
+    await exportMesh(ctx, "ply");
+  },
+};
+
+export const glbOutCommand: CommandDef = {
+  id: "file.glbout",
+  title: "GLB Export",
+  aliases: ["glbout", "gltfout", "glb"],
+
+  async run(ctx) {
+    await exportMesh(ctx, "glb");
+  },
+};
+
+export const satOutCommand: CommandDef = {
+  id: "file.satout",
+  title: "ACIS SAT Export",
+  aliases: ["satout", "sat"],
+
+  async run(ctx) {
+    await exportMesh(ctx, "sat");
+  },
+};
+
+export const igesOutCommand: CommandDef = {
+  id: "file.igesout",
+  title: "IGES Export",
+  aliases: ["igesout", "iges", "igs"],
+
+  async run(ctx) {
+    await exportMesh(ctx, "igs");
+  },
+};
+
+export const threeMfOutCommand: CommandDef = {
+  id: "file.threemfout",
+  title: "3MF Export",
+  aliases: ["3mfout", "3mf"],
+
+  async run(ctx) {
+    await exportMesh(ctx, "3mf");
+  },
+};

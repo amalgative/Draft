@@ -32,6 +32,7 @@ import {
 } from "../scene/entity";
 import { flattenEllipse } from "../geometry/ellipse";
 import { surfaceWorldTriangles } from "../scene/surface";
+import { encodeSatDxfLines, writeAcisSat } from "../../io/acisSatWrite";
 import { ACI_BYBLOCK, ACI_BYLAYER, isExactAci, parseColor, toAci } from "./dxfColor";
 import { BY_BLOCK_TRANSPARENCY_WORD, encodeTransparency } from "../color/transparency";
 import { primaryFamily } from "./fontFamily";
@@ -425,6 +426,7 @@ interface WriteContext {
   tableStyle: (id: string) => TableStyle;
   formatMeasurement: (value: number, style: DimStyle, kind: "length" | "angle") => string;
   tolerance: number;
+  acisSolids?: boolean;
   degraded: Set<string>;
   paperSpace: boolean;
   /**
@@ -1980,6 +1982,24 @@ function writeEntity(w: DxfWriter, e: Entity, ctx: WriteContext): number {
     }
 
     case "solid": {
+      if (w.wide && ctx.acisSolids) {
+        const sat = writeAcisSat(e, ctx.tolerance);
+        if (sat !== null) {
+          head(w, "3DSOLID", e, ctx.paperSpace);
+          w.push(100, "AcDbModelerGeometry").push(70, 1);
+          for (const encodedLine of encodeSatDxfLines(sat)) {
+            if (encodedLine.length <= 250) {
+              w.push(1, encodedLine);
+            } else {
+              for (let pos = 0; pos < encodedLine.length; pos += 250) {
+                const chunk = encodedLine.slice(pos, pos + 250);
+                w.push(pos + 250 < encodedLine.length ? 3 : 1, chunk);
+              }
+            }
+          }
+          return 1;
+        }
+      }
       // R12 has no solid entity, so the body is written as faceted 3DFACEs —
       // §16.16's rule, and a format every reader already understands. The
       // PARAMETERS are what is lost: the receiving program gets six quads, not
@@ -2906,6 +2926,7 @@ export function exportDxf(
    * style as 4. Defaults for a caller with none, which is what a fixture is.
    */
   units: UnitSettings = DEFAULT_UNITS,
+  options: { acisSolids?: boolean } = {},
 ): DxfExportResult {
   const w = new DxfWriter(version);
   const degraded = new Set<string>();
@@ -3047,6 +3068,7 @@ export function exportDxf(
     tableStyle: (id) => drawing.tableStyle(id),
     formatMeasurement: drawing.formatMeasurement,
     tolerance: 0.01,
+    ...(options.acisSolids ? { acisSolids: true } : {}),
     degraded,
     paperSpace: false,
     components,

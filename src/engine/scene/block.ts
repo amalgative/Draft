@@ -4,6 +4,7 @@ import type { XrefSource } from "./xref";
 import type { XClip } from "./xclip";
 import type { NodeGraph } from "../graph/nodeGraph";
 import type { Constraint2D } from "../constraints/types";
+import type { AssocViewSpec } from "../render3d/assocViews";
 
 /**
  * Block definitions and references (spec.md §7.4).
@@ -157,6 +158,8 @@ export interface BlockDefinition {
    * entities. Absent on ordinary blocks and graph-only components.
    */
   constraints?: readonly Constraint2D[];
+  /** Live associative 2D projection/section/detail view specification. */
+  assocView?: AssocViewSpec;
 }
 
 /** True when a block definition carries parametric state (a node graph and/or 2D constraints). */

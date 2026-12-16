@@ -526,7 +526,9 @@ export const IMPORT_FORMATS: readonly ImportFormat[] = [
         ctx.echo(stepRefusal(read.refusal, path), "error");
         return false;
       }
-      const { entities, report } = read.value;
+      const { entities, report, metadata } = read.value;
+      const { setDrawingIfcMetadata } = await import("../../state/ifcStore");
+      setDrawingIfcMetadata(ctx.drawing.id, path, metadata);
 
       // The unit receipt, on the STEP row's rule: always, and at `info`.
       const fileUnit = ifcBaseUnit(report.lengthUnit);
@@ -913,6 +915,179 @@ export const IMPORT_FORMATS: readonly ImportFormat[] = [
         return false;
       }
       return placeMesh(ctx, path, read.value, "fileImport.use.objLabel", meshEntitiesFor);
+    },
+  },
+  {
+    label: "PLY",
+    extensions: ["ply"],
+    async importFrom(ctx, path) {
+      let bytes: Uint8Array;
+      try {
+        bytes = await readFileBytes(path);
+      } catch (err) {
+        ctx.echo(couldNotReadMessage(path, err), "error");
+        return false;
+      }
+      const [{ readPly }, { meshEntitiesFor }] = await Promise.all([
+        import("../../io/plyImport"),
+        import("../../io/meshImport"),
+      ]);
+      const read = readPly(bytes);
+      if (!read.ok) {
+        ctx.echo(
+          t(
+            read.refusal === "truncated"
+              ? "fileImport.refuse.plyTruncated"
+              : "fileImport.refuse.notPly",
+            { file: path },
+          ),
+          "error",
+        );
+        return false;
+      }
+      return placeMesh(ctx, path, read.value, "fileImport.use.plyLabel", meshEntitiesFor);
+    },
+  },
+  {
+    label: "GLTF",
+    extensions: ["glb", "gltf"],
+    async importFrom(ctx, path) {
+      let bytes: Uint8Array;
+      try {
+        bytes = await readFileBytes(path);
+      } catch (err) {
+        ctx.echo(couldNotReadMessage(path, err), "error");
+        return false;
+      }
+      const [{ readGltf }, { meshEntitiesFor }] = await Promise.all([
+        import("../../io/gltfImport"),
+        import("../../io/meshImport"),
+      ]);
+      const read = readGltf(bytes);
+      if (!read.ok) {
+        ctx.echo(
+          t(
+            read.refusal === "unsupportedVersion"
+              ? "fileImport.refuse.gltfVersion"
+              : "fileImport.refuse.notGltf",
+            { file: path },
+          ),
+          "error",
+        );
+        return false;
+      }
+      return placeMesh(ctx, path, read.value, "fileImport.use.gltfLabel", meshEntitiesFor);
+    },
+  },
+  {
+    label: "DWF",
+    extensions: ["dwf", "dwfx"],
+    async importFrom(ctx, path) {
+      let bytes: Uint8Array;
+      try {
+        bytes = await readFileBytes(path);
+      } catch (err) {
+        ctx.echo(couldNotReadMessage(path, err), "error");
+        return false;
+      }
+      const { readDwf } = await import("../../io/dwfImport");
+      const read = await readDwf(bytes, () => ctx.nextId(), ctx.drawing.activeLayer);
+      if (!read.ok) {
+        const key: StringKey =
+          read.refusal === "corruptZip"
+            ? "fileImport.refuse.dwfCorruptZip"
+            : read.refusal === "empty"
+              ? "fileImport.refuse.dwfEmpty"
+              : "fileImport.refuse.notDwf";
+        ctx.echo(t(key, { file: path }), "error");
+        return false;
+      }
+      const res = read.value;
+      if (res.entities.length === 0) {
+        ctx.echo(t("fileImport.refuse.dwfEmpty", { file: path }), "error");
+        return false;
+      }
+      ctx.history.execute(
+        new AddEntitiesCommand(ctx.drawing, res.entities as never, t("fileImport.use.dwfLabel")),
+      );
+      ctx.echo(
+        tPlural("fileImport.echo.dwfImported", res.entities.length, {
+          file: path,
+          pages: tPlural("underlay.count.pages", res.pages),
+        }),
+      );
+      for (const [what, count] of res.skipped) {
+        ctx.echo(t("fileImport.echo.skipped", { what: reasonLabel(what), count }), "error");
+      }
+      for (const [what, count] of res.unsupported) {
+        ctx.echo(t("fileImport.echo.notImported", { what: reasonLabel(what), count }), "error");
+      }
+      return true;
+    },
+  },
+  {
+    label: "IGES",
+    extensions: ["igs", "iges"],
+    async importFrom(ctx, path) {
+      let text: string;
+      try {
+        text = await readTextFile(path);
+      } catch (err) {
+        ctx.echo(couldNotReadMessage(path, err), "error");
+        return false;
+      }
+      const { readIges } = await import("../../io/igesIo");
+      const read = readIges(text, () => ctx.nextId(), ctx.drawing.activeLayer);
+      if (!read.ok) {
+        ctx.echo(
+          t(
+            read.refusal === "empty" ? "fileImport.refuse.igesEmpty" : "fileImport.refuse.notIges",
+            { file: path },
+          ),
+          "error",
+        );
+        return false;
+      }
+      if (read.entities.length === 0) {
+        ctx.echo(t("fileImport.refuse.igesEmpty", { file: path }), "error");
+        return false;
+      }
+      ctx.history.execute(
+        new AddEntitiesCommand(ctx.drawing, read.entities as never, t("fileImport.use.igesLabel")),
+      );
+      ctx.echo(
+        tPlural("fileImport.echo.igesImported", read.entities.length, { file: path }),
+      );
+      return true;
+    },
+  },
+  {
+    label: "3MF",
+    extensions: ["3mf"],
+    async importFrom(ctx, path) {
+      let bytes: Uint8Array;
+      try {
+        bytes = await readFileBytes(path);
+      } catch (err) {
+        ctx.echo(couldNotReadMessage(path, err), "error");
+        return false;
+      }
+      const [{ read3mf }, { meshEntitiesFor }] = await Promise.all([
+        import("../../io/threeMfIo"),
+        import("../../io/meshImport"),
+      ]);
+      const read = await read3mf(bytes);
+      if (!read.ok) {
+        const key: StringKey =
+          read.refusal === "corruptZip"
+            ? "fileImport.refuse.threeMfCorruptZip"
+            : read.refusal === "empty"
+              ? "fileImport.refuse.threeMfEmpty"
+              : "fileImport.refuse.not3mf";
+        ctx.echo(t(key, { file: path }), "error");
+        return false;
+      }
+      return placeMesh(ctx, path, read.value, "fileImport.use.threeMfLabel", meshEntitiesFor);
     },
   },
 ];

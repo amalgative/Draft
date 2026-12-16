@@ -5,6 +5,7 @@ import {
   pointAt,
   shellDefects,
   surfaceDomain,
+  surfaceJetAt,
   surfacePointAt,
   tolerance,
   v3,
@@ -317,5 +318,102 @@ describe("NURBS surfaceOps", () => {
     expect(surfacePointAt(g2, 0.5, 1).x).toBeCloseTo(8, 5);
     expect(g2.controls[0]![1]!.z).toBeCloseTo(0, 6);
     expect(g2.controls[0]![2]!.z).toBeCloseTo(0, 6);
+  });
+
+  it("lofts through sections constrained by guide curves or a curved centerline", () => {
+    const lineC = (a: Vec3, b: Vec3) =>
+      unwrap(nurbsCurve({ degree: 1, controls: [a, b], knots: [0, 0, 1, 1] }, tol));
+
+    // 1. Guide curve: quadratic arch at u = 0.5 rising to z = 4 at v = 0.5
+    const s0 = lineC(v3(0, 0, 0), v3(10, 0, 0));
+    const s1 = lineC(v3(0, 8, 0), v3(10, 8, 0));
+    const archGuide = unwrap(
+      nurbsCurve(
+        { degree: 2, controls: [v3(5, 0, 0), v3(5, 4, 8), v3(5, 8, 0)], knots: [0, 0, 0, 1, 1, 1] },
+        tol,
+      ),
+    );
+    const guided = unwrapNurbs(surfLoft([s0, s1], { guides: [archGuide] }, tol));
+    const domG = surfaceDomain(guided);
+    const midGuideSurface = surfacePointAt(
+      guided,
+      (domG.u[0] + domG.u[1]) / 2,
+      (domG.v[0] + domG.v[1]) / 2,
+    );
+    const midGuideCurve = unwrap(pointAt(archGuide, 0.5));
+    expect(midGuideSurface.x).toBeCloseTo(midGuideCurve.x, 2);
+    expect(midGuideSurface.y).toBeCloseTo(midGuideCurve.y, 2);
+    expect(midGuideSurface.z).toBeCloseTo(midGuideCurve.z, 2);
+
+    // 2. Centerline loft: spine curves upward and forward along XZ
+    const secStart = lineC(v3(-1, 0, 0), v3(1, 0, 0));
+    const secEnd = lineC(v3(-2, 0, 0), v3(2, 0, 0));
+    const spine = unwrap(
+      nurbsCurve(
+        { degree: 2, controls: [v3(0, 0, 0), v3(0, 4, 6), v3(0, 8, 0)], knots: [0, 0, 0, 1, 1, 1] },
+        tol,
+      ),
+    );
+    const centered = unwrapNurbs(surfLoft([secStart, secEnd], { centerline: spine }, tol));
+    const domC = surfaceDomain(centered);
+    const midCenterPt = surfacePointAt(
+      centered,
+      (domC.u[0] + domC.u[1]) / 2,
+      (domC.v[0] + domC.v[1]) / 2,
+    );
+    const spineMid = unwrap(pointAt(spine, 0.5));
+    expect(Math.hypot(midCenterPt.x - spineMid.x, midCenterPt.y - spineMid.y, midCenterPt.z - spineMid.z)).toBeLessThan(1e-2);
+  });
+
+  it("matches exact G2 boundary curvature across curved NURBS surfaces", () => {
+    const arc0 = unwrap(
+      nurbsCurve(
+        { degree: 2, controls: [v3(0, 0, 0), v3(2, 0, 2), v3(4, 0, 0)], knots: [0, 0, 0, 1, 1, 1] },
+        tol,
+      ),
+    );
+    const arc1 = unwrap(
+      nurbsCurve(
+        { degree: 2, controls: [v3(0, 5, 0), v3(2, 5, 2), v3(4, 5, 0)], knots: [0, 0, 0, 1, 1, 1] },
+        tol,
+      ),
+    );
+    const arc2 = unwrap(
+      nurbsCurve(
+        { degree: 2, controls: [v3(8, 0, 0), v3(10, 0, 2), v3(12, 0, 0)], knots: [0, 0, 0, 1, 1, 1] },
+        tol,
+      ),
+    );
+    const arc3 = unwrap(
+      nurbsCurve(
+        { degree: 2, controls: [v3(8, 5, 0), v3(10, 5, 2), v3(12, 5, 0)], knots: [0, 0, 0, 1, 1, 1] },
+        tol,
+      ),
+    );
+    const curvedA = unwrapNurbs(surfRuled(arc0, arc1, tol));
+    const curvedB = unwrapNurbs(surfRuled(arc2, arc3, tol));
+
+    // Blend across u1 of curvedA (x=4) to u0 of curvedB (x=8)
+    const blendG2 = unwrapNurbs(surfBlend(curvedA, "u1", curvedB, "u0", { continuity: "G2" }, tol));
+    const cross3 = (a: Vec3, b: Vec3) =>
+      v3(a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x);
+    const curvatureOf = (d1: Vec3, d2: Vec3) => {
+      const c = cross3(d1, d2);
+      const s = Math.hypot(d1.x, d1.y, d1.z);
+      return Math.hypot(c.x, c.y, c.z) / (s * s * s);
+    };
+
+    const jetSurfA = surfaceJetAt(curvedA, 1 - 1e-4, 0.5);
+    const jetBlendA = surfaceJetAt(blendG2, 0.5, 1e-4);
+    const tA1 = Math.hypot(jetSurfA.du.x, jetSurfA.du.y, jetSurfA.du.z);
+    const tB1 = Math.hypot(jetBlendA.dv.x, jetBlendA.dv.y, jetBlendA.dv.z);
+    const tangentDot =
+      (jetSurfA.du.x * jetBlendA.dv.x + jetSurfA.du.y * jetBlendA.dv.y + jetSurfA.du.z * jetBlendA.dv.z) /
+      (tA1 * tB1);
+    expect(tangentDot).toBeGreaterThan(0.999);
+    expect(curvatureOf(jetBlendA.dv, jetBlendA.dvv)).toBeCloseTo(
+      curvatureOf(jetSurfA.du, jetSurfA.duu),
+      2,
+    );
   });
 });

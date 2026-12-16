@@ -650,6 +650,11 @@ export async function doorForOpen(
     case "obj":
     case "gltf":
     case "glb":
+    case "ply":
+    case "dwf":
+    case "dwfx":
+    case "iges":
+    case "3mf":
     case "cfb":
     case "zip":
       return { verdict: { kind: "import", label: formatLabel(found.format) } };

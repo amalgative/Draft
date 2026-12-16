@@ -1,6 +1,7 @@
 import { parseStepFile, type StepFile, type StepInstance, type StepValue } from "@amalgative/geometry-kernel";
 import type { BaseUnit } from "../engine/units/units";
 import { makeCircle, makePolyline, type Entity, type PolyVertex } from "../engine/scene/entity";
+import { extractIfcMetadata, type IfcMetadata } from "./ifcMetadata";
 
 /**
  * IFC files become the PLAN a drafter can draw over.
@@ -144,6 +145,7 @@ export interface IfcReport {
 export interface IfcBodies {
   readonly entities: readonly Entity[];
   readonly report: IfcReport;
+  readonly metadata: IfcMetadata;
 }
 
 /** A 2D placement: a rotation and a translation, composed down a placement chain. */
@@ -719,10 +721,13 @@ export function readIfcBodies(
   let spatialElements = 0;
   for (const _ of r.ofType(SPATIAL)) spatialElements++;
 
+  const metadata = extractIfcMetadata(parsed.value, schema);
+
   return {
     ok: true,
     value: {
       entities,
+      metadata,
       report: {
         schema,
         lengthUnit: unit,

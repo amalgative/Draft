@@ -481,6 +481,55 @@ const STEP: SaveFormat = {
   },
 };
 
+function binaryMeshFormat(
+  label: string,
+  extension: string,
+  command: string,
+  load: () => Promise<(d: Drawing) => {
+    bytes: Uint8Array;
+    report: { solids: number; triangles: number; degraded: string[] };
+  }>,
+): SaveFormat {
+  return {
+    label,
+    extension,
+    command,
+    refusal: (ctx) =>
+      hasMeshBodies(ctx.drawing) ? null : t("export.refuse.noSolids", { format: label }),
+    async write(ctx, path) {
+      if (!hasMeshBodies(ctx.drawing)) {
+        ctx.echo(t("export.refuse.noSolids", { format: label }), "error");
+        return false;
+      }
+      const writer = await load();
+      const { bytes, report } = writer(ctx.drawing);
+      try {
+        await writeFileBytes(withExtension(path, extension), bytes);
+      } catch (err) {
+        ctx.echo(t("export.refuse.failed", { format: label, error: errorText(err) }), "error");
+        return false;
+      }
+      ctx.echo(
+        t("export.echo.meshWritten", {
+          solids: tPlural("count.solids", report.solids),
+          triangles: tPlural("count.triangles", report.triangles),
+        }),
+      );
+      for (const note of report.degraded) ctx.echo(note, "error");
+      return true;
+    },
+  };
+}
+
+const IGES_TYPES = new Set(["line", "circle", "arc", "point", "polyline", "spline", "surface"]);
+
+function hasIgesGeometry(drawing: Drawing): boolean {
+  for (const e of drawing.modelSpace().all()) {
+    if (IGES_TYPES.has(e.type) && drawing.visible(e)) return true;
+  }
+  return false;
+}
+
 export const SAVE_FORMATS: readonly SaveFormat[] = [
   {
     label: "DXF",
@@ -526,6 +575,40 @@ export const SAVE_FORMATS: readonly SaveFormat[] = [
   },
   meshFormat("STL", "stl", "file.stlout", () => import("../../engine/export/mesh").then((m) => m.exportStl)),
   meshFormat("OBJ", "obj", "file.objout", () => import("../../engine/export/mesh").then((m) => m.exportObj)),
+  meshFormat("PLY", "ply", "file.plyout", () => import("../../engine/export/plyExport").then((m) => m.exportPly)),
+  meshFormat("SAT", "sat", "file.satout", () => import("../../io/acisSatWrite").then((m) => m.exportSat)),
+  binaryMeshFormat("GLB", "glb", "file.glbout", () =>
+    import("../../engine/export/gltfExport").then((m) => m.exportGlb),
+  ),
+  binaryMeshFormat("3MF", "3mf", "file.threemfout", () =>
+    import("../../io/threeMfIo").then((m) => (d) => m.export3mf(d)),
+  ),
+  {
+    label: "IGES",
+    extension: "igs",
+    command: "file.igesout",
+    refusal: (ctx) =>
+      hasIgesGeometry(ctx.drawing) ? null : t("export.refuse.noIgesGeometry"),
+    async write(ctx, path) {
+      const entities = [...ctx.drawing.modelSpace().all()].filter(
+        (e) => IGES_TYPES.has(e.type) && ctx.drawing.visible(e),
+      );
+      if (entities.length === 0) {
+        ctx.echo(t("export.refuse.noIgesGeometry"), "error");
+        return false;
+      }
+      const { exportIges } = await import("../../io/igesIo");
+      const text = exportIges(entities);
+      try {
+        await writeTextFile(withExtension(path, "igs"), text);
+      } catch (err) {
+        ctx.echo(t("export.refuse.failed", { format: "IGES", error: errorText(err) }), "error");
+        return false;
+      }
+      ctx.echo(tPlural("export.echo.igesWritten", entities.length));
+      return true;
+    },
+  },
   THREE_DM,
   DWG,
   STEP,

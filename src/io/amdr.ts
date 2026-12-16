@@ -749,6 +749,25 @@ const ConstraintRow = z.discriminatedUnion("kind", [
   z.object({ id: z.string().min(1), kind: z.literal("radius"), entityId: z.string().min(1), value: z.number(), parameterId: z.string().min(1).optional() }),
 ]);
 
+const AssocViewSpecRow = z.object({
+  kind: z.enum(["base", "section", "detail"]),
+  view: z.object({ azimuth: z.number(), elevation: z.number() }),
+  scale: z.number(),
+  curvedHlr: z.boolean().optional(),
+  sectionPlane: z
+    .object({
+      normal: z.object({ x: z.number(), y: z.number(), z: z.number() }),
+      offset: z.number(),
+    })
+    .optional(),
+  detail: z
+    .object({
+      center: z.object({ x: z.number(), y: z.number() }),
+      radius: z.number(),
+    })
+    .optional(),
+});
+
 const BlockRow = z.object({
   id: z.string(),
   name: z.string(),
@@ -829,6 +848,7 @@ const BlockRow = z.object({
    */
   explicitParams: z.boolean().optional().catch(undefined),
   constraints: lenientRows(ConstraintRow).optional().catch(undefined),
+  assocView: AssocViewSpecRow.optional().catch(undefined),
   states: z
     .array(
       z.object({
@@ -1347,6 +1367,7 @@ const DocumentDto = z.object({
   nodes: lenientRows(NodeRow).optional().catch(undefined),
   wires: lenientRows(WireRow).optional().catch(undefined),
   constraints: lenientRows(ConstraintRow).optional().catch(undefined),
+  assocView: AssocViewSpecRow.optional().catch(undefined),
   layouts: lenientRows(LayoutRow).optional().catch(undefined),
   /**
    * Plot style tables (spec.md §13.1b). Optional for the same
@@ -1768,6 +1789,7 @@ export function serialize(
       ...(b.constraints?.length
         ? { constraints: JSON.parse(JSON.stringify(b.constraints)) as NonNullable<DocumentDto["constraints"]> }
         : {}),
+      ...(b.assocView ? { assocView: JSON.parse(JSON.stringify(b.assocView)) } : {}),
       ...(b.configurations?.length
         ? { states: b.configurations.map((c) => ({ name: c.name, params: { ...c.params } })) }
         : {}),
@@ -2867,6 +2889,7 @@ export function deserialize(
           ...(row.aligns ? { aligns: true } : {}),
           ...(row.explicitParams ? { explicitParams: true } : {}),
           ...(blockConstraints.length ? { constraints: blockConstraints } : {}),
+          ...(row.assocView ? { assocView: row.assocView } : {}),
           ...(row.states?.length ? { configurations: row.states } : {}),
         });
       }

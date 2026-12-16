@@ -23,6 +23,7 @@ import {
   type TableEntityFields,
 } from "./tableEntity";
 import type { TableStyle } from "./tableStyle";
+import { evaluateTableCell } from "./tableFormulas";
 import type { TextStyle } from "./textStyle";
 
 /**
@@ -147,7 +148,7 @@ export function cellRequiredHeight(
   col: number,
   textStyleFor?: TextStyleLookup,
 ): number {
-  const content = e.cells[row]?.[col] ?? "";
+  const content = evaluateTableCell(e, row, col);
   if (!content) return 0;
   const cell = resolveCell(e, style, row, col);
   const span = spanAt(e, row, col);
@@ -325,7 +326,7 @@ export function tableParts(e: TableEntity, style: TableStyle, textStyleFor?: Tex
       const cellH = span ? ys[Math.min(row + span.rows, ys.length - 1)] - top : heights[row];
       rects.push({ row, col, x: left, y: top, width: cellW, height: cellH });
 
-      const content = e.cells[row]?.[col] ?? "";
+      const content = evaluateTableCell(e, row, col);
       if (!content) continue;
       const cell = resolveCell(e, style, row, col);
       // Horizontal: the text's OWN alignment decides which edge it is measured

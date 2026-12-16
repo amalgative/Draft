@@ -4,6 +4,7 @@ import type { VportArrangement } from "../engine/render3d/viewports";
 import type { ChromeState } from "../engine/workspace";
 import type { PresetView } from "../engine/render3d/views";
 import type { VisualStyle } from "../engine/render3d/visualStyle";
+import type { LightingRigState } from "../engine/render3d/lightingRig";
 import type { NamedView } from "../engine/scene/namedView";
 import type { PaperRect } from "../engine/export/plotSheet";
 import type { PlotInk } from "../ui/common/plotDialogModel";
@@ -408,6 +409,8 @@ export type AppEvents = {
    * with it would be the singleton this event exists to end.
    */
   "view3d:style": { paneId: string; style: VisualStyle };
+  /** Global 3D PBR lighting / sun / shadow rig changed. */
+  "view3d:lighting": LightingRigState;
   /** Apply a viewport configuration (spec.md §16.18). */
   "vports:apply": { count: 1 | 4; arrangement: VportArrangement; onlyIfOpen: boolean };
   /**

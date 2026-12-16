@@ -41,6 +41,11 @@ export type FormatId =
   | "obj"
   | "gltf"
   | "glb"
+  | "ply"
+  | "dwf"
+  | "dwfx"
+  | "iges"
+  | "3mf"
   | "amdr"
   /** A `.amsys` system definition — the `.amdr` container under its own name (2026-10-02). */
   | "amsys"
@@ -116,6 +121,11 @@ const LABEL_KEYS: Record<FormatId, StringKey> = {
   obj: "convert.format.obj",
   gltf: "convert.format.gltf",
   glb: "convert.format.glb",
+  ply: "convert.format.ply",
+  dwf: "convert.format.dwf",
+  dwfx: "convert.format.dwfx",
+  iges: "convert.format.iges",
+  "3mf": "convert.format.threeMf",
   amdr: "convert.format.amdr",
   amsys: "convert.format.amsys",
   cfb: "convert.format.cfb",
@@ -184,6 +194,12 @@ const BY_EXTENSION: Record<string, FormatId> = {
   obj: "obj",
   gltf: "gltf",
   glb: "glb",
+  ply: "ply",
+  dwf: "dwf",
+  dwfx: "dwfx",
+  igs: "iges",
+  iges: "iges",
+  "3mf": "3mf",
   amdr: "amdr",
   /**
    * ⚠ Its OWN id, not `amdr` though the bytes are identical: IDENTIFY would
@@ -240,6 +256,10 @@ function equivalent(a: FormatId, b: FormatId): boolean {
     ["skp", "cfb"],
     ["ifc", "step"],
     ["ifczip", "zip"],
+    ["dwf", "dwfx"],
+    ["dwf", "zip"],
+    ["dwfx", "zip"],
+    ["3mf", "zip"],
     /**
      * ⚠⚠ **AN `.ai` IS A PDF, MEASURED — both real files on this machine are
      * `%PDF-1.5` with a real `/Type/Page`.** So a file called `.ai` whose bytes
@@ -287,7 +307,25 @@ function fromBytes(bytes: Uint8Array, claimed: FormatId | null): { format: Forma
   }
 
   if (startsWithBytes(bytes, [0x50, 0x4b, 0x03, 0x04])) {
-    return { format: claimed === "ifczip" ? "ifczip" : "zip", evidence: t("convert.evidence.zipHeader") };
+    const tail = bytes.subarray(Math.max(0, bytes.length - 65536));
+    const is3mf =
+      claimed === "3mf" ||
+      indexOfBytes(bytes, THREE_MF_SIGNATURE, Math.min(bytes.length, 8192)) >= 0 ||
+      indexOfBytes(tail, THREE_MF_SIGNATURE, tail.length) >= 0;
+    const inner =
+      is3mf
+        ? "3mf"
+        : claimed === "ifczip"
+          ? "ifczip"
+          : claimed === "dwfx"
+            ? "dwfx"
+            : claimed === "dwf"
+              ? "dwf"
+              : "zip";
+    return {
+      format: inner,
+      evidence: t(is3mf ? "convert.evidence.threeMfArchive" : "convert.evidence.zipHeader"),
+    };
   }
 
   if (startsWithAscii(bytes, "%PDF-")) {
@@ -332,8 +370,15 @@ function fromBytes(bytes: Uint8Array, claimed: FormatId | null): { format: Forma
   }
 
   if (isAsciiDxf(head)) return { format: "dxf", evidence: t("convert.evidence.dxfStream") };
+  if (isIgesText(head)) return { format: "iges", evidence: t("convert.evidence.igesHeader") };
 
   if (/<svg[\s>]/i.test(head)) return { format: "svg", evidence: t("convert.evidence.svgRoot") };
+  if (/^\s*\((?:DWF|W2D)\b/i.test(head)) {
+    return { format: "dwf", evidence: t("convert.evidence.dwfStream") };
+  }
+  if (/^\s*ply[\r\n]/i.test(head) && /\bformat\s+(?:ascii|binary_little_endian|binary_big_endian)\b/i.test(head)) {
+    return { format: "ply", evidence: t("convert.evidence.plyHeader") };
+  }
   if (/^\s*solid[\s\r\n]/.test(head) && /facet\s+normal/i.test(head)) {
     return { format: "stl", evidence: t("convert.evidence.stlFacets") };
   }
@@ -367,6 +412,14 @@ function isDwgSignature(bytes: Uint8Array): boolean {
   const sig = new Reader(bytes).ascii(0, 6);
   if (sig === null) return false;
   return /^AC\d{4}$/.test(sig) || /^AC\d\.\d\d?$/.test(sig) || /^MC0\.0/.test(sig);
+}
+
+const THREE_MF_SIGNATURE = Array.from(new TextEncoder().encode("3dmodel.model"));
+
+function isIgesText(head: string): boolean {
+  const lines = head.split(/\r\n|\n|\r/).filter((l) => l.length >= 73);
+  if (lines.length < 2) return false;
+  return lines[0]![72] === "S" && /^.{72}[SG][ \d]{7}$/.test(lines[1]!.slice(0, 80));
 }
 
 /**

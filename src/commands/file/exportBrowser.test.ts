@@ -58,11 +58,11 @@ describe("⛔ browser EXPORT says the other formats have their own commands", ()
     expect(written, "the browser EXPORT did not write its default").toHaveLength(1);
     expect(browserFormatNote()).toEqual({
       format: "DXF",
-      commands: "STLOUT, OBJOUT, 3DMOUT, DWGOUT, STEPOUT, PROFILEOUT, PLOT",
+      commands: "STLOUT, OBJOUT, PLYOUT, SATOUT, GLBOUT, 3MFOUT, IGESOUT, 3DMOUT, DWGOUT, STEPOUT, PROFILEOUT, PLOT",
     });
     expect(echoes).toContain(
       "In the browser, EXPORT writes DXF — each other format is written by its own command: " +
-        "STLOUT, OBJOUT, 3DMOUT, DWGOUT, STEPOUT, PROFILEOUT, PLOT.",
+        "STLOUT, OBJOUT, PLYOUT, SATOUT, GLBOUT, 3MFOUT, IGESOUT, 3DMOUT, DWGOUT, STEPOUT, PROFILEOUT, PLOT.",
     );
   });
 

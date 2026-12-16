@@ -71,6 +71,11 @@ export const XREF_IMPORT_FORMATS: readonly {
   { label: "STEP", extensions: ["step", "stp"] },
   { label: "STL", extensions: ["stl"] },
   { label: "OBJ", extensions: ["obj"] },
+  { label: "PLY", extensions: ["ply"] },
+  { label: "GLTF", extensions: ["glb", "gltf"] },
+  { label: "DWF", extensions: ["dwf", "dwfx"] },
+  { label: "IGES", extensions: ["igs", "iges"] },
+  { label: "3MF", extensions: ["3mf"] },
 ];
 
 export const XREF_IMPORT_EXTENSIONS = [
@@ -84,6 +89,14 @@ export const XREF_IMPORT_EXTENSIONS = [
   "stp",
   "stl",
   "obj",
+  "ply",
+  "glb",
+  "gltf",
+  "dwf",
+  "dwfx",
+  "igs",
+  "iges",
+  "3mf",
 ] as const;
 
 /** What a live reference (XREF) may name: a drawing or supported CAD/vector file, never a system definition. */

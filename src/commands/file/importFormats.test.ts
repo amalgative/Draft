@@ -16,6 +16,7 @@ describe("the importable formats are data", () => {
   it("offers the formats Draft can actually read", () => {
     expect(IMPORT_FORMATS.map((f) => f.label).sort()).toEqual([
       "3DM",
+      "3MF",
       /**
        * ⚠⚠ **`AI` IMPORTS AND `PDF` DOES NOT, AND AN `.ai` IS A PDF.** Both
        * real `.ai` files are `%PDF-1.5` with a real page — so this row is not a
@@ -25,8 +26,10 @@ describe("the importable formats are data", () => {
        * `pdf` case below still answers nothing, deliberately.
        */
       "AI",
+      "DWF",
       "DWG",
       "DXF",
+      "GLTF",
       /**
        * ⚠⚠ **`IFC` ARRIVED 2026-09-19, and `sniff` had named it since the
        * converter shipped.** Its label, its extension row, its French and its
@@ -40,6 +43,7 @@ describe("the importable formats are data", () => {
        * part-21 syntax.
        */
       "IFC",
+      "IGES",
       /**
        * ⚠⚠ **`OBJ` AND `STL` ARRIVED 2026-09-19, and Draft had been WRITING both
        * since `STLOUT` and `OBJOUT` shipped.** `sniff` named all three format ids
@@ -48,6 +52,7 @@ describe("the importable formats are data", () => {
        * Draft claimed not to read.
        */
       "OBJ",
+      "PLY",
       "STEP",
       "STL",
       "SVG",
@@ -72,6 +77,14 @@ describe("the importable formats are data", () => {
     expect(importFormatFor("STP")?.label).toBe("STEP");
     expect(importFormatFor("stl")?.label).toBe("STL");
     expect(importFormatFor("OBJ")?.label).toBe("OBJ");
+    expect(importFormatFor("ply")?.label).toBe("PLY");
+    expect(importFormatFor("glb")?.label).toBe("GLTF");
+    expect(importFormatFor("glTF")?.label).toBe("GLTF");
+    expect(importFormatFor("dwf")?.label).toBe("DWF");
+    expect(importFormatFor("DWFx")?.label).toBe("DWF");
+    expect(importFormatFor("igs")?.label).toBe("IGES");
+    expect(importFormatFor("IGES")?.label).toBe("IGES");
+    expect(importFormatFor("3mf")?.label).toBe("3MF");
   });
 
   it("⚠ answers NOTHING for a format it cannot read", () => {

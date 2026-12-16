@@ -91,6 +91,8 @@ export const COMMAND_GROUPS: Record<CommandCategory, readonly CommandGroup[]> = 
         "draw.table",
         "modify.tableedit",
         "modify.tablecell",
+        "draw.bomschedule",
+        "modify.tablecsv",
       ],
     },
   ],
@@ -193,7 +195,7 @@ export const COMMAND_GROUPS: Record<CommandCategory, readonly CommandGroup[]> = 
     // everything that is one.
     {
       title: "Inquiry",
-      commands: ["inquiry.dist", "inquiry.area", "inquiry.id", "inquiry.list", "inquiry.massprop"],
+      commands: ["inquiry.dist", "inquiry.area", "inquiry.id", "inquiry.list", "inquiry.massprop", "inquiry.ifcbrowser"],
     },
     // `docs/internal/CAM_SCOPE.md`. Every CAM command lands HERE, so they stay gathered —
     // see `categories.ts` on the `cam` namespace.
@@ -289,6 +291,7 @@ export const COMMAND_GROUPS: Record<CommandCategory, readonly CommandGroup[]> = 
         "annotate.hpgaptol",
         "annotate.hpxline",
         "annotate.textmask",
+        "annotate.mleaderstyle",
       ],
     },
   ],
@@ -396,6 +399,7 @@ export const COMMAND_GROUPS: Record<CommandCategory, readonly CommandGroup[]> = 
         "layout.plotPreview",
         "layout.publish",
         "layout.plotstyle",
+        "layout.sheetset",
       ],
     },
   ],
@@ -431,6 +435,7 @@ export const COMMAND_GROUPS: Record<CommandCategory, readonly CommandGroup[]> = 
         "draw3d.surfrevolve",
         "draw3d.surfsweep",
         "draw3d.surfloft",
+        "draw3d.surfloftguide",
         "draw3d.surfpatch",
         "draw3d.surfnetwork",
         "draw3d.surfblend",
@@ -444,6 +449,9 @@ export const COMMAND_GROUPS: Record<CommandCategory, readonly CommandGroup[]> = 
         "draw3d.surfrebuild",
         "draw3d.surfextractiso",
         "draw3d.surfuntrim",
+        "draw3d.subdbox",
+        "draw3d.subdedit",
+        "draw3d.subdtonurbs",
       ],
     },
     {
@@ -459,6 +467,8 @@ export const COMMAND_GROUPS: Record<CommandCategory, readonly CommandGroup[]> = 
         // group does.
         "draw3d.fillet",
         "draw3d.chamfer",
+        "draw3d.shell",
+        "draw3d.draftface",
         "draw3d.rotate3d",
         "draw3d.threedrotate",
         "draw3d.solidedit",
@@ -466,6 +476,7 @@ export const COMMAND_GROUPS: Record<CommandCategory, readonly CommandGroup[]> = 
         "draw3d.section",
         "draw3d.source",
         "draw3d.sourceclose",
+        "draw3d.featuretree",
         // `docs/internal/MATERIALS_SCOPE.md` §9. In Edit rather than a group of one: assigning
         // a material changes a body that already exists, which is this group's
         // definition, and a one-command group is a heading over a button.
@@ -476,7 +487,13 @@ export const COMMAND_GROUPS: Record<CommandCategory, readonly CommandGroup[]> = 
       // §16.14's whole justification for the phase: 3D that cannot produce
       // drawings is a viewer.
       title: "From the model",
-      commands: ["draw3d.flatshot", "draw3d.interfere"],
+      commands: [
+        "draw3d.flatshot",
+        "draw3d.viewbase",
+        "draw3d.sectionview",
+        "draw3d.detailview",
+        "draw3d.interfere",
+      ],
     },
     {
       // §17's graph, its own group rather than folded into one above: it is not

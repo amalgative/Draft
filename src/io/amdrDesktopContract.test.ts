@@ -307,6 +307,8 @@ describe("the desktop .amdr round trip", () => {
      * `doc` blob across desktop save/load.
      */
     "constraints",
+    /** Live associative 2D projection views on blocks, riding the `doc` blob with no `amdr_read` overlay collision. */
+    "assocView",
   ];
 
   it("⚠ a NEW DTO field is noticed, so somebody checks it against the Rust", () => {

@@ -115,13 +115,23 @@ export function importExtensionFor(format: FormatId): string | null {
       return "stl";
     case "obj":
       return "obj";
+    case "ply":
+      return "ply";
+    case "gltf":
+    case "glb":
+      return "glb";
+    case "dwf":
+    case "dwfx":
+      return "dwf";
+    case "iges":
+      return "igs";
+    case "3mf":
+      return "3mf";
     case "rvt":
     case "rfa":
     case "skp":
     case "ifczip":
     case "pdf":
-    case "gltf":
-    case "glb":
     case "amdr":
     case "amsys":
     case "cfb":

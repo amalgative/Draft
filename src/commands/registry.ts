@@ -36,6 +36,9 @@ import { rayCommand, xlineCommand } from "./draw/xlineCommands";
 import { polylineCommand, rectangleCommand } from "./draw/polyline";
 import { styleCommand, textCommand, textEditCommand, textSizeCommand } from "./draw/textCommands";
 import { tableCellCommand, tableCommand, tableEditCommand } from "./draw/tableCommands";
+import { bomScheduleCommand, tableCsvCommand } from "./draw/scheduleCommands";
+import { mleaderStyleCommand } from "./annotate/mleaderStyleCommand";
+import { sheetSetCommand } from "./layout/sheetSetCommand";
 import { eraseCommand } from "./modify/erase";
 import { detachCommand } from "./modify/detachCommand";
 import {
@@ -133,6 +136,7 @@ import { openCommand, saveAsCommand, saveCommand } from "./file/fileCommands";
 import { dxfInCommand, dxfOutCommand } from "./file/dxfCommands";
 import { packageCommand } from "./file/packageCommand";
 import { svgInCommand } from "./file/svgCommands";
+import { pdfImportCommand } from "./file/pdfImportCommand";
 import { stepInCommand } from "./file/stepCommands";
 import { dwgInCommand, identifyCommand } from "./file/convertCommands";
 import { zoomCommand, zoomExtentsCommand } from "./view/zoom";
@@ -176,6 +180,7 @@ import { pressPullCommand } from "./draw3d/pressPullCommand";
 import {
   surfExtrudeCommand,
   surfLoftCommand,
+  surfLoftGuidedCommand,
   surfOffsetCommand,
   surfPatchCommand,
   surfRevolveCommand,
@@ -197,10 +202,26 @@ import {
 import { intersectCommand, subtractCommand, unionCommand } from "./draw3d/booleanCommands";
 import { filletSolidCommand } from "./draw3d/filletCommand";
 import { chamferSolidCommand } from "./draw3d/chamferCommand";
+import { draftFaceCommand, shellCommand } from "./draw3d/shellDraftCommands";
+import { subdBoxCommand, subdEditCommand, subdToNurbsCommand } from "./draw3d/subdCommands";
+import { featureTreeCommand } from "./draw3d/featureTreeCommand";
+import {
+  detailViewCommand,
+  sectionViewCommand,
+  viewBaseCommand,
+} from "./draw3d/assocViewCommands";
 import { spellCheckCommand } from "./settings/spellCheckCommand";
 import { sectionCommand, sliceCommand } from "./draw3d/cutCommands";
 import { flatshotCommand } from "./draw3d/flatshotCommand";
-import { objOutCommand, stlOutCommand } from "./file/meshCommands";
+import {
+  glbOutCommand,
+  igesOutCommand,
+  objOutCommand,
+  plyOutCommand,
+  satOutCommand,
+  stlOutCommand,
+  threeMfOutCommand,
+} from "./file/meshCommands";
 import { threeDmOutCommand } from "./file/threeDmCommands";
 import { dwgOutCommand } from "./file/dwgOutCommand";
 import { stepOutCommand } from "./file/stepOutCommand";
@@ -238,6 +259,7 @@ import { renameCommand } from "./layer/renameCommand";
 import { viewPresetCommand } from "./view/viewPreset";
 import { planCommand } from "./view/planCommand";
 import { hideCommand, visualStyleCommand } from "./view/visualStyleCommands";
+import { lightingCommand } from "./view/lightingCommands";
 import { unitsCommand } from "./settings/unitsCommand";
 import { viewTransitionCommand } from "./settings/viewTransitionCommand";
 import { severWarnCommand } from "./settings/severWarnCommand";
@@ -252,6 +274,7 @@ import {
   listCommand,
   massPropCommand,
 } from "./inquiry/inquiryCommands";
+import { ifcBrowserCommand } from "./inquiry/ifcBrowserCommand";
 import { profileCheckCommand } from "./cam/profileCheckCommand";
 import { profileOutCommand, profileSvgCommand } from "./cam/profileOutCommand";
 import {
@@ -432,6 +455,7 @@ registry.register(dxfInCommand);
 // §13.2's SVG reader. No dependency and no writer: the table's question is
 // whether Draft can HOLD what the format carries, and for SVG that is almost yes.
 registry.register(svgInCommand);
+registry.register(pdfImportCommand);
 registry.register(stepInCommand);
 registry.register(dwgInCommand);
 registry.register(identifyCommand);
@@ -470,6 +494,7 @@ registry.register(corner3dCommand);
 registry.register(viewPresetCommand);
 registry.register(planCommand);
 registry.register(visualStyleCommand);
+registry.register(lightingCommand);
 registry.register(hideCommand);
 registry.register(boxCommand);
 registry.register(cylinderCommand);
@@ -486,6 +511,7 @@ registry.register(pressPullCommand);
 registry.register(surfExtrudeCommand);
 registry.register(surfRevolveCommand);
 registry.register(surfLoftCommand);
+registry.register(surfLoftGuidedCommand);
 registry.register(surfSweepCommand);
 registry.register(surfPatchCommand);
 registry.register(surfOffsetCommand);
@@ -500,17 +526,30 @@ registry.register(surfRebuildCommand);
 registry.register(surfExtractIsoCommand);
 registry.register(surfUntrimCommand);
 registry.register(surfBlendCommand);
+registry.register(subdBoxCommand);
+registry.register(subdEditCommand);
+registry.register(subdToNurbsCommand);
 registry.register(unionCommand);
 registry.register(filletSolidCommand);
 registry.register(chamferSolidCommand);
+registry.register(shellCommand);
+registry.register(draftFaceCommand);
 registry.register(spellCheckCommand);
 registry.register(subtractCommand);
 registry.register(intersectCommand);
 registry.register(sliceCommand);
 registry.register(sectionCommand);
 registry.register(flatshotCommand);
+registry.register(viewBaseCommand);
+registry.register(sectionViewCommand);
+registry.register(detailViewCommand);
 registry.register(stlOutCommand);
 registry.register(objOutCommand);
+registry.register(plyOutCommand);
+registry.register(glbOutCommand);
+registry.register(satOutCommand);
+registry.register(igesOutCommand);
+registry.register(threeMfOutCommand);
 registry.register(threeDmOutCommand);
 registry.register(dwgOutCommand);
 registry.register(stepOutCommand);
@@ -521,6 +560,7 @@ registry.register(alignCommand);
 registry.register(move3dCommand);
 registry.register(sourceEditCommand);
 registry.register(sourceCloseCommand);
+registry.register(featureTreeCommand);
 registry.register(interfereCommand);
 registry.register(arrayCommand);
 registry.register(arrayEditCommand);
@@ -535,6 +575,7 @@ registry.register(pasteClipCommand);
 registry.register(idCommand);
 registry.register(listCommand);
 registry.register(massPropCommand);
+registry.register(ifcBrowserCommand);
 registry.register(profileCheckCommand);
 registry.register(profileOutCommand);
 registry.register(profileSvgCommand);
@@ -757,5 +798,9 @@ registry.register(vmergeCommand);
 // you do to the document's history, and a drafter who finds VMERGE will look here.
 registry.register(shareCommand);
 registry.register(unshareCommand);
+registry.register(bomScheduleCommand);
+registry.register(tableCsvCommand);
+registry.register(mleaderStyleCommand);
+registry.register(sheetSetCommand);
 
 for (const def of panelCommands) registry.register(def);

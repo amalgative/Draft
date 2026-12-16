@@ -291,13 +291,10 @@ runUnless(!has && FLATPAK_ABSENT).describe("⚠ the IGES corpus Draft deliberate
     },
   );
 
-  it("⛔ Draft offers no IGES importer, and that is deliberate", async () => {
-    // ⚠ The point of asserting a NEGATIVE here: without it, "IGES was costed
-    // and deferred" is a sentence in a comment. This is what makes the
-    // deferral visible the moment somebody adds the row.
+  it("exposes IGES 5.3 importer through importFormatFor", async () => {
     const { importFormatFor } = await import("../commands/file/importFormats");
-    expect(importFormatFor("igs")).toBeUndefined();
-    expect(importFormatFor("iges")).toBeUndefined();
+    expect(importFormatFor("igs")?.label).toBe("IGES");
+    expect(importFormatFor("iges")?.label).toBe("IGES");
   });
 });
 

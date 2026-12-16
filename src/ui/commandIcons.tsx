@@ -12,7 +12,7 @@ import { PANEL_PATHS } from "./icons";
  * data-driven surface has — the ribbon reads `categories.ts` and `groups.ts` and
  * has nothing else to look an icon up by.
  *
- * **A missing icon is not an error.** 376 commands and no drawing tool needs a
+ * **A missing icon is not an error.** 398 commands and no drawing tool needs a
  * glyph for VIEWTRANS; a command with no icon shows its label alone, and the
  * ribbon lays out fine either way. *(⚠ This said **128** until 2026-08-30 —
  * `registry.all().length`, and it had doubled underneath the sentence.)* That is deliberate: the alternative is a
@@ -208,6 +208,19 @@ export const COMMAND_ICONS: Record<string, ReactNode> = {
     <>
       <rect x="3" y="5" width="18" height="14" {...S} />
       <path d="M3 9h18M9 9v10M15 9v10" {...S} strokeWidth={1.2} />
+    </>
+  ),
+  "draw.bomschedule": (
+    <>
+      <rect x="3" y="4" width="18" height="16" {...S} />
+      <path d="M3 8.5h18M3 13h18M8.5 8.5V20M16 8.5V20" {...S} strokeWidth={1.2} />
+    </>
+  ),
+  "modify.tablecsv": (
+    <>
+      <rect x="3" y="5" width="13" height="14" {...S} />
+      <path d="M3 9.5h13M8.5 9.5V19" {...REF} strokeWidth={1.1} />
+      <path d="M18 10v8M15.5 15.5 18 18l2.5-2.5" {...S} />
     </>
   ),
 
@@ -628,6 +641,14 @@ export const COMMAND_ICONS: Record<string, ReactNode> = {
       {dot(5, 17)}
     </>
   ),
+  "inquiry.ifcbrowser": (
+    <>
+      <path d="M4 5h16v14H4z" {...REF} />
+      <path d="M8 9h4M10 13h6M10 16h5" {...S} />
+      {dot(7, 9)}
+      {dot(7, 13)}
+    </>
+  ),
   // A plate with a bore, and a tick: the profile checked.
   "cam.profilecheck": (
     <>
@@ -779,6 +800,13 @@ export const COMMAND_ICONS: Record<string, ReactNode> = {
       <path d="M4 9v8M20 9v8" {...REF} />
       <path d="M4 13h16" {...S} />
       <circle cx="12" cy="13" r="3.4" {...S} />
+    </>
+  ),
+  "annotate.mleaderstyle": (
+    <>
+      <path d="M4 17 10 8h5" {...S} />
+      <path d="M4 17l3.2-1.2-1.4-2.1z" fill="currentColor" />
+      <rect x="15.5" y="5.5" width="5" height="5" {...S} />
     </>
   ),
   "annotate.dimoverride": (
@@ -1174,6 +1202,13 @@ export const COMMAND_ICONS: Record<string, ReactNode> = {
       <path d="M7 5v4" {...S} strokeWidth={1.2} />
     </>
   ),
+  "layout.sheetset": (
+    <>
+      <rect x="4" y="7" width="13" height="13" {...S} />
+      <path d="M8 4h12v12" {...REF} />
+      <path d="M7 12h7M7 15.5h5" {...S} strokeWidth={1.2} />
+    </>
+  ),
   "layout.mview": (
     <>
       <rect x="3" y="5" width="18" height="14" {...REF} />
@@ -1379,6 +1414,14 @@ export const COMMAND_ICONS: Record<string, ReactNode> = {
       <path d="M4 18 8 6M20 18 16 6" {...S} strokeWidth={1.2} />
     </>
   ),
+  "draw3d.surfloftguide": (
+    <>
+      <path d="M4 18c4-3 12-3 16 0" {...S} />
+      <path d="M7 6c4-2 6-2 10 0" {...S} />
+      <path d="M12 17c-2-4-2-8 0-11" {...S} strokeWidth={1.4} />
+      <path d="M4 18 7 6M20 18 17 6" {...REF} />
+    </>
+  ),
   "draw3d.surfpatch": (
     <>
       <path d="M4 8c4-3 12-3 16 0M4 16c4 3 12 3 16 0" {...S} />
@@ -1460,6 +1503,26 @@ export const COMMAND_ICONS: Record<string, ReactNode> = {
       <path d="M3 16h4M17 16h4" {...REF} />
     </>
   ),
+  "draw3d.subdbox": (
+    <>
+      <path d="M4 9c0-3 3-5 8-5s8 2 8 5v6c0 3-3 5-8 5s-8-2-8-5z" {...S} />
+      <rect x="6" y="6" width="12" height="12" {...REF} strokeDasharray="2 2" />
+    </>
+  ),
+  "draw3d.subdedit": (
+    <>
+      <path d="M5 16c2-6 5-9 14-8" {...S} />
+      <path d="M4 17 9 6h11" {...REF} />
+      <circle cx="9" cy="6" r="2.2" {...S} />
+    </>
+  ),
+  "draw3d.subdtonurbs": (
+    <>
+      <path d="M4 15c0-4 3-7 8-7s8 3 8 7" {...S} />
+      <path d="M4 17h16" {...REF} />
+      <path d="M12 3v4M10 5l2-2 2 2" {...S} strokeWidth={1.3} />
+    </>
+  ),
   /* ⚠ A CORNER with one rounded arc, not a rounded rectangle: the operation is
      what happened to the edge, and a body drawn with every corner already round
      shows the result while hiding the change. The faint square corner behind it
@@ -1480,6 +1543,18 @@ export const COMMAND_ICONS: Record<string, ReactNode> = {
       <path d="M8 20v-8l6-6h6" {...REF} />
       <path d="M4 4h6" {...S} opacity="0.35" />
       <path d="M4 4v6" {...S} opacity="0.35" />
+    </>
+  ),
+  "draw3d.shell": (
+    <>
+      <path d="M4 8l8-4 8 4v8l-8 4-8-4z" {...S} />
+      <path d="M7.5 9.5 12 7.2l4.5 2.3v4.8L12 16.5l-4.5-2.2z" {...REF} />
+    </>
+  ),
+  "draw3d.draftface": (
+    <>
+      <path d="M5 19h14l-2-11H7z" {...S} />
+      <path d="M12 4v3M10 6l2-2 2 2" {...S} strokeWidth={1.3} />
     </>
   ),
   "draw3d.union": (
@@ -1543,12 +1618,40 @@ export const COMMAND_ICONS: Record<string, ReactNode> = {
       <path d="M15 5l5 5M20 5l-5 5" {...S} strokeWidth={1.3} />
     </>
   ),
+  "draw3d.featuretree": (
+    <>
+      <path d="M6 5v14M6 9h5M6 15h5" {...S} />
+      <rect x="11" y="6.5" width="7" height="5" {...S} />
+      <rect x="11" y="12.5" width="7" height="5" {...REF} />
+    </>
+  ),
   "draw3d.flatshot": (
     <>
       <path d="M12 9 5 5.5 12 2l7 3.5z" {...REF} />
       <path d="M5 5.5v5L12 14l7-3.5v-5" {...REF} />
       <path d="M12 15v5" {...S} strokeWidth={1.2} />
       <rect x="5" y="19" width="14" height="3" {...S} />
+    </>
+  ),
+  "draw3d.viewbase": (
+    <>
+      <rect x="4" y="5" width="16" height="14" {...REF} />
+      <rect x="7" y="8" width="10" height="8" {...S} />
+      <circle cx="12" cy="12" r="2.2" {...S} />
+    </>
+  ),
+  "draw3d.sectionview": (
+    <>
+      <rect x="5" y="6" width="14" height="12" {...REF} />
+      <path d="M4 12h16" {...S} strokeDasharray="3 2" />
+      <path d="M8 10h8v4H8z" {...S} />
+    </>
+  ),
+  "draw3d.detailview": (
+    <>
+      <circle cx="10.5" cy="10.5" r="6" {...S} />
+      <path d="m15 15 4.5 4.5" {...S} />
+      <rect x="8.5" y="8.5" width="4" height="4" {...REF} />
     </>
   ),
   "draw3d.interfere": (
@@ -1850,6 +1953,12 @@ export const COMMAND_ICONS: Record<string, ReactNode> = {
       <line x1="12" y1="12" x2="12" y2="21" {...S} />
     </>
   ),
+  "view.lighting": (
+    <>
+      <circle cx="12" cy="12" r="4.2" {...S} />
+      <path d="M12 3v2.5M12 18.5V21M3 12h2.5M18.5 12H21M5.6 5.6l1.8 1.8M16.6 16.6l1.8 1.8M18.4 5.6l-1.8 1.8M7.4 16.6l-1.8 1.8" {...S} strokeWidth={1.3} />
+    </>
+  ),
 
   // File. A sheet with one corner turned, so the whole group reads as "a file"
   // and the mark on it says which operation.
@@ -2127,6 +2236,14 @@ export const COMMAND_ICONS: Record<string, ReactNode> = {
       <text x="11" y="19" fontSize="7" fill="currentColor" stroke="none" fontFamily="ui-monospace, monospace">SVG</text>
     </>
   ),
+  "file.pdfimport": (
+    <>
+      <path d="M13 3h4l3 3v15H8" {...REF} />
+      <line x1="3" y1="8" x2="10" y2="8" {...S} />
+      <polyline points="7.5 5.5 10 8 7.5 10.5" {...S} />
+      <text x="11" y="19" fontSize="7" fill="currentColor" stroke="none" fontFamily="ui-monospace, monospace">PDF</text>
+    </>
+  ),
   "file.stlout": (
     <>
       <path d="M7 3h7l3 3v15H7" {...REF} />
@@ -2141,6 +2258,46 @@ export const COMMAND_ICONS: Record<string, ReactNode> = {
       <line x1="14" y1="8" x2="21" y2="8" {...S} />
       <polyline points="18.5 5.5 21 8 18.5 10.5" {...S} />
       <text x="4" y="19" fontSize="7" fill="currentColor" stroke="none" fontFamily="ui-monospace, monospace">OBJ</text>
+    </>
+  ),
+  "file.plyout": (
+    <>
+      <path d="M7 3h7l3 3v15H7" {...REF} />
+      <line x1="14" y1="8" x2="21" y2="8" {...S} />
+      <polyline points="18.5 5.5 21 8 18.5 10.5" {...S} />
+      <text x="4" y="19" fontSize="7" fill="currentColor" stroke="none" fontFamily="ui-monospace, monospace">PLY</text>
+    </>
+  ),
+  "file.glbout": (
+    <>
+      <path d="M7 3h7l3 3v15H7" {...REF} />
+      <line x1="14" y1="8" x2="21" y2="8" {...S} />
+      <polyline points="18.5 5.5 21 8 18.5 10.5" {...S} />
+      <text x="4" y="19" fontSize="7" fill="currentColor" stroke="none" fontFamily="ui-monospace, monospace">GLB</text>
+    </>
+  ),
+  "file.satout": (
+    <>
+      <path d="M7 3h7l3 3v15H7" {...REF} />
+      <line x1="14" y1="8" x2="21" y2="8" {...S} />
+      <polyline points="18.5 5.5 21 8 18.5 10.5" {...S} />
+      <text x="4" y="19" fontSize="7" fill="currentColor" stroke="none" fontFamily="ui-monospace, monospace">SAT</text>
+    </>
+  ),
+  "file.igesout": (
+    <>
+      <path d="M7 3h7l3 3v15H7" {...REF} />
+      <line x1="14" y1="8" x2="21" y2="8" {...S} />
+      <polyline points="18.5 5.5 21 8 18.5 10.5" {...S} />
+      <text x="3.5" y="19" fontSize="7" fill="currentColor" stroke="none" fontFamily="ui-monospace, monospace">IGS</text>
+    </>
+  ),
+  "file.threemfout": (
+    <>
+      <path d="M7 3h7l3 3v15H7" {...REF} />
+      <line x1="14" y1="8" x2="21" y2="8" {...S} />
+      <polyline points="18.5 5.5 21 8 18.5 10.5" {...S} />
+      <text x="3.5" y="19" fontSize="7" fill="currentColor" stroke="none" fontFamily="ui-monospace, monospace">3MF</text>
     </>
   ),
   /* ⚠ The THIRD on this motif — sheet, out-arrow, format name — so the export

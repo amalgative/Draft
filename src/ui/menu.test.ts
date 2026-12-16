@@ -111,11 +111,16 @@ describe("every menu item is a command id (spec.md §11.5)", () => {
 describe("the File menu is the door to every file command (spec.md §11.1)", () => {
   /** Reachable through a menu entry that ASKS which format — §13.2's one Import
       and one Export. The commands stay because §11.1 wants the name typable. */
-  const VIA_FORMAT_PICKER = ["file.dxfin", "file.dwgin", "file.svgin", "file.stepin"];
+  const VIA_FORMAT_PICKER = ["file.dxfin", "file.dwgin", "file.svgin", "file.stepin", "file.pdfimport"];
   const VIA_FORMAT_WRITER = [
     "file.dxfout",
     "file.stlout",
     "file.objout",
+    "file.plyout",
+    "file.satout",
+    "file.glbout",
+    "file.igesout",
+    "file.threemfout",
     "file.threedmout",
     "file.dwgout",
     "file.stepout",

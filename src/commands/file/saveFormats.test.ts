@@ -48,9 +48,14 @@ describe("the registry is the list the dropdown is built from", () => {
   it("offers the formats Draft can actually write", () => {
     expect(SAVE_FORMATS.map((f) => f.extension).sort()).toEqual([
       "3dm",
+      "3mf",
       "dwg",
       "dxf",
+      "glb",
+      "igs",
       "obj",
+      "ply",
+      "sat",
       "step",
       "stl",
     ]);

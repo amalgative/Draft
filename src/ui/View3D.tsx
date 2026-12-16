@@ -11,12 +11,14 @@ import {
   DirectionalLight,
   DoubleSide,
   FrontSide,
+  HemisphereLight,
   LineBasicMaterial,
   LineSegments,
   type Material,
   Mesh,
   MeshBasicMaterial,
   MeshLambertMaterial,
+  MeshStandardMaterial,
   OrthographicCamera,
   Scene,
   Vector3,
@@ -33,6 +35,7 @@ import { LineSegments2 } from "three/examples/jsm/lines/LineSegments2.js";
 import { LineSegmentsGeometry } from "three/examples/jsm/lines/LineSegmentsGeometry.js";
 import { LineMaterial } from "three/examples/jsm/lines/LineMaterial.js";
 import { groupByWidth } from "../engine/render3d/wireWidthGroups";
+import { getLightingState, sunDirectionFromAngles } from "../engine/render3d/lightingRig";
 import type { Entity } from "../engine/scene/entity";
 import type { SelectionWindow } from "../engine/scene/selectionWindow";
 import { placeEntities } from "../commands/draw3d/alignCommands";
@@ -613,18 +616,56 @@ export function View3D({
     // in the one projection a drafter uses most.
     const ambient = new AmbientLight(0xffffff, 0.85);
     const headlight = new DirectionalLight(0xffffff, 1.9);
-    scene.add(ambient, headlight);
+    const hemisphere = new HemisphereLight(0xffffff, 0x333740, 0);
+    const fillLight = new DirectionalLight(0xdbeafe, 0);
+    scene.add(ambient, headlight, hemisphere, fillLight);
     /** How far off the view axis, as a fraction of the camera distance. */
     const LIGHT_OFFSET = { right: 0.55, up: 0.4 };
 
     /** Faces of closed BODIES: outward-wound, so back faces are culled. */
     const solidShade = new MeshLambertMaterial({ vertexColors: true, side: FrontSide });
+    const solidPbr = new MeshStandardMaterial({
+      vertexColors: true,
+      side: FrontSide,
+      roughness: 0.45,
+      metalness: 0.15,
+    });
     /**
      * Faces of §16.8's SURFACES: no volume, both sides visible. The material is
      * where that difference becomes visible, which is the point — a closed
      * polyline with thickness looks like a box and is not one.
      */
     const surfaceShade = new MeshLambertMaterial({ vertexColors: true, side: DoubleSide });
+    const surfacePbr = new MeshStandardMaterial({
+      vertexColors: true,
+      side: DoubleSide,
+      roughness: 0.45,
+      metalness: 0.15,
+    });
+
+    const applyLightingRig = () => {
+      const rig = getLightingState();
+      ambient.intensity = rig.ambientIntensity;
+      hemisphere.color.setHex(rig.hemisphereSky);
+      hemisphere.groundColor.setHex(rig.hemisphereGround);
+      hemisphere.intensity = rig.hemisphereIntensity;
+      headlight.color.setHex(rig.keyColor);
+      headlight.intensity = rig.keyIntensity;
+      headlight.castShadow = rig.shadowsEnabled;
+      fillLight.color.setHex(rig.fillColor);
+      fillLight.intensity = rig.fillIntensity;
+      solidPbr.roughness = rig.defaultRoughness;
+      solidPbr.metalness = rig.defaultMetalness;
+      surfacePbr.roughness = rig.defaultRoughness;
+      surfacePbr.metalness = rig.defaultMetalness;
+      if (renderer.shadowMap) {
+        renderer.shadowMap.enabled = rig.shadowsEnabled;
+      }
+      if ("toneMappingExposure" in renderer) {
+        (renderer as unknown as { toneMappingExposure: number }).toneMappingExposure = rig.exposure;
+      }
+    };
+    applyLightingRig();
     /**
      * Hidden-line removal. The faces are painted in the BACKGROUND colour, so
      * they are never seen; all they do is write depth, and edges behind them
@@ -845,12 +886,32 @@ export function View3D({
       const up = new Vector3();
       camera.matrixWorld.extractBasis(right, up, new Vector3());
       const reach = camera.position.distanceTo(orbit.target);
-      headlight.position
-        .copy(camera.position)
-        .addScaledVector(right, reach * LIGHT_OFFSET.right)
-        .addScaledVector(up, reach * LIGHT_OFFSET.up);
-      headlight.target.position.copy(orbit.target);
-      headlight.target.updateMatrixWorld();
+      const rig = getLightingState();
+      if (rig.preset === "draft") {
+        headlight.position
+          .copy(camera.position)
+          .addScaledVector(right, reach * LIGHT_OFFSET.right)
+          .addScaledVector(up, reach * LIGHT_OFFSET.up);
+        headlight.target.position.copy(orbit.target);
+        headlight.target.updateMatrixWorld();
+      } else {
+        const [dx, dy, dz] = sunDirectionFromAngles(rig.sunAzimuth, rig.sunElevation);
+        const sunDist = Math.max(reach * 2, 100);
+        headlight.position.set(
+          orbit.target.x + dx * sunDist,
+          orbit.target.y + dy * sunDist,
+          orbit.target.z + dz * sunDist,
+        );
+        headlight.target.position.copy(orbit.target);
+        headlight.target.updateMatrixWorld();
+        fillLight.position.set(
+          orbit.target.x - dx * sunDist * 0.7,
+          orbit.target.y - dy * sunDist * 0.7,
+          orbit.target.z + sunDist * 0.35,
+        );
+        fillLight.target.position.copy(orbit.target);
+        fillLight.target.updateMatrixWorld();
+      }
       refreshSilhouettes();
       renderer.render(scene, camera);
       // The chrome follows the camera: a solid's grips (§6.11) sit on its faces.
@@ -875,6 +936,9 @@ export function View3D({
       // colour in the 2D pane. See `colorSpace.ts`.
       geom.setAttribute("color", new BufferAttribute(srgbToLinearInPlace(data.colors), 3));
       const m = new Mesh(geom, mat);
+      const shadows = getLightingState().shadowsEnabled;
+      m.castShadow = shadows;
+      m.receiveShadow = shadows;
       scene.add(m);
       return m;
     };
@@ -975,10 +1039,23 @@ export function View3D({
       // made visible. In Hidden and X-Ray both take the one material, because
       // occluding and see-through are properties of the STYLE rather than of
       // whether the thing has volume.
+      const usePbr = getLightingState().pbrEnabled;
       const body =
-        traits.faces === "occlude" ? occlude : traits.translucent ? xray : solidShade;
+        traits.faces === "occlude"
+          ? occlude
+          : traits.translucent
+            ? xray
+            : usePbr
+              ? solidPbr
+              : solidShade;
       const skin =
-        traits.faces === "occlude" ? occlude : traits.translucent ? xray : surfaceShade;
+        traits.faces === "occlude"
+          ? occlude
+          : traits.translucent
+            ? xray
+            : usePbr
+              ? surfacePbr
+              : surfaceShade;
       solidMesh = setFaceMesh(solidMesh, faces?.solids ?? null, body);
       surfaceMesh = setFaceMesh(surfaceMesh, faces?.surfaces ?? null, skin);
 
@@ -2461,6 +2538,13 @@ export function View3D({
       orbit.elevation = clamp(orbit.elevation + o.dElevation, -Math.PI / 2, Math.PI / 2);
       draw();
     }));
+    const offLighting = bus.on(
+      "view3d:lighting",
+      gated(() => {
+        applyLightingRig();
+        sync();
+      }),
+    );
 
     /**
      * ⚠ **BOTH, and the gizmo commit REPLACED one with the other.**
@@ -2594,6 +2678,7 @@ export function View3D({
       host.removeEventListener("dblclick", onDblClick);
       offStyle();
       offPaneStyle();
+      offLighting();
       offGhost();
       if (silhouetteTimer) clearTimeout(silhouetteTimer);
       clearSilhouettes();
@@ -2602,7 +2687,9 @@ export function View3D({
       solidMesh?.geometry.dispose();
       surfaceMesh?.geometry.dispose();
       solidShade.dispose();
+      solidPbr.dispose();
       surfaceShade.dispose();
+      surfacePbr.dispose();
       occlude.dispose();
       xray.dispose();
       renderer.dispose();

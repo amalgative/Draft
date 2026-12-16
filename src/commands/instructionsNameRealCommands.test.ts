@@ -482,6 +482,11 @@ describe("⚠⚠ an instruction a drafter reads names a command that EXISTS", ()
       // back now that export writes R2000 by default. A setting rather than a
       // prompt on every save: which release a drafter needs is a property of who
       // they exchange files WITH, not of the drawing in front of them.
-    ).toBe(376);
+      // ⚠ 2026-12-15: 376 -> 398 across 0.7.0 Milestones 1A–4 (`PLYOUT`,
+      // `GLBOUT`, `PDFIMPORT`, `IFCBROWSER`, `SATOUT`, `SHELL`, `DRAFTFACE`,
+      // `SURFLOFTGUIDE`, `SUBDBOX`, `SUBDEDIT`, `SUBDTONURBS`, `FEATURETREE`,
+      // `VIEWBASE`, `SECTIONVIEW`, `DETAILVIEW`, `BOMSCHEDULE`, `TABLECSV`,
+      // `MLEADERSTYLE`, `SHEETSET`, `IGESOUT`, `3MFOUT`, `LIGHTING`).
+    ).toBe(398);
   });
 });

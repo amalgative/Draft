@@ -208,6 +208,71 @@ export const surfLoftCommand: CommandDef = {
   },
 };
 
+/** SURFLOFTGUIDE — loft a smooth NURBS surface through section curves constrained by guide curves or a centerline. */
+export const surfLoftGuidedCommand: CommandDef = {
+  id: "draw3d.surfloftguide",
+  title: "Guided Surface Loft",
+  aliases: ["surfloftguide", "loftguide", "sloftguide"],
+
+  async run(ctx) {
+    const sel = await ctx.getSelection({
+      prompt: t("surface.prompt.selectLoftSections"),
+      useExisting: true,
+    });
+    if (sel.kind !== "selection") return;
+    const sectionEntities = selectedEntities(ctx, sel.ids).filter((e) => CURVE_TYPES.has(e.type));
+    if (sectionEntities.length < 2) {
+      ctx.refuse(t("surface.refuse.needTwoCurves"));
+      return;
+    }
+
+    const modeRes = await ctx.getString({
+      prompt: t("surface.prompt.loftGuideMode"),
+      keywords: ["Guides", "Centerline"],
+      defaultValue: "Guides",
+    });
+    if (modeRes.kind === "cancelled") return;
+    const rawMode = (modeRes.kind === "keyword" ? modeRes.keyword : modeRes.value).trim().toLowerCase();
+    const isCenterline = rawMode.startsWith("c");
+
+    const guideSel = await ctx.getSelection({
+      prompt: isCenterline ? t("surface.prompt.selectCenterline") : t("surface.prompt.selectGuides"),
+      useExisting: false,
+    });
+    if (guideSel.kind !== "selection") return;
+    const guideEntities = selectedEntities(ctx, guideSel.ids).filter(
+      (e) => CURVE_TYPES.has(e.type) && !sectionEntities.some((s) => s.id === e.id),
+    );
+    if (guideEntities.length === 0) {
+      ctx.refuse(t("surface.refuse.needCurve"));
+      return;
+    }
+
+    const nurbsSections = toNurbsCurves(ctx, sectionEntities);
+    if (!nurbsSections) return;
+    const nurbsGuides = toNurbsCurves(ctx, isCenterline ? guideEntities.slice(0, 1) : guideEntities);
+    if (!nurbsGuides) return;
+
+    const tol = defaultNurbsTol();
+    const sRes = surfLoft(
+      nurbsSections,
+      isCenterline ? { centerline: nurbsGuides[0] } : { guides: nurbsGuides },
+      tol,
+    );
+    if (!sRes.ok) {
+      ctx.refuse(t("surface.refuse.buildFailed", { why: sRes.reason }));
+      return;
+    }
+    const entRes = makeNurbsSurfaceEntity(ctx.nextId(), [sRes.value], "Surface", ctx.drawing.activeLayer, tol);
+    if (!entRes.ok) {
+      ctx.refuse(t("surface.refuse.buildFailed", { why: entRes.reason }));
+      return;
+    }
+    ctx.commit([entRes.value], "SURFLOFTGUIDE", "placed");
+    ctx.echo(tPlural("surface.echo.created", 1));
+  },
+};
+
 /** SURFSWEEP — sweep a profile curve along 1 or 2 rail curves into a NURBS surface. */
 export const surfSweepCommand: CommandDef = {
   id: "draw3d.surfsweep",

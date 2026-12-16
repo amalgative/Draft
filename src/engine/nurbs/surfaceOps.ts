@@ -1007,13 +1007,385 @@ function loftWithParams(
   return surfRes.ok ? pass({ surface: surfRes.value, vParams: vk }) : surfRes;
 }
 
-/** Skin / loft a smooth NURBS surface through `sections` (`>= 2` curves). */
+/** Solve dense real linear system A * x = b for Gaussian/RBF interpolation weights. */
+function solveRealLinear(A: number[][], rhs: readonly number[]): number[] | null {
+  const n = A.length;
+  const M = A.map((row) => [...row]);
+  const b = [...rhs];
+  for (let i = 0; i < n; i++) {
+    let pivot = i;
+    let best = Math.abs(M[i]![i]!);
+    for (let r = i + 1; r < n; r++) {
+      const v = Math.abs(M[r]![i]!);
+      if (v > best) {
+        best = v;
+        pivot = r;
+      }
+    }
+    if (best < 1e-12) return null;
+    if (pivot !== i) {
+      [M[i], M[pivot]] = [M[pivot]!, M[i]!];
+      [b[i], b[pivot]] = [b[pivot]!, b[i]!];
+    }
+    const diag = M[i]![i]!;
+    for (let j = i; j < n; j++) M[i]![j]! /= diag;
+    b[i]! /= diag;
+    for (let r = 0; r < n; r++) {
+      if (r === i) continue;
+      const factor = M[r]![i]!;
+      if (Math.abs(factor) < 1e-15) continue;
+      for (let j = i; j < n; j++) M[r]![j]! -= factor * M[i]![j]!;
+      b[r]! -= factor * b[i]!;
+    }
+  }
+  return b;
+}
+
+function uniqueSortedParams(values: readonly number[], eps = 1e-4): number[] {
+  const sorted = [...values].sort((a, b) => a - b);
+  const out: number[] = [];
+  for (const v of sorted) {
+    const clamped = Math.max(0, Math.min(1, v));
+    if (out.length === 0 || clamped - out[out.length - 1]! > eps) {
+      out.push(clamped);
+    }
+  }
+  if (out.length > 0) {
+    out[0] = 0;
+    out[out.length - 1] = 1;
+  }
+  return out;
+}
+
+function averagedKnots(params: readonly number[], degree: number): number[] {
+  const m = params.length - 1;
+  const knots = new Array<number>(m + degree + 2).fill(0);
+  for (let i = m + 1; i <= m + degree + 1; i++) knots[i] = 1;
+  for (let j = 1; j <= m - degree; j++) {
+    let s = 0;
+    for (let i = j; i < j + degree; i++) s += params[i]!;
+    knots[j + degree] = s / degree;
+  }
+  return knots;
+}
+
+function curveTangentAt(c: NurbsCurve, lo: number, hi: number, s: number): Vec3 {
+  const span = hi - lo;
+  const h = Math.max(span * 1e-5, 1e-7);
+  const u0 = Math.max(lo, s - h);
+  const u1 = Math.min(hi, s + h);
+  const p0 = pointAt(c, u0);
+  const p1 = pointAt(c, u1);
+  if (!p0.ok || !p1.ok) return v3(1, 0, 0);
+  return norm3(sub3(p1.value, p0.value)) ?? v3(1, 0, 0);
+}
+
+function rotateParallelTransport(vec: Vec3, fromT: Vec3, toT: Vec3): Vec3 {
+  const ax = cross3(fromT, toT);
+  const sinA = len3(ax);
+  if (sinA < 1e-11) return dot3(fromT, toT) >= 0 ? vec : scale3(vec, -1);
+  const axis = scale3(ax, 1 / sinA);
+  const cosA = Math.max(-1, Math.min(1, dot3(fromT, toT)));
+  return add3(
+    add3(scale3(vec, cosA), scale3(cross3(axis, vec), sinA)),
+    scale3(axis, dot3(axis, vec) * (1 - cosA)),
+  );
+}
+
+function minDistToCurve(pt: Vec3, c: NurbsCurve): number {
+  const [lo, hi] = domainOf(c);
+  let best = Infinity;
+  for (let k = 0; k <= 16; k++) {
+    const u = lo + ((hi - lo) * k) / 16;
+    const r = pointAt(c, u);
+    if (r.ok) best = Math.min(best, dist3(pt, r.value));
+  }
+  return best;
+}
+
+function orientGuideToSections(
+  guide: NurbsCurve,
+  first: NurbsCurve,
+  last: NurbsCurve,
+  t: Tolerance,
+): NurbsResult<NurbsCurve> {
+  const [gLo, gHi] = domainOf(guide);
+  const p0 = pointAt(guide, gLo);
+  const p1 = pointAt(guide, gHi);
+  if (!p0.ok) return fail(p0.refusal.key);
+  if (!p1.ok) return fail(p1.refusal.key);
+  const direct = minDistToCurve(p0.value, first) + minDistToCurve(p1.value, last);
+  const reversed = minDistToCurve(p1.value, first) + minDistToCurve(p0.value, last);
+  if (reversed + 1e-6 < direct) {
+    return reverseCurve(guide, t);
+  }
+  return pass(guide);
+}
+
+function loftWithCenterline(
+  sections: readonly NurbsCurve[],
+  centerline: NurbsCurve,
+  opts: { readonly degreeV?: number; readonly closedV?: boolean } | undefined,
+  t: Tolerance,
+): NurbsResult<NurbsSurface> {
+  const compatRes = makeCurvesCompatible(sections, t);
+  if (!compatRes.ok) return compatRes;
+  const compat = compatRes.value;
+  const kCount = compat.length;
+  const nU = compat[0]!.controls.length;
+  const degU = compat[0]!.degree;
+  const knotsU = compat[0]!.knots;
+
+  // Express each section in its centroid + Newell-normal orthonormal frame
+  const localSections: { local: Vec3[]; weights?: number[] }[] = [];
+  for (const sec of compat) {
+    const pts = sec.controls;
+    let cx = 0;
+    let cy = 0;
+    let cz = 0;
+    for (const p of pts) {
+      cx += p.x;
+      cy += p.y;
+      cz += p.z;
+    }
+    const center = v3(cx / pts.length, cy / pts.length, cz / pts.length);
+
+    let nx = 0;
+    let ny = 0;
+    let nz = 0;
+    for (let i = 0; i < pts.length; i++) {
+      const a = sub3(pts[i]!, center);
+      const b = sub3(pts[(i + 1) % pts.length]!, center);
+      const c = cross3(a, b);
+      nx += c.x;
+      ny += c.y;
+      nz += c.z;
+    }
+    const secNormal = norm3(v3(nx, ny, nz)) ?? v3(0, 0, 1);
+    const seed = Math.abs(secNormal.z) < 0.9 ? v3(0, 0, 1) : v3(1, 0, 0);
+    const e1 = norm3(cross3(seed, secNormal)) ?? v3(1, 0, 0);
+    const e2 = cross3(secNormal, e1);
+
+    const local = pts.map((p) => {
+      const d = sub3(p, center);
+      return v3(dot3(d, e1), dot3(d, e2), dot3(d, secNormal));
+    });
+    localSections.push({ local, weights: sec.weights ? [...sec.weights] : undefined });
+  }
+
+  const [cLo, cHi] = domainOf(centerline);
+  const kStations = Math.max(9, kCount * 4, centerline.controls.length * 3);
+  let T = curveTangentAt(centerline, cLo, cHi, cLo);
+  const seed = Math.abs(T.z) < 0.9 ? v3(0, 0, 1) : v3(1, 0, 0);
+  let curN = norm3(cross3(seed, T))!;
+  let prevT = T;
+
+  const evalLocal = (sNorm: number, ctrlIdx: number): { pt: Vec3; w: number } => {
+    const scaled = Math.max(0, Math.min(kCount - 1, sNorm * (kCount - 1)));
+    const idx = Math.min(kCount - 2, Math.floor(scaled));
+    const f = scaled - idx;
+    const a = localSections[idx]!;
+    const b = localSections[idx + 1]!;
+    const pa = a.local[ctrlIdx]!;
+    const pb = b.local[ctrlIdx]!;
+    const wa = a.weights?.[ctrlIdx] ?? 1;
+    const wb = b.weights?.[ctrlIdx] ?? 1;
+    return {
+      pt: add3(scale3(pa, 1 - f), scale3(pb, f)),
+      w: wa * (1 - f) + wb * f,
+    };
+  };
+
+  const stationCurves: NurbsCurve[] = [];
+  for (let i = 0; i < kStations; i++) {
+    const f = i / (kStations - 1);
+    const u = cLo + f * (cHi - cLo);
+    const originRes = pointAt(centerline, u);
+    if (!originRes.ok) return fail(originRes.refusal.key);
+    const Ti = curveTangentAt(centerline, cLo, cHi, u);
+    if (i > 0) {
+      const rot = rotateParallelTransport(curN, prevT, Ti);
+      curN = norm3(sub3(rot, scale3(Ti, dot3(rot, Ti)))) ?? curN;
+    }
+    const Ni = curN;
+    const Bi = cross3(Ti, Ni);
+    prevT = Ti;
+
+    const controls: Vec3[] = [];
+    const weights: number[] = [];
+    let rational = false;
+    for (let ci = 0; ci < nU; ci++) {
+      const { pt: lc, w } = evalLocal(f, ci);
+      if (Math.abs(w - 1) > 1e-12) rational = true;
+      controls.push(
+        add3(
+          originRes.value,
+          add3(add3(scale3(Ni, lc.x), scale3(Bi, lc.y)), scale3(Ti, lc.z)),
+        ),
+      );
+      weights.push(w);
+    }
+
+    const sec = nurbsCurve(
+      rational
+        ? { degree: degU, controls, knots: knotsU, weights }
+        : { degree: degU, controls, knots: knotsU },
+      t,
+    );
+    if (!sec.ok) return fail(sec.refusal.key);
+    stationCurves.push(sec.value);
+  }
+
+  const degV = Math.min(opts?.degreeV ?? 3, kStations - 1);
+  const vParams = stationCurves.map((_, i) => i / (kStations - 1));
+  const res = loftWithParams(stationCurves, { degreeV: degV, closedV: opts?.closedV, vParams }, t);
+  return res.ok ? pass(res.value.surface) : res;
+}
+
+function loftWithGuides(
+  sections: readonly NurbsCurve[],
+  guides: readonly NurbsCurve[],
+  opts: { readonly degreeV?: number; readonly closedV?: boolean } | undefined,
+  t: Tolerance,
+): NurbsResult<NurbsSurface> {
+  const baseRes = loftWithParams(sections, opts, t);
+  if (!baseRes.ok) return baseRes;
+  const { surface: baseSurf, vParams } = baseRes.value;
+  const dom = surfaceDomain(baseSurf);
+  const uSpan = dom.u[1] - dom.u[0];
+  const vSpan = dom.v[1] - dom.v[0];
+  const evalBase = (uNorm: number, vNorm: number): Vec3 =>
+    surfacePointAt(
+      baseSurf,
+      dom.u[0] + uNorm * uSpan,
+      dom.v[0] + vNorm * vSpan,
+    );
+
+  // Orient guides from first section to last section and find their anchor u_g in [0, 1]
+  const orientedGuides: { curve: NurbsCurve; lo: number; hi: number; uAnchor: number }[] = [];
+  for (const rawGuide of guides) {
+    const orientRes = orientGuideToSections(rawGuide, sections[0]!, sections[sections.length - 1]!, t);
+    if (!orientRes.ok) return orientRes;
+    const g = orientRes.value;
+    const [lo, hi] = domainOf(g);
+
+    let bestU = 0;
+    let bestErr = Infinity;
+    for (let ku = 0; ku <= 64; ku++) {
+      const uNorm = ku / 64;
+      let err = 0;
+      for (const vp of vParams) {
+        const bp = evalBase(uNorm, vp);
+        const gp = pointAt(g, lo + vp * (hi - lo));
+        if (!gp.ok) return fail(gp.refusal.key);
+        err += dist3(bp, gp.value);
+      }
+      if (err < bestErr) {
+        bestErr = err;
+        bestU = uNorm;
+      }
+    }
+    orientedGuides.push({ curve: g, lo, hi, uAnchor: bestU });
+  }
+
+  // Merge anchors into U and V parameter stations so guides and sections lie directly on sample rows/cols
+  const minU = Math.max(9, baseSurf.controls.length * 2);
+  const rawU: number[] = [];
+  for (let i = 0; i < minU; i++) rawU.push(i / (minU - 1));
+  for (const g of orientedGuides) rawU.push(g.uAnchor);
+  const uStations = uniqueSortedParams(rawU, 1e-4);
+
+  const minV = Math.max(9, sections.length * 3, baseSurf.controls[0]!.length * 2);
+  const rawV: number[] = [...vParams];
+  for (let j = 0; j < minV; j++) rawV.push(j / (minV - 1));
+  const vStations = uniqueSortedParams(rawV, 1e-4);
+
+  // Build smooth Gaussian RBF blending functions phi_g(u) satisfying phi_g(u_h) = delta_{gh}
+  const nG = orientedGuides.length;
+  const sigma = 0.35;
+  const kernel = (a: number, b: number) => Math.exp(-((a - b) / sigma) * ((a - b) / sigma));
+  const basisAtU = (u: number): number[] => {
+    if (nG === 1) return [kernel(u, orientedGuides[0]!.uAnchor)];
+    const K = Array.from({ length: nG }, (_, i) =>
+      Array.from({ length: nG }, (_, j) =>
+        kernel(orientedGuides[i]!.uAnchor, orientedGuides[j]!.uAnchor) + (i === j ? 1e-6 : 0),
+      ),
+    );
+    const rhs = orientedGuides.map((g) => kernel(u, g.uAnchor));
+    return solveRealLinear(K, rhs) ?? orientedGuides.map(() => 1 / nG);
+  };
+
+  // Sample target surface positions P(u_i, v_j) and fit each row using shared uStations & knotsU
+  const mU = uStations.length;
+  const degU = Math.min(3, mU - 1);
+  const knotsU = averagedKnots(uStations, degU);
+  const Au = Array.from({ length: mU }, () => new Array<number>(mU).fill(0));
+  for (let k = 0; k < mU; k++) {
+    const span = findSpan(degU, mU, knotsU, uStations[k]!);
+    const N = basisFuns(degU, knotsU, span, uStations[k]!);
+    for (let i = 0; i <= degU; i++) Au[k]![span - degU + i] = N[i]!;
+  }
+
+  const phiGrid = uStations.map((u) => basisAtU(u));
+  const stationCurves: NurbsCurve[] = [];
+
+  for (const vNorm of vStations) {
+    const deltas: Vec3[] = [];
+    for (const g of orientedGuides) {
+      const gp = pointAt(g.curve, g.lo + vNorm * (g.hi - g.lo));
+      if (!gp.ok) return fail(gp.refusal.key);
+      deltas.push(sub3(gp.value, evalBase(g.uAnchor, vNorm)));
+    }
+
+    const rowPts: H4[] = [];
+    for (let iu = 0; iu < mU; iu++) {
+      let pt = evalBase(uStations[iu]!, vNorm);
+      const weightsG = phiGrid[iu]!;
+      for (let ig = 0; ig < nG; ig++) {
+        pt = add3(pt, scale3(deltas[ig]!, weightsG[ig]!));
+      }
+      rowPts.push(toH(pt, 1));
+    }
+
+    const solvedRow = solveLinearH4(Au, rowPts);
+    if (!solvedRow) return fail("Singular U interpolation matrix in guided loft");
+    const rowCurve = hToCurve(degU, knotsU, solvedRow, t);
+    if (!rowCurve.ok) return rowCurve;
+    stationCurves.push(rowCurve.value);
+  }
+
+  const degV = Math.min(opts?.degreeV ?? 3, vStations.length - 1);
+  const finalRes = loftWithParams(
+    stationCurves,
+    { degreeV: degV, closedV: opts?.closedV, vParams: vStations },
+    t,
+  );
+  return finalRes.ok ? pass(finalRes.value.surface) : finalRes;
+}
+
+/**
+ * Skin / loft a smooth NURBS surface through `sections` (`>= 2` curves), optionally
+ * constrained along one or more `guides` curves or a single `centerline` spine curve.
+ */
 export function surfLoft(
   sections: readonly NurbsCurve[],
-  opts?: { readonly degreeV?: number; readonly closedV?: boolean },
+  opts?: {
+    readonly degreeV?: number;
+    readonly closedV?: boolean;
+    readonly guides?: readonly NurbsCurve[];
+    readonly centerline?: NurbsCurve;
+  },
   tol?: Tolerance,
 ): NurbsResult<NurbsSurface> {
-  const r = loftWithParams(sections, opts, tol);
+  const t = defaultNurbsTol(tol ?? sections[0]?.tolerance);
+  if (sections.length < 2) return fail("Loft requires at least two section curves");
+  if (opts?.centerline) {
+    return loftWithCenterline(sections, opts.centerline, opts, t);
+  }
+  if (opts?.guides && opts.guides.length > 0) {
+    return loftWithGuides(sections, opts.guides, opts, t);
+  }
+  const r = loftWithParams(sections, opts, t);
   return r.ok ? pass(r.value.surface) : r;
 }
 
@@ -1618,16 +1990,22 @@ export function rebuildNurbsSurface(
   return hGridToSurface(degreeU, degreeV, knotsU, knotsV, grid, t);
 }
 
+interface BoundaryJet {
+  readonly dir: Vec3;
+  readonly d2: Vec3;
+  readonly speed: number;
+}
+
 /**
- * Compute outward unit tangent perpendicular to `edge` at parameter `curveParam`
- * along the extracted boundary isocurve of `surface`.
+ * Compute outward unit tangent, cross-boundary second partial derivative, and
+ * parameter speed along `edge` at normalized coordinate `tAlong` in `[0, 1]`.
  */
-function boundaryOutwardTangent(
+function boundaryJetOutward(
   surface: NurbsSurface,
   edge: SurfaceBoundaryEdge,
   tAlong: number,
   fallbackDir: Vec3,
-): Vec3 {
+): BoundaryJet {
   const dom = surfaceDomain(surface);
   const clamp = (x: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, x));
   const epsU = (dom.u[1] - dom.u[0]) * 1e-4;
@@ -1648,13 +2026,26 @@ function boundaryOutwardTangent(
     sign = edge === "v0" ? -1 : 1;
   }
   const jet = surfaceJetAt(surface, u, v);
-  const raw = scale3(useU ? jet.du : jet.dv, sign);
-  return norm3(raw) ?? norm3(fallbackDir) ?? v3(1, 0, 0);
+  const rawD1 = scale3(useU ? jet.du : jet.dv, sign);
+  const speed = len3(rawD1);
+  if (speed <= 1e-9) {
+    return {
+      dir: norm3(fallbackDir) ?? v3(1, 0, 0),
+      d2: v3(0, 0, 0),
+      speed: 1,
+    };
+  }
+  return {
+    dir: scale3(rawD1, 1 / speed),
+    d2: useU ? jet.duu : jet.dvv,
+    speed,
+  };
 }
 
 /**
  * Blend smoothly between two surface boundary edges with `G1` tangent continuity
- * (cubic Bezier across the blend) or `G2` curvature-transition continuity (quintic Bezier).
+ * (cubic Bezier across the blend) or `G2` curvature continuity (quintic Bezier
+ * matching both first and second cross-boundary derivatives).
  */
 export function surfBlend(
   surfaceA: NurbsSurface,
@@ -1736,7 +2127,6 @@ export function surfBlend(
     return fail("Blend boundary edges are already coincident");
   }
 
-  // Compute Greville abscissae along U in [0, 1] for tangent sampling.
   const greville = (knots: readonly number[], p: number, count: number): number[] => {
     const out: number[] = [];
     for (let i = 0; i < count; i++) {
@@ -1757,23 +2147,29 @@ export function surfBlend(
     const chordAB = sub3(pB, pA);
     const chordBA = sub3(pA, pB);
     const tNorm = Math.max(0, Math.min(1, gParams[i]!));
-    const dirA = boundaryOutwardTangent(surfaceA, edgeA, tNorm, chordAB);
-    const dirB = boundaryOutwardTangent(surfaceB, edgeB, flippedB ? 1 - tNorm : tNorm, chordBA);
+    const jetA = boundaryJetOutward(surfaceA, edgeA, tNorm, chordAB);
+    const jetB = boundaryJetOutward(surfaceB, edgeB, flippedB ? 1 - tNorm : tNorm, chordBA);
     const d = Math.max(dist3(pA, pB), t.modelling);
 
     if (continuity === "G2") {
-      // Quintic Bezier across V ensures G1 tangents at ends and smooth inner curvature transition.
-      const s1 = (bulge * d) / 5;
-      const s2 = (2 * bulge * d) / 5;
-      const r1 = add3(pA, scale3(dirA, s1));
-      const r2 = add3(pA, scale3(dirA, s2));
-      const r3 = add3(pB, scale3(dirB, s2));
-      const r4 = add3(pB, scale3(dirB, s1));
+      const alpha = bulge * d;
+      const lamA = alpha / jetA.speed;
+      const lamB = alpha / jetB.speed;
+      const r1 = add3(pA, scale3(jetA.dir, alpha / 5));
+      const r4 = add3(pB, scale3(jetB.dir, alpha / 5));
+      let accelA = scale3(jetA.d2, (lamA * lamA) / 20);
+      const lenAccA = len3(accelA);
+      if (lenAccA > 0.75 * d) accelA = scale3(accelA, (0.75 * d) / lenAccA);
+      let accelB = scale3(jetB.d2, (lamB * lamB) / 20);
+      const lenAccB = len3(accelB);
+      if (lenAccB > 0.75 * d) accelB = scale3(accelB, (0.75 * d) / lenAccB);
+      const r2 = add3(add3(pA, scale3(jetA.dir, (2 * alpha) / 5)), accelA);
+      const r3 = add3(add3(pB, scale3(jetB.dir, (2 * alpha) / 5)), accelB);
       grid.push([toH(pA, wA), toH(r1, wA), toH(r2, wA), toH(r3, wB), toH(r4, wB), toH(pB, wB)]);
     } else {
       const s1 = (bulge * d) / 3;
-      const r1 = add3(pA, scale3(dirA, s1));
-      const r2 = add3(pB, scale3(dirB, s1));
+      const r1 = add3(pA, scale3(jetA.dir, s1));
+      const r2 = add3(pB, scale3(jetB.dir, s1));
       grid.push([toH(pA, wA), toH(r1, wA), toH(r2, wB), toH(pB, wB)]);
     }
   }

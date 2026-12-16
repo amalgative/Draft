@@ -36,6 +36,7 @@ import type { SystemDefinition } from "../system/systemDefinition";
 import { drivenGraph, resolvedValues } from "../system/systemParameters";
 import { solveConstraints } from "../constraints/solver";
 import type { Constraint2D, DragTarget, SolveResult } from "../constraints/types";
+import { refreshAssocViews } from "../render3d/assocViews";
 import { arrayItems, arrayPlacements, refusedPlacements } from "./arrayEntity";
 import { rotateEntity, translateEntity } from "../geometry/transform";
 import { DEFAULT_TEXT_STYLE_ID, defaultTextStyles, type TextStyle } from "./textStyle";
@@ -989,15 +990,17 @@ export class Drawing {
    */
   removeAnywhere(ids: readonly EntityId[]): void {
     let changed = false;
+    let modelChanged = false;
     for (const id of ids) {
       const found = this.locate(id);
       if (!found) continue;
+      if (found.entity.type === "solid" || found.entity.type === "surface") modelChanged = true;
       found.space.remove([id]);
       this.deps.remove(id);
       changed = true;
     }
     if (changed) {
-      this.propagate(ids);
+      this.propagate(ids, modelChanged);
       this.notify();
     }
   }
@@ -1119,15 +1122,20 @@ export class Drawing {
 
   remove(ids: readonly EntityId[]): void {
     let changed = false;
+    let modelChanged = false;
     for (const id of ids) {
+      const existing = this.get(id);
       if (!this.current.remove([id]) && !this.model.remove([id])) continue;
+      if (existing && (existing.type === "solid" || existing.type === "surface")) {
+        modelChanged = true;
+      }
       this.deps.remove(id);
       changed = true;
     }
     if (changed) {
       // Dimensions that measured the erased geometry detach and keep their last
       // value, rather than vanishing with it.
-      this.propagate(ids);
+      this.propagate(ids, modelChanged);
       this.notify();
     }
   }
@@ -1241,13 +1249,22 @@ export class Drawing {
    * `replace()`, because `replace()` would propagate again and each dimension
    * would re-enter the pass it is already in.
    */
-  private propagate(changed: readonly EntityId[]): void {
+  private refreshingAssocViews = false;
+
+  private propagate(changed: readonly EntityId[], forceModelChanged = false): void {
     const { order, cycle } = this.deps.invalidate(changed);
     if (cycle.length) {
       // A cycle means annotation measuring annotation. The pass still terminates;
       // saying so beats leaving a drawing that silently stops updating.
       console.warn(t("drawing.refuse.cycle", { ids: cycle.join(", ") }));
     }
+    let modelChanged =
+      forceModelChanged ||
+      changed.some((id) => {
+        if (id.startsWith("block:")) return false;
+        const cur = this.get(id);
+        return cur?.type === "solid" || cur?.type === "surface";
+      });
     /**
      * §17.8a — a `pick` node read one of the changed entities.
      *
@@ -1297,6 +1314,7 @@ export class Drawing {
       }
 
       if (e.type === "solid") {
+        modelChanged = true;
         // Editing the profile regenerates the solid (spec.md §16.11). The cache
         // is re-derived in the solid's LOCAL frame, so a solid that has been
         // moved or turned since it was made stays where the user put it instead
@@ -1401,6 +1419,18 @@ export class Drawing {
       this.deps.setDependencies(next.id, dimensionSources(next));
     }
     if (graphReadsChanged) this.regenerateGraph();
+    if (
+      modelChanged &&
+      !this.refreshingAssocViews &&
+      this.blockTable.all().some((b) => b.assocView !== undefined)
+    ) {
+      this.refreshingAssocViews = true;
+      try {
+        refreshAssocViews(this);
+      } finally {
+        this.refreshingAssocViews = false;
+      }
+    }
   }
 
   /**

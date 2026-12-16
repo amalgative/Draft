@@ -50,6 +50,10 @@ export const SEALED_GLOBALS: readonly string[] = [
   "WebSocket",
   "EventSource",
   "sendBeacon",
+  "BroadcastChannel",
+  "WebTransport",
+  "RTCPeerConnection",
+  "RTCDataChannel",
   // Network, at one remove.
   "importScripts",
   "Worker",

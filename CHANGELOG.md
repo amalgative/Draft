@@ -18,6 +18,23 @@ Versions are `X.Y.Z` with a channel suffix: **B**eta, **RC**, **R**elease.
 
 ---
 
+## 0.7.0 — 2026-12-15
+### Added
+
+- **Broad 3D, BIM & CAD format interoperability.** Added native zero-dependency import and export for ASCII/binary **PLY** (`PLYOUT` / `PLY`), binary **glTF 2.0 / GLB** (`GLBOUT` / `GLTFOUT` / `GLB`), **IGES 5.3** curves/B-splines/NURBS surfaces (`IGESOUT` / `IGES` / `IGS`), and OPC/ZIP **3MF** manufacturing models (`3MFOUT` / `3MF`), plus **DWF / DWFx** (`*.fpage` / `*.w2d`) import — all integrated into `IMPORT`, `IMPORTINTO`, `EXPORT`, `SAVEAS`, `IDENTIFY`, and `XREF`.
+- **Direct PDF vector import, IFC spatial browser & ACIS SAT export.** Added `PDFIMPORT` (`PDFIN`) to extract editable PDF vector geometry directly into drawings, `IFCBROWSER` (`IFCINFO`, `BIMPROPS`) to browse IFC spatial hierarchies and Pset properties, and ACIS SAT 700 manifold B-rep export (`SATOUT` / `SAT`, plus optional R2000 DXF `3DSOLID` export).
+- **Advanced 3D solid, NURBS, SubD & associative drawing views.** Added thin-wall `SHELL` (`SOLIDSHELL`), pull-axis `DRAFTFACE` (`TAPERFACE`), guide-curve and centerline `SURFLOFTGUIDE` (`LOFTGUIDE`), true G2 curvature-continuous `SURFBLEND`, Catmull-Clark SubD modeling & NURBS conversion (`SUBDBOX`, `SUBDEDIT`, `SUBDTONURBS`), parametric `FEATURETREE` dependency regeneration, and live associative orthographic/section/detail 2D views (`VIEWBASE`, `SECTIONVIEW`, `DETAILVIEW`) with curved HLR circle/arc reconstruction.
+- **Drafting, formula tables, BOM & sheet production.** Added classic explicit `Cutting` / `Boundary` edge selection in `TRIM` / `EXTEND` and `EXTEND` `Fence` mode, live spreadsheet formulas in Tables (`SUM`, `AVERAGE`/`AVG`, `COUNT`, `MIN`, `MAX`, `ROUND`), block/attribute `BOMSCHEDULE`, RFC 4180 `TABLECSV` import/export, `MLEADERSTYLE` presets & leader overrides, and `SHEETSET` multi-sheet numbering, cross-sheet title-block/field sync, and Sheet Index tables.
+- **Realistic 3D PBR lighting & plugin security audit.** Added physically based `MeshStandardMaterial` shading, hemisphere/sun/fill lighting, real-time shadows, tone-mapping exposure, and `Draft` / `Studio` / `Daylight` / `Warm` / `Night` presets via `LIGHTING` (`SUN`, `RENDERENV`) and `View → 3D Lighting…`; hardened the plugin sandbox (`BroadcastChannel`, `WebTransport`, `RTCPeerConnection`, `RTCDataChannel`) and added declarative `plugin.json` manifest validation + static source preflight auditing.
+
+### Changed
+
+### Fixed
+
+### Removed
+
+---
+
 ## 0.6.14 — 2026-12-15
 ### Added
 

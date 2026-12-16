@@ -17,6 +17,7 @@ import type { CommandDef } from "../types";
 import {
   surfExtrudeCommand,
   surfLoftCommand,
+  surfLoftGuidedCommand,
   surfOffsetCommand,
   surfPatchCommand,
   surfRevolveCommand,
@@ -243,5 +244,20 @@ describe("Freeform NURBS surface commands", () => {
       historyFor(drawing).undo();
       expect(solidsOf(drawing)).toHaveLength(0);
     }
+  });
+
+  it("SURFLOFTGUIDE lofts sections with guide curve or centerline and supports undo", async () => {
+    const { drawing, session } = harness();
+    drawing.add(makeLine("s1", { x: 0, y: 0 }, { x: 6, y: 0 }, "0"));
+    drawing.add(makeLine("s2", { x: 0, y: 8 }, { x: 6, y: 8 }, "0"));
+    drawing.add(makeLine("g1", { x: 3, y: 0 }, { x: 3, y: 8 }, "0"));
+
+    // Select section curves first
+    drawing.setSelection(["s1", "s2"]);
+    await drive(session, surfLoftGuidedCommand, ["Guides", "all", ""], true);
+
+    expect(surfacesOf(drawing)).toHaveLength(1);
+    historyFor(drawing).undo();
+    expect(surfacesOf(drawing)).toHaveLength(0);
   });
 });

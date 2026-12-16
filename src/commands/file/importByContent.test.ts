@@ -42,7 +42,7 @@ const EVERY_FORMAT: FormatId[] = [
    * `AI` was perfectly reachable and only unlisted, so the message named the
    * wrong fault. Worth knowing before believing the next one.
    */
-  "3dm", "pdf", "ai", "svg", "stl", "stl-binary", "obj", "gltf", "glb", "amdr",
+  "3dm", "pdf", "ai", "svg", "stl", "stl-binary", "obj", "ply", "dwf", "dwfx", "gltf", "glb", "iges", "3mf", "amdr",
   "cfb", "zip", "unknown",
 ];
 
@@ -103,7 +103,7 @@ describe("⛔ IMPORT can reach a format by its CONTENT", () => {
    * this fails until `importExtensionFor` routes it."* The line is CHANGED
    * rather than deleted so the reversal is visible to whoever reads it next.
    */
-  it.each(["pdf", "glb", "zip", "unknown", "amdr"] as FormatId[])(
+  it.each(["pdf", "rvt", "zip", "unknown", "amdr"] as FormatId[])(
     "⛔ %s has no importer and says so",
     (format) => {
       expect(importExtensionFor(format)).toBeNull();
@@ -117,6 +117,13 @@ describe("⛔ IMPORT can reach a format by its CONTENT", () => {
     expect(importExtensionFor("step")).toBe("step");
     expect(importExtensionFor("3dm")).toBe("3dm");
     expect(importExtensionFor("obj")).toBe("obj");
+    expect(importExtensionFor("ply")).toBe("ply");
+    expect(importExtensionFor("gltf")).toBe("glb");
+    expect(importExtensionFor("glb")).toBe("glb");
+    expect(importExtensionFor("dwf")).toBe("dwf");
+    expect(importExtensionFor("dwfx")).toBe("dwf");
+    expect(importExtensionFor("iges")).toBe("igs");
+    expect(importExtensionFor("3mf")).toBe("3mf");
     // ⚠⚠ BOTH STL encodings reach the SAME row, unlike `dxf-binary` above: the
     // STL importer reads bytes and decides the encoding itself, so there is no
     // converter to route around.

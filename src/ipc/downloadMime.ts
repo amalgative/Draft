@@ -26,6 +26,11 @@ export const DOWNLOAD_MIME: Readonly<Record<string, string>> = {
   stp: "model/step",
   stl: "model/stl",
   obj: "model/obj",
+  ply: "text/plain",
+  sat: "text/plain",
+  glb: "model/gltf-binary",
+  "3mf": "model/3mf",
+  igs: "model/iges",
   /** ⚠ Unregistered — see the header. The one octet-stream row, on purpose. */
   "3dm": "application/octet-stream",
   // ── sheets and artwork ──
