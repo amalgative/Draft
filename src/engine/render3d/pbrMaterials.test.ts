@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { Drawing } from "../scene/drawing";
 import { BY_LAYER } from "../scene/entity";
-import { ON_MATERIAL_DEFAULTS } from "../scene/material";
+import { ON_MATERIAL_DEFAULTS, type Material } from "../scene/material";
 import {
   extractPbrProps,
   generateBoxUVs,
@@ -9,6 +9,7 @@ import {
   isProceduralTexturePath,
   makePresetMaterial,
   MATERIAL_PRESET_NAMES,
+  PROCEDURAL_TEXTURE_IDS,
   resolveEntityMaterial,
 } from "./pbrMaterials";
 
@@ -77,7 +78,8 @@ describe("pbrMaterials", () => {
     expect(resolveEntityMaterial(d.get("e2")!, d)?.name).toBe("BrushedSteel");
   });
 
-  it("builds all 7 PBR presets and deterministic procedural RGBA textures", () => {
+  it("builds all 10 PBR presets and deterministic procedural RGBA textures", () => {
+    expect(MATERIAL_PRESET_NAMES).toHaveLength(10);
     for (const name of MATERIAL_PRESET_NAMES) {
       const m = makePresetMaterial(name, `id-${name}`);
       const p = extractPbrProps({ ...ON_MATERIAL_DEFAULTS, ...m });
@@ -95,7 +97,41 @@ describe("pbrMaterials", () => {
         const tex = generateProceduralTextureData(procId!, 32);
         expect(tex.diffuse.length).toBe(32 * 32 * 4);
         expect(tex.bump.length).toBe(32 * 32 * 4);
+        expect(tex.roughness.length).toBe(32 * 32 * 4);
       }
     }
+    for (const id of PROCEDURAL_TEXTURE_IDS) {
+      expect(isProceduralTexturePath(`procedural:${id}`)).toBe(id);
+      const tex = generateProceduralTextureData(id, 16);
+      expect(tex.diffuse.length).toBe(16 * 16 * 4);
+      expect(tex.bump.length).toBe(16 * 16 * 4);
+      expect(tex.roughness.length).toBe(16 * 16 * 4);
+    }
+  });
+
+  it("extracts opacity, emissive, and AO maps from material textures", () => {
+    const tex = (slot: "transparency" | "pbrEmission" | "pbrAmbientOcclusion", path: string) => ({
+      slot,
+      path,
+      enabled: true,
+      repeat: { u: 1, v: 1 },
+      offset: { u: 0, v: 0 },
+      rotation: 0,
+    });
+    const m: Material = {
+      ...ON_MATERIAL_DEFAULTS,
+      ...makePresetMaterial("Concrete", "m-multi"),
+      name: "MultiMap",
+      textures: [
+        tex("transparency", "alpha.png"),
+        tex("pbrEmission", "glow.png"),
+        tex("pbrAmbientOcclusion", "ao.png"),
+      ],
+    };
+    const p = extractPbrProps(m);
+    expect(p.opacityTex?.path).toBe("alpha.png");
+    expect(p.emissiveTex?.path).toBe("glow.png");
+    expect(p.aoTex?.path).toBe("ao.png");
+    expect(p.transparent).toBe(true);
   });
 });

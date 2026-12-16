@@ -1874,6 +1874,8 @@ export function applyDwgLayer(layer: Layer, rec: DwgLayer): void {
   layer.frozen = rec.frozen;
   layer.locked = rec.locked;
   layer.plot = rec.plotting;
+  const layerLineweight = dwgLineweightMm(rec.lineweight);
+  if (layerLineweight !== null) layer.lineweight = layerLineweight;
 
   /**
    * ⛔ **LINEWEIGHT IS DELIBERATELY NOT CARRIED, and this is a refusal rather

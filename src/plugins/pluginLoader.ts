@@ -3,7 +3,8 @@ import { readTextFile } from "../ipc/commands";
 import { setPluginRegistrar } from "../bridge/protocol";
 import type { BridgeContext, DispatchResult } from "../bridge/protocol";
 import { pluginBootstrap, workerChannel, type PluginChannel } from "./pluginChannel";
-import { forgetLoaded, noteLoaded, sourceHash } from "./pluginConsent";
+import { forgetLoaded, noteLoaded, sourceHash, connectionIdFor } from "./pluginConsent";
+import { auditPluginSource } from "./pluginManifest";
 import { registerPluginCommand, withdrawPluginCommands } from "./pluginCommands";
 import type { PluginCandidate } from "./pluginFolder";
 import { pluginConsentAsk } from "./pluginConsentPrompt";
@@ -30,6 +31,7 @@ export type LoadRefusal =
   | "refused-by-folder"
   | "unreadable"
   | "empty"
+  | "unsafe-source"
   | "unhashable"
   | "already-running";
 
@@ -120,12 +122,16 @@ export async function loadPlugin(
     return no(id, "unreadable");
   }
   if (!source.trim()) return no(id, "empty");
+  if (!auditPluginSource(source).safe) return no(id, "unsafe-source");
 
   const hash = await io.hash(source);
   if (!hash) return no(id, "unhashable");
 
   noteLoaded(id, hash);
-  const session = hostPlugin(id, io.channelFor(source), io.context, askerFor(id, io));
+  const pluginContext = io.context
+    ? () => ({ ...io.context!(), connectionId: connectionIdFor(id) })
+    : undefined;
+  const session = hostPlugin(id, io.channelFor(source), pluginContext, askerFor(id, io));
   running.set(id, { session, hash });
   return { pluginId: id, session, refusal: null };
 }

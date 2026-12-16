@@ -42,15 +42,11 @@ describe("the grip tokens exist and map to their own CSS variables", () => {
   });
 });
 
-describe("⚠⚠ the defaults are TODAY'S LOOK, in every preset", () => {
-  /**
-   * The grip was painted in the accent and the hot grip (and the hover ring) in
-   * danger. Splitting them must change nothing until someone edits one, so each
-   * preset's grip tokens equal the colours that painted it before.
-   */
+describe("⚠⚠ default grips use complementary amber/yellow-orange while hot/hover match danger", () => {
   for (const [name, p] of Object.entries(THEME_PRESETS) as [string, ThemeColors][]) {
-    it(`${name}: grip = accent, gripHot = gripHover = danger`, () => {
-      expect(p.grip).toBe(p.accent);
+    it(`${name}: complementary amber grip, gripHot = gripHover = danger`, () => {
+      expect(p.grip).toBe(name === "light" ? "#d97706" : "#f59e0b");
+      expect(p.grip).not.toBe(p.accent);
       expect(p.gripHot).toBe(p.danger);
       expect(p.gripHover).toBe(p.danger);
     });

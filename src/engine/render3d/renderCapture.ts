@@ -1,0 +1,39 @@
+export type Render3DCaptureFn = (width: number, height: number) => Promise<Uint8Array | null>;
+
+const captures = new Map<string, Render3DCaptureFn>();
+let activePaneId: string | null = null;
+
+/** Register an offscreen/hi-res capture callback for a mounted 3D viewport pane. */
+export function registerRender3DCapture(paneId: string, fn: Render3DCaptureFn): () => void {
+  captures.set(paneId, fn);
+  activePaneId = paneId;
+  return () => {
+    if (captures.get(paneId) === fn) captures.delete(paneId);
+    if (activePaneId === paneId) {
+      const next = captures.keys().next();
+      activePaneId = next.done ? null : next.value;
+    }
+  };
+}
+
+/** Mark `paneId` as the most recently focused 3D viewport for `RENDER`. */
+export function setActiveRender3DPane(paneId: string): void {
+  if (captures.has(paneId)) activePaneId = paneId;
+}
+
+export function hasActiveRender3DCapture(): boolean {
+  if (activePaneId && captures.has(activePaneId)) return true;
+  return captures.size > 0;
+}
+
+/** Render the active 3D viewport at `(width, height)` and return PNG bytes, or `null` if unavailable. */
+export async function captureActive3DRender(
+  width: number,
+  height: number,
+): Promise<Uint8Array | null> {
+  const fn =
+    (activePaneId ? captures.get(activePaneId) : undefined) ??
+    captures.values().next().value;
+  if (!fn) return null;
+  return fn(width, height);
+}

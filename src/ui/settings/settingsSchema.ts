@@ -467,6 +467,15 @@ export const SETTINGS_TREE: readonly SettingGroup[] = [
             command: "SNAPCOLOR",
             control: { kind: "color", themeVar: "--snap-marker", themeFallback: "#ffd24a" },
           },
+          {
+            key: "snapMarkerSizePx",
+            label: "Snap marker size",
+            hint: "Size of the object-snap glyph in screen pixels.",
+            labelKey: "drafting.snapMarkerSizePx.label",
+            hintKey: "drafting.snapMarkerSizePx.hint",
+            command: "SNAPSIZE",
+            control: num(5, 28, 1),
+          },
         ],
       },
       {
@@ -490,6 +499,7 @@ export const SETTINGS_TREE: readonly SettingGroup[] = [
       {
         sub: "Appearance",
         subKey: "settings.sub.appearance",
+        fieldWidth: "m",
         rows: [
           { key: "showLineweights", label: "Show lineweights", hint: "Off draws everything hairline for crisp drafting.", labelKey: "drawing.showLineweights.label", hintKey: "drawing.showLineweights.hint", command: "LWDISPLAY", control: toggle },
           { key: "continuousPolylinePattern", label: "Continuous polyline pattern", hint: "PLINEGEN — run the dash pattern across vertices rather than restarting.", labelKey: "drawing.continuousPolylinePattern.label", hintKey: "drawing.continuousPolylinePattern.hint", command: "PLINEGEN", control: toggle },
@@ -499,9 +509,10 @@ export const SETTINGS_TREE: readonly SettingGroup[] = [
            * before that a grip was painted in the ACCENT and could not be moved
            * without moving every accent-coloured control. Empty follows the theme.
            */
-          { key: "gripColor", label: "Grip color", hint: "The grab points on a selected object. Left unset it follows the theme.", labelKey: "settings.gripColor.label", hintKey: "settings.gripColor.hint", command: "GRIPCOLOR", control: { kind: "color", themeVar: "--grip", themeFallback: "#a78bfa" } },
+          { key: "gripColor", label: "Grip color", hint: "The grab points on a selected object. Left unset it follows the theme.", labelKey: "settings.gripColor.label", hintKey: "settings.gripColor.hint", command: "GRIPCOLOR", control: { kind: "color", themeVar: "--grip", themeFallback: "#f59e0b" } },
           { key: "gripHotColor", label: "Hot grip color", hint: "The grip a click has made active. Left unset it follows the theme.", labelKey: "settings.gripHotColor.label", hintKey: "settings.gripHotColor.hint", command: "GRIPCOLOR", control: { kind: "color", themeVar: "--grip-hot", themeFallback: "#ff5c5c" } },
           { key: "gripHoverColor", label: "Grip hover outline", hint: "The ring around the grip under the cursor. Left unset it follows the theme.", labelKey: "settings.gripHoverColor.label", hintKey: "settings.gripHoverColor.hint", command: "GRIPCOLOR", control: { kind: "color", themeVar: "--grip-hover", themeFallback: "#ff5c5c" } },
+          { key: "gripSizePx", label: "Grip size", hint: "Size of selected object grab points in screen pixels.", labelKey: "settings.gripSizePx.label", hintKey: "settings.gripSizePx.hint", command: "GRIPSIZE", control: num(4, 24, 1) },
         ],
       },
       {
@@ -529,8 +540,30 @@ export const SETTINGS_TREE: readonly SettingGroup[] = [
         subKey: "settings.sub.precision",
         fieldWidth: "m",
         rows: [
+          { key: "baseUnit", slice: "units", label: "Insertion base unit", hint: "Unit assumed when inserting scaled blocks into this drawing. Stored with the drawing, not with your preferences.", labelKey: "drawing.baseUnit.label", hintKey: "drawing.baseUnit.hint", command: "UNITS", control: choiceKeyed(["unitless", "inches", "feet", "millimeters", "centimeters", "meters"], [
+            "units.base.unitless",
+            "units.base.inches",
+            "units.base.feet",
+            "units.base.millimeters",
+            "units.base.centimeters",
+            "units.base.meters",
+          ]) },
+          { key: "lengthType", slice: "units", label: "Length format", hint: "How lengths read and are entered in this drawing. Stored with the drawing, not with your preferences.", labelKey: "drawing.lengthType.label", hintKey: "drawing.lengthType.hint", command: "UNITS", control: choiceKeyed(["architectural", "decimal", "engineering", "fractional", "scientific"], [
+            "units.format.architectural",
+            "units.format.decimal",
+            "units.format.engineering",
+            "units.format.fractional",
+            "units.format.scientific",
+          ]) },
           { key: "decimalPlaces", slice: "units", label: "Decimal places", hint: "Digits after the point, for decimal, engineering and scientific formats. Stored with the drawing, not with your preferences.", labelKey: "drawing.decimalPlaces.label", hintKey: "drawing.decimalPlaces.hint", command: "UNITS", control: num(0, 8, 1) },
           { key: "fractionDenominator", slice: "units", label: "Smallest fraction", hint: "The finest fraction shown, for architectural and fractional formats. A separate setting from decimal places, so changing format never reinterprets your precision.", labelKey: "drawing.fractionDenominator.label", hintKey: "drawing.fractionDenominator.hint", command: "UNITS", control: num(1, 256, 1) },
+          { key: "angleType", slice: "units", label: "Angle format", hint: "How angles read and are entered in this drawing. Stored with the drawing, not with your preferences.", labelKey: "drawing.angleType.label", hintKey: "drawing.angleType.hint", command: "UNITS", control: choiceKeyed(["degrees", "dms", "radians", "grads", "surveyor"], [
+            "settings.angleType.degrees",
+            "settings.angleType.dms",
+            "settings.angleType.radians",
+            "settings.angleType.grads",
+            "settings.angleType.surveyor",
+          ]) },
           { key: "angleDecimalPlaces", slice: "units", label: "Angle decimal places", hint: "Digits after the point on angles. Separate from length precision.", labelKey: "drawing.angleDecimalPlaces.label", hintKey: "drawing.angleDecimalPlaces.hint", command: "UNITS", control: num(0, 8, 1) },
         ],
       },
@@ -570,6 +603,7 @@ export const SETTINGS_TREE: readonly SettingGroup[] = [
         noteKey: "settings.note.textAndDimensions",
         rows: [
           { key: "textHeight", label: "Text height", hint: "The default at the TEXT prompt. A style with a fixed height wins over it.", labelKey: "drawing.textHeight.label", hintKey: "drawing.textHeight.hint", command: "TEXTSIZE", control: num(0.0001, 1e6) },
+          { key: "textSingleLine", label: "Single-line text by default", hint: "Start TEXT in single-line mode rather than multiline paragraphs.", labelKey: "drawing.textSingleLine.label", hintKey: "drawing.textSingleLine.hint", command: "TEXT", control: toggle },
           /**
            * §358: the live spell checker, which is the SYSTEM's rather than Draft's.
            *
@@ -579,6 +613,11 @@ export const SETTINGS_TREE: readonly SettingGroup[] = [
            * cannot. The note above says so for the styles.
            */
           { key: "spellCheck", label: "Check spelling while editing text", hint: "Underlines misspelled words in the text editor and offers corrections on right-click. Uses your system's dictionaries.", labelKey: "drafting.spellCheck.label", hintKey: "drafting.spellCheck.hint", command: "SPELLCHECK", control: toggle },
+        ],
+        actions: [
+          { label: "Text styles…", hint: "Manage fonts, widths and fixed heights for text in this drawing.", command: "STYLE", labelKey: "settings.action.style.label", hintKey: "settings.action.style.hint" },
+          { label: "Dimension styles…", hint: "Configure arrowheads, tolerances and text placement for dimensions.", command: "DIMSTYLE", labelKey: "settings.action.dimstyle.label", hintKey: "settings.action.dimstyle.hint" },
+          { label: "Linetype scale…", hint: "Adjust the global dash scale factor stored with this drawing.", command: "LTSCALE", labelKey: "settings.action.ltscale.label", hintKey: "settings.action.ltscale.hint" },
         ],
       },
       {
@@ -621,6 +660,25 @@ export const SETTINGS_TREE: readonly SettingGroup[] = [
         rows: [
           { key: "autosave", label: "Keep recovery copies", hint: "A copy of each drawing with unsaved changes, kept apart from your file and offered back after a crash.", labelKey: "drawing.autosave.label", hintKey: "drawing.autosave.hint", command: "AUTOSAVE", control: toggle },
           { key: "autosaveMinutes", label: "Minutes between recovery copies", hint: "How long a drawing may hold unsaved changes before a copy is made.", labelKey: "drawing.autosaveMinutes.label", hintKey: "drawing.autosaveMinutes.hint", command: "SAVETIME", control: num(AUTOSAVE_MIN_MINUTES, AUTOSAVE_MAX_MINUTES, 1) },
+        ],
+      },
+      {
+        sub: "Files & Export",
+        subKey: "settings.sub.filesAndExport",
+        fieldWidth: "xl",
+        rows: [
+          { key: "workingFolder", label: "Working folder", hint: "Where file dialogs start when nothing better is known — a project folder outlasts a session. WORKFOLDER opens a picker.", labelKey: "interface.workingFolder.label", hintKey: "interface.workingFolder.hint", command: "WORKFOLDER", control: text },
+          { key: "templatesFolder", label: "Templates folder", hint: "Folder where new-drawing templates live. Leave empty for the shipped templates folder.", labelKey: "drawing.templatesFolder.label", hintKey: "drawing.templatesFolder.hint", command: "TEMPLATEFOLDER", control: text },
+          { key: "dxfVersion", label: "DXF export version", hint: "Release written by EXPORT DXF. R2000 preserves true colors, lineweights and modern entities; R12 maximizes legacy compatibility.", labelKey: "drawing.dxfVersion.label", hintKey: "drawing.dxfVersion.hint", command: "DXFVERSION", control: choiceKeyed(["R2000", "R12"], [
+            "settings.dxfVersion.r2000",
+            "settings.dxfVersion.r12",
+          ]) },
+          { key: "camKerf", label: "CAM kerf allowance", hint: "Default cutting kerf compensation width used when exporting profiles.", labelKey: "drawing.camKerf.label", hintKey: "drawing.camKerf.hint", command: "PROFILEOUT", control: num(0, 100, 0.01) },
+        ],
+        actions: [
+          { label: "Drawing elevation…", hint: "Set default Z elevation for new 2D objects in this drawing.", command: "ELEV", labelKey: "settings.action.elev.label", hintKey: "settings.action.elev.hint" },
+          { label: "Grid limits…", hint: "Set lower-left and upper-right drawing boundary limits.", command: "LIMITS", labelKey: "settings.action.limits.label", hintKey: "settings.action.limits.hint" },
+          { label: "Reload settings file…", hint: "Reload settings.json from disk and merge changes now.", command: "SETTINGSRELOAD", labelKey: "settings.action.settingsreload.label", hintKey: "settings.action.settingsreload.hint" },
         ],
       },
     ],
@@ -730,6 +788,8 @@ export const SETTINGS_TREE: readonly SettingGroup[] = [
             "interface.iconSize.medium",
             "interface.iconSize.large",
           ]) },
+          { key: "propBarShowAll", label: "Expand all Properties bar groups", hint: "Show every property category on the Properties bar even when nothing is selected.", labelKey: "interface.propBarShowAll.label", hintKey: "interface.propBarShowAll.hint", command: "PROPBAR", control: toggle },
+          { key: "sheetPanelAuto", label: "Auto-open Sheet panel on layouts", hint: "Automatically open the Sheet panel when switching to a paper-space layout tab.", labelKey: "interface.sheetPanelAuto.label", hintKey: "interface.sheetPanelAuto.hint", command: "SHEETPANEL", control: toggle },
           { key: "showActivityBar", label: "Activity bar", hint: "The activity rail — the only thing making a closed panel reachable.", labelKey: "interface.showActivityBar.label", hintKey: "interface.showActivityBar.hint", command: "ACTIVITYBAR", control: toggle },
           // ⛔ fix/124: WHERE the rail sits — the one setting its right-click menu and
           //   `ACTIVITYBAR Left/Right/Top/Bottom` write. The dock edges' own words.
@@ -761,6 +821,8 @@ export const SETTINGS_TREE: readonly SettingGroup[] = [
             "interface.align.centre",
             "interface.align.right",
           ]) },
+          { key: "ribbonShowLabels", label: "Show button names", hint: "Show text captions below ribbon icons or compact buttons to icons only.", labelKey: "interface.ribbonShowLabels.label", hintKey: "interface.ribbonShowLabels.hint", command: "RIBBON", control: toggle },
+          { key: "ribbonMinimized", label: "Minimize ribbon to tabs", hint: "Keep only ribbon tab headings visible until clicked.", labelKey: "interface.ribbonMinimized.label", hintKey: "interface.ribbonMinimized.hint", command: "RIBBON", control: toggle },
         ],
         actions: [
           {
@@ -790,11 +852,8 @@ export const SETTINGS_TREE: readonly SettingGroup[] = [
       {
         sub: "Mouse",
         subKey: "settings.sub.mouse",
-        fieldWidth: "xl",
+        fieldWidth: "m",
         rows: [
-          { key: "mcpBridgeUrl", label: "AI bridge endpoint", hint: "Lets an AI client drive Draft through the command registry. Empty is off, and only a loopback address is accepted.", labelKey: "interface.mcpBridgeUrl.label", hintKey: "interface.mcpBridgeUrl.hint", command: "MCPBRIDGE", control: text, webRefusalKey: "mcpBridge.refuse.web" },
-          { key: "pluginFolder", label: "Plugin folder", hint: "The folder Draft will load plugins from. Draft does not run plugins yet: PLUGINS reads this folder and reports what it finds. It is read only when you run PLUGINS — it is not watched, so run PLUGINS again after adding a file.", labelKey: "interface.pluginFolder.label", hintKey: "interface.pluginFolder.hint", command: "PLUGINS", control: text },
-          { key: "workingFolder", label: "Working folder", hint: "Where file dialogs start when nothing better is known — a project folder outlasts a session. WORKFOLDER opens a picker.", labelKey: "interface.workingFolder.label", hintKey: "interface.workingFolder.hint", command: "WORKFOLDER", control: text },
           { key: "zoomSpeed", label: "Wheel zoom speed", hint: "1 is finest, 10 is fastest; 5 doubles the view in about 3 notches. A trackpad swipe scales by how far it actually moved.", labelKey: "interface.zoomSpeed.label", hintKey: "interface.zoomSpeed.hint", command: "ZOOMSPEED", control: num(ZOOM_SPEED_MIN, ZOOM_SPEED_MAX, 1) },
         ],
       },
@@ -844,6 +903,14 @@ export const SETTINGS_TREE: readonly SettingGroup[] = [
             label: "Block libraries…",
             hint: "Folders of symbol drawings, and which of them get a button.",
             command: "LIBRARY", labelKey: "settings.action.library.label", hintKey: "settings.action.library.hint" },
+          {
+            label: "Reset workspace layout…",
+            hint: "Restore docked panels to the shipped default arrangement.",
+            command: "WSRESET", labelKey: "settings.action.wsreset.label", hintKey: "settings.action.wsreset.hint" },
+          {
+            label: "Command macros…",
+            hint: "Save and replay recorded sequences of command-line inputs.",
+            command: "MACRO", labelKey: "settings.action.macro.label", hintKey: "settings.action.macro.hint" },
         ],
       },
     ],
@@ -902,6 +969,69 @@ export const SETTINGS_TREE: readonly SettingGroup[] = [
         subKey: "settings.sub.editing",
         rows: [
           { key: "warnOnSever", label: "Warn before severing history", hint: "The one-time warning before a subobject edit severs a solid's history, and the way back from having suppressed it.", labelKey: "3d.warnOnSever.label", hintKey: "3d.warnOnSever.hint", command: "SEVERWARN", control: toggle },
+          { key: "trimAcrossPlanes", label: "Trim across 3D planes", hint: "PROJMODE — allow TRIM and EXTEND to cut against edges projected into the active plane.", labelKey: "3d.trimAcrossPlanes.label", hintKey: "3d.trimAcrossPlanes.hint", command: "PROJMODE", control: toggle },
+        ],
+      },
+    ],
+  },
+  {
+    group: "Collaboration",
+    groupKey: "settings.group.collaboration",
+    subs: [
+      {
+        sub: "Server & Account",
+        subKey: "settings.sub.serverAccount",
+        fieldWidth: "xl",
+        rows: [
+          { key: "collabServerUrl", label: "Default server URL", hint: "Base URL for Amalgative Server sign-in, live rooms, and Draft Spaces.", labelKey: "settings.collabServerUrl.label", hintKey: "settings.collabServerUrl.hint", command: "SERVERAUTH", control: text },
+          { key: "collabDisplayName", label: "Default author name", hint: "Name proposed when joining unauthenticated local sessions without an account.", labelKey: "settings.collabDisplayName.label", hintKey: "settings.collabDisplayName.hint", command: "SERVERAUTH", control: text },
+        ],
+        actions: [
+          { label: "Server sign in & sessions…", hint: "Authenticate with email OTP, OIDC, or browser sign-in and manage active device sessions.", command: "SERVERAUTH", labelKey: "settings.action.serverauth.label", hintKey: "settings.action.serverauth.hint" },
+          { label: "Collaboration panel…", hint: "Open the Collaboration panel for account status, live sharing and Draft Spaces.", command: "COLLABPANEL", labelKey: "settings.action.collabpanel.label", hintKey: "settings.action.collabpanel.hint" },
+        ],
+      },
+      {
+        sub: "Sharing & Spaces",
+        subKey: "settings.sub.sharingSpaces",
+        rows: [
+          { key: "collabAutoCheckpoint", label: "Auto-upload checkpoints", hint: "Automatically push compacted snapshots when collaborating inside a Draft Space.", labelKey: "settings.collabAutoCheckpoint.label", hintKey: "settings.collabAutoCheckpoint.hint", command: "VCOMPACT", control: toggle },
+          { key: "collabShowCursors", label: "Show collaborator cursors", hint: "Display live peer selection and cursor presence indicators while sharing.", labelKey: "settings.collabShowCursors.label", hintKey: "settings.collabShowCursors.hint", command: "SHARE", control: toggle },
+        ],
+        actions: [
+          { label: "Draft Spaces…", hint: "Create or join project spaces, open rooms, invite members and sync shared assets.", command: "DRAFTSPACE", labelKey: "settings.action.draftspace.label", hintKey: "settings.action.draftspace.hint" },
+          { label: "Share current drawing…", hint: "Connect the active drawing to a live collaboration room.", command: "SHARE", labelKey: "settings.action.share.label", hintKey: "settings.action.share.hint" },
+          { label: "Compact history…", hint: "Write a compacted snapshot checkpoint for the active branch.", command: "VCOMPACT", labelKey: "settings.action.vcompact.label", hintKey: "settings.action.vcompact.hint" },
+        ],
+      },
+    ],
+  },
+  {
+    group: "AI & Plugins",
+    groupKey: "settings.group.aiPlugins",
+    subs: [
+      {
+        sub: "AI Assistant",
+        subKey: "settings.sub.aiAssistant",
+        fieldWidth: "xl",
+        rows: [
+          { key: "mcpBridgeUrl", label: "AI bridge endpoint", hint: "Lets an AI client drive Draft through the command registry. Empty is off, and only a loopback address is accepted.", labelKey: "interface.mcpBridgeUrl.label", hintKey: "interface.mcpBridgeUrl.hint", command: "MCPBRIDGE", control: text, webRefusalKey: "mcpBridge.refuse.web" },
+        ],
+        actions: [
+          { label: "AI API keys…", hint: "Configure cloud or local model API credentials for the Assistant.", command: "AIKEY", labelKey: "settings.action.aikey.label", hintKey: "settings.action.aikey.hint" },
+          { label: "Drawing read access…", hint: "Approve or revoke external AI bridge and plugin access for the open drawing.", command: "AIACCESS", labelKey: "settings.action.aiaccess.label", hintKey: "settings.action.aiaccess.hint" },
+          { label: "Open AI Assistant…", hint: "Check provider readiness or ask the Assistant directly.", command: "ASSISTANT", labelKey: "settings.action.assistant.label", hintKey: "settings.action.assistant.hint" },
+        ],
+      },
+      {
+        sub: "Plugins",
+        subKey: "settings.sub.plugins",
+        fieldWidth: "xl",
+        rows: [
+          { key: "pluginFolder", label: "Plugin folder", hint: "The folder Draft will load plugins from. Draft does not run plugins yet: PLUGINS reads this folder and reports what it finds. It is read only when you run PLUGINS — it is not watched, so run PLUGINS again after adding a file.", labelKey: "interface.pluginFolder.label", hintKey: "interface.pluginFolder.hint", command: "PLUGINS", control: text },
+        ],
+        actions: [
+          { label: "Manage plugins…", hint: "Scan the plugin folder and manage per-plugin consent approvals.", command: "PLUGINS", labelKey: "settings.action.plugins.label", hintKey: "settings.action.plugins.hint" },
         ],
       },
     ],

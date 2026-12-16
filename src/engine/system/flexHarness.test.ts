@@ -300,4 +300,21 @@ describe("⛔ what counts as a MANIFOLD body", () => {
     } as SolidPrimitive);
     expect(solidProblem(sheet)).toBe("open");
   });
+
+  it("samples every enumerated option of a choice parameter with a declared choices list", () => {
+    const swing: SystemParameter = {
+      id: "c-opt",
+      name: "Swing",
+      kind: "choice",
+      scope: "type",
+      default: "Left",
+      choices: ["Left", "Right", "Double"],
+    };
+    const r = flexSamples(frameSystem([swing]), 0);
+    const sampled = r.samples
+      .filter((s) => s.label.kind === "parameter" && s.label.id === "c-opt")
+      .map((s) => s.values["c-opt"]);
+    expect(sampled).toEqual(["Right", "Double"]);
+    expect(r.unsampled).toEqual([]);
+  });
 });

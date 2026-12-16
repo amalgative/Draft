@@ -498,6 +498,7 @@ export const COMMAND_GROUPS: Record<CommandCategory, readonly CommandGroup[]> = 
         "draw3d.sectionview",
         "draw3d.detailview",
         "draw3d.interfere",
+        "view.render",
       ],
     },
     {
@@ -526,7 +527,7 @@ export const COMMAND_GROUPS: Record<CommandCategory, readonly CommandGroup[]> = 
       // declare a parameter, flex by hand, save a state worth testing, test
       // them all.
       title: "System",
-      commands: ["system.param", "system.flex", "system.namedConfig", "system.flexTest"],
+      commands: ["system.param", "system.refplane", "system.flex", "system.namedConfig", "system.flexTest"],
     },
   ],
 };

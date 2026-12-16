@@ -6,6 +6,7 @@ import { graphEdit } from "../commands/graphCommands";
 import { flexEdit } from "../commands/systemCommands";
 import type { SystemDefinition, SystemParameter } from "./systemDefinition";
 import {
+  asDefinition,
   bindingProblem,
   currentValues,
   drivenGraph,
@@ -229,5 +230,21 @@ describe("⛔⛔ FLEX — one value, regenerated, ONE undo step (§3.3)", () => 
     historyFor(d).execute(r.command);
     expect(currentValues(d.system!)["a-1"]).toBe(1500);
     expect([...d.modelSpace().all()]).toEqual([]);
+  });
+
+  it("preserves area, volume, material, choice (with choices), and system-reference parameter kinds", () => {
+    const sys = frameSystem([
+      { id: "p-area", name: "GlazingArea", kind: "area", scope: "type", default: 1200, range: { min: 100 } },
+      { id: "p-vol", name: "TankVol", kind: "volume", scope: "instance", default: 4500 },
+      { id: "p-mat", name: "Finish", kind: "material", scope: "type", default: "m-oak" },
+      { id: "p-ch", name: "Swing", kind: "choice", scope: "type", default: "Left", choices: ["Left", "Right"] },
+      { id: "p-ref", name: "Hardware", kind: "system-reference", scope: "instance", default: "sys-lock-1" },
+    ]);
+    const decl = asDefinition(sys);
+    expect(decl.paramSchema?.["p-area"]?.kind).toBe("area");
+    expect(decl.paramSchema?.["p-vol"]?.kind).toBe("volume");
+    expect(decl.paramSchema?.["p-mat"]?.kind).toBe("material");
+    expect(decl.paramSchema?.["p-ch"]?.choices).toEqual(["Left", "Right"]);
+    expect(decl.paramSchema?.["p-ref"]?.kind).toBe("system-reference");
   });
 });

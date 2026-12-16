@@ -415,8 +415,17 @@ const KIND_WORDS: readonly (readonly [string, ParamKind])[] = [
   ["Length", "length"],
   ["Angle", "angle"],
   ["Integer", "integer"],
+  ["Area", "area"],
+  ["Volume", "volume"],
 ];
-const wordOf = (k: ParamKind): string => KIND_WORDS.find(([, v]) => v === k)?.[0] ?? "Number";
+const STRING_KIND_WORDS: readonly (readonly [string, ParamKind])[] = [
+  ["Text", "text"],
+  ["Material", "material"],
+  ["Choice", "choice"],
+  ["SystemRef", "system-reference"],
+];
+const wordOf = (k: ParamKind): string =>
+  [...KIND_WORDS, ...STRING_KIND_WORDS].find(([, v]) => v === k)?.[0] ?? "Number";
 
 /** A kind in the drafter's language, with its article: "a length", "une longueur". */
 export function kindText(k: ParamKind): string {
@@ -429,10 +438,20 @@ export function kindText(k: ParamKind): string {
       return t("compparam.kind.angle");
     case "integer":
       return t("compparam.kind.integer");
+    case "area":
+      return t("compparam.kind.area");
+    case "volume":
+      return t("compparam.kind.volume");
     case "text":
       return t("compparam.kind.text");
     case "yes/no":
       return t("compparam.kind.yesNo");
+    case "material":
+      return t("compparam.kind.material");
+    case "choice":
+      return t("compparam.kind.choice");
+    case "system-reference":
+      return t("compparam.kind.systemReference");
   }
 }
 
@@ -449,6 +468,19 @@ export async function askKind(ctx: CommandContext, label: string, current: Param
   if (res.kind === "cancelled") return null;
   const word = res.kind === "keyword" ? res.keyword : res.value;
   return KIND_WORDS.find(([w]) => w === word)?.[1] ?? current;
+}
+
+/** Ask which string kind (`Text`, `Material`, `Choice`, `SystemRef`). Null on cancel. */
+export async function askStringKind(ctx: CommandContext, label: string, current: ParamKind): Promise<ParamKind | null> {
+  const res = await ctx.getString({
+    prompt: t("compparam.prompt.kind", { label, current: wordOf(current) }),
+    keywords: STRING_KIND_WORDS.map(([w]) => w),
+    defaultValue: wordOf(current),
+    validate: () => t("compparam.validate.kind"),
+  });
+  if (res.kind === "cancelled") return null;
+  const word = res.kind === "keyword" ? res.keyword : res.value;
+  return STRING_KIND_WORDS.find(([w]) => w === word)?.[1] ?? current;
 }
 
 /** The kind as an ENTRY stores it: nothing where the default's type already says it. */

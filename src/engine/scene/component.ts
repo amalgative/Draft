@@ -249,6 +249,8 @@ export interface DeclaredParameter {
   readonly drives: string;
   /** The node it lives on, for the derived label. */
   readonly node: string;
+  /** Enumerated option list when `kind === "choice"`. */
+  readonly choices?: readonly string[];
 }
 
 /**
@@ -278,6 +280,9 @@ export function declaredParameters(def: BlockDefinition): DeclaredParameter[] {
       visible: schema?.visible ?? isNumericKind(kind),
       drives: drivesOf(def, node, split?.param ?? id),
       node,
+      ...(Array.isArray(schema?.choices) && schema.choices.length
+        ? { choices: schema.choices.filter((c) => typeof c === "string") }
+        : {}),
     });
   }
   return out;
@@ -285,7 +290,19 @@ export function declaredParameters(def: BlockDefinition): DeclaredParameter[] {
 
 /** Is this kind a NUMBER — shown by default, ranged, dragged by a grip? */
 export function isNumericKind(kind: ParamKind): boolean {
-  return kind === "number" || kind === "length" || kind === "angle" || kind === "integer";
+  return (
+    kind === "number" ||
+    kind === "length" ||
+    kind === "angle" ||
+    kind === "integer" ||
+    kind === "area" ||
+    kind === "volume"
+  );
+}
+
+/** Is this kind a STRING-valued parameter kind? */
+export function isStringKind(kind: ParamKind): boolean {
+  return kind === "text" || kind === "material" || kind === "choice" || kind === "system-reference";
 }
 
 /**
@@ -294,7 +311,7 @@ export function isNumericKind(kind: ParamKind): boolean {
  *
  * ⚠⚠ **A stored kind that does not fit is IGNORED, not obeyed and not
  * refused.** `length` on a Yes/No would ask a switch for feet and inches; a
- * kind this build has never heard of (§3.1's `area`, from a newer one) has
+ * kind this build has never heard of from a newer one has
  * nothing here to mean. Either way the default's type is still true, so the
  * parameter behaves as it did before anyone wrote a kind — and the stored
  * string is kept, so the build that wrote it gets it back.
@@ -302,9 +319,12 @@ export function isNumericKind(kind: ParamKind): boolean {
 export function kindOf(value: ParamValue, stored: string | undefined): ParamKind {
   const typed: ParamKind =
     typeof value === "number" ? "number" : typeof value === "boolean" ? "yes/no" : "text";
-  if (typed !== "number" || !stored) return typed;
+  if (!stored) return typed;
   const known = (PARAM_KINDS as readonly string[]).includes(stored) ? (stored as ParamKind) : null;
-  return known && isNumericKind(known) ? known : typed;
+  if (!known) return typed;
+  if (typed === "number") return isNumericKind(known) ? known : typed;
+  if (typed === "text") return isStringKind(known) ? known : typed;
+  return typed;
 }
 
 /** Only the parameters a drafter is shown. */

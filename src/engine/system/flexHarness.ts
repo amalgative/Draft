@@ -230,12 +230,17 @@ export function flexSamples(system: SystemDefinition, between = DEFAULT_BETWEEN)
       samples.push(one(base, p.id, !(p.default as boolean)));
       continue;
     }
+    if (d.kind === "choice" && d.choices && d.choices.length > 0) {
+      for (const opt of d.choices) {
+        if (opt !== p.default) samples.push(one(base, p.id, opt));
+      }
+      continue;
+    }
     if (!isNumericKind(d.kind)) {
       /**
-       * ⚠⚠ **§6.1 asks for "every value of every `choice` parameter", and
-       * §3.1's schema has no field listing a choice's values** — only a
-       * `default`. There is nothing to enumerate, so it is reported as not
-       * sampled rather than tested at its default and called covered.
+       * ⚠⚠ **§6.1 asks for "every value of every `choice` parameter": when
+       * `choices` is absent/empty there is nothing to enumerate, so report as
+       * not sampled rather than silently claiming coverage.**
        */
       unsampled.push({ parameter: p.id, reason: p.kind === "choice" ? "choice" : "text" });
       continue;

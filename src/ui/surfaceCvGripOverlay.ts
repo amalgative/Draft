@@ -59,6 +59,7 @@ export function paintSurfaceCvGrips(
   toScreen: (p: Point3) => { x: number; y: number },
   color: string,
   netColor: string,
+  gripSizePx = 8,
 ): void {
   if (data.grips.length === 0) return;
   ctx.save();
@@ -80,7 +81,7 @@ export function paintSurfaceCvGrips(
   ctx.fillStyle = color;
   ctx.strokeStyle = netColor;
   ctx.lineWidth = 1.25;
-  const r = 4;
+  const r = Math.max(4, Math.min(24, gripSizePx)) * 0.5;
   for (const g of data.grips) {
     const s = toScreen(g.grip.at);
     ctx.beginPath();

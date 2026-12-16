@@ -9,15 +9,27 @@ import { snapLabel, type SnapCandidate, type SnapKind } from "../snap/snap";
  * a midpoint — the whole point of the feedback. Markers are drawn at a fixed
  * SCREEN size on a world anchor, so they neither shrink nor swell with zoom.
  */
-const SIZE = 9;
+export const DEFAULT_SNAP_MARKER_PX = 9;
+const MIN_SNAP_MARKER_PX = 5;
+const MAX_SNAP_MARKER_PX = 28;
 
-function glyph(ctx: CanvasRenderingContext2D, kind: SnapKind, x: number, y: number): void {
-  const h = SIZE / 2;
+function clampSnapSize(sizePx: number): number {
+  return Math.max(MIN_SNAP_MARKER_PX, Math.min(MAX_SNAP_MARKER_PX, sizePx));
+}
+
+function glyph(
+  ctx: CanvasRenderingContext2D,
+  kind: SnapKind,
+  x: number,
+  y: number,
+  size = DEFAULT_SNAP_MARKER_PX,
+): void {
+  const h = size / 2;
   ctx.beginPath();
   switch (kind) {
     case "endpoint":
       // Square.
-      ctx.rect(x - h, y - h, SIZE, SIZE);
+      ctx.rect(x - h, y - h, size, size);
       break;
     case "midpoint":
       // Triangle.
@@ -70,7 +82,7 @@ function glyph(ctx: CanvasRenderingContext2D, kind: SnapKind, x: number, y: numb
       ctx.lineTo(x + h, y + h);
       ctx.moveTo(x + h, y - h);
       ctx.lineTo(x - h, y + h);
-      ctx.rect(x - h, y - h, SIZE, SIZE);
+      ctx.rect(x - h, y - h, size, size);
       break;
     case "perpendicular":
       // Right-angle symbol.
@@ -146,9 +158,10 @@ export function drawSnapMarker(
   snap: SnapCandidate,
   color: string,
   showLabel = true,
+  sizePx = DEFAULT_SNAP_MARKER_PX,
 ): void {
   const p = worldToScreen(cam, snap.point.x, snap.point.y);
-  drawSnapMarkerAt(ctx, p, snap.kind, color, showLabel);
+  drawSnapMarkerAt(ctx, p, snap.kind, color, showLabel, sizePx);
 }
 
 /**
@@ -166,19 +179,21 @@ export function drawSnapMarkerAt(
   kind: SnapKind,
   color: string,
   showLabel = true,
+  sizePx = DEFAULT_SNAP_MARKER_PX,
 ): void {
+  const size = clampSnapSize(sizePx);
   ctx.save();
   ctx.strokeStyle = color;
-  ctx.lineWidth = 1.5;
+  ctx.lineWidth = Math.max(1.5, size * 0.16);
   ctx.setLineDash([]);
-  glyph(ctx, kind, p.x, p.y);
+  glyph(ctx, kind, p.x, p.y, size);
 
   if (showLabel) {
     const text = snapLabel(kind);
     ctx.font = "11px ui-monospace, SFMono-Regular, Menlo, monospace";
     const w = ctx.measureText(text).width;
-    const bx = p.x + SIZE;
-    const by = p.y - SIZE - 16;
+    const bx = p.x + size;
+    const by = p.y - size - 16;
     ctx.fillStyle = "rgba(0,0,0,0.72)";
     ctx.fillRect(bx, by, w + 8, 16);
     ctx.fillStyle = color;

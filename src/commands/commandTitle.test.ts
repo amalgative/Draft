@@ -14,7 +14,7 @@ afterEach(resetLanguageSource);
 /**
  * ⚠⚠ **THE RATCHET, BY PREFIX rather than by id.**
  *
- * There are 412 command titles and they land in slices. A LIST of migrated ids
+ * There are 417 command titles and they land in slices. A LIST of migrated ids
  * would grow by twenty every slice, and this repository has already written down
  * what happens to a list like that: *"a list that grows once per slice is a list
  * that will be forgotten"* — it was the orphan-key guard's exception list, and
@@ -60,7 +60,7 @@ describe("⚠ command TITLES resolve through the catalogue", () => {
   /**
    * ⚠⚠ **TOTAL now, and it SUPERSEDES the prefix list above.**
    *
-   * Every one of the 412 commands is keyed: the migration COMPLETED 2026-08-21
+   * Every one of the 417 commands is keyed: the migration COMPLETED 2026-08-21
    * and every command added since has carried a key from its first commit. So the
    * honest check is "all of them" rather than "the ones whose prefix is listed".
    *
@@ -249,7 +249,7 @@ describe("⚠⚠ translating a title WIDENS what is accepted, never narrows it",
 /**
  * ⚠⚠ **THE CALL-SITE GUARD, and it is the one that actually matters.**
  *
- * Keying 412 titles is worthless if a surface still reads `def.title` directly:
+ * Keying 417 titles is worthless if a surface still reads `def.title` directly:
  * that surface stays English for ever and nothing reports it, because the key
  * exists and the catalogue is complete. **The gap would be in the READER, which
  * no catalogue check can see.**

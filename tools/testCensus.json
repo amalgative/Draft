@@ -1054,7 +1054,7 @@
  "src/commands/version/drawDiff.test.ts": 10,
  "src/commands/version/resolveConflicts.test.ts": 12,
  "src/commands/version/shareCommands.test.ts": 11,
- "src/commands/version/shareStage.test.ts": 5,
+ "src/commands/version/shareStage.test.ts": 3,
  "src/commands/version/versionCommands.test.ts": 9,
  "src/commands/view/paneVisualStyle.test.ts": 14,
  "src/commands/view/planCommand.test.ts": 12,

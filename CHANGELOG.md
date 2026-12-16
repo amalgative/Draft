@@ -18,6 +18,37 @@ Versions are `X.Y.Z` with a channel suffix: **B**eta, **RC**, **R**elease.
 
 ---
 
+## 0.9.2 — 2026-12-16
+### Added
+
+- Added `GRIPSIZE` and `SNAPSIZE` (`AUTOSNAPSIZE`) commands plus matching Settings panel sliders/inputs under **Drafting ▸ Object Snaps** (`Snap marker size`, 5–28 px) and **Drawing ▸ Appearance** (`Grip size`, 4–24 px) to scale 2D grips/hit-targets, 3D solid/CV/SubD grip handles, and 2D/3D object-snap markers.
+- **Settings Menu Overhaul & Collaboration Panel (`COLLABPANEL` / `COLLAB`):**
+  - Added dockable **Collaboration** panel (`COLLABPANEL` / `COLLAB`) surfacing `SERVERAUTH` sign-in / browser SSO / active session management, live `SHARE` / `UNSHARE` rooms, `DRAFTSPACE` project spaces, `VCOMPACT` checkpoints, and collaboration preferences.
+  - Added **Collaboration** and **AI & Plugins** Settings categories plus **Drawing ▸ Files & Export**, expanded **Precision**, **Text & Dimensions**, **Ribbon**, **Show & hide**, **Layout**, and **3D ▸ Editing**, and reorganized misplaced rows out of **Interface ▸ Mouse**.
+- **Interactive PBR Material Textures, Procedural Shaders & `RENDER`:**
+  - Expanded PBR presets to 10 (`+ Marble`, `CeramicTile`, `Fabric`) and added an interactive **Texture maps** editor in **Materials** (`MATERIALS`) supporting image DataURL embeds (`<= 4 MB`), 9 deterministic procedural shaders (`wood`, `concrete`, `brick`, `brushed`, `checker`, `marble`, `tile`, `fabric`, `noise`) with paired bump/roughness maps, channel selector, enable toggle, UV repeat/offset/rotation, blend controls, and undoable removal.
+  - Wired multi-map PBR shading (`diffuse`, `bump`, `roughness`, `opacity`, `emissive`, `ao` on `uv2`) in `View3D` and added `RENDER` (`RENDER3D`, `RENDERIMAGE`) to export Hi-Res PNG captures (`HD`, `FullHD`, `QHD`, `4K`) from the active 3D viewport.
+- **Expanded `.amsys` Parameter Kinds & 3D Reference Planes (`REFPLANE` / `RPLANE`):**
+  - Expanded parameter kinds from 6 to 11 (`+ area`, `volume`, `material`, `choice` with enumerated options sampled in `FLEXTEST` and `<select>` dropdowns in **Parameters**, and `system-reference`).
+  - Added `REFPLANE` (`RPLANE`) and `framework.reference_planes` history support for orthogonal origin datum planes (`Origins` -> `XY`, `XZ`, `YZ`) and parameter-driven offset planes shown live in the **Parameters** panel.
+- **Sandboxed Web Worker Plugin Host (`PLUGINS`):** Wired `PLUGINS` to execute accepted `.js`/`.mjs` folder plugins inside isolated Web Workers (`usePluginHost`) with static security preflight (`auditPluginSource`) and hash-pinned first-read consent (`pluginConsentStore`).
+
+### Changed
+
+- Changed default object grip handle colours to complementary amber/yellow-orange (`#f59e0b` dark/oled, `#d97706` light) so grab points stand out clearly against Draft Purple accents and selections.
+- **Graduated `SHARE` Live Collaboration (`draft.collab`):** Graduated `SHARE` and `UNSHARE` from preview to shipped across all build channels.
+- **Expanded 3D Solid Filleting & Chamfering (`FILLETSOLID` / `CHAMFERSOLID`):** Extended mesh-backed solid beveling across lofts, sweeps, tapered and sheared extrusions, boolean results, chained fillets/chamfers, and closed imported meshes via spatial vertex welding and T-junction face splitting, with Ctrl+click single-edge selection in 3D.
+- **DWG 2018, `.3dm` & IFC Round-Trip Fidelity:** Added DWG 2018 per-entity ACI/truecolor/`ByBlock`/lineweight and layer lineweight fidelity, `.3dm` exact rational NURBS elliptical arcs and degree-3 fit-point curves, and expanded IFC 2D profiles plus full 3D solid mesh import.
+- **Command Register Rev 215:** Reached 417 commands, 799 aliases, 15 shipped panels, and 7,116 i18n keys (100% across all 8 locales).
+
+### Fixed
+
+- Resolved floating promise handlers across action buttons in **Collaboration** panel (`CollabPanel`).
+
+### Removed
+
+---
+
 ## 0.9.1 — 2026-12-16
 ### Added
 

@@ -342,7 +342,7 @@ describe("what is reported rather than written", () => {
     expect(out.approximated.get("splineFit")).toBe(1);
   });
 
-  it("an elliptical ARC is tessellated and SAYS so", () => {
+  it("an elliptical ARC goes out as an exact rational NURBS curve without tessellation", () => {
     const d = drawingOf(
       makeEllipse(
         "e1" as EntityId,
@@ -352,7 +352,7 @@ describe("what is reported rather than written", () => {
     );
     const { out } = roundTrip(d);
     expect(out.objects).toBe(1);
-    expect(out.approximated.get("ellipseArc")).toBe(1);
+    expect(out.approximated.get("ellipseArc")).toBeUndefined();
   });
 
   it("a solid goes out as a mesh and is counted as approximated", () => {

@@ -7,6 +7,7 @@ import { Drawing } from "../engine/scene/drawing";
 import { makeLayer } from "../engine/scene/layer";
 import {
   DEFAULT_APPEARANCE,
+  bsplineOf,
   makeArc,
   makeCircle,
   makeEllipse,
@@ -14,14 +15,17 @@ import {
   makePoint,
   makePolyline,
   makeSpline,
+  splineOf,
   splinePolyline,
   type Entity,
   type EntityId,
+  type FitPointSpline,
   type SolidEntity,
 } from "../engine/scene/entity";
 import { arcPointAt, bulgeToArc, type Arc } from "../engine/geometry/arc";
 import { ellipsePointAt } from "../engine/geometry/ellipse";
 import { bsplinePointAt } from "../engine/geometry/bspline";
+import { splineAt } from "../engine/geometry/spline";
 import { pt, type Point } from "../engine/geometry/vec";
 import { corpusPath, withPrivate } from "../testing/privateFixtures";
 
@@ -946,6 +950,73 @@ describe("⚠⚠ what the round trip loses, and what it stopped losing", () => {
     expect(back.entities.map((e) => e.type)).toEqual(["solid"]);
     expect(back.unsupported.get("Mesh")).toBeUndefined();
     expect(back.meshes).toMatchObject({ placed: 1, triangles: 12, open: 0 });
+  }, 60_000);
+
+  it("exports a tilted trimmed elliptical arc as an exact rational NURBS curve without ellipseArc loss", () => {
+    const el = makeEllipse(
+      "e1" as EntityId,
+      { center: pt(12, -5), major: pt(8, 3), ratio: 0.45, startParam: 0.3, endParam: 3.9 },
+      "0",
+    );
+    const d = drawingOf(el);
+    const { out } = written(d);
+    expect(out.objects).toBe(1);
+    expect(out.approximated.get("ellipseArc")).toBeUndefined();
+    const back = importThreeDm(out.bytes!, ids(), reader, "", "unitless");
+    expect(back.entities).toHaveLength(1);
+    const e = back.entities[0]!;
+    expect(e.type).toBe("spline");
+    if (e.type !== "spline" || !e.nurbs) return;
+    expect(e.nurbs.degree).toBe(2);
+    const bs = bsplineOf(e.nurbs);
+    const kStart = e.nurbs.knots[e.nurbs.degree]!;
+    const kEnd = e.nurbs.knots[e.nurbs.knots.length - 1 - e.nurbs.degree]!;
+    const samples = 24;
+    for (let i = 0; i <= samples; i++) {
+      const f = i / samples;
+      const pGot = bsplinePointAt(bs, kStart + (kEnd - kStart) * f);
+      // Sample parameter on original ellipse and check curve distance (min distance over fine sweep or matching rational arc points at endpoints & quarters)
+      const pStart = ellipsePointAt(el, 0.3);
+      const pEnd = ellipsePointAt(el, 3.9);
+      if (i === 0) expect(Math.hypot(pGot.x - pStart.x, pGot.y - pStart.y)).toBeLessThan(1e-6);
+      if (i === samples) expect(Math.hypot(pGot.x - pEnd.x, pGot.y - pEnd.y)).toBeLessThan(1e-6);
+      // Verify point lies strictly on the analytical ellipse equation in local (u, v) frame.
+      const M = el.major;
+      const a2 = M.x * M.x + M.y * M.y;
+      const dx = pGot.x - el.center.x;
+      const dy = pGot.y - el.center.y;
+      const u = (dx * M.x + dy * M.y) / a2;
+      const v = (-dx * M.y + dy * M.x) / (a2 * el.ratio);
+      expect(Math.hypot(u, v) - 1).toBeLessThan(1e-6);
+    }
+  }, 60_000);
+
+  it("exports open and closed fit-point splines as exact degree-3 B-splines rather than polylines", () => {
+    for (const closed of [false, true]) {
+      const fit = makeSpline(
+        "s1" as EntityId,
+        { points: [pt(0, 0), pt(6, 9), pt(15, -4), pt(22, 7)], closed },
+        "0",
+      ) as FitPointSpline;
+      const { out } = written(drawingOf(fit));
+      expect(out.objects).toBe(1);
+      expect(out.approximated.get("splineFit")).toBe(1);
+      const back = importThreeDm(out.bytes!, ids(), reader, "", "unitless");
+      expect(back.entities).toHaveLength(1);
+      const e = back.entities[0]!;
+      expect(e.type).toBe("spline");
+      if (e.type !== "spline" || !e.nurbs) return;
+      expect(e.nurbs.degree).toBe(3);
+      const bs = bsplineOf(e.nurbs);
+      const sp = splineOf(fit);
+      const spanCount = closed ? fit.points.length : fit.points.length - 1;
+      for (let i = 0; i <= spanCount * 6; i++) {
+        const f = i / (spanCount * 6);
+        const expected = splineAt(sp, f);
+        const got = bsplinePointAt(bs, f * spanCount);
+        expect(Math.hypot(got.x - expected.x, got.y - expected.y)).toBeLessThan(1e-6);
+      }
+    }
   }, 60_000);
 });
 

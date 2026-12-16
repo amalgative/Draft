@@ -361,6 +361,13 @@ export const ACTIVITY_PANELS: ActivityPanelDef[] = [
     stage: "shipped",
     minWidth: LIST_PANEL_FLOOR,
   },
+  {
+    id: "collab",
+    icon: "collaboration",
+    stage: "shipped",
+    minWidth: 260,
+    aliases: ["collab"],
+  },
 ];
 
 

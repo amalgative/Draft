@@ -14,6 +14,7 @@ import { nodeTypeOf } from "../graph/nodeTypes";
 import type { NodeGraph } from "../graph/nodeGraph";
 import type { Constraint2D } from "../constraints/types";
 import type { SystemDefinition, SystemParameter } from "./systemDefinition";
+import { referencePlanesOf } from "./referencePlanes";
 
 /**
  * **A system's parameters as values that DRIVE something** — *Draft — System
@@ -80,6 +81,9 @@ export function asDefinition(def: SystemDefinition): BlockDefinition {
       ...(p.range ? { range: p.range } : {}),
       ...(typeof p.formula === "string" ? { formula: p.formula } : {}),
       ...(typeof p.visible === "boolean" ? { visible: p.visible } : {}),
+      ...(Array.isArray(p.choices) && p.choices.length
+        ? { choices: p.choices.filter((c) => typeof c === "string") }
+        : {}),
     };
   }
   return {
@@ -334,6 +338,9 @@ export function unconsumedParameters(
   }
   for (const c of constraints) {
     if ("parameterId" in c && c.parameterId) read.add(c.parameterId);
+  }
+  for (const plane of referencePlanesOf(def)) {
+    if (plane.parameterId) read.add(plane.parameterId);
   }
   return def.parameters.filter(
     (p) => !read.has(p.id) && !(drivesOf(p) !== undefined && !bindingProblem(graph, p)),

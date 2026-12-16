@@ -17,7 +17,7 @@ import { cssVar } from "./common/cssVar";
 export function gripColors(): { grip: string; gripHot: string; gripHover: string } {
   const d = useSettingsStore.getState().drafting;
   return {
-    grip: d.gripColor || cssVar("--grip", "#a78bfa"),
+    grip: d.gripColor || cssVar("--grip", "#f59e0b"),
     gripHot: d.gripHotColor || cssVar("--grip-hot", "#ff5c5c"),
     gripHover: d.gripHoverColor || cssVar("--grip-hover", "#ff5c5c"),
   };

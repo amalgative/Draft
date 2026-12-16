@@ -153,6 +153,8 @@ export interface RenderStyle {
    * MILLIMETRE on every millimetre sheet before this field existed.
    */
   paperUnit?: BaseUnit;
+  /** Grip grab-point square size, screen px (`GRIPSIZE`, default `GRIP_PX`). */
+  gripSizePx?: number;
 }
 
 /**
@@ -199,6 +201,7 @@ export const DEFAULT_STYLE: RenderStyle = {
   continuousPolylinePattern: false,
   pointStyle: DEFAULT_POINT_STYLE,
   pointSize: { ...DEFAULT_POINT_SIZE },
+  gripSizePx: 8,
 };
 
 /**
@@ -1480,7 +1483,8 @@ export function drawSelection(
   }
 
   ctx.lineWidth = 1;
-  const half = GRIP_PX / 2;
+  const gripPx = Math.max(4, Math.min(24, style.gripSizePx ?? GRIP_PX));
+  const half = gripPx / 2;
   for (const id of grips?.hidden ? [] : drawing.selected) {
     const source = drawing.get(id);
     if (!source || !drawing.visible(source)) continue;
@@ -1528,16 +1532,16 @@ export function drawSelection(
       // whole point of the feedback (spec.md §6.11).
       if (isHot) {
         ctx.fillStyle = colors.gripHot;
-        fillGrip(p, GRIP_PX, param);
+        fillGrip(p, gripPx, param);
       } else if (isHover) {
         ctx.fillStyle = colors.grip;
         ctx.strokeStyle = colors.gripHover;
-        fillGrip(p, GRIP_PX + 2, param);
+        fillGrip(p, gripPx + 2, param);
         if (param) ctx.stroke();
-        else ctx.strokeRect(p.x - half - 1.5, p.y - half - 1.5, GRIP_PX + 3, GRIP_PX + 3);
+        else ctx.strokeRect(p.x - half - 1.5, p.y - half - 1.5, gripPx + 3, gripPx + 3);
       } else {
         ctx.fillStyle = colors.grip;
-        fillGrip(p, GRIP_PX, param);
+        fillGrip(p, gripPx, param);
       }
     });
   }

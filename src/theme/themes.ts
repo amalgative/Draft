@@ -20,9 +20,8 @@ export interface ThemeColors {
    * and recolouring the accent moved every grip with it. Owner-approved that day:
    * grips are independently settable.
    *
-   * ⚠ Each preset's grip values EQUAL its accent / danger, so the split changed
-   * nothing on screen until someone edits one. Those equalities are pinned in
-   * `gripTokens.test.ts` — that is the "defaults equal today's look" promise.
+   * ⚠ Presets use complementary amber/yellow-orange (`#f59e0b` / `#d97706`) against
+   * Draft Purple accents so grab points stand out from selected/accent geometry.
    *
    * ⚠ `gripHot` and `gripHover` are NEW keys. A stored `theme.colors` written
    * before them simply lacks them, and `resolveTheme` merges overrides OVER the
@@ -48,7 +47,7 @@ export const THEME_PRESETS: Record<ThemePreset, ThemeColors> = {
     textDim: "#9aa0ab",
     accent: "#a78bfa",
     selection: "#a78bfa",
-    grip: "#a78bfa",
+    grip: "#f59e0b",
     gripHot: "#ff5c5c",
     gripHover: "#ff5c5c",
     danger: "#ff5c5c",
@@ -75,7 +74,7 @@ export const THEME_PRESETS: Record<ThemePreset, ThemeColors> = {
     textDim: "#5b636f",
     accent: "#7c3aed",
     selection: "#7c3aed",
-    grip: "#7c3aed",
+    grip: "#d97706",
     gripHot: "#c92a1e",
     gripHover: "#c92a1e",
     danger: "#c92a1e",
@@ -89,7 +88,7 @@ export const THEME_PRESETS: Record<ThemePreset, ThemeColors> = {
     textDim: "#8b909a",
     accent: "#a78bfa",
     selection: "#a78bfa",
-    grip: "#a78bfa",
+    grip: "#f59e0b",
     gripHot: "#ff5c5c",
     gripHover: "#ff5c5c",
     danger: "#ff5c5c",

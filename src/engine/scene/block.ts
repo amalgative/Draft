@@ -217,6 +217,8 @@ export interface ParamSchema {
    * an instance's own value for it, and a configuration's, are not used.
    */
   readonly formula?: string;
+  /** Allowed option strings when `kind === "choice"`. */
+  readonly choices?: readonly string[];
 }
 
 /**
@@ -229,15 +231,26 @@ export interface ParamSchema {
  * - `angle`: a number in DEGREES — what a `number` node feeds an `angle` node's
  *   `degrees` input — typed in §8.1's angle syntax and shown in the drawing's
  *   angle format.
+ * - `area`, `volume`: numbers carrying squared/cubed drawing-unit formatting.
  * - `integer`: a whole number, refused otherwise at a prompt and rounded by a
  *   gesture that cannot be refused.
- *
- * ⚠ NOT `area`, `volume`, `material`, `choice` or `system-reference`: Draft has
- * no area or volume parser, no material parameter a node can take, and no
- * choice list or `.amsys` reference to point at. Offering one would be a kind
- * that changes nothing but its label.
+ * - `material`, `choice`, `system-reference`: string parameters representing a
+ *   drawing material, an enumerated option list (`ParamSchema.choices`), or a
+ *   referenced `.amsys` system id.
  */
-export const PARAM_KINDS = ["number", "length", "angle", "integer", "text", "yes/no"] as const;
+export const PARAM_KINDS = [
+  "number",
+  "length",
+  "angle",
+  "integer",
+  "area",
+  "volume",
+  "text",
+  "yes/no",
+  "material",
+  "choice",
+  "system-reference",
+] as const;
 export type ParamKind = (typeof PARAM_KINDS)[number];
 
 /**

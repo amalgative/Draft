@@ -625,6 +625,7 @@ export function DrawingView({
         canvasBackground: cssVar("--canvas-bg", "#14161a"),
         ...gripColors(),
       };
+      const gripPx = useSettingsStore.getState().drafting.gripSizePx;
       stack.withLayer("dynamic", (ctx) =>
         clipped(ctx, () =>
           // The point style goes to the HIGHLIGHT too: it traces the same symbol,
@@ -633,6 +634,7 @@ export function DrawingView({
             ...DEFAULT_STYLE,
             pointStyle: useSettingsStore.getState().drafting.pointStyle,
             pointSize: useSettingsStore.getState().drafting.pointSize,
+            gripSizePx: gripPx,
           }),
         ),
       );
@@ -648,6 +650,7 @@ export function DrawingView({
           (p) => worldToScreen(cam, p.x, p.y),
           gripColors().grip,
           screenToWorldDist(cam, 18),
+          gripPx,
         );
         paintSurfaceCvGrips(
           ctx,
@@ -655,6 +658,7 @@ export function DrawingView({
           (p) => worldToScreen(cam, p.x, p.y),
           gripColors().grip,
           cssVar("--text-dim", "#9aa0ab"),
+          gripPx,
         );
         const m = marqueeRef.current;
         if (m) {
@@ -723,7 +727,16 @@ export function DrawingView({
           const from = acquiredRef.current.find((a) => a.entityId === sn.entityId);
           if (from) drawExtensionLead(ctx, cam, from.at, sn.point, snapColor);
         }
-        if (sn) drawSnapMarker(ctx, cam, sn, snapColor);
+        if (sn) {
+          drawSnapMarker(
+            ctx,
+            cam,
+            sn,
+            snapColor,
+            true,
+            useSettingsStore.getState().drafting.snapMarkerSizePx,
+          );
+        }
 
         if (
           draftingRef.current.dynamicInput &&
@@ -1212,7 +1225,10 @@ export function DrawingView({
      * `gripsAt`'s decision, and it is made on the grips' roles.
      */
     const gripAt = (raw: Point): GripTarget[] => {
-      const tol = screenToWorldDist(icam(), GRIP_PX);
+      const tol = screenToWorldDist(
+        icam(),
+        Math.max(GRIP_PX, useSettingsStore.getState().drafting.gripSizePx),
+      );
       const candidates: GripCandidate[] = [];
       for (const id of drawing.selected) {
         const source = drawing.get(id);
@@ -1716,11 +1732,12 @@ export function DrawingView({
       if (!session.isBusy) {
         const r = host.getBoundingClientRect();
         const cam = icam();
+        const hitPx = Math.max(GRIP_PX, useSettingsStore.getState().drafting.gripSizePx);
         const hit = gripUnder(
           selectedSolidGrips(drawing, false, true),
           (p) => worldToScreen(cam, p.x, p.y),
           { x: e.clientX - r.left, y: e.clientY - r.top },
-          GRIP_PX,
+          hitPx,
         );
         if (hit) {
           solidGripDragRef.current = { x: e.clientX, y: e.clientY };
@@ -1734,7 +1751,7 @@ export function DrawingView({
           selectedSurfaceCvGrips(drawing, false).grips,
           (p) => worldToScreen(cam, p.x, p.y),
           { x: e.clientX - r.left, y: e.clientY - r.top },
-          GRIP_PX,
+          hitPx,
         );
         if (cvHit) {
           solidGripDragRef.current = { x: e.clientX, y: e.clientY };
@@ -1947,7 +1964,10 @@ export function DrawingView({
         // grip by a usable margin: at the grip itself there is no direction, and a
         // one-pixel reference would be pure noise that offsets the whole gesture.
         if (edit.reference === null && modeNeedsReference(edit.mode)) {
-          const minGap = screenToWorldDist(icam(), GRIP_PX * 2);
+          const minGap = screenToWorldDist(
+            icam(),
+            Math.max(GRIP_PX, useSettingsStore.getState().drafting.gripSizePx) * 2,
+          );
           if (Math.hypot(to.x - edit.base.x, to.y - edit.base.y) > minGap) {
             edit.reference = { ...to };
           }

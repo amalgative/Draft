@@ -2,7 +2,14 @@ import { t, tPlural } from "../../i18n/t";
 import type { StringKey } from "../../i18n/catalog";
 import type { Entity } from "./entity";
 import type { Layer } from "./layer";
-import type { Material, MaterialColor, MaterialPbr, MaterialSource } from "./material";
+import type {
+  Material,
+  MaterialColor,
+  MaterialPbr,
+  MaterialSource,
+  MaterialTexture,
+  TextureSlot,
+} from "./material";
 
 /**
  * The RULES behind the Materials panel and `MATERIALASSIGN` — what a new
@@ -442,4 +449,66 @@ export function materialSourceKey(s: MaterialSource | undefined): StringKey {
     case undefined:
       return "material.source.unknown";
   }
+}
+
+export const ATTACHABLE_TEXTURE_SLOTS: readonly TextureSlot[] = [
+  "diffuse",
+  "bump",
+  "pbrRoughness",
+  "pbrMetallic",
+  "transparency",
+  "pbrEmission",
+  "pbrAmbientOcclusion",
+] as const;
+
+const cloneTexture = (tx: MaterialTexture): MaterialTexture => ({
+  ...tx,
+  repeat: { ...tx.repeat },
+  offset: { ...tx.offset },
+});
+
+/** Return an atomic patch attaching or replacing a texture slot on `m`. */
+export function attachTexturePatch(m: Material, tex: MaterialTexture): Partial<Material> {
+  return attachTexturesPatch(m, [tex]);
+}
+
+/** Return an atomic patch attaching multiple texture slots on `m`. */
+export function attachTexturesPatch(
+  m: Material,
+  list: readonly MaterialTexture[],
+): Partial<Material> {
+  const next = m.textures.map(cloneTexture);
+  for (const tex of list) {
+    const copy = cloneTexture(tex);
+    const idx = next.findIndex((tx) => tx.slot === copy.slot);
+    if (idx >= 0) next[idx] = copy;
+    else next.push(copy);
+  }
+  return { textures: next };
+}
+
+/** Update properties on a texture at `index`, returning `null` if out of range. */
+export function updateTexturePatch(
+  m: Material,
+  index: number,
+  patch: Partial<MaterialTexture>,
+): Partial<Material> | null {
+  if (index < 0 || index >= m.textures.length) return null;
+  const next = m.textures.map(cloneTexture);
+  const cur = next[index]!;
+  next[index] = {
+    ...cur,
+    ...patch,
+    repeat: patch.repeat ? { ...patch.repeat } : { ...cur.repeat },
+    offset: patch.offset ? { ...patch.offset } : { ...cur.offset },
+  };
+  return { textures: next };
+}
+
+/** Remove the texture entry at `index`, returning `null` if out of range. */
+export function removeTexturePatch(m: Material, index: number): Partial<Material> | null {
+  if (index < 0 || index >= m.textures.length) return null;
+  const next = m.textures.map(cloneTexture);
+  next.splice(index, 1);
+  return { textures: next };
 }

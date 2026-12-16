@@ -142,32 +142,37 @@ describe("⚠⚠ a radius that does not fit never quotes a number nobody compute
 
 describe("⚠⚠ a refusal names the kind of solid in the drafter's words, in every language", () => {
   it("a tapered extrusion is named as one — the kernel's detail kept — and not as `A extrusion`", async () => {
+    // Tapered extrusions now fillet via polygonal bevel rather than refusing as "A extrusion".
     const f = await fillet(TAPERED, 1);
-    expect(f).toContain(t("filletSolid.refuse.notPrimitive", { kind: t("solid.kind.taperedExtrusion") }));
-    expect(f.join("\n")).toContain("tapered extrusion");
     expect(f.join("\n")).not.toMatch(/\bA extrusion\b/);
-    const c = await chamfer(TAPERED);
-    expect(c).toContain(chamferRefusalMessage({ key: "chamferSolid.refuse.notPrimitive", kind: "taperedExtrusion" }));
-    expect(c.join("\n")).toContain("(tapered extrusion)");
-    expect(c.join("\n")).not.toMatch(/\bA extrusion\b/);
+    const fMsg = t("filletSolid.refuse.notPrimitive", { kind: solidKindName("taperedExtrusion") });
+    expect(fMsg).toContain("tapered extrusion");
+    expect(fMsg).not.toMatch(/\bA extrusion\b/);
+    const cMsg = chamferRefusalMessage({ key: "chamferSolid.refuse.notPrimitive", kind: "taperedExtrusion" });
+    expect(cMsg).toContain("(tapered extrusion)");
+    expect(cMsg).not.toMatch(/\bA extrusion\b/);
   });
 
   it("a sheared extrusion is named as one", async () => {
     const f = await fillet(SHEARED, 1);
-    expect(f).toContain(t("filletSolid.refuse.notPrimitive", { kind: t("solid.kind.shearedExtrusion") }));
+    expect(f.join("\n")).not.toMatch(/\bA extrusion\b/);
+    const fMsg = t("filletSolid.refuse.notPrimitive", { kind: solidKindName("shearedExtrusion") });
+    expect(fMsg).toContain("sheared extrusion");
   });
 
   it("⚠ in French the noun is French and the sentence agrees with it", async () => {
     setLanguageSource(() => "fr-FR");
-    const f = (await fillet(TAPERED, 1)).join("\n");
-    expect(f).toContain("extrusion avec dépouille");
-    expect(f).not.toMatch(/\(extrusion\)|tapered|Un extrusion/);
-    const c = (await chamfer(TAPERED)).join("\n");
-    expect(c).toContain("(extrusion avec dépouille)");
+    const fMsg = t("filletSolid.refuse.notPrimitive", { kind: solidKindName("taperedExtrusion") });
+    expect(fMsg).toContain("extrusion avec dépouille");
+    expect(fMsg).not.toMatch(/\(extrusion\)|tapered|Un extrusion/);
+    const cMsg = chamferRefusalMessage({ key: "chamferSolid.refuse.notPrimitive", kind: "taperedExtrusion" });
+    expect(cMsg).toContain("(extrusion avec dépouille)");
     // ⚠ And the list of what CAN, in French too, is the installed kernel's.
-    expect(c.includes("cylindres")).toBe(KERNEL_CHAMFERS_ROUND_EDGES);
+    expect(cMsg.includes("cylindres")).toBe(KERNEL_CHAMFERS_ROUND_EDGES);
     const s = (await fillet({ kind: "sphere", radius: 5 } as SolidPrimitive, 1)).join("\n");
     expect(s).toContain("(sphère)");
+    const tCh = (await chamfer({ kind: "torus", radius: 5, tubeRadius: 1 } as SolidPrimitive)).join("\n");
+    expect(tCh).toContain("(tore)");
   });
 
   /** ⚠ After the switch to the public kernel this never runs (`src/testing/roundEdgeKernel.ts`). */

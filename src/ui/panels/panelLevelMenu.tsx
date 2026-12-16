@@ -92,6 +92,12 @@ export const PANEL_LEVEL_MENU: Record<string, readonly PanelLevelEntry[]> = {
     { id: "modify.qselect", separatorBefore: true },
     { id: "modify.selectsimilar" },
   ],
+  collab: [
+    { id: "version.draftspace" },
+    { id: "version.share" },
+    { id: "version.branches", separatorBefore: true },
+    { id: "version.compact" },
+  ],
 };
 
 /**

@@ -72,6 +72,7 @@ export function paintSolidGrips(
   color: string,
   /** How long an arrow is, in WORLD units. */
   arrow: number,
+  gripSizePx = 8,
 ): void {
   ctx.save();
   ctx.fillStyle = color;
@@ -89,7 +90,7 @@ export function paintSolidGrips(
         ctx.stroke();
       }
     }
-    const r = 5;
+    const r = Math.max(4, Math.min(24, gripSizePx)) * 0.625;
     ctx.beginPath();
     ctx.moveTo(s.x, s.y - r);
     ctx.lineTo(s.x + r, s.y);

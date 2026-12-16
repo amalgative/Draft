@@ -4,6 +4,7 @@ import type { ParamKind, ParamValue } from "../../engine/scene/block";
 import {
   declaredParameters,
   isNumericKind,
+  isStringKind,
   paramLabel,
   parsedFormula,
   type DeclaredParameter,
@@ -25,7 +26,7 @@ import {
 } from "../../engine/system/systemParameters";
 import { configurationsOf } from "../../engine/system/flexHarness";
 import { askOne, showParam } from "../block/componentCommands";
-import { askKind, askRange, askYesNo, kindText, problemText, rangeText } from "../block/componentParamCommand";
+import { askKind, askRange, askStringKind, askYesNo, kindText, problemText, rangeText } from "../block/componentParamCommand";
 import { listParameters, nameOf, scopeText, withConfigurations } from "./flexCommands";
 
 /**
@@ -137,10 +138,25 @@ async function add(ctx: CommandContext, def: SystemDefinition): Promise<void> {
 
   const start: ParamValue = bound ? bound[1] : 0;
   let kind: ParamKind = typeof start === "boolean" ? "yes/no" : typeof start === "string" ? "text" : "number";
+  let choices: string[] | undefined;
   if (kind === "number") {
     const asked = await askKind(ctx, name, "number");
     if (asked === null) return;
     kind = asked;
+  } else if (kind === "text") {
+    const asked = await askStringKind(ctx, name, "text");
+    if (asked === null) return;
+    kind = asked;
+    if (kind === "choice") {
+      const listRes = await ctx.getString({ prompt: t("system.prompt.paramChoices") });
+      if (listRes.kind === "cancelled") return;
+      if (listRes.kind === "string") {
+        choices = listRes.value
+          .split(",")
+          .map((s) => s.trim())
+          .filter(Boolean);
+      }
+    }
   }
   // ⚠ A placeholder id while the questions are asked: the real handle is
   // minted only once the parameter exists, so a cancelled Add spends none.
@@ -149,7 +165,8 @@ async function add(ctx: CommandContext, def: SystemDefinition): Promise<void> {
     name,
     kind,
     scope: "instance",
-    default: kind === "integer" && typeof start === "number" ? Math.round(start) : start,
+    default: kind === "integer" && typeof start === "number" ? Math.round(start) : (choices?.[0] ?? start),
+    ...(choices?.length ? { choices } : {}),
     ...(bound ? { drives: bound[0] } : {}),
   };
 
@@ -244,6 +261,7 @@ async function remove(ctx: CommandContext, def: SystemDefinition): Promise<void>
 }
 
 const NUMERIC_EDIT_FIELDS = ["Name", "Kind", "Range", "Default", "Scope", "Formula", "Drives", "Show", "Hide"] as const;
+const STRING_EDIT_FIELDS = ["Name", "Kind", "Default", "Scope", "Drives", "Show", "Hide"] as const;
 const SIMPLE_EDIT_FIELDS = ["Name", "Default", "Scope", "Drives", "Show", "Hide"] as const;
 
 /** `Edit` — pick one parameter, then which field to change in one undoable step. */
@@ -256,10 +274,11 @@ async function edit(ctx: CommandContext, def: SystemDefinition): Promise<void> {
   const p = findParameter(def, picked.value)!;
   const d = declaredParameters(asDefinition(def)).find((x) => x.id === p.id)!;
   const numeric = isNumericKind(d.kind);
+  const strKind = isStringKind(d.kind);
 
   const which = await ctx.getString({
     prompt: t("system.prompt.paramField", { name: nameOf(p) }),
-    keywords: numeric ? [...NUMERIC_EDIT_FIELDS] : [...SIMPLE_EDIT_FIELDS],
+    keywords: numeric ? [...NUMERIC_EDIT_FIELDS] : strKind ? [...STRING_EDIT_FIELDS] : [...SIMPLE_EDIT_FIELDS],
     validate: () => t(numeric ? "system.validate.paramField" : "system.validate.paramFieldSimple"),
   });
   if (which.kind === "cancelled") return;
@@ -312,7 +331,7 @@ async function editKind(
   d: DeclaredParameter,
 ): Promise<void> {
   const label = nameOf(p);
-  const k = await askKind(ctx, label, d.kind);
+  const k = isStringKind(d.kind) ? await askStringKind(ctx, label, d.kind) : await askKind(ctx, label, d.kind);
   if (k === null) return;
   if (k === d.kind) {
     ctx.echo(t("compparam.echo.alreadyKind", { label, kind: kindText(k) }));
@@ -326,7 +345,22 @@ async function editKind(
     ctx.echo(t("compparam.refuse.kindMarks", { label }), "error");
     return;
   }
-  const after = replaceParam(def, p.id, (row) => ({ ...row, kind: k }));
+  let nextChoices = p.choices;
+  if (k === "choice" && !nextChoices?.length) {
+    const listRes = await ctx.getString({ prompt: t("system.prompt.paramChoices") });
+    if (listRes.kind === "cancelled") return;
+    if (listRes.kind === "string") {
+      nextChoices = listRes.value
+        .split(",")
+        .map((s) => s.trim())
+        .filter(Boolean);
+    }
+  }
+  const after = replaceParam(def, p.id, (row) => ({
+    ...row,
+    kind: k,
+    ...(k === "choice" && nextChoices?.length ? { choices: nextChoices } : {}),
+  }));
   ctx.history.execute(new SystemEditCommand(ctx.drawing, def, after, `Edit parameter ${p.id}`));
   ctx.echo(t("compparam.echo.kindSet", { label, kind: kindText(k) }));
 }

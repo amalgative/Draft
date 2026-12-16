@@ -1,6 +1,10 @@
 import { DwgBitWriter } from "./convert/dwgBitWriter";
-import { DWG_LINEWEIGHT_BYLAYER } from "./convert/dwg";
+import {
+  DWG_LINEWEIGHT_BYBLOCK,
+  DWG_LINEWEIGHT_BYLAYER,
+} from "./convert/dwg";
 import { BY_BLOCK_TRANSPARENCY_WORD } from "../engine/color/transparency";
+import { aciToHex } from "../engine/color/aciPalette";
 import { insUnitsCode, type BaseUnit, type UnitSettings } from "../engine/units/units";
 import { dwgObjectCrcBytes } from "./convert/dwgObjectCrc";
 import { writeDwgClasses } from "./convert/dwgClassesWriter";
@@ -13,6 +17,7 @@ import {
   writeDwgCircle,
   writeDwgCommon,
   writeDwgLine,
+  type DwgWriteColor,
   type DwgWriteCommon,
 } from "./convert/dwgEntityWriter";
 import {
@@ -102,7 +107,6 @@ import {
 } from "./convert/dwgSmallSections";
 import { dwgBitRun, type DwgBitRun } from "./convert/dwgStringStream";
 import {
-  DWG_LAYER_LINEWEIGHT_DEFAULT,
   DWG_TYPE_BLOCK_CONTROL,
   DWG_TYPE_LAYER_CONTROL,
   DWG_TYPE_LTYPE_CONTROL,
@@ -181,7 +185,7 @@ import {
   writeDwgPolyfaceBody,
 } from "./dwgPolyface";
 import { solidFacesOf, type SolidEntity, type ViewportEntity } from "../engine/scene/entity";
-import { toAci } from "../engine/export/dxfColor";
+import { parseColor, toAci } from "../engine/export/dxfColor";
 import { mtextAttachment, mtextContent, mtextRunDropsEmphasis, transparencyWordOf } from "../engine/export/dxf";
 import { primaryFamily } from "../engine/export/fontFamily";
 import { hasRuns, type TextRun } from "../engine/scene/textRuns";
@@ -189,6 +193,7 @@ import { LINE_SPACING, effectiveTextStyle, estimateTextWidth, type TextStyle } f
 import { DEFAULT_LAYER_ID, DEFAULT_LINEWEIGHT, layerState, type Layer } from "../engine/scene/layer";
 import {
   BY_BACKGROUND,
+  BY_BLOCK,
   ellipseOf,
   entityBounds,
   isOnWorldPlane,
@@ -693,6 +698,44 @@ const entmodeOf = (space: Space): number =>
  * put a colour in a drawing nobody chose. Counted as `entityColor` when a
  * drafter actually set one.
  */
+function entityColorOf(own?: Entity): { color: DwgWriteColor; unmapped: boolean } {
+  const transparency = own ? transparencyWordOf(own) : null;
+  if (!own || own.color === undefined || own.color === "ByLayer") {
+    return { color: { index: 256, rgb: null, transparency, book: false }, unmapped: false };
+  }
+  if (own.color === BY_BLOCK) {
+    return { color: { index: 0, rgb: null, transparency, book: false }, unmapped: false };
+  }
+  if (own.color === BY_BACKGROUND) {
+    return { color: { index: 7, rgb: null, transparency, book: false }, unmapped: false };
+  }
+  const rgb = parseColor(own.color);
+  if (!rgb) {
+    return { color: { index: 256, rgb: null, transparency, book: false }, unmapped: true };
+  }
+  const aci = toAci(own.color);
+  const canonicalHex = `#${((rgb[0] << 16) | (rgb[1] << 8) | rgb[2]).toString(16).padStart(6, "0")}`;
+  if (aciToHex(aci)?.toLowerCase() === canonicalHex) {
+    return { color: { index: aci, rgb: null, transparency, book: false }, unmapped: false };
+  }
+  const rgbWord = ((0xc2 << 24) >>> 0) | ((rgb[0] << 16) | (rgb[1] << 8) | rgb[2]);
+  return { color: { index: aci, rgb: rgbWord, transparency, book: false }, unmapped: false };
+}
+
+function entityLineweightOf(own?: Entity): { lineweight: number; unmapped: boolean } {
+  if (!own || own.lineweight === undefined || own.lineweight === "ByLayer") {
+    return { lineweight: DWG_LINEWEIGHT_BYLAYER, unmapped: false };
+  }
+  if (own.lineweight === BY_BLOCK) {
+    return { lineweight: DWG_LINEWEIGHT_BYBLOCK, unmapped: false };
+  }
+  if (typeof own.lineweight === "number") {
+    const idx = dwgLineweightIndex(own.lineweight);
+    if (idx !== null) return { lineweight: idx, unmapped: false };
+  }
+  return { lineweight: DWG_LINEWEIGHT_BYLAYER, unmapped: true };
+}
+
 function commonOf(type: number, handle: number, own?: Entity, space?: Space): DwgWriteCommon {
   return {
     // ⚠ Overwritten by `dwgAssembleEntity`, which is the only thing that can
@@ -711,7 +754,7 @@ function commonOf(type: number, handle: number, own?: Entity, space?: Space): Dw
      * {@link transparencyWordOf}. `null` clears the flag and costs nothing, which
      * is what every object without one of its own has always been written as.
      */
-    color: { index: 256, rgb: null, transparency: own ? transparencyWordOf(own) : null, book: false },
+    color: entityColorOf(own).color,
     ltypeScale: 1,
     // ⚠ 0 is §20.4.1's `ByLayer`, and it stores NO handle. 3 would demand one.
     ltypeFlags: 0,
@@ -764,7 +807,7 @@ function commonOf(type: number, handle: number, own?: Entity, space?: Space): Dw
      * from the export path that used 0. *A value that appears in a fixture is
      * not thereby asserted anywhere*; nothing compared the two.
      */
-    lineweight: DWG_LINEWEIGHT_BYLAYER,
+    lineweight: entityLineweightOf(own).lineweight,
   };
 }
 
@@ -871,8 +914,8 @@ function dwgArcAngle(a: number): number {
  * layers: Draft writes no layer lineweight, and `layerLineweight` is noted as
  * approximated for any layer that is not the default.
  */
-function layerValues(frozen: boolean, locked: boolean, plot: boolean): number {
-  return DWG_LAYER_LINEWEIGHT_DEFAULT | (frozen ? 0x01 : 0) | (locked ? 0x08 : 0) | (plot ? 0x10 : 0);
+function layerValues(frozen: boolean, locked: boolean, plot: boolean, lineweightIndex = 31): number {
+  return ((lineweightIndex & 0x1f) << 5) | (frozen ? 0x01 : 0) | (locked ? 0x08 : 0) | (plot ? 0x10 : 0);
 }
 
 /**
@@ -1436,8 +1479,11 @@ export function exportDwg(drawing: Drawing, options: DwgExportOptions = {}): Dwg
      * `plotWeight` on every layer would have that writer tell the 3DM authoring
      * application a lineweight nobody chose.
      */
+    let layerLineweightIdx = 31;
     if (layer && layer.lineweight !== DEFAULT_LINEWEIGHT) {
-      note(result.approximated, "layerLineweight");
+      const idx = typeof layer.lineweight === "number" ? dwgLineweightIndex(layer.lineweight) : null;
+      if (idx === null) note(result.approximated, "layerLineweight");
+      else layerLineweightIdx = idx;
     }
     if (layer && layer.parent !== undefined) note(result.approximated, "layerNesting");
     /**
@@ -1460,8 +1506,8 @@ export function exportDwg(drawing: Drawing, options: DwgExportOptions = {}): Dwg
           // subtract-one is applied.
           xrefIndexRaw: 0,
           values: state
-            ? layerValues(state.frozen, state.locked, state.plot)
-            : layerValues(false, false, true),
+            ? layerValues(state.frozen, state.locked, state.plot, layerLineweightIdx)
+            : layerValues(false, false, true, 31),
           color: layerColor(layer ? layer.color : BY_BACKGROUND),
           xrefBlock: nullRef(DWG_REF_HARD_POINTER),
           // §20.4.54: *"by default points to PLACEHOLDER with handle 0x0f"*.
@@ -2672,20 +2718,8 @@ export function exportDwg(drawing: Drawing, options: DwgExportOptions = {}): Dwg
 
   const emitEntity = (e: Entity, space: Space): void => {
     const layerHandle = layerOf(e);
-    if (e.color !== undefined && e.color !== "ByLayer") note(result.approximated, "entityColor");
-    /**
-     * ⛔⛔ **COLOUR WAS REPORTED AND ITS TWO SIBLINGS WERE NOT.** `commonOf`
-     * writes every object ByLayer for colour, linetype AND lineweight alike —
-     * but only colour was ever noted, so an object with its own lineweight or
-     * linetype left as its layer's with nothing said. Found 2026-09-23 while
-     * checking a survey's claim that this writer "silently changes layer
-     * state": the layer half was wrong, every layer loss is reported; the
-     * silence was one level down, on the object.
-     *
-     * ⚠ The same test as colour's — anything not ByLayer, ByBlock included,
-     * since ByBlock is not what the recipient receives either.
-     */
-    if (e.lineweight !== undefined && e.lineweight !== "ByLayer") note(result.approximated, "entityLineweight");
+    if (entityColorOf(e).unmapped) note(result.approximated, "entityColor");
+    if (entityLineweightOf(e).unmapped) note(result.approximated, "entityLineweight");
     if (e.linetype !== undefined && e.linetype !== "ByLayer") note(result.approximated, "entityLinetype");
     const written = space.written;
     switch (e.type) {
@@ -3230,7 +3264,7 @@ export function exportDwg(drawing: Drawing, options: DwgExportOptions = {}): Dwg
       const common = commonOf(type, handle, p.e, inner);
       return {
         ...common,
-        color: { ...common.color, index: color, transparency: BY_BLOCK_TRANSPARENCY_WORD },
+        color: { ...common.color, index: color, rgb: null, transparency: BY_BLOCK_TRANSPARENCY_WORD },
         lineweight: weight,
       };
     };

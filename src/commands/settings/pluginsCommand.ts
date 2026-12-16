@@ -4,6 +4,7 @@ import { hasTauri } from "../../ipc/commands";
 import { nativeDirsAvailable, pickBrowserDirectory } from "../../ipc/browserDirs";
 import { MAX_PLUGIN_BYTES, type PluginCandidate, type RefusalReason } from "../../plugins/pluginFolder";
 import { readPluginFolder, type FolderProblem } from "../../plugins/pluginHost";
+import { notifyPluginHostReload } from "../../plugins/pluginReloadSignal";
 import type { CommandDef } from "../types";
 
 /**
@@ -124,6 +125,7 @@ export const pluginsCommand: CommandDef = {
         res.kind === "keyword" ? (res.keyword === "Off" ? "" : res.keyword.trim()) : res.value.trim();
     }
     useSettingsStore.getState().setDrafting({ pluginFolder: folder });
+    notifyPluginHostReload();
 
     const reading = await readPluginFolder(folder);
     if (reading.problem) {

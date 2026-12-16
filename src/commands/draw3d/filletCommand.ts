@@ -2,6 +2,8 @@ import type { CommandContext, CommandDef } from "../types";
 import type { Entity } from "../../engine/scene/entity";
 import type { SolidEntity } from "../../engine/scene/entity";
 import { filletSolidMesh, type FilletRefusal } from "../../engine/scene/fillet";
+import { bevelSolidMesh } from "../../engine/scene/meshBevel";
+import { setSubobjectSelection, subobjectSelection } from "../../engine/render3d/subobjectSelection";
 // ⚠ Named for where it was written: it is the plan of ANY cached-mesh body,
 // derived from the mesh in its own local frame.
 import { chamferPlan as localPlan } from "../../engine/scene/chamfer";
@@ -106,6 +108,10 @@ export const filletSolidCommand: CommandDef = {
     }
     const source = solids[0]!;
 
+    const subSel = subobjectSelection();
+    const selectedEdge =
+      subSel && subSel.entity === source.id && subSel.kind === "edge" ? subSel : null;
+
     /**
      * ⚠⚠ The limit is computed BEFORE the prompt so the drafter is stopped at
      * the keyboard rather than after committing. A command that accepts a value
@@ -121,9 +127,68 @@ export const filletSolidCommand: CommandDef = {
      * it. ONE builder for the live preview and the commit, so the solid a
      * drafter commits is the one they were shown (owner, 2026-09-29).
      */
+    const buildPoly = (radius: number, id: string) => {
+      const bevel = bevelSolidMesh(source, {
+        mode: "fillet",
+        distance: radius,
+        segments: 6,
+        ...(selectedEdge
+          ? { edgeIndices: [selectedEdge.index], tolerance: selectedEdge.tolerance }
+          : {}),
+      });
+      if (!bevel.ok) {
+        const refusal: FilletRefusal =
+          bevel.reason === "distanceNotPositive"
+            ? { key: "filletSolid.refuse.radiusNotPositive" }
+            : bevel.reason === "tooLarge"
+              ? { key: "filletSolid.refuse.radiusDoesNotFit", asked: radius }
+              : { key: "filletSolid.refuse.isMesh" };
+        return { ok: false as const, outcome: { ok: false as const, refusal } };
+      }
+      const { consumedBy: _consumed, hidden: _hidden, ...rest } = source;
+      const result: SolidEntity = {
+        ...rest,
+        id,
+        rotation: 0,
+        tilt: undefined,
+        at: { ...source.at },
+        primitive: {
+          kind: "fillet",
+          sourceId: source.id,
+          radius,
+          mesh: bevel.mesh,
+          plan: bevel.plan,
+        },
+      };
+      return {
+        ok: true as const,
+        outcome: {
+          ok: true as const,
+          mesh: bevel.mesh,
+          volume: bevel.volume,
+          area: bevel.area,
+          withinTolerance: true,
+        },
+        result,
+      };
+    };
+
     const build = (radius: number, id: string) => {
+      if (selectedEdge) return buildPoly(radius, id);
+
       const outcome = filletSolidMesh(source.primitive, radius);
-      if (!outcome.ok) return { ok: false as const, outcome };
+      if (!outcome.ok) {
+        if (
+          outcome.refusal.key === "filletSolid.refuse.notPrimitive" ||
+          outcome.refusal.key === "filletSolid.refuse.isMesh"
+        ) {
+          const poly = buildPoly(radius, id);
+          if (poly.ok || poly.outcome.refusal.key === "filletSolid.refuse.radiusDoesNotFit") {
+            return poly;
+          }
+        }
+        return { ok: false as const, outcome };
+      }
       /**
        * ⚠⚠ **The SOURCE's fields, spread, as CHAMFER's result takes them** —
        * this IS that body, rounded: its layer, appearance, elevation, rotation
@@ -206,6 +271,7 @@ export const filletSolidCommand: CommandDef = {
     // Consumed, not erased — so the fillet can be regenerated from it, exactly
     // as a boolean's operands are kept for its recompute.
     ctx.modify([source], [result, { ...source, consumedBy: solidId }], "Fillet");
+    if (selectedEdge) setSubobjectSelection(null);
     ctx.echo(t("filletSolid.echo.done", { radius: r.value }));
     /**
      * ⚠⚠ **§13.2: an approximation is REPORTED.** The kernel meshes to a

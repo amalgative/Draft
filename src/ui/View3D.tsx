@@ -63,6 +63,7 @@ import {
   isProceduralTexturePath,
   resolveEntityMaterial,
 } from "../engine/render3d/pbrMaterials";
+import { registerRender3DCapture } from "../engine/render3d/renderCapture";
 import type { Material as SceneMaterial, MaterialTexture } from "../engine/scene/material";
 import { readFileBytes } from "../ipc/commands";
 import type { Entity } from "../engine/scene/entity";
@@ -818,7 +819,7 @@ export function View3D({
     const resolveThreeTexture = (
       tex: MaterialTexture | null,
       isColor: boolean,
-      role: "diffuse" | "bump" | "scalar",
+      role: "diffuse" | "bump" | "roughness" | "scalar",
     ): Texture | null => {
       if (!tex || !tex.enabled || !tex.path.trim()) return null;
       const cacheKey = `${tex.path}|${role}|${tex.repeat.u},${tex.repeat.v}|${tex.offset.u},${tex.offset.v}|${tex.rotation}`;
@@ -838,8 +839,9 @@ export function View3D({
 
       const procKind = isProceduralTexturePath(tex.path);
       if (procKind) {
-        const gen = generateProceduralTextureData(procKind, 128);
-        const pixels = role === "bump" ? gen.bump : gen.diffuse;
+        const gen = generateProceduralTextureData(procKind, 256);
+        const pixels =
+          role === "bump" ? gen.bump : role === "roughness" ? gen.roughness : gen.diffuse;
         const dt = configure(new DataTexture(pixels, gen.size, gen.size, RGBAFormat));
         textureCache.set(cacheKey, dt);
         return dt;
@@ -1308,7 +1310,9 @@ export function View3D({
           const geom = new BufferGeometry();
           geom.setAttribute("position", new BufferAttribute(data.positions, 3));
           geom.setAttribute("normal", new BufferAttribute(data.normals, 3));
-          geom.setAttribute("uv", new BufferAttribute(generateBoxUVs(data.positions, data.normals), 2));
+          const uvAttr = new BufferAttribute(generateBoxUVs(data.positions, data.normals), 2);
+          geom.setAttribute("uv", uvAttr);
+          geom.setAttribute("uv2", uvAttr);
           const m = new Mesh(geom, pbrMat);
           m.castShadow = rig.shadowsEnabled;
           m.receiveShadow = rig.shadowsEnabled;
@@ -1329,14 +1333,32 @@ export function View3D({
           );
           const props = extractPbrProps(sceneMat, defaults);
           const map = resolveThreeTexture(props.diffuseTex, true, "diffuse");
-          const roughnessMap = resolveThreeTexture(props.roughnessTex, false, "scalar");
+          const roughnessMap = resolveThreeTexture(props.roughnessTex, false, "roughness");
           const metalnessMap = resolveThreeTexture(props.metalnessTex, false, "scalar");
           const bumpMap = resolveThreeTexture(props.bumpTex, false, "bump");
+          const alphaMap = resolveThreeTexture(props.opacityTex, false, "scalar");
+          const emissiveMap = resolveThreeTexture(props.emissiveTex, true, "diffuse");
+          const aoMap = resolveThreeTexture(props.aoTex, false, "scalar");
+
+          const diffBlend = props.diffuseTex?.blend ?? 1;
+          const baseColor = map
+            ? new Color(
+                diffBlend + props.color.r * (1 - diffBlend),
+                diffBlend + props.color.g * (1 - diffBlend),
+                diffBlend + props.color.b * (1 - diffBlend),
+              )
+            : new Color(props.color.r, props.color.g, props.color.b);
+          const emissiveIsZero =
+            props.emissive.r === 0 && props.emissive.g === 0 && props.emissive.b === 0;
+          const emissiveColor =
+            emissiveMap && emissiveIsZero
+              ? new Color(1, 1, 1)
+              : new Color(props.emissive.r, props.emissive.g, props.emissive.b);
 
           const makeStdMat = (side: typeof FrontSide | typeof DoubleSide) =>
             new MeshStandardMaterial({
-              color: map ? new Color(1, 1, 1) : new Color(props.color.r, props.color.g, props.color.b),
-              emissive: new Color(props.emissive.r, props.emissive.g, props.emissive.b),
+              color: baseColor,
+              emissive: emissiveColor,
               roughness: props.roughness,
               metalness: props.metalness,
               opacity: props.opacity,
@@ -1345,7 +1367,10 @@ export function View3D({
               ...(map ? { map } : {}),
               ...(roughnessMap ? { roughnessMap } : {}),
               ...(metalnessMap ? { metalnessMap } : {}),
-              ...(bumpMap ? { bumpMap, bumpScale: 0.08 } : {}),
+              ...(bumpMap ? { bumpMap, bumpScale: 0.08 * (props.bumpTex?.blend ?? 1) } : {}),
+              ...(alphaMap ? { alphaMap } : {}),
+              ...(emissiveMap ? { emissiveMap } : {}),
+              ...(aoMap ? { aoMap, aoMapIntensity: props.aoTex?.blend ?? 1 } : {}),
               envMapIntensity: rig.iblEnabled ? rig.iblIntensity : 0,
               clippingPlanes: activeClipPlanes,
               side,
@@ -1366,6 +1391,36 @@ export function View3D({
       }
       draw();
     };
+    const offCapture = registerRender3DCapture(paneId, async (capW, capH) => {
+      if (disposed) return null;
+      const prev = size();
+      const prevDpr = renderer.getPixelRatio();
+      try {
+        renderer.setPixelRatio(1);
+        renderer.setSize(capW, capH, false);
+        const capAspect = capH > 0 ? capW / capH : 1;
+        place(camera, orbit, capAspect);
+        if (getLightingState().projection === "perspective") {
+          perspCamera.aspect = capAspect;
+          perspCamera.updateProjectionMatrix();
+        }
+        renderer.render(scene, activeCamera());
+        const dataUrl = renderer.domElement.toDataURL("image/png");
+        const b64 = dataUrl.split(",")[1];
+        if (!b64) return null;
+        const bin = atob(b64);
+        const bytes = new Uint8Array(bin.length);
+        for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+        return bytes;
+      } catch {
+        return null;
+      } finally {
+        renderer.setPixelRatio(prevDpr);
+        renderer.setSize(prev.w, prev.h, false);
+        draw();
+      }
+    });
+
     const offStyle = bus.on("theme:changed", sync);
     // §16.7's style is per PANE now, so a rebuild is triggered by the event that
     // names one — and only when it names THIS one. `theme:changed` still rebuilds
@@ -1960,13 +2015,15 @@ export function View3D({
       drawGhost(ctx);
       // §6.11's grips on a selected SOLID: an arrow per face, radius and height,
       // a diamond per corner. The gizmo still moves the whole body; these edit it.
-      paintSolidGrips(ctx, solidGripsShown(), projector(), gripColors().grip, gizmoSize() * 0.35);
+      const gripPx = useSettingsStore.getState().drafting.gripSizePx;
+      paintSolidGrips(ctx, solidGripsShown(), projector(), gripColors().grip, gizmoSize() * 0.35, gripPx);
       paintSurfaceCvGrips(
         ctx,
         selectedSurfaceCvGrips(drawing, session.isBusy),
         projector(),
         gripColors().grip,
         cssVar("--text-dim", "#9aa0ab"),
+        gripPx,
       );
       paintSubdCageGrips(
         ctx,
@@ -1975,6 +2032,7 @@ export function View3D({
         gripColors().grip,
         cssVar("--text-dim", "#9aa0ab"),
         cssVar("--accent", "#a78bfa"),
+        gripPx,
       );
       if (track) {
         // Drawn UNDER the marker, as the 2D pane does, so a snap glyph is never
@@ -1998,7 +2056,14 @@ export function View3D({
         // have been a drafter's chosen marker colour in one view and amber in
         // the other — §2.5's "one alphabet" argument applies to the ink as much
         // as to the shapes.
-        drawSnapMarkerAt(ctx, snapMarker.at, snapMarker.kind, snapColor());
+        drawSnapMarkerAt(
+          ctx,
+          snapMarker.at,
+          snapMarker.kind,
+          snapColor(),
+          true,
+          useSettingsStore.getState().drafting.snapMarkerSizePx,
+        );
       }
     };
 
@@ -2083,7 +2148,8 @@ export function View3D({
         // A SOLID's grip (§6.11) before the gizmo: it RUNS its edit as a command,
         // so the preview, typed values, snaps and this pane's tracking along the
         // grip's direction are the prompt's own (`solidGripCommand`).
-        const solidHit = gripUnder(solidGripsShown(), projector(), at, PICKBOX_PX + 2);
+        const hitPx = Math.max(PICKBOX_PX + 2, useSettingsStore.getState().drafting.gripSizePx + 2);
+        const solidHit = gripUnder(solidGripsShown(), projector(), at, hitPx);
         if (solidHit) {
           // ⚠ The press must not take focus: the grip is now a PROMPT, and Space
           // (the mode cycle) and a typed distance belong to the command line. The
@@ -2103,7 +2169,7 @@ export function View3D({
           selectedSurfaceCvGrips(drawing, false).grips,
           projector(),
           at,
-          PICKBOX_PX + 2,
+          hitPx,
         );
         if (cvHit) {
           e.preventDefault();
@@ -2124,7 +2190,7 @@ export function View3D({
           selectedSubdCageGrips(drawing, false).grips,
           projector(),
           at,
-          PICKBOX_PX + 2,
+          hitPx,
         );
         if (subdHit) {
           e.preventDefault();
@@ -2992,6 +3058,7 @@ export function View3D({
       host.removeEventListener("dblclick", onDblClick);
       offStyle();
       offPaneStyle();
+      offCapture();
       offLighting();
       offGhost();
       if (silhouetteTimer) clearTimeout(silhouetteTimer);

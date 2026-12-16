@@ -4,7 +4,13 @@ import { useLanguage } from "../../i18n/useLanguage";
 import type { StringKey } from "../../i18n/catalog";
 import type { Drawing } from "../../engine/scene/drawing";
 import type { Entity } from "../../engine/scene/entity";
-import type { Material, MaterialColor, MaterialPbr, TextureSlot } from "../../engine/scene/material";
+import type {
+  Material,
+  MaterialColor,
+  MaterialPbr,
+  MaterialTexture,
+  TextureSlot,
+} from "../../engine/scene/material";
 import type { CommandSession } from "../../commands/session";
 import { historyFor } from "../../engine/commands/historyFor";
 import { ModifyEntitiesCommand } from "../../engine/commands/entityCommands";
@@ -14,12 +20,15 @@ import {
   UpdateMaterialCommand,
 } from "../../engine/commands/materialCommands";
 import {
+  ATTACHABLE_TEXTURE_SLOTS,
   COLOR_CHANNELS,
   PBR_COLOR_CHANNELS,
   PBR_SCALAR_CHANNELS,
   SCALAR_CHANNELS,
   SWITCH_CHANNELS,
   assignMaterial,
+  attachTexturePatch,
+  attachTexturesPatch,
   duplicateMaterial,
   duplicateName,
   hexToMaterialColor,
@@ -32,11 +41,23 @@ import {
   nextMaterialName,
   pbrPatch,
   rangeRefusal,
+  removeTexturePatch,
+  updateTexturePatch,
   type RangeRule,
 } from "../../engine/scene/materialEdit";
+import {
+  MATERIAL_PRESET_NAMES,
+  PROCEDURAL_TEXTURE_IDS,
+  generateProceduralTextureData,
+  isProceduralTexturePath,
+  makePresetMaterial,
+  type MaterialPresetName,
+  type ProceduralTextureId,
+} from "../../engine/render3d/pbrMaterials";
 import { ColorField, type ColorFieldText } from "../common/ColorField";
 import { type ContextMenuItem } from "../common/ContextMenu";
 import { ContextMenu } from "../SurfaceMenu";
+import { Select } from "../common/Select";
 import { Toggle } from "../common/Toggle";
 import { panelLevelItems } from "./panelLevelMenu";
 import { bus } from "../../ipc/bus";
@@ -240,6 +261,16 @@ export function MaterialsPanel({
   };
 
   const create = () => setEditing({ target: NEW_ROW, text: nextMaterialName(materials) });
+
+  const createPreset = (preset: MaterialPresetName) => {
+    const mat = makePresetMaterial(preset, newMaterialId());
+    if (materials.some((x) => x.name.toLowerCase() === preset.toLowerCase())) {
+      mat.name = duplicateName(materials, preset);
+    }
+    history.execute(new AddMaterialCommand(drawing, mat));
+    openEditor(mat.id);
+    say(t("material.preset.echo.created", { name: mat.name }));
+  };
 
   const duplicate = (m: Material) => {
     const copy = duplicateMaterial(m, newMaterialId(), duplicateName(materials, m.name));
@@ -456,6 +487,16 @@ export function MaterialsPanel({
             <button type="button" style={toolBtn} title={t("materialsPanel.tip.new")} onClick={create}>
               + {t("materialsPanel.btn.new")}
             </button>
+            <Select
+              ariaLabel={t("materialsPanel.btn.preset")}
+              title={t("materialsPanel.btn.preset")}
+              value=""
+              buttonLabel={`+ ${t("materialsPanel.btn.preset")}`}
+              options={MATERIAL_PRESET_NAMES.map((p) => ({ value: p, label: p }))}
+              onChange={(v) => {
+                if (v) createPreset(v as MaterialPresetName);
+              }}
+            />
             {duplicateButton}
             {deleteButton}
             {readoutSpan}
@@ -563,6 +604,37 @@ function Chip({ color }: { color: MaterialColor }) {
   );
 }
 
+function TextureSwatch({ path, procKind }: { path: string; procKind: ProceduralTextureId | null }) {
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  useEffect(() => {
+    if (!procKind || !canvasRef.current) return;
+    const ctx = canvasRef.current.getContext("2d");
+    if (!ctx || typeof ImageData === "undefined") return;
+    const data = generateProceduralTextureData(procKind, 24);
+    ctx.putImageData(new ImageData(new Uint8ClampedArray(data.diffuse), 24, 24), 0, 0);
+  }, [procKind]);
+
+  const box: React.CSSProperties = {
+    width: 18,
+    height: 18,
+    flex: "none",
+    border: "1px solid var(--border)",
+    borderRadius: 2,
+    display: "inline-flex",
+    alignItems: "center",
+    justifyContent: "center",
+    fontSize: 9,
+    color: "var(--text-dim)",
+  };
+  if (procKind) {
+    return <canvas ref={canvasRef} width={24} height={24} style={box} aria-hidden="true" />;
+  }
+  if (/^(data:|https?:|blob:)/i.test(path)) {
+    return <img src={path} alt="" style={{ ...box, objectFit: "cover" }} />;
+  }
+  return <span style={box} aria-hidden="true">IMG</span>;
+}
+
 /**
  * The selected material's channels — every field the model holds, edited in
  * place. Keyed on the material's id by the caller, so switching rows resets
@@ -598,6 +670,10 @@ function MaterialDetail({
    * undo steps again. A picker closed without a commit says nothing, as it
    * leaves its steps ungrouped.
    */
+  const [texSlot, setTexSlot] = useState<TextureSlot>("diffuse");
+  const [expandedTex, setExpandedTex] = useState<number | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+
   const colorChange = (key: string, field: string, hex: string, patch: Partial<Material>) => {
     if (gesture.current?.key !== key) gesture.current = { key, mark: history.groupMark(), field, hex };
     gesture.current.hex = hex;
@@ -610,6 +686,58 @@ function MaterialDetail({
       saySet(g.field, g.hex);
     }
     gesture.current = null;
+  };
+
+  const attachImageFile = (file: File) => {
+    if (file.size > 4 * 1024 * 1024) {
+      say(t("materialsPanel.texture.tooLarge"));
+      return;
+    }
+    const targetSlot = texSlot;
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result !== "string") return;
+      const tex: MaterialTexture = {
+        slot: targetSlot,
+        path: reader.result,
+        enabled: true,
+        repeat: { u: 1, v: 1 },
+        offset: { u: 0, v: 0 },
+        rotation: 0,
+        blend: 1,
+      };
+      update(attachTexturePatch(m, tex), "Attach texture");
+      say(t("material.echo.textureAttached", { name: m.name, slot: t(SLOT_KEYS[targetSlot]), source: file.name }));
+    };
+    reader.readAsDataURL(file);
+  };
+
+  const attachShader = (kind: ProceduralTextureId) => {
+    const shaderPath = `procedural:${kind}`;
+    const list: MaterialTexture[] = [
+      {
+        slot: texSlot,
+        path: shaderPath,
+        enabled: true,
+        repeat: { u: 1, v: 1 },
+        offset: { u: 0, v: 0 },
+        rotation: 0,
+        blend: 1,
+      },
+    ];
+    if (texSlot === "diffuse" && !m.textures.some((tx) => tx.slot === "bump")) {
+      list.push({
+        slot: "bump",
+        path: shaderPath,
+        enabled: true,
+        repeat: { u: 1, v: 1 },
+        offset: { u: 0, v: 0 },
+        rotation: 0,
+        blend: 1,
+      });
+    }
+    update(attachTexturesPatch(m, list), "Attach shader");
+    say(t("material.echo.textureAttached", { name: m.name, slot: t(SLOT_KEYS[texSlot]), source: kind }));
   };
 
   return (
@@ -695,22 +823,180 @@ function MaterialDetail({
         </Section>
       )}
       <Section id="textures" name={t("materialsPanel.section.textures")}>
+        <div
+          style={{
+            display: "flex",
+            flexWrap: "wrap",
+            gap: 4,
+            alignItems: "center",
+            padding: "4px 10px 6px",
+          }}
+        >
+          <Select<TextureSlot>
+            ariaLabel={t("materialsPanel.texture.slot")}
+            value={texSlot}
+            options={ATTACHABLE_TEXTURE_SLOTS.map((s) => ({
+              value: s,
+              label: t(SLOT_KEYS[s]),
+            }))}
+            onChange={setTexSlot}
+          />
+          <button
+            type="button"
+            style={toolBtn}
+            onClick={() => fileInputRef.current?.click()}
+          >
+            {t("materialsPanel.texture.attachImage")}
+          </button>
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept="image/png,image/jpeg,image/webp,image/gif,image/svg+xml"
+            aria-label={t("materialsPanel.texture.attachImage")}
+            style={{ display: "none" }}
+            onChange={(e) => {
+              const f = e.target.files?.[0];
+              if (f) attachImageFile(f);
+              e.target.value = "";
+            }}
+          />
+          <Select
+            ariaLabel={t("materialsPanel.texture.attachShader")}
+            value=""
+            buttonLabel={`+ ${t("materialsPanel.texture.attachShader")}`}
+            options={PROCEDURAL_TEXTURE_IDS.map((k) => ({ value: k, label: k }))}
+            onChange={(k) => {
+              if (k) attachShader(k as ProceduralTextureId);
+            }}
+          />
+        </div>
         {m.textures.length === 0 ? (
           <div style={emptyNote}>{t("materialsPanel.noTextures")}</div>
         ) : (
-          // ⚠ READ-ONLY: a texture is a PATH (§3.4), and editing paths is not
-          // this slice. Shown so a drafter can see which files a material needs.
-          m.textures.map((tx, i) => (
-            <Row key={`${tx.slot}:${i}`} label={t(SLOT_KEYS[tx.slot])}>
-              <span
-                title={tx.path}
-                style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", display: "block" }}
-              >
-                {baseName(tx.path)}
-                {tx.enabled ? "" : ` ${t("materialsPanel.textureOff")}`}
-              </span>
-            </Row>
-          ))
+          m.textures.map((tx, i) => {
+            const procKind = isProceduralTexturePath(tx.path);
+            const isDataUrl = tx.path.startsWith("data:");
+            const labelText = procKind
+              ? t("materialsPanel.texture.shaderLabel", { kind: procKind })
+              : isDataUrl
+                ? t("materialsPanel.texture.embeddedImage")
+                : baseName(tx.path);
+            const displayLabel = tx.enabled ? labelText : [labelText, t("materialsPanel.textureOff")].join(" ");
+            const isExpanded = expandedTex === i;
+            return (
+              <div key={`${tx.slot}:${i}`} data-texture-row={tx.slot}>
+                <Row label={t(SLOT_KEYS[tx.slot])}>
+                  <div style={{ display: "flex", alignItems: "center", gap: 4, minWidth: 0 }}>
+                    <TextureSwatch path={tx.path} procKind={procKind} />
+                    <span
+                      title={tx.path}
+                      style={{
+                        flex: 1,
+                        minWidth: 0,
+                        overflow: "hidden",
+                        textOverflow: "ellipsis",
+                        whiteSpace: "nowrap",
+                      }}
+                    >
+                      {displayLabel}
+                    </span>
+                    <Toggle
+                      label=""
+                      ariaLabel={`${t(SLOT_KEYS[tx.slot])} ${t("materialsPanel.texture.enabled")}`}
+                      checked={tx.enabled}
+                      onChange={(v) => {
+                        const patch = updateTexturePatch(m, i, { enabled: v });
+                        if (patch) update(patch, "Toggle texture");
+                      }}
+                    />
+                    <button
+                      type="button"
+                      style={{ ...toolBtn, fontSize: 10, padding: "0 4px" }}
+                      aria-label={t("materialsPanel.texture.mapping")}
+                      title={t("materialsPanel.texture.mapping")}
+                      onClick={() => setExpandedTex(isExpanded ? null : i)}
+                    >
+                      UV
+                    </button>
+                    <button
+                      type="button"
+                      style={{ ...toolBtn, fontSize: 11, padding: "0 4px" }}
+                      aria-label={t("materialsPanel.texture.remove")}
+                      title={t("materialsPanel.texture.remove")}
+                      onClick={() => {
+                        const patch = removeTexturePatch(m, i);
+                        if (patch) {
+                          update(patch, "Remove texture");
+                          if (isExpanded) setExpandedTex(null);
+                          say(t("material.echo.textureRemoved", { name: m.name, slot: t(SLOT_KEYS[tx.slot]) }));
+                        }
+                      }}
+                    >
+                      ×
+                    </button>
+                  </div>
+                </Row>
+                {isExpanded && (
+                  <div style={{ paddingLeft: 12, paddingBottom: 4 }}>
+                    <NumberRow
+                      label={t("materialsPanel.texture.repeatU")}
+                      value={tx.repeat.u}
+                      rule="positive"
+                      onCommit={(v) => {
+                        const patch = updateTexturePatch(m, i, { repeat: { u: v, v: tx.repeat.v } });
+                        if (patch) update(patch, "Texture UV");
+                      }}
+                    />
+                    <NumberRow
+                      label={t("materialsPanel.texture.repeatV")}
+                      value={tx.repeat.v}
+                      rule="positive"
+                      onCommit={(v) => {
+                        const patch = updateTexturePatch(m, i, { repeat: { u: tx.repeat.u, v: v } });
+                        if (patch) update(patch, "Texture UV");
+                      }}
+                    />
+                    <NumberRow
+                      label={t("materialsPanel.texture.offsetU")}
+                      value={tx.offset.u}
+                      rule="finite"
+                      onCommit={(v) => {
+                        const patch = updateTexturePatch(m, i, { offset: { u: v, v: tx.offset.v } });
+                        if (patch) update(patch, "Texture UV");
+                      }}
+                    />
+                    <NumberRow
+                      label={t("materialsPanel.texture.offsetV")}
+                      value={tx.offset.v}
+                      rule="finite"
+                      onCommit={(v) => {
+                        const patch = updateTexturePatch(m, i, { offset: { u: tx.offset.u, v: v } });
+                        if (patch) update(patch, "Texture UV");
+                      }}
+                    />
+                    <NumberRow
+                      label={t("materialsPanel.texture.rotation")}
+                      value={tx.rotation}
+                      rule="finite"
+                      onCommit={(v) => {
+                        const patch = updateTexturePatch(m, i, { rotation: v });
+                        if (patch) update(patch, "Texture UV");
+                      }}
+                    />
+                    <NumberRow
+                      label={t("materialsPanel.texture.blend")}
+                      value={tx.blend ?? 1}
+                      rule="unit"
+                      onCommit={(v) => {
+                        const patch = updateTexturePatch(m, i, { blend: v });
+                        if (patch) update(patch, "Texture blend");
+                      }}
+                    />
+                  </div>
+                )}
+              </div>
+            );
+          })
         )}
       </Section>
     </div>

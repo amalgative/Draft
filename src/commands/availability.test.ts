@@ -95,7 +95,7 @@ describe("each predicate", () => {
  * `shareStage.test.ts`, which drives BOTH doors — the greyed menu row and the
  * typed command — and would go red if either opened.
  */
-const STAGE_GATED = ["version.share"];
+const STAGE_GATED: readonly string[] = [];
 
 describe("what the registry says", () => {
   it("gives null for a command with no predicate — most of them", () => {
@@ -152,10 +152,6 @@ describe("what the registry says", () => {
       // material table, and the reason names the panel that makes one.
       "material.assign",
       "modify.oops",
-      // ⚠ The only STAGE predicate — see `STAGE_GATED` above. It is in this
-      // list because it genuinely has one; it is out of the invariant below
-      // because its precondition is the channel rather than the drawing.
-      "version.share",
     ]);
   });
 

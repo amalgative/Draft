@@ -113,6 +113,40 @@ export async function askParameters(
  * a radius with `=1200 / 3` and a length in the drawing's units. Reading it as
  * text would take the string and lose both, silently.
  */
+export function parseScaledUnitNumber(text: string): number | null {
+  const s = text.trim();
+  if (!s) return null;
+  const stripped = s
+    .replace(/\s*(?:sq|cu)?\s*(?:mm|cm|m|km|in|ft|yd|mi)?\s*(?:[²³]|\^[23])?\s*$/i, "")
+    .replace(/\s+(?:sq|cu)\s*$/i, "")
+    .trim();
+  if (!stripped) return null;
+  const n = Number(stripped);
+  return Number.isFinite(n) ? n : null;
+}
+
+async function askAreaOrVolume(
+  ctx: CommandContext,
+  p: DeclaredParameter,
+  value: number,
+): Promise<number | null> {
+  const name = paramLabel(p);
+  const shown = showParam(p, value);
+  const res = await ctx.getString({
+    prompt: t("component.prompt.value", { name, current: shown }),
+    defaultValue: shown,
+    validate: (text) => {
+      if (text.trim() === shown) return null;
+      const n = parseScaledUnitNumber(text);
+      if (n === null) return t("system.validate.number");
+      return rangeProblem(p, n, (x) => showParam(p, x));
+    },
+  });
+  if (res.kind === "cancelled") return null;
+  if (res.kind !== "string" || res.value.trim() === shown) return value;
+  return parseScaledUnitNumber(res.value) ?? value;
+}
+
 export async function askOne(
   ctx: CommandContext,
   p: DeclaredParameter,
@@ -120,6 +154,9 @@ export async function askOne(
 ): Promise<ParamValue | null> {
   const name = paramLabel(p);
   if (typeof value === "number" && p.kind === "angle") return askAngle(ctx, p, value);
+  if (typeof value === "number" && (p.kind === "area" || p.kind === "volume")) {
+    return askAreaOrVolume(ctx, p, value);
+  }
   if (typeof value === "number") {
     const res = await ctx.getValue({
       // ⚠ The default SHOWN the way the kind is typed — a length in the
@@ -138,27 +175,44 @@ export async function askOne(
   }
   if (typeof value === "boolean") {
     const current = value ? "Yes" : "No";
-    /**
-     * ⚠⚠ **A STRING request with the current word as its default, and it was a
-     * `getValue` with none.** The prompt says `<Yes>`, which promises that
-     * Enter keeps Yes — and a value request with no `defaultValue` treats an
-     * empty Enter as CANCEL, so pressing Enter at a shown Yes/No threw away the
-     * whole `INSERT`. Found driving `COMPPARAM Add` on a Yes/No, which asks its
-     * default through this same prompt.
-     */
     const res = await ctx.getString({
       prompt: t("component.prompt.yesNo", { name, current }),
-      // ⚠ The CANONICAL keywords, matching every other Yes/No prompt in Draft.
-      // A translation offering a word the parser does not take is the defect
-      // `Répondez Oui ou Non` already recorded.
       keywords: ["Yes", "No"],
       defaultValue: current,
-      // Anything typed that is not one of the two keywords reaches here.
       validate: () => t("compparam.validate.yesNo"),
     });
     if (res.kind === "cancelled") return null;
     if (res.kind === "keyword") return res.keyword === "Yes";
     return value;
+  }
+  if (p.kind === "choice" && p.choices?.length) {
+    const choices = p.choices;
+    const res = await ctx.getString({
+      prompt: t("component.prompt.text", { name, current: value }),
+      keywords: [...choices],
+      defaultValue: value,
+      validate: (v) =>
+        choices.some((c) => c.toLowerCase() === v.trim().toLowerCase())
+          ? null
+          : t("system.validate.choice", { choices: choices.join(", ") }),
+    });
+    if (res.kind === "cancelled") return null;
+    const raw = res.kind === "keyword" ? res.keyword : res.kind === "string" ? res.value.trim() : value;
+    return choices.find((c) => c.toLowerCase() === raw.toLowerCase()) ?? raw;
+  }
+  if (p.kind === "material") {
+    const mats = typeof ctx.drawing?.materials === "function" ? ctx.drawing.materials() : [];
+    const res = await ctx.getString({
+      prompt: t("component.prompt.text", { name, current: value }),
+      defaultValue: value,
+    });
+    if (res.kind === "cancelled") return null;
+    if (res.kind !== "string") return value;
+    const typed = res.value.trim();
+    const hit = mats.find(
+      (m) => m.id.toLowerCase() === typed.toLowerCase() || m.name.toLowerCase() === typed.toLowerCase(),
+    );
+    return hit ? hit.id : res.value;
   }
   const res = await ctx.getString({
     prompt: t("component.prompt.text", { name, current: value }),
@@ -170,16 +224,23 @@ export async function askOne(
 
 /**
  * A parameter's value as a drafter reads it: a `length` in the drawing's
- * length format, an `angle` in its angle format, anything else as it is.
+ * length format, an `angle` in its angle format, `area`/`volume` with unit
+ * exponent suffix, anything else as it is.
  *
  * ⚠ An angle parameter holds DEGREES — what a `number` node feeds an `angle`
  * node's `degrees` input — and `fmtAng` takes the engine's radians, so the
  * conversion is here and nowhere else on the way out.
  */
+function formatExponentValue(v: number, kind: "area" | "volume"): string {
+  const n = Number(v.toFixed(6));
+  return kind === "area" ? `${n}²` : `${n}³`;
+}
+
 export function showParam(p: DeclaredParameter, v: ParamValue): string {
   if (typeof v !== "number") return String(v);
   if (p.kind === "length") return fmtLen(v);
   if (p.kind === "angle") return fmtAng((v * Math.PI) / 180);
+  if (p.kind === "area" || p.kind === "volume") return formatExponentValue(v, p.kind);
   return String(v);
 }
 

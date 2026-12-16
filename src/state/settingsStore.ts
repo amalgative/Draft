@@ -144,6 +144,8 @@ export interface DraftingSettings {
   snaps: SnapSettings;
   /** Object snap aperture radius, screen px. */
   aperturePx: number;
+  /** Snap marker glyph size, screen px (5..28). */
+  snapMarkerSizePx: number;
   /**
    * The colour of the snap MARKER and its aperture (spec.md §2.5).
    *
@@ -166,6 +168,8 @@ export interface DraftingSettings {
   gripColor: string;
   gripHotColor: string;
   gripHoverColor: string;
+  /** Selected object grip handle size, screen px (4..24). */
+  gripSizePx: number;
   /**
    * The MCP bridge's endpoint (`plan.md` Phase 6), or EMPTY for off.
    *
@@ -926,6 +930,14 @@ export interface DraftingSettings {
    * not a limit anybody is refused at.
    */
   sketchMaxVertices: number;
+  /** Default Amalgative Server URL (HTTP or WebSocket origin) for auth, live share, and Draft Spaces. */
+  collabServerUrl: string;
+  /** Default local author / display name when no vouched server session is active. */
+  collabDisplayName: string;
+  /** Whether to automatically push compaction checkpoints when sharing inside a Draft Space. */
+  collabAutoCheckpoint: boolean;
+  /** Show live collaborator cursors and presence indicators while sharing a drawing. */
+  collabShowCursors: boolean;
 }
 
 /** §10.5's three positions. */
@@ -970,6 +982,7 @@ export const useSettingsStore = create<SettingsStore>((set) => ({
     polarThreshold: 5,
     snaps: { ...DEFAULT_SNAPS },
     aperturePx: 12,
+    snapMarkerSizePx: 9,
     // ⚠ Empty, not "#ffd24a": the default is DEFERRING to the theme, and
     // seeding the theme's current value here would freeze it at that.
     snapMarkerColor: "",
@@ -977,6 +990,7 @@ export const useSettingsStore = create<SettingsStore>((set) => ({
     gripColor: "",
     gripHotColor: "",
     gripHoverColor: "",
+    gripSizePx: 8,
     // ⚠ OFF. Never a default endpoint — see the field.
     mcpBridgeUrl: "",
     // ⚠ EMPTY. Draft never guesses: a default path would be wrong, or would
@@ -1111,6 +1125,10 @@ export const useSettingsStore = create<SettingsStore>((set) => ({
     // Exactly the constant SKETCH shipped with hours earlier, so nothing moves
     // on the day the setting appears — the rule `commandLineFont` follows.
     sketchMaxVertices: MAX_SKETCH_VERTICES,
+    collabServerUrl: "",
+    collabDisplayName: "",
+    collabAutoCheckpoint: false,
+    collabShowCursors: true,
   },
   units: { ...DEFAULT_UNITS },
   setTheme: (t) => set((s) => ({ theme: { ...s.theme, ...t } })),

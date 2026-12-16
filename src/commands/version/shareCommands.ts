@@ -1,8 +1,5 @@
 import { t, tPlural } from "../../i18n/t";
 import type { CommandDef, CommandContext } from "../types";
-import { blocked } from "../availability";
-import { enabled as stageEnabled } from "../../licensing/core/stage.ts";
-import { VERSION } from "../../version";
 import { DraftTransport, DRAFT_TRUNK } from "../../net/draftTransport";
 import { applyIncoming } from "../../net/applyIncoming";
 import { openDraftSocket } from "../../net/draftSocket";
@@ -17,6 +14,7 @@ import {
 import { resolveConflicts } from "./resolveConflicts";
 import { signInInteractive } from "./serverAuthCommand";
 import { parseAuthorTag } from "../../engine/scene/entity";
+import { useSettingsStore } from "../../state/settingsStore";
 
 /**
  * `SHARE` and `UNSHARE` — §18.5's live session, at the command line.
@@ -76,6 +74,19 @@ interface Session {
 }
 
 let session: Session | null = null;
+const shareListeners = new Set<() => void>();
+
+/** Subscribe to live drawing share connect/disconnect changes. */
+export function onShareChange(fn: () => void): () => void {
+  shareListeners.add(fn);
+  return () => {
+    shareListeners.delete(fn);
+  };
+}
+
+function notifyShareListeners(): void {
+  for (const fn of shareListeners) fn();
+}
 
 /**
  * Walk a peer's conflicts with the drafter, and apply the result (§18.4).
@@ -141,6 +152,7 @@ export function endShare(): void {
   session?.socket.close();
   session?.transport.dispose();
   session = null;
+  notifyShareListeners();
 }
 
 /**
@@ -314,58 +326,27 @@ export function startShare(
     url,
     ...(opts?.space !== undefined ? { space: opts.space } : {}),
   };
+  notifyShareListeners();
 }
 
 /**
- * ⚠⚠ **Live sharing is `preview`, not `shipped` — and until 2026-08-20 nothing
- * said so anywhere a drafter could reach.**
- *
- * The published registry defers `draft.collab` to **1.1**, and `docs/internal/RELEASE.md`
- * makes that distinction load-bearing: *"DEFERRED IS NOT MISSING, and the
- * distinction is the whole of what 1.0 means here."* But `SHARE` was registered
- * unconditionally, listed and ENABLED in File ▸ Version Control, and it ran —
- * and **only panels were stage-gated**, so that was equally true at
- * `channel: "release"`. 1.0 would have shipped a working door into a 1.1
- * feature.
- *
- * ⚠ Found by asking the question this codebase keeps earning: **what actually
- * REFUSES this?** Nothing did. `CommandDef.unavailable` existed the whole time
- * and this command simply declared none.
- *
- * ⚠ **`preview` is the honest stage**, not `planned`: the client merge is real
- * (`merge.ts`, `mergeTables.ts`) and the collaboration path carries ~164 tests.
- * `stage.ts` defines `preview` as exactly this — *"built enough to try, visible
- * in dev and beta, HIDDEN in release"* — so beta testers keep exercising it.
+ * Live sharing (`draft.collab`) graduated from preview to shipped.
  */
-const sharingStage = (): string | null =>
-  stageEnabled("preview", VERSION.channel)
-    ? null
-    : t("share.refuse.notInRelease");
-
 export const shareCommand: CommandDef = {
   id: "version.share",
   title: "Share This Drawing",
   aliases: ["share"],
 
-  unavailable: sharingStage,
-
   async run(ctx) {
-    /**
-     * ⚠⚠ **BOTH doors, and the second is the one that matters.** `unavailable`
-     * only greys the surfaces that draw buttons — `blocked` is what refuses the
-     * command LINE, and it is not automatic: it has to be called here.
-     * `stage.ts` states the rule outright — *"a command that is merely absent
-     * from a menu is still typeable"* — and gating only the menu would have left
-     * the feature fully reachable by typing SHARE.
-     */
-    if (blocked(shareCommand, ctx)) return;
     if (session) {
       ctx.echo(t("share.refuse.alreadySharing", { room: session.room }), "error");
       return;
     }
+    const configuredUrl = useSettingsStore.getState().drafting.collabServerUrl.trim();
+    const defaultWs = configuredUrl ? wsToHttpBase(configuredUrl).replace(/^http/, "ws") : "ws://localhost:8080";
     const url = await ctx.getString({
       prompt: t("share.prompt.server"),
-      defaultValue: "ws://localhost:8080",
+      defaultValue: defaultWs,
     });
     if (url.kind !== "string") return;
     const wsUrl = url.value.trim();

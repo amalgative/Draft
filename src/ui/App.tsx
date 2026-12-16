@@ -128,6 +128,7 @@ import { SheetPanel } from "./panels/SheetPanel";
 import { BlockLibraryPanel } from "./panels/BlockLibraryPanel";
 import { FilterPanel } from "./panels/FilterPanel";
 import { AssistantPanel } from "./panels/AssistantPanel";
+import { CollabPanel } from "./panels/CollabPanel";
 import { flipToggle } from "../commands/settings/toggleCommands";
 import { chordOf, lookupBinding } from "../commands/keybindings";
 import { activeBindings } from "../commands/settings/keybindCommand";
@@ -138,6 +139,7 @@ import { editingElsewhere } from "./editingElsewhere";
 import { useActiveDocument, useDocument } from "./useActiveDocument";
 import { noteBridgeEcho } from "../bridge/live";
 import { useMcpBridge } from "../bridge/useMcpBridge";
+import { usePluginHost } from "../plugins/usePluginHost";
 import { setUnsaved } from "../ipc/commands";
 import { ContextMenu } from "./common/ContextMenu";
 import { dockHostContextMenu, framePanelComponents, tabMenuItems } from "./shell/panelMenus";
@@ -350,6 +352,7 @@ function Workspace({
    * hook rather than in this file.
    */
   useMcpBridge(active);
+  usePluginHost(active);
 
   /**
    * The greeting, seeded into the store rather than held as initial state.
@@ -1281,6 +1284,10 @@ function Workspace({
       assistant: () => (
         <AssistantPanel session={useActiveDocument().session} promptSeq={promptSeq} />
       ),
+      collab: () => {
+        const { drawing, session } = useActiveDocument();
+        return <CollabPanel drawing={drawing} session={session} />;
+      },
       view3d: (props: { params?: { paneId?: string; initialView?: PresetView } }) => {
         const { drawing, session } = useActiveDocument();
         return (

@@ -30,6 +30,7 @@ import type { CommandContext, CommandDef } from "../types";
 import { errorText } from "../errorText";
 import { signInInteractive } from "./serverAuthCommand";
 import { currentShare, endShare, startShare } from "./shareCommands";
+import { useSettingsStore } from "../../state/settingsStore";
 
 const DEFAULT_SERVER_URL = "http://localhost:8080";
 const ASSET_EXTENSIONS = ["amdr", "dwg", "dxf", "3dm", "pdf", "png", "jpg", "jpeg", "svg", "webp"] as const;
@@ -49,6 +50,19 @@ export interface ActiveDraftSpace {
 }
 
 let activeSpace: ActiveDraftSpace | null = null;
+const spaceListeners = new Set<() => void>();
+
+/** Subscribe to active Draft Space membership/state updates. */
+export function onDraftSpaceChange(fn: () => void): () => void {
+  spaceListeners.add(fn);
+  return () => {
+    spaceListeners.delete(fn);
+  };
+}
+
+function notifySpaceListeners(): void {
+  for (const fn of spaceListeners) fn();
+}
 
 /** Current Draft Space membership, exported for status checks and tests. */
 export function currentDraftSpace(): ActiveDraftSpace | null {
@@ -58,6 +72,7 @@ export function currentDraftSpace(): ActiveDraftSpace | null {
 /** Clear active Draft Space state (used by `Leave` and test `afterEach`). */
 export function resetDraftSpace(): void {
   activeSpace = null;
+  notifySpaceListeners();
 }
 
 function fileExtension(filename: string): string {
@@ -71,12 +86,14 @@ function baseFileName(path: string): string {
 }
 
 async function promptServerUrl(ctx: CommandContext): Promise<string | null> {
+  const saved = useSettingsStore.getState().drafting.collabServerUrl.trim();
+  const fallback = activeSpace?.baseUrl ?? (saved ? wsToHttpBase(saved) : DEFAULT_SERVER_URL);
   const res = await ctx.getString({
     prompt: t("draftSpace.prompt.server"),
-    defaultValue: activeSpace?.baseUrl ?? DEFAULT_SERVER_URL,
+    defaultValue: fallback,
   });
   if (res.kind !== "string") return null;
-  return wsToHttpBase(res.value.trim() || DEFAULT_SERVER_URL);
+  return wsToHttpBase(res.value.trim() || fallback);
 }
 
 async function ensureAuthForServer(
@@ -96,9 +113,10 @@ async function ensureAuthForServer(
       // Allow offline tests or servers without /auth/config to proceed.
     }
   }
+  const preferredName = useSettingsStore.getState().drafting.collabDisplayName.trim();
   const idRes = await ctx.getString({
     prompt: t("draftSpace.prompt.identity"),
-    defaultValue: stored?.identity ?? "drafter",
+    defaultValue: stored?.identity ?? (preferredName || "drafter"),
   });
   if (idRes.kind !== "string") return null;
   const identity = idRes.value.trim();
@@ -155,6 +173,7 @@ async function handleCreate(ctx: CommandContext): Promise<void> {
     assets: joined.assets,
     assetCache: new Map(),
   };
+  notifySpaceListeners();
 
   ctx.echo(
     t("draftSpace.echo.created", {
@@ -206,6 +225,7 @@ async function handleJoin(ctx: CommandContext): Promise<void> {
     assets: joined.assets,
     assetCache: new Map(),
   };
+  notifySpaceListeners();
 
   ctx.echo(
     t("draftSpace.echo.joined", {
@@ -218,18 +238,19 @@ async function handleJoin(ctx: CommandContext): Promise<void> {
   );
 }
 
-async function refreshSpace(space: ActiveDraftSpace): Promise<ActiveDraftSpace> {
+export async function refreshDraftSpace(space: ActiveDraftSpace): Promise<ActiveDraftSpace> {
   const summary = await getDraftSpace(space.baseUrl, space.spaceId, space.ticket);
   space.title = summary.title;
   space.role = summary.role;
   space.mode = summary.mode;
   space.drawings = summary.drawings;
   space.assets = summary.assets;
+  notifySpaceListeners();
   return space;
 }
 
 async function handleStatus(ctx: CommandContext, space: ActiveDraftSpace): Promise<void> {
-  await refreshSpace(space);
+  await refreshDraftSpace(space);
   ctx.echo(
     t("draftSpace.echo.status", {
       title: space.title,
@@ -243,7 +264,7 @@ async function handleStatus(ctx: CommandContext, space: ActiveDraftSpace): Promi
 }
 
 async function handleDrawings(ctx: CommandContext, space: ActiveDraftSpace): Promise<void> {
-  await refreshSpace(space);
+  await refreshDraftSpace(space);
   if (space.drawings.length === 0) {
     ctx.echo(t("draftSpace.echo.noDrawings"));
     return;
@@ -259,26 +280,24 @@ async function handleDrawings(ctx: CommandContext, space: ActiveDraftSpace): Pro
   }
 }
 
-async function handleOpen(ctx: CommandContext, space: ActiveDraftSpace): Promise<void> {
+/** Connect a Draft Space drawing room into the live sharing session. */
+export async function openDraftSpaceDrawing(
+  ctx: CommandContext,
+  space: ActiveDraftSpace,
+  query: string,
+): Promise<boolean> {
   const existingShare = currentShare();
   if (existingShare) {
     ctx.echo(t("share.refuse.alreadySharing", { room: existingShare.room }), "error");
-    return;
+    return false;
   }
-  await refreshSpace(space);
-  const nameRes = await ctx.getString({
-    prompt: t("draftSpace.prompt.drawing"),
-    defaultValue: space.drawings[0]?.drawingId ?? "Main Drawing",
-  });
-  if (nameRes.kind !== "string") return;
-  const query = nameRes.value.trim();
-  if (!query) return;
-
+  await refreshDraftSpace(space);
   let target =
     space.drawings.find((d) => d.drawingId === query || d.name === query) ?? null;
   if (!target) {
     target = await createDraftSpaceDrawing(space.baseUrl, space.spaceId, space.ticket, query);
     space.drawings = [...space.drawings, target];
+    notifySpaceListeners();
   }
 
   const wsToken = space.ticket;
@@ -303,6 +322,23 @@ async function handleOpen(ctx: CommandContext, space: ActiveDraftSpace): Promise
       roomId: target.roomId,
     }),
   );
+  return true;
+}
+
+async function handleOpen(ctx: CommandContext, space: ActiveDraftSpace): Promise<void> {
+  if (currentShare()) {
+    ctx.echo(t("share.refuse.alreadySharing", { room: currentShare()!.room }), "error");
+    return;
+  }
+  await refreshDraftSpace(space);
+  const nameRes = await ctx.getString({
+    prompt: t("draftSpace.prompt.drawing"),
+    defaultValue: space.drawings[0]?.drawingId ?? "Main Drawing",
+  });
+  if (nameRes.kind !== "string") return;
+  const query = nameRes.value.trim();
+  if (!query) return;
+  await openDraftSpaceDrawing(ctx, space, query);
 }
 
 async function handleInvite(ctx: CommandContext, space: ActiveDraftSpace): Promise<void> {
@@ -353,6 +389,7 @@ async function handleUploadAsset(ctx: CommandContext, space: ActiveDraftSpace): 
     bytes,
   });
   space.assets = [...space.assets.filter((a) => a.assetId !== uploaded.assetId), uploaded];
+  notifySpaceListeners();
   ctx.echo(
     t("draftSpace.echo.assetUploaded", {
       name: uploaded.name,
@@ -363,7 +400,7 @@ async function handleUploadAsset(ctx: CommandContext, space: ActiveDraftSpace): 
 }
 
 async function handleDownloadAsset(ctx: CommandContext, space: ActiveDraftSpace): Promise<void> {
-  await refreshSpace(space);
+  await refreshDraftSpace(space);
   const assetRes = await ctx.getString({
     prompt: t("draftSpace.prompt.assetId"),
     defaultValue: space.assets[0]?.assetId ?? "",
@@ -407,7 +444,7 @@ async function handleCheckpoint(ctx: CommandContext, space: ActiveDraftSpace): P
   if (dirRes.kind === "cancelled") return;
   const dirRaw = (dirRes.kind === "keyword" ? dirRes.keyword : dirRes.value.trim()).toUpperCase();
 
-  await refreshSpace(space);
+  await refreshDraftSpace(space);
   const activeShare = currentShare();
   const drawingId =
     activeShare?.space?.spaceId === space.spaceId
@@ -444,11 +481,18 @@ async function handleCheckpoint(ctx: CommandContext, space: ActiveDraftSpace): P
   ctx.echo(t("draftSpace.echo.checkpointPushed", { drawingId, branch, seq: String(seq) }));
 }
 
-function handleLeave(ctx: CommandContext, space: ActiveDraftSpace): void {
-  if (currentShare()?.space?.spaceId === space.spaceId) {
+/** Leave the active Draft Space and close its share room if connected. */
+export function leaveActiveDraftSpace(): void {
+  if (!activeSpace) return;
+  if (currentShare()?.space?.spaceId === activeSpace.spaceId) {
     endShare();
   }
   activeSpace = null;
+  notifySpaceListeners();
+}
+
+function handleLeave(ctx: CommandContext, _space: ActiveDraftSpace): void {
+  leaveActiveDraftSpace();
   ctx.echo(t("draftSpace.echo.left"));
 }
 

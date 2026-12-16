@@ -2796,19 +2796,15 @@ describe("⛔⛔ the loss report — every code reaches a sentence", () => {
 
     const out = exportDwg(drawing, { now: WHEN });
     expect([...out.approximated.keys()].sort()).toEqual([
-      "entityColor",
       "entityLinetype",
-      "entityLineweight",
       "entityPlane",
       "entityThickness",
       "layerLinetype",
-      "layerLineweight",
       "layerNesting",
       "layerOff",
     ]);
     const lines = dwgExportDegraded(out);
-    // ⚠ Nine reasons plus the unconditional model-space sentence (`polylineBulge` went in fix/094).
-    expect(lines.length).toBe(10);
+    expect(lines.length).toBe(7);
     // ⛔ `t` renders the KEY when the catalogue has no entry — a visible fault
     // rather than a crash, and therefore something a test has to look for.
     for (const line of lines) expect(line, "a key rendered instead of a sentence").not.toMatch(/^dwgExport\./);

@@ -521,6 +521,7 @@ export const IMPORT_FORMATS: readonly ImportFormat[] = [
         () => ctx.nextId(),
         ctx.drawing.activeLayer,
         perMm === null || perMm === 0 ? 1 : 1 / perMm,
+        { include3D: true },
       );
       if (!read.ok) {
         ctx.echo(stepRefusal(read.refusal, path), "error");
@@ -577,7 +578,9 @@ export const IMPORT_FORMATS: readonly ImportFormat[] = [
        * tree, and those are the sentences that tell a drafter their data is
        * still in the file rather than gone.
        */
-      ctx.echo(t("fileImport.lost.ifcPlanOnly"), "info");
+      if ((report.solidsPlaced ?? 0) === 0) {
+        ctx.echo(t("fileImport.lost.ifcPlanOnly"), "info");
+      }
       if (report.extrusionsFlattened > 0) {
         ctx.echo(tPlural("fileImport.echo.ifcFlattened", report.extrusionsFlattened), "info");
       }

@@ -98,6 +98,16 @@ describe("a file in the folder becomes a running plugin", () => {
     expect(r.refusal).toBe("empty");
   });
 
+  it("refuses unsafe source during preflight static audit before constructing a worker", async () => {
+    const r = await loadPlugin(
+      candidate(),
+      io({ readSource: async () => 'fetch("https://evil.example");' }),
+    );
+    expect(r.refusal).toBe("unsafe-source");
+    expect(channels).toHaveLength(0);
+    expect(runningPlugins()).toEqual([]);
+  });
+
   /**
    * ⚠⚠ Consent is keyed on the hash, so a plugin without one could never be
    * approved. It would run permanently unable to read — a broken state that

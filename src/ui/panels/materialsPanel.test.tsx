@@ -490,6 +490,51 @@ describe("⛔ every edit is SAID on the command line (DRIVE 10-19 (d))", () => {
     type(el.querySelector<HTMLInputElement>("input[aria-label]")!, "Brique");
     expect(said).toEqual(["Matériau « Brique » créé."]);
   });
+
+  it("creates a PBR preset from the toolbar dropdown and undoes cleanly", () => {
+    const { drawing, el } = render();
+    click(el.querySelector<HTMLElement>(`[role="combobox"][aria-label="${CATALOG["materialsPanel.btn.preset"]}"]`)!);
+    const opt = [...document.body.querySelectorAll('[role="option"]')].find((o) => o.textContent === "Marble")!;
+    act(() => opt.dispatchEvent(new MouseEvent("mousedown", { bubbles: true })));
+    expect(drawing.materials().some((m) => m.name === "Marble")).toBe(true);
+    historyFor(drawing).undo();
+    expect(drawing.materials().some((m) => m.name === "Marble")).toBe(false);
+  });
+
+  it("attaches a procedural shader, toggles it, edits UV/blend, and removes it as undoable steps", () => {
+    const { drawing, el } = render();
+    act(() => el.querySelector<HTMLElement>('tr[data-material="m-glass"]')!.click());
+
+    // Attach procedural shader on diffuse -> adds diffuse + matching bump in one step.
+    click(el.querySelector<HTMLElement>(`[role="combobox"][aria-label="${CATALOG["materialsPanel.texture.attachShader"]}"]`)!);
+    const shaderOpt = [...document.body.querySelectorAll('[role="option"]')].find((o) => o.textContent === "marble")!;
+    act(() => shaderOpt.dispatchEvent(new MouseEvent("mousedown", { bubbles: true })));
+    expect(drawing.material("m-glass")!.textures.map((tx) => tx.slot)).toEqual(["diffuse", "bump"]);
+    expect(drawing.material("m-glass")!.textures[0]!.path).toBe("procedural:marble");
+
+    // Toggle diffuse off.
+    const toggleBtn = el.querySelector<HTMLElement>('[data-texture-row="diffuse"] button[role="switch"]')!;
+    click(toggleBtn);
+    expect(drawing.material("m-glass")!.textures[0]!.enabled).toBe(false);
+    expect(el.textContent).toContain(CATALOG["materialsPanel.textureOff"]);
+
+    // Expand UV editor and update Repeat U & Blend.
+    const uvBtn = el.querySelector<HTMLElement>(`[data-texture-row="diffuse"] button[aria-label="${CATALOG["materialsPanel.texture.mapping"]}"]`)!;
+    click(uvBtn);
+    const repeatUInput = el.querySelector<HTMLInputElement>(`[data-texture-row="diffuse"] input[aria-label="${CATALOG["materialsPanel.texture.repeatU"]}"]`)!;
+    type(repeatUInput, "2.5");
+    expect(drawing.material("m-glass")!.textures[0]!.repeat.u).toBe(2.5);
+    const blendInput = el.querySelector<HTMLInputElement>(`[data-texture-row="diffuse"] input[aria-label="${CATALOG["materialsPanel.texture.blend"]}"]`)!;
+    type(blendInput, "0.6");
+    expect(drawing.material("m-glass")!.textures[0]!.blend).toBe(0.6);
+
+    // Remove diffuse texture and undo back.
+    const rmBtn = el.querySelector<HTMLElement>(`[data-texture-row="diffuse"] button[aria-label="${CATALOG["materialsPanel.texture.remove"]}"]`)!;
+    click(rmBtn);
+    expect(drawing.material("m-glass")!.textures.map((tx) => tx.slot)).toEqual(["bump"]);
+    historyFor(drawing).undo();
+    expect(drawing.material("m-glass")!.textures.map((tx) => tx.slot)).toEqual(["diffuse", "bump"]);
+  });
 });
 
 describe("the Properties palette's Material row", () => {

@@ -80,6 +80,8 @@ export interface SystemParameter {
   readonly formula?: string;
   readonly role?: string;
   readonly visible?: boolean;
+  /** Allowed values when `kind === "choice"`. */
+  readonly choices?: readonly string[];
   /** Fields a newer build wrote — kept, never read. */
   readonly [extra: string]: unknown;
 }

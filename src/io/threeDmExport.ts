@@ -1,11 +1,13 @@
 import {
   BY_BACKGROUND,
   BY_BLOCK,
+  splineOf,
   splinePolyline,
   type ArcEntity,
   type CircleEntity,
   type EllipseEntity,
   type Entity,
+  type FitPointSpline,
   type LineEntity,
   type PointEntity,
   type PolylineEntity,
@@ -15,6 +17,7 @@ import {
 } from "../engine/scene/entity";
 import { bulgeToArc } from "../engine/geometry/arc";
 import { ellipsePointAt, isFullEllipse } from "../engine/geometry/ellipse";
+import { splineSpans } from "../engine/geometry/spline";
 import { solidFacesOf } from "../engine/scene/entity";
 import { DEFAULT_LAYER_ID, layerState, makeLayer, type Layer } from "../engine/scene/layer";
 import { parseColor } from "../engine/export/dxfColor";
@@ -601,6 +604,95 @@ function fullEllipseOf(e: EllipseEntity, threeDm: ThreeDmWriteLike): ThreeDmWrit
 }
 
 /**
+ * A trimmed elliptical arc as an exact multi-span rational quadratic NURBS.
+ */
+function ellipticalArcOf(e: EllipseEntity, threeDm: ThreeDmWriteLike): ThreeDmWriteGeometry | null {
+  const start = e.startParam ?? 0;
+  let sweep = (e.endParam ?? Math.PI * 2) - start;
+  while (sweep <= 0) sweep += Math.PI * 2;
+  if (!Number.isFinite(sweep) || sweep <= 1e-9 || Math.hypot(e.major.x, e.major.y) <= 1e-12 || e.ratio <= 1e-9) {
+    return null;
+  }
+  const spans = Math.max(1, Math.min(4, Math.ceil(sweep / (Math.PI / 2))));
+  const dTheta = sweep / spans;
+  const half = dTheta / 2;
+  const w = Math.cos(half);
+  const c = e.center;
+  const M = e.major;
+  const m = { x: -M.y * e.ratio, y: M.x * e.ratio };
+  const pointAtAngle = (a: number): number[] => {
+    const cos = Math.cos(a);
+    const sin = Math.sin(a);
+    return [c.x + M.x * cos + m.x * sin, c.y + M.y * cos + m.y * sin, 0];
+  };
+  const controls: number[][] = [];
+  const weights: number[] = [];
+  const stdKnots: number[] = [0, 0, 0];
+  for (let i = 0; i < spans; i++) {
+    const a0 = start + i * dTheta;
+    const am = a0 + half;
+    controls.push(pointAtAngle(a0));
+    weights.push(1);
+    const cos = Math.cos(am);
+    const sin = Math.sin(am);
+    controls.push([
+      c.x + (M.x * cos + m.x * sin) / w,
+      c.y + (M.y * cos + m.y * sin) / w,
+      0,
+    ]);
+    weights.push(w);
+    if (i > 0) stdKnots.push(i, i);
+  }
+  controls.push(pointAtAngle(start + sweep));
+  weights.push(1);
+  stdKnots.push(spans, spans, spans);
+
+  const knots = contractKnots(stdKnots, 2, controls.length);
+  if (!knots.length) return null;
+  const curve = threeDm.NurbsCurve.create(false, 2, controls);
+  if (!curve) return null;
+  const pts = curve.points();
+  const kts = curve.knots();
+  if (pts.count !== controls.length || kts.count !== knots.length) return null;
+  if (!pts.makeRational()) return null;
+  for (let i = 0; i < controls.length; i++) {
+    const [x, y] = controls[i] as [number, number];
+    const wi = weights[i]!;
+    pts.set(i, [x * wi, y * wi, 0, wi]);
+  }
+  for (let i = 0; i < knots.length; i++) kts.set(i, knots[i]!);
+  return curve;
+}
+
+/**
+ * A fit-point spline as an exact piecewise degree-3 B-spline curve.
+ */
+function fitSplineOf(e: SplineEntity, threeDm: ThreeDmWriteLike): ThreeDmWriteGeometry | null {
+  const spans = splineSpans(splineOf(e as FitPointSpline));
+  if (spans.length === 0) return null;
+  const controls: number[][] = [xyz(spans[0]!.p0)];
+  for (const s of spans) {
+    controls.push(xyz(s.p1), xyz(s.p2), xyz(s.p3));
+  }
+  const stdKnots = [0, 0, 0, 0];
+  for (let i = 1; i < spans.length; i++) stdKnots.push(i, i, i);
+  stdKnots.push(spans.length, spans.length, spans.length, spans.length);
+  const knots = contractKnots(stdKnots, 3, controls.length);
+  if (!knots.length) return null;
+  const curve = threeDm.NurbsCurve.create(false, 3, controls);
+  if (!curve) return null;
+  const pts = curve.points();
+  const kts = curve.knots();
+  if (pts.count !== controls.length || kts.count !== knots.length) return null;
+  for (let i = 0; i < controls.length; i++) {
+    const [x, y] = controls[i] as [number, number];
+    pts.set(i, [x, y, 0, 1]);
+  }
+  for (let i = 0; i < knots.length; i++) kts.set(i, knots[i]!);
+  return curve;
+}
+
+/**
  * ⚠ The most segments one elliptical arc may cost, and the limit it buys.
  *
  * ⚠⚠ **A STATED LIMIT RATHER THAN A CLEAN CLAIM, AND IT IS A REAL ONE.**
@@ -1006,12 +1098,10 @@ export function exportThreeDm(
       }
       case "ellipse": {
         const el = e as EllipseEntity;
-        if (isFullEllipse(el)) {
-          const c = fullEllipseOf(el, threeDm);
-          if (c) {
-            id = objects.addCurve(c, at);
-            break;
-          }
+        const c = isFullEllipse(el) ? fullEllipseOf(el, threeDm) : ellipticalArcOf(el, threeDm);
+        if (c) {
+          id = objects.addCurve(c, at);
+          break;
         }
         id = asPolyline(ellipsePoints(el), isFullEllipse(el), at, "ellipseArc") ? "written" : null;
         break;
@@ -1029,12 +1119,12 @@ export function exportThreeDm(
           id = asPolyline(splinePolyline(s, TOLERANCE), s.closed, at, "splineNurbs") ? "written" : null;
           break;
         }
-        // ⚠⚠ Fit points are NOT control points. See the header.
-        //
-        // ⚠ `splinePolyline` takes the ENTITY and narrows internally — it is the
-        // same call the `nurbs` branch above makes, and routing both through one
-        // function is what stops the two halves of §5.8 being tessellated by two
-        // different rules.
+        const fitCurve = fitSplineOf(s, threeDm);
+        if (fitCurve) {
+          id = objects.addCurve(fitCurve, at);
+          if (id) note(result.approximated, "splineFit");
+          break;
+        }
         id = asPolyline(splinePolyline(s, TOLERANCE), s.closed, at, "splineFit") ? "written" : null;
         break;
       }

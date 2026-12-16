@@ -12,7 +12,7 @@ import { PANEL_PATHS } from "./icons";
  * data-driven surface has — the ribbon reads `categories.ts` and `groups.ts` and
  * has nothing else to look an icon up by.
  *
- * **A missing icon is not an error.** 412 commands and no drawing tool needs a
+ * **A missing icon is not an error.** 417 commands and no drawing tool needs a
  * glyph for VIEWTRANS; a command with no icon shows its label alone, and the
  * ribbon lays out fine either way. *(⚠ This said **128** until 2026-08-30 —
  * `registry.all().length`, and it had doubled underneath the sentence.)* That is deliberate: the alternative is a
@@ -2026,6 +2026,13 @@ export const COMMAND_ICONS: Record<string, ReactNode> = {
       <path d="M12 3v2.5M12 18.5V21M3 12h2.5M18.5 12H21M5.6 5.6l1.8 1.8M16.6 16.6l1.8 1.8M18.4 5.6l-1.8 1.8M7.4 16.6l-1.8 1.8" {...S} strokeWidth={1.3} />
     </>
   ),
+  "view.render": (
+    <>
+      <rect x="3" y="6" width="18" height="13" rx="2" {...S} />
+      <path d="M8 6l1.5-2.5h5L16 6" {...S} />
+      <circle cx="12" cy="12.5" r="3.2" {...S} />
+    </>
+  ),
 
   // File. A sheet with one corner turned, so the whole group reads as "a file"
   // and the mark on it says which operation.
@@ -2162,6 +2169,13 @@ export const COMMAND_ICONS: Record<string, ReactNode> = {
       <circle cx="9" cy="12" r="2.2" {...S} />
       <line x1="19" y1="9" x2="19" y2="15" {...REF} />
       <line x1="16" y1="12" x2="22" y2="12" {...REF} />
+    </>
+  ),
+  "system.refplane": (
+    <>
+      <polygon points="4 14 12 6 20 10 12 18" {...S} />
+      <line x1="8" y1="10" x2="16" y2="14" {...REF} />
+      <line x1="12" y1="6" x2="12" y2="18" {...REF} />
     </>
   ),
   // *System Definition Spec* §3.3 / §6. FLEX: a dimension whose witness lines

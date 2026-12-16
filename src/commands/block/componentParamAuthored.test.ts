@@ -291,7 +291,12 @@ describe("§3.1's KIND — how every surface asks and shows a number", () => {
 
   it("kindOf: a stored kind that fits is obeyed; one that does not, or is unknown, is ignored", () => {
     expect(kindOf(36, "length")).toBe("length");
-    expect(kindOf(36, "area")).toBe("number");
+    expect(kindOf(36, "area")).toBe("area");
+    expect(kindOf(36, "volume")).toBe("volume");
+    expect(kindOf(36, "currency")).toBe("number");
+    expect(kindOf("Oak", "material")).toBe("material");
+    expect(kindOf("Left", "choice")).toBe("choice");
+    expect(kindOf("sys-1", "system-reference")).toBe("system-reference");
     expect(kindOf(true, "length")).toBe("yes/no");
     expect(kindOf("add", "integer")).toBe("text");
     expect(kindOf(36, undefined)).toBe("number");

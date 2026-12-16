@@ -348,7 +348,7 @@ const CLASSIFIER_CASES: readonly [string, number, string, boolean][] = [
   //   not undo. The comment above the table says OUTLINE unquoted, so this is the
   //   only candidate.
   // ⚠ 144 → 132 on 2026-12-15: light preset comment shortened when moving to Draft purple.
-  ["src/theme/themes.ts", 132, "Grab point (active)", false],
+  ["src/theme/themes.ts", 131, "Grab point (active)", false],
   /**
    * ⛔ A UI-scale preset's display name in a data table. Not undo.
    *
@@ -364,7 +364,7 @@ const CLASSIFIER_CASES: readonly [string, number, string, boolean][] = [
   // ⚠ 99 → 125 on 2026-09-29: the grip-token docblock and two preset lines ×3
   //   were added above it. Re-aimed on this guard's own instruction.
   // ⚠ 125 → 113 on 2026-12-15: light preset comment shortened above it.
-  ["src/theme/themes.ts", 113, "Compact", false],
+  ["src/theme/themes.ts", 112, "Compact", false],
 ];
 
 test("⛔ the undo-label classifier answers the nine cases it got wrong before", () => {

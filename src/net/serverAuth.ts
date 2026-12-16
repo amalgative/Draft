@@ -257,6 +257,19 @@ export async function logoutOtherServerSessions(
 
 const STORAGE_KEY = "amalgative.draft.serverAuth.v1";
 const memoryFallback = new Map<string, StoredServerSession>();
+const authListeners = new Set<() => void>();
+
+/** Subscribe to stored server-session changes (Sign In / Sign Out). */
+export function onServerAuthChange(fn: () => void): () => void {
+  authListeners.add(fn);
+  return () => {
+    authListeners.delete(fn);
+  };
+}
+
+function notifyAuthListeners(): void {
+  for (const fn of authListeners) fn();
+}
 
 function readStore(): Record<string, StoredServerSession> {
   try {
@@ -299,6 +312,7 @@ export function setStoredServerSession(serverUrl: string, session: StoredServerS
   const map = readStore();
   map[key] = { ...session, baseUrl: key };
   writeStore(map);
+  notifyAuthListeners();
 }
 
 export function clearStoredServerSession(serverUrl: string): void {
@@ -306,4 +320,5 @@ export function clearStoredServerSession(serverUrl: string): void {
   const map = readStore();
   delete map[key];
   writeStore(map);
+  notifyAuthListeners();
 }

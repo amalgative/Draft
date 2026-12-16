@@ -16,6 +16,7 @@ import {
   type ChamferRefusal,
   type ChamferTopology,
 } from "../../engine/scene/chamfer";
+import { bevelSolidMesh, detectSharpEdges } from "../../engine/scene/meshBevel";
 import { solidTopology } from "../../engine/render3d/subobject";
 import { constructionElevation, worldPoint } from "../../engine/scene/ucs";
 import { setSubobjectSelection, subobjectSelection } from "../../engine/render3d/subobjectSelection";
@@ -117,7 +118,16 @@ const pickableSolids = (ctx: CommandContext): SolidEntity[] =>
     (e): e is SolidEntity => e.type === "solid" && !e.consumedBy && ctx.drawing.selectable(e),
   );
 
-type Found = { kind: "edge"; edge: PickedEdge } | { kind: "refused"; refusal: ChamferRefusal } | { kind: "corner" } | { kind: "none" };
+type Found =
+  | { kind: "edge"; edge: PickedEdge }
+  | { kind: "poly"; solid: SolidEntity; edgeIndices?: readonly number[]; tolerance?: number }
+  | { kind: "refused"; refusal: ChamferRefusal }
+  | { kind: "corner" }
+  | { kind: "none" };
+
+const supportsPolyBevel = (s: SolidEntity, r: ChamferRefusal): boolean =>
+  (r.key === "chamferSolid.refuse.notPrimitive" || r.key === "chamferSolid.refuse.isMesh") &&
+  detectSharpEdges(s).sharpEdgeIndices.length > 0;
 
 /**
  * The kernel edge a WORLD point lies on, across every pickable solid.
@@ -138,7 +148,10 @@ function findEdge(ctx: CommandContext, world: Point3, only?: SolidEntity): Found
       const onIt = solidEdgesOf(s).some((path) =>
         path.some((a, i) => i > 0 && near(world, path[i - 1], a, tol)),
       );
-      if (onIt) refused ??= topo.refusal;
+      if (onIt) {
+        if (supportsPolyBevel(s, topo.refusal)) return { kind: "poly", solid: s };
+        refused ??= topo.refusal;
+      }
       continue;
     }
     const hit = edgeAtPoint(s, topo.value, world, tol);
@@ -207,13 +220,97 @@ function edgeRefusal(picked: PickedEdge): ChamferRefusal | null {
  * pick is — its midpoint, looked up among the kernel's TAGGED segments — so
  * there is one mapping and not two.
  */
-async function firstEdge(ctx: CommandContext): Promise<PickedEdge | null> {
+async function runPolyChamfer(
+  ctx: CommandContext,
+  solid: SolidEntity,
+  edgeIndices?: readonly number[],
+  tolerance?: number,
+): Promise<void> {
+  const remembered = chamferDistances();
+  const buildPoly = (d: number, id: string) => {
+    const bevel = bevelSolidMesh(solid, {
+      mode: "chamfer",
+      distance: d,
+      ...(edgeIndices !== undefined ? { edgeIndices } : {}),
+      ...(tolerance !== undefined ? { tolerance } : {}),
+    });
+    if (!bevel.ok) {
+      const refusal: ChamferRefusal =
+        bevel.reason === "distanceNotPositive"
+          ? { key: "chamferSolid.refuse.distanceNotPositive" }
+          : bevel.reason === "tooLarge"
+            ? { key: "chamferSolid.refuse.tooLarge", dBase: d, dOther: d }
+            : { key: "chamferSolid.refuse.isMesh" };
+      return { ok: false as const, refusal };
+    }
+    const { consumedBy: _consumed, hidden: _hidden, ...rest } = solid;
+    const result: SolidEntity = {
+      ...rest,
+      id,
+      rotation: 0,
+      tilt: undefined,
+      primitive: {
+        kind: "chamfer",
+        sourceId: solid.id,
+        base: "poly",
+        edges: edgeIndices ? edgeIndices.map((i) => `#${i}`) : ["all"],
+        dBase: d,
+        dOther: d,
+        mesh: bevel.mesh,
+        plan: bevel.plan,
+      },
+    };
+    return { ok: true as const, result, count: bevel.beveledEdges };
+  };
+
+  const dist = await askDistance(
+    ctx,
+    { plain: "chamferSolid.prompt.baseDistance", withDefault: "chamferSolid.prompt.baseDistanceDefault" },
+    remembered.d1,
+    solid.at,
+    (v) => {
+      const made = buildPoly(v, "preview");
+      return made.ok ? null : chamferRefusalMessage(made.refusal);
+    },
+    (v, ghost) => {
+      const made = buildPoly(v, "preview");
+      if (made.ok) ghost.body(made.result);
+    },
+  );
+  ctx.ghost.clear();
+  if (dist === null) return;
+
+  setChamferDistances(dist, dist);
+  const solidId = ctx.nextId();
+  const made = buildPoly(dist, solidId);
+  if (!made.ok) {
+    say(ctx, made.refusal);
+    return;
+  }
+  ctx.modify([solid], [made.result, { ...solid, consumedBy: solidId }], "Chamfer");
+  if (subobjectSelection()?.entity === solid.id) setSubobjectSelection(null);
+  ctx.echo(
+    tPlural("chamferSolid.echo.done", made.count, {
+      dBase: fmtLen(dist),
+      dOther: fmtLen(dist),
+    }),
+  );
+}
+
+type FirstPickResult =
+  | { kind: "picked"; edge: PickedEdge }
+  | { kind: "poly"; solid: SolidEntity; edgeIndices?: readonly number[]; tolerance?: number };
+
+async function firstEdge(ctx: CommandContext): Promise<FirstPickResult | null> {
   const ref = subobjectSelection();
   if (ref?.kind === "edge") {
     const e = ctx.drawing.get(ref.entity);
     if (e?.type === "solid") {
       const topo = chamferTopology(e.primitive);
       if (!topo.ok) {
+        if (supportsPolyBevel(e, topo.refusal)) {
+          return { kind: "poly", solid: e, edgeIndices: [ref.index], tolerance: ref.tolerance };
+        }
         say(ctx, topo.refusal);
         return null;
       }
@@ -227,7 +324,7 @@ async function firstEdge(ctx: CommandContext): Promise<PickedEdge | null> {
         if (found.kind === "edge") {
           // A Ctrl+clicked inside rim is said, and the edge asked for afresh.
           const why = edgeRefusal(found.edge);
-          if (!why) return found.edge;
+          if (!why) return { kind: "picked", edge: found.edge };
           say(ctx, why);
         }
       }
@@ -243,6 +340,9 @@ async function firstEdge(ctx: CommandContext): Promise<PickedEdge | null> {
   if (only) {
     const topo = chamferTopology(only.primitive);
     if (!topo.ok) {
+      if (supportsPolyBevel(only, topo.refusal)) {
+        return { kind: "poly", solid: only };
+      }
       say(ctx, topo.refusal);
       return null;
     }
@@ -267,9 +367,12 @@ async function firstEdge(ctx: CommandContext): Promise<PickedEdge | null> {
     if (found.kind === "edge") {
       // ⚠ Another edge of the same solid may bevel, so the prompt is asked again.
       const why = edgeRefusal(found.edge);
-      if (!why) return found.edge;
+      if (!why) return { kind: "picked", edge: found.edge };
       say(ctx, why);
       continue;
+    }
+    if (found.kind === "poly") {
+      return found;
     }
     if (found.kind === "refused") {
       say(ctx, found.refusal);
@@ -341,8 +444,13 @@ export const chamferSolidCommand: CommandDef = {
   aliases: ["chamfersolid", "chamfer3d"],
 
   async run(ctx) {
-    const picked = await firstEdge(ctx);
-    if (!picked) return;
+    const first = await firstEdge(ctx);
+    if (!first) return;
+    if (first.kind === "poly") {
+      await runPolyChamfer(ctx, first.solid, first.edgeIndices, first.tolerance);
+      return;
+    }
+    const picked = first.edge;
     const { solid } = picked;
 
     // ── 2. the base surface ─────────────────────────────────────────────

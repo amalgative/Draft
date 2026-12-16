@@ -170,6 +170,11 @@ export function flexTo(
     const problem = rangeProblemFor(d, value);
     if (problem) return { ok: false, reason: { key: "system.refuse.flexRange", params: { why: problem } } };
   }
+  if (typeof value === "string" && d.kind === "choice" && d.choices?.length) {
+    if (!d.choices.includes(value)) {
+      return { ok: false, reason: { key: "system.validate.choice", params: { choices: d.choices.join(", ") } } };
+    }
+  }
   const before = resolvedValues(def);
   if (currentValues(def)[id] === value) return { ok: true, moved: [], truncated: [] };
   const after = withCurrentValues(def, { [id]: value });

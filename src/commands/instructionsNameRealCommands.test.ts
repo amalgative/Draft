@@ -487,7 +487,7 @@ describe("⚠⚠ an instruction a drafter reads names a command that EXISTS", ()
       // `SURFLOFTGUIDE`, `SUBDBOX`, `SUBDEDIT`, `SUBDTONURBS`, `FEATURETREE`,
       // `VIEWBASE`, `SECTIONVIEW`, `DETAILVIEW`, `BOMSCHEDULE`, `TABLECSV`,
       // `MLEADERSTYLE`, `SHEETSET`, `IGESOUT`, `3MFOUT`, `LIGHTING`).
-      // ⚠ 2026-12-15: 410 -> 412 (DRAFTSPACE, SERVERAUTH).
-    ).toBe(412);
+      // ⚠ 2026-12-16: 412 -> 414 (GRIPSIZE, SNAPSIZE) -> 415 (panel.collab) -> 417 (RENDER, REFPLANE).
+    ).toBe(417);
   });
 });

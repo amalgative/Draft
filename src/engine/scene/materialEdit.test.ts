@@ -5,6 +5,8 @@ import { pt } from "../geometry/vec";
 import {
   MATERIAL_CARRIERS,
   assignMaterial,
+  attachTexturePatch,
+  attachTexturesPatch,
   canCarryMaterial,
   duplicateMaterial,
   duplicateName,
@@ -19,6 +21,8 @@ import {
   nextMaterialName,
   pbrPatch,
   rangeRefusal,
+  removeTexturePatch,
+  updateTexturePatch,
 } from "./materialEdit";
 import { MATERIAL_SOURCES, type Material } from "./material";
 import { CATALOG } from "../../i18n/catalog";
@@ -193,5 +197,40 @@ describe("every source has a label in the catalogue", () => {
     for (const s of [...MATERIAL_SOURCES, undefined]) {
       expect(CATALOG[materialSourceKey(s)], String(s)).toBeTruthy();
     }
+  });
+});
+
+describe("texture attachment helpers", () => {
+  const mkTex = (slot: "diffuse" | "bump", path: string) => ({
+    slot,
+    path,
+    enabled: true,
+    repeat: { u: 1, v: 1 },
+    offset: { u: 0, v: 0 },
+    rotation: 0,
+    blend: 1,
+  });
+
+  it("attaches, replaces by slot, updates UV/toggle, and removes cleanly", () => {
+    let m = named("m1", "Stone");
+    const p1 = attachTexturesPatch(m, [mkTex("diffuse", "procedural:concrete"), mkTex("bump", "procedural:concrete")]);
+    expect(p1.textures).toHaveLength(2);
+    m = { ...m, ...p1 };
+
+    const p2 = attachTexturePatch(m, mkTex("diffuse", "data:image/png;base64,AAA"));
+    expect(p2.textures).toHaveLength(2);
+    expect(p2.textures![0]!.path).toBe("data:image/png;base64,AAA");
+    expect(p2.textures![1]!.slot).toBe("bump");
+    m = { ...m, ...p2 };
+
+    const p3 = updateTexturePatch(m, 0, { enabled: false, repeat: { u: 3, v: 2 }, blend: 0.5 });
+    expect(p3).not.toBeNull();
+    expect(p3!.textures![0]).toMatchObject({ enabled: false, repeat: { u: 3, v: 2 }, blend: 0.5 });
+    expect(updateTexturePatch(m, 9, { enabled: false })).toBeNull();
+
+    const p4 = removeTexturePatch(m, 0);
+    expect(p4?.textures).toHaveLength(1);
+    expect(p4?.textures![0]!.slot).toBe("bump");
+    expect(removeTexturePatch(m, -1)).toBeNull();
   });
 });

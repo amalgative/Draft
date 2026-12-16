@@ -20,9 +20,15 @@ import {
 } from "../../net/serverAuth";
 import type { CommandContext, CommandDef } from "../types";
 import { errorText } from "../errorText";
+import { useSettingsStore } from "../../state/settingsStore";
 
 const DEFAULT_SERVER_URL = "http://localhost:8080";
 const DRAFT_APP_REDIRECT = "amalgative-draft://auth";
+
+function configuredServerUrl(): string {
+  const saved = useSettingsStore.getState().drafting.collabServerUrl.trim();
+  return saved ? wsToHttpBase(saved) : DEFAULT_SERVER_URL;
+}
 
 async function finishTokenSignIn(
   ctx: CommandContext,
@@ -213,12 +219,13 @@ export const serverAuthCommand: CommandDef = {
   aliases: ["serverauth", "collabauth"],
 
   async run(ctx) {
+    const defaultUrl = configuredServerUrl();
     const serverRes = await ctx.getString({
       prompt: t("serverAuth.prompt.server"),
-      defaultValue: DEFAULT_SERVER_URL,
+      defaultValue: defaultUrl,
     });
     if (serverRes.kind !== "string") return;
-    const baseUrl = wsToHttpBase(serverRes.value.trim() || DEFAULT_SERVER_URL);
+    const baseUrl = wsToHttpBase(serverRes.value.trim() || defaultUrl);
 
     const existing = getStoredServerSession(baseUrl);
     const actionRes = await ctx.getString({

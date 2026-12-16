@@ -7,7 +7,19 @@ import {
 import type { Entity } from "../scene/entity";
 import type { Drawing } from "../scene/drawing";
 
-export type ProceduralTextureId = "wood" | "concrete" | "brick" | "brushed" | "checker";
+export const PROCEDURAL_TEXTURE_IDS = [
+  "wood",
+  "concrete",
+  "brick",
+  "brushed",
+  "checker",
+  "marble",
+  "tile",
+  "fabric",
+  "noise",
+] as const;
+
+export type ProceduralTextureId = (typeof PROCEDURAL_TEXTURE_IDS)[number];
 
 export const MATERIAL_PRESET_NAMES = [
   "OakWood",
@@ -17,6 +29,9 @@ export const MATERIAL_PRESET_NAMES = [
   "Copper",
   "Glass",
   "Checker",
+  "Marble",
+  "CeramicTile",
+  "Fabric",
 ] as const;
 
 export type MaterialPresetName = (typeof MATERIAL_PRESET_NAMES)[number];
@@ -84,6 +99,9 @@ export interface PbrMaterialProps {
   readonly roughnessTex: MaterialTexture | null;
   readonly metalnessTex: MaterialTexture | null;
   readonly bumpTex: MaterialTexture | null;
+  readonly opacityTex: MaterialTexture | null;
+  readonly emissiveTex: MaterialTexture | null;
+  readonly aoTex: MaterialTexture | null;
 }
 
 const clamp01 = (v: number): number => (v < 0 ? 0 : v > 1 ? 1 : v);
@@ -115,17 +133,21 @@ export function extractPbrProps(
   const findTex = (slot: MaterialTexture["slot"]): MaterialTexture | null =>
     m.textures.find((t) => t.enabled && t.slot === slot && t.path.trim() !== "") ?? null;
 
+  const opacityTex = findTex("transparency");
   return {
     color,
     emissive,
     roughness,
     metalness,
     opacity,
-    transparent: opacity < 0.999,
+    transparent: opacity < 0.999 || opacityTex !== null,
     diffuseTex: findTex("diffuse"),
     roughnessTex: findTex("pbrRoughness"),
     metalnessTex: findTex("pbrMetallic"),
     bumpTex: findTex("bump") ?? findTex("pbrClearcoatBump"),
+    opacityTex,
+    emissiveTex: findTex("pbrEmission"),
+    aoTex: findTex("pbrAmbientOcclusion"),
   };
 }
 
@@ -133,14 +155,8 @@ export function extractPbrProps(
 export function isProceduralTexturePath(path: string): ProceduralTextureId | null {
   if (!path.startsWith("procedural:")) return null;
   const id = path.slice("procedural:".length).trim().toLowerCase();
-  if (
-    id === "wood" ||
-    id === "concrete" ||
-    id === "brick" ||
-    id === "brushed" ||
-    id === "checker"
-  ) {
-    return id;
+  if ((PROCEDURAL_TEXTURE_IDS as readonly string[]).includes(id)) {
+    return id as ProceduralTextureId;
   }
   return null;
 }
@@ -167,13 +183,14 @@ function smoothNoise(x: number, y: number): number {
 
 const clampByte = (v: number): number => (v < 0 ? 0 : v > 255 ? 255 : Math.round(v));
 
-/** Generate seamless tileable RGBA diffuse & bump maps for built-in procedural textures. */
+/** Generate seamless tileable RGBA diffuse, bump, and roughness maps for built-in procedural textures. */
 export function generateProceduralTextureData(
   kind: ProceduralTextureId,
   size = 128,
-): { diffuse: Uint8Array; bump: Uint8Array; size: number } {
+): { diffuse: Uint8Array; bump: Uint8Array; roughness: Uint8Array; size: number } {
   const diffuse = new Uint8Array(size * size * 4);
   const bump = new Uint8Array(size * size * 4);
+  const roughness = new Uint8Array(size * size * 4);
 
   for (let y = 0; y < size; y++) {
     const ny = y / size;
@@ -184,6 +201,7 @@ export function generateProceduralTextureData(
       let g = 200;
       let b = 200;
       let h = 128;
+      let rough = 128;
 
       if (kind === "wood") {
         const warp = smoothNoise(nx * 6, ny * 6) * 1.4;
@@ -194,6 +212,7 @@ export function generateProceduralTextureData(
         g = 82 + shade * 48;
         b = 42 + shade * 28;
         h = 90 + shade * 110;
+        rough = 105 + (1 - shade) * 70;
       } else if (kind === "concrete") {
         const n1 = smoothNoise(nx * 8, ny * 8);
         const n2 = smoothNoise(nx * 24, ny * 24);
@@ -204,6 +223,7 @@ export function generateProceduralTextureData(
         g = c + 2;
         b = c + 4;
         h = 70 + shade * 140;
+        rough = 195 + (1 - shade) * 50;
       } else if (kind === "brick") {
         const rows = 4;
         const cols = 2;
@@ -218,12 +238,14 @@ export function generateProceduralTextureData(
           g = 190 + jitter * 0.4;
           b = 180 + jitter * 0.4;
           h = 55;
+          rough = 235;
         } else {
           const brickTint = hash2d(row, Math.floor((nx * cols + shift) % cols)) * 22;
           r = 152 + brickTint + jitter * 0.5;
           g = 68 + brickTint * 0.4 + jitter * 0.3;
           b = 52 + jitter * 0.2;
           h = 195 + jitter;
+          rough = 175 + jitter * 0.8;
         }
       } else if (kind === "brushed") {
         const streak = smoothNoise(nx * 3.5, ny * 96);
@@ -234,6 +256,56 @@ export function generateProceduralTextureData(
         g = c + 4;
         b = c + 10;
         h = 100 + shade * 95;
+        rough = 65 + shade * 55;
+      } else if (kind === "marble") {
+        const turb = smoothNoise(nx * 5, ny * 5) * 1.2 + smoothNoise(nx * 12, ny * 12) * 0.45;
+        const vein = Math.pow(Math.abs(Math.sin((nx * 2 + ny * 1.5 + turb) * Math.PI * 2)), 0.35);
+        r = 148 + vein * 94;
+        g = 146 + vein * 92;
+        b = 142 + vein * 90;
+        h = 110 + vein * 50;
+        rough = 42 + (1 - vein) * 85;
+      } else if (kind === "tile") {
+        const grid = 4;
+        const gx = (nx * grid) % 1;
+        const gy = (ny * grid) % 1;
+        const grout = gx < 0.06 || gy < 0.06;
+        const jitter = smoothNoise(nx * 12, ny * 12) * 16;
+        if (grout) {
+          r = 175;
+          g = 174;
+          b = 170;
+          h = 48;
+          rough = 225;
+        } else {
+          r = 218 + jitter * 0.6;
+          g = 224 + jitter * 0.6;
+          b = 228 + jitter * 0.5;
+          h = 205;
+          rough = 48 + jitter * 0.5;
+        }
+      } else if (kind === "fabric") {
+        const warp = Math.sin(nx * Math.PI * 32) * 0.5 + 0.5;
+        const weft = Math.sin(ny * Math.PI * 32) * 0.5 + 0.5;
+        const thread = ((Math.floor(nx * 16) + Math.floor(ny * 16)) & 1) === 0 ? warp : weft;
+        const tone = smoothNoise(nx * 6, ny * 6) * 0.15;
+        const shade = thread * 0.8 + tone;
+        r = 88 + shade * 78;
+        g = 96 + shade * 76;
+        b = 112 + shade * 74;
+        h = 90 + thread * 120;
+        rough = 205 + (1 - thread) * 40;
+      } else if (kind === "noise") {
+        const n =
+          smoothNoise(nx * 6, ny * 6) * 0.5 +
+          smoothNoise(nx * 18, ny * 18) * 0.32 +
+          smoothNoise(nx * 48, ny * 48) * 0.18;
+        const v = 90 + n * 130;
+        r = v;
+        g = v;
+        b = v;
+        h = 75 + n * 150;
+        rough = 100 + n * 120;
       } else {
         const cx = Math.floor(nx * 4);
         const cy = Math.floor(ny * 4);
@@ -242,6 +314,7 @@ export function generateProceduralTextureData(
         g = dark ? 56 : 230;
         b = dark ? 64 : 236;
         h = dark ? 110 : 165;
+        rough = dark ? 165 : 85;
       }
 
       diffuse[idx] = clampByte(r);
@@ -254,10 +327,16 @@ export function generateProceduralTextureData(
       bump[idx + 1] = hv;
       bump[idx + 2] = hv;
       bump[idx + 3] = 255;
+
+      const rv = clampByte(rough);
+      roughness[idx] = rv;
+      roughness[idx + 1] = rv;
+      roughness[idx + 2] = rv;
+      roughness[idx + 3] = 255;
     }
   }
 
-  return { diffuse, bump, size };
+  return { diffuse, bump, roughness, size };
 }
 
 function color(r: number, g: number, b: number, a = 1): MaterialColor {
@@ -357,6 +436,18 @@ export function makePresetMaterial(preset: MaterialPresetName, id: string): Mate
     case "Checker":
       return base("Checker", color(0.9, 0.9, 0.9), 0.05, 0.5, {
         textures: makePresetTextures("checker", false),
+      });
+    case "Marble":
+      return base("Marble", color(0.92, 0.91, 0.89), 0.0, 0.22, {
+        textures: makePresetTextures("marble"),
+      });
+    case "CeramicTile":
+      return base("CeramicTile", color(0.88, 0.9, 0.92), 0.0, 0.18, {
+        textures: makePresetTextures("tile"),
+      });
+    case "Fabric":
+      return base("Fabric", color(0.45, 0.48, 0.54), 0.0, 0.88, {
+        textures: makePresetTextures("fabric"),
       });
   }
 }

@@ -15,6 +15,7 @@ import {
   resolvedValues,
   shownFormula,
 } from "../../engine/system/systemParameters";
+import { resolveReferencePlanes } from "../../engine/system/referencePlanes";
 import type { SystemParameter } from "../../engine/system/systemDefinition";
 import {
   bindingMessage,
@@ -23,8 +24,10 @@ import {
   nameOf,
   scopeText,
 } from "../../commands/system/flexCommands";
+import { parseScaledUnitNumber } from "../../commands/block/componentCommands";
 import { kindText, rangeText } from "../../commands/block/componentParamCommand";
 import { useSettingsStore } from "../../state/settingsStore";
+import { Select } from "../common/Select";
 import { Toggle } from "../common/Toggle";
 import { ContextMenu } from "../SurfaceMenu";
 import { panelLevelItems } from "./panelLevelMenu";
@@ -60,6 +63,8 @@ function shown(d: DeclaredParameter, v: ParamValue, units: UnitSettings): string
   if (typeof v !== "number") return String(v);
   if (d.kind === "length") return formatLength(v, units);
   if (d.kind === "angle") return formatAngle((v * Math.PI) / 180, units);
+  if (d.kind === "area") return `${Number(v.toFixed(6))}²`;
+  if (d.kind === "volume") return `${Number(v.toFixed(6))}³`;
   return String(v);
 }
 
@@ -76,6 +81,8 @@ function read(d: DeclaredParameter, text: string, current: ParamValue): ParamVal
   else if (d.kind === "angle") {
     const r = parseAngle(s);
     v = r === null ? null : (r * 180) / Math.PI;
+  } else if (d.kind === "area" || d.kind === "volume") {
+    v = parseScaledUnitNumber(s);
   } else v = Number(s);
   return v !== null && Number.isFinite(v) ? v : null;
 }
@@ -223,6 +230,30 @@ export function ParametersPanel({ drawing, session }: { drawing: Drawing; sessio
                     >
                       {shown(d, value, units)} = {shownFormula(system, p.id)}
                     </span>
+                  ) : d.kind === "choice" && d.choices?.length ? (
+                    <Select
+                      ariaLabel={nameOf(p)}
+                      value={String(current[p.id] ?? p.default)}
+                      options={d.choices.map((opt) => ({ value: opt, label: opt }))}
+                      onChange={(val) => commit(p, val)}
+                    />
+                  ) : d.kind === "material" && drawing.materials().length > 0 ? (
+                    <Select
+                      ariaLabel={nameOf(p)}
+                      value={String(current[p.id] ?? p.default)}
+                      options={[
+                        ...(!drawing.materials().some((m) => m.id === String(current[p.id] ?? p.default))
+                          ? [
+                              {
+                                value: String(current[p.id] ?? p.default),
+                                label: String(current[p.id] ?? p.default),
+                              },
+                            ]
+                          : []),
+                        ...drawing.materials().map((m) => ({ value: m.id, label: m.name })),
+                      ]}
+                      onChange={(val) => commit(p, val)}
+                    />
                   ) : d.kind === "yes/no" ? (
                     <Toggle
                       label=""
@@ -425,6 +456,53 @@ export function ParametersPanel({ drawing, session }: { drawing: Drawing; sessio
     );
   }
 
+  const refPlanes = system ? resolveReferencePlanes(system) : [];
+  let refPlanesSection: React.ReactNode = null;
+  if (system && refPlanes.length > 0) {
+    refPlanesSection = (
+      <div className="param-refplanes" style={{ marginTop: 8, borderTop: "1px solid var(--border)" }}>
+        <div
+          style={{
+            padding: "6px 8px 4px",
+            fontWeight: 500,
+            color: "var(--text-dim)",
+            borderBottom: "1px solid var(--border)",
+          }}
+        >
+          {t("parametersPanel.refPlanes.header", { n: refPlanes.length })}
+        </div>
+        {refPlanes.map((plane) => {
+          const boundParam = plane.parameterId
+            ? system.parameters.find((p) => p.id === plane.parameterId)
+            : undefined;
+          return (
+            <div
+              key={plane.id}
+              data-refplane={plane.id}
+              style={{
+                display: "flex",
+                justifyContent: "space-between",
+                alignItems: "center",
+                gap: 6,
+                padding: "4px 8px",
+                borderBottom: "1px solid var(--border)",
+              }}
+            >
+              <span style={{ fontWeight: 500 }} title={[plane.normal.x, plane.normal.y, plane.normal.z].join(", ")}>
+                {plane.name}
+              </span>
+              <span style={{ color: "var(--text-dim)", fontSize: 11 }}>
+                {formatLength(plane.offset, units)}
+                {boundParam ? " " : ""}
+                {boundParam ? t("parametersPanel.refPlanes.bound", { param: nameOf(boundParam) }) : ""}
+              </span>
+            </div>
+          );
+        })}
+      </div>
+    );
+  }
+
   return (
     <div
       className="parameters-panel"
@@ -442,6 +520,7 @@ export function ParametersPanel({ drawing, session }: { drawing: Drawing; sessio
           {constraintsSection}
         </>
       )}
+      {refPlanesSection}
       {system && (
         <div style={{ ...detail, padding: "6px 8px", whiteSpace: "normal" }}>
           {t("parametersPanel.footer", { flex: "FLEX", test: "FLEXTEST" })}

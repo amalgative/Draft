@@ -160,4 +160,6 @@ export const OVERLAY: Partial<Record<StringKey, string>> = {
     "gradient.prompt.color1": "Enter first gradient colour <#1e40af>",
     "gradient.prompt.color2": "Enter second gradient colour <#93c5fd>",
     "gradient.validate.color": "Enter a #rrggbb hex colour or standard colour name (red, green, blue, yellow, cyan, magenta, white, black, gray).",
+    "drawing.dxfVersion.hint": "Release written by EXPORT DXF. R2000 preserves true colours, lineweights and modern entities; R12 maximises legacy compatibility.",
+    "interface.ribbonMinimized.label": "Minimise ribbon to tabs",
   };
