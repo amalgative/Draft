@@ -2,7 +2,7 @@ import { plotModelText } from "../../ui/plotModelText";
 import { plotExtents } from "../../engine/export/plotExtents";
 import { t } from "../../i18n/t";
 import { inkOptions, plotPageRect, type PaperRect } from "../../engine/export/plotSheet";
-import { PAPER_SIZES, paperSizeIn, type Layout } from "../../engine/scene/layout";
+import { paperSizeIn, paperStockByName, type Layout } from "../../engine/scene/layout";
 import { paperToFitInto, sheetPlotSettings } from "../../engine/scene/plotPresets";
 import { fitBorder, type PlotOutput } from "../../engine/scene/printerBorder";
 import { borderNote } from "./borderNote";
@@ -134,7 +134,7 @@ export function planSet(
      * carried; a set is not a way round it.
      */
     const stock =
-      setup?.paperIs === "plot" && setup.paperName ? PAPER_SIZES[setup.paperName] : undefined;
+      setup?.paperIs === "plot" && setup.paperName ? paperStockByName(setup.paperName) : undefined;
     const paper = stock ? paperSizeIn(stock, base.unit as BaseUnit) : undefined;
     const paperSize = paper
       ? { ...paper, unit: base.unit, unitName: base.unitName }

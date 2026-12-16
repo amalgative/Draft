@@ -1,7 +1,8 @@
+import { t } from "../../i18n/t";
 import { bus } from "../../ipc/bus";
 import type { Material as DrawingMaterial } from "../scene/material";
 
-export type LightingPresetId = "draft" | "studio" | "daylight" | "warm" | "night";
+export type LightingPresetId = "draft" | "studio" | "daylight" | "warm" | "night" | "overcast" | "showroom";
 export type ProjectionMode = "orthographic" | "perspective";
 export type ClipAxis = "x" | "y" | "z";
 
@@ -24,6 +25,8 @@ export interface LightingRigState {
   readonly pbrEnabled: boolean;
   readonly shadowsEnabled: boolean;
   readonly shadowRadius: number;
+  readonly shadowBias: number;
+  readonly shadowNormalBias: number;
   readonly iblEnabled: boolean;
   readonly iblIntensity: number;
   readonly environmentBackground: boolean;
@@ -51,6 +54,8 @@ export const LIGHTING_PRESETS: Record<LightingPresetId, LightingRigState> = {
     pbrEnabled: false,
     shadowsEnabled: false,
     shadowRadius: 1,
+    shadowBias: -0.0004,
+    shadowNormalBias: 0.02,
     iblEnabled: false,
     iblIntensity: 0,
     environmentBackground: false,
@@ -76,6 +81,8 @@ export const LIGHTING_PRESETS: Record<LightingPresetId, LightingRigState> = {
     pbrEnabled: true,
     shadowsEnabled: true,
     shadowRadius: 2.5,
+    shadowBias: -0.0004,
+    shadowNormalBias: 0.025,
     iblEnabled: true,
     iblIntensity: 0.85,
     environmentBackground: false,
@@ -101,6 +108,8 @@ export const LIGHTING_PRESETS: Record<LightingPresetId, LightingRigState> = {
     pbrEnabled: true,
     shadowsEnabled: true,
     shadowRadius: 2.5,
+    shadowBias: -0.00035,
+    shadowNormalBias: 0.025,
     iblEnabled: true,
     iblIntensity: 0.95,
     environmentBackground: false,
@@ -126,6 +135,8 @@ export const LIGHTING_PRESETS: Record<LightingPresetId, LightingRigState> = {
     pbrEnabled: true,
     shadowsEnabled: true,
     shadowRadius: 2.5,
+    shadowBias: -0.0004,
+    shadowNormalBias: 0.025,
     iblEnabled: true,
     iblIntensity: 0.8,
     environmentBackground: false,
@@ -151,6 +162,8 @@ export const LIGHTING_PRESETS: Record<LightingPresetId, LightingRigState> = {
     pbrEnabled: true,
     shadowsEnabled: true,
     shadowRadius: 3,
+    shadowBias: -0.0005,
+    shadowNormalBias: 0.03,
     iblEnabled: true,
     iblIntensity: 0.55,
     environmentBackground: false,
@@ -171,6 +184,60 @@ export const LIGHTING_PRESETS: Record<LightingPresetId, LightingRigState> = {
     defaultRoughness: 0.36,
     defaultMetalness: 0.25,
   },
+  overcast: {
+    preset: "overcast",
+    pbrEnabled: true,
+    shadowsEnabled: true,
+    shadowRadius: 4,
+    shadowBias: -0.0004,
+    shadowNormalBias: 0.03,
+    iblEnabled: true,
+    iblIntensity: 0.92,
+    environmentBackground: false,
+    projection: "orthographic",
+    fov: 45,
+    clipPlane: { ...DEFAULT_CLIP_PLANE },
+    sunAzimuth: 135,
+    sunElevation: 65,
+    exposure: 1.08,
+    ambientIntensity: 0.45,
+    hemisphereSky: 0xe2e8f0,
+    hemisphereGround: 0x475569,
+    hemisphereIntensity: 0.95,
+    keyColor: 0xf1f5f9,
+    keyIntensity: 1.45,
+    fillColor: 0xcbd5e1,
+    fillIntensity: 0.75,
+    defaultRoughness: 0.52,
+    defaultMetalness: 0.1,
+  },
+  showroom: {
+    preset: "showroom",
+    pbrEnabled: true,
+    shadowsEnabled: true,
+    shadowRadius: 2,
+    shadowBias: -0.0003,
+    shadowNormalBias: 0.02,
+    iblEnabled: true,
+    iblIntensity: 1.25,
+    environmentBackground: false,
+    projection: "orthographic",
+    fov: 45,
+    clipPlane: { ...DEFAULT_CLIP_PLANE },
+    sunAzimuth: 115,
+    sunElevation: 42,
+    exposure: 1.12,
+    ambientIntensity: 0.24,
+    hemisphereSky: 0xf8fafc,
+    hemisphereGround: 0x1e293b,
+    hemisphereIntensity: 0.55,
+    keyColor: 0xffffff,
+    keyIntensity: 2.55,
+    fillColor: 0xa5b4fc,
+    fillIntensity: 1.05,
+    defaultRoughness: 0.28,
+    defaultMetalness: 0.32,
+  },
 };
 
 export const LIGHTING_PRESET_IDS: readonly LightingPresetId[] = [
@@ -179,6 +246,8 @@ export const LIGHTING_PRESET_IDS: readonly LightingPresetId[] = [
   "daylight",
   "warm",
   "night",
+  "overcast",
+  "showroom",
 ];
 
 let currentState: LightingRigState = {
@@ -205,18 +274,43 @@ export function iblPaletteForPreset(preset: LightingPresetId): {
   floor: number;
   keyPanel: number;
   fillPanel: number;
+  rimPanel: number;
+  horizon: number;
 } {
   switch (preset) {
     case "daylight":
-      return { ceiling: 0xdbeafe, wall: 0x93c5fd, floor: 0x44403c, keyPanel: 0xfff7ed, fillPanel: 0xbfdbfe };
+      return { ceiling: 0xdbeafe, wall: 0x93c5fd, floor: 0x44403c, keyPanel: 0xfff7ed, fillPanel: 0xbfdbfe, rimPanel: 0xe0f2fe, horizon: 0xbfe0ff };
     case "warm":
-      return { ceiling: 0xfef3c7, wall: 0xfde68a, floor: 0x44403c, keyPanel: 0xffedd5, fillPanel: 0x93c5fd };
+      return { ceiling: 0xfef3c7, wall: 0xfde68a, floor: 0x44403c, keyPanel: 0xffedd5, fillPanel: 0x93c5fd, rimPanel: 0xfdba74, horizon: 0xfde68a };
     case "night":
-      return { ceiling: 0x1e293b, wall: 0x0f172a, floor: 0x090d16, keyPanel: 0xbfdbfe, fillPanel: 0x4f46e5 };
+      return { ceiling: 0x1e293b, wall: 0x0f172a, floor: 0x090d16, keyPanel: 0xbfdbfe, fillPanel: 0x4f46e5, rimPanel: 0x818cf8, horizon: 0x1e1b4b };
+    case "overcast":
+      return { ceiling: 0xf1f5f9, wall: 0xcbd5e1, floor: 0x475569, keyPanel: 0xf8fafc, fillPanel: 0xdbeafe, rimPanel: 0xe2e8f0, horizon: 0xcbd5e1 };
+    case "showroom":
+      return { ceiling: 0x18181b, wall: 0x27272a, floor: 0x09090b, keyPanel: 0xffffff, fillPanel: 0x93c5fd, rimPanel: 0xfef08a, horizon: 0x52525b };
     case "studio":
     case "draft":
     default:
-      return { ceiling: 0xf8fafc, wall: 0xe2e8f0, floor: 0x334155, keyPanel: 0xffffff, fillPanel: 0xcbd5e1 };
+      return { ceiling: 0xf8fafc, wall: 0xe2e8f0, floor: 0x334155, keyPanel: 0xffffff, fillPanel: 0xcbd5e1, rimPanel: 0xf1f5f9, horizon: 0xdbe4ee };
+  }
+}
+
+export function lightingPresetLabel(preset: LightingPresetId): string {
+  switch (preset) {
+    case "draft":
+      return t("3d.lighting.draft");
+    case "studio":
+      return t("3d.lighting.studio");
+    case "daylight":
+      return t("3d.lighting.daylight");
+    case "warm":
+      return t("3d.lighting.warm");
+    case "night":
+      return t("3d.lighting.night");
+    case "overcast":
+      return t("3d.lighting.overcast");
+    case "showroom":
+      return t("3d.lighting.showroom");
   }
 }
 
@@ -237,8 +331,11 @@ export function sunDirectionFromAngles(
 
 export function parseLightingPreset(raw: string): LightingPresetId | null {
   const norm = raw.trim().toLowerCase();
+  if (!norm) return null;
   return (
-    LIGHTING_PRESET_IDS.find((id) => id === norm || id.startsWith(norm)) ?? null
+    LIGHTING_PRESET_IDS.find((id) => id === norm) ??
+    LIGHTING_PRESET_IDS.find((id) => id.startsWith(norm)) ??
+    null
   );
 }
 

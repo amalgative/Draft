@@ -43,8 +43,12 @@ import { LineSegmentsGeometry } from "three/examples/jsm/lines/LineSegmentsGeome
 import { LineMaterial } from "three/examples/jsm/lines/LineMaterial.js";
 import { groupByWidth } from "../engine/render3d/wireWidthGroups";
 import {
+  applyLightingPreset,
   getLightingState,
+  LIGHTING_PRESET_IDS,
+  lightingPresetLabel,
   sunDirectionFromAngles,
+  type LightingPresetId,
 } from "../engine/render3d/lightingRig";
 import { createLightingController } from "./view3d/setupLighting";
 import {
@@ -2020,8 +2024,17 @@ export function View3D({
       drawGhost(ctx);
       // §6.11's grips on a selected SOLID: an arrow per face, radius and height,
       // a diamond per corner. The gizmo still moves the whole body; these edit it.
-      const gripPx = useSettingsStore.getState().drafting.gripSizePx;
-      paintSolidGrips(ctx, solidGripsShown(), projector(), gripColors().grip, gizmoSize() * 0.35, gripPx);
+      const { gripSizePx: gripPx, gripStyle, gripLineWidthPx: gripLinePx } = useSettingsStore.getState().drafting;
+      paintSolidGrips(
+        ctx,
+        solidGripsShown(),
+        projector(),
+        gripColors().grip,
+        gizmoSize() * 0.35,
+        gripPx,
+        gripStyle,
+        gripLinePx,
+      );
       paintSurfaceCvGrips(
         ctx,
         selectedSurfaceCvGrips(drawing, session.isBusy),
@@ -2029,6 +2042,8 @@ export function View3D({
         gripColors().grip,
         cssVar("--text-dim", "#9aa0ab"),
         gripPx,
+        gripStyle,
+        gripLinePx,
       );
       paintSubdCageGrips(
         ctx,
@@ -2038,6 +2053,8 @@ export function View3D({
         cssVar("--text-dim", "#9aa0ab"),
         cssVar("--accent", "#a78bfa"),
         gripPx,
+        gripStyle,
+        gripLinePx,
       );
       if (track) {
         // Drawn UNDER the marker, as the 2D pane does, so a snap glyph is never
@@ -3132,6 +3149,16 @@ export function View3D({
   const [visualStyle, setVisualStyle] = useState<VisualStyle>(() =>
     initPaneStyle(paneId, defaultStyle),
   );
+  const [lightingPreset, setLightingPreset] = useState<LightingPresetId>(() => getLightingState().preset);
+  useEffect(() => {
+    const gated = activeDocumentOnly(drawing.id, activeDocumentId);
+    return bus.on(
+      "view3d:lighting",
+      gated((rig) => {
+        setLightingPreset(rig.preset);
+      }),
+    );
+  }, [drawing.id]);
   useEffect(
     () =>
       bus.on("view3d:style", (e) => {
@@ -3145,7 +3172,16 @@ export function View3D({
   // whole of that sentence the moment the default moved; a quotation is a copy,
   // and a copy rots.
   const showCube = useSettingsStore((s) => s.drafting.showViewCube);
+  const navMode = useSettingsStore((s) => s.drafting.view3dNavMode);
   const cubeHome = useSettingsStore((s) => s.drafting.viewCubeHome);
+  const [navMenu, setNavMenu] = useState<{ x: number; y: number } | null>(null);
+  const onNavContextMenu: React.MouseEventHandler<HTMLElement> = (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setNavMenu({ x: e.clientX, y: e.clientY });
+  };
+  const showCubeControl = navMode !== "list" || (navMode === "list" && showCube);
+  const showListControl = navMode !== "cube";
 
   return (
     <div
@@ -3339,7 +3375,7 @@ export function View3D({
         className={overlayScale === 1 ? undefined : "view3d-overlays-scaled"}
         style={overlayScale === 1 ? { display: "contents" } : { transform: `scale(${overlayScale})` }}
       >
-      {showsControls && showCube && (
+      {showsControls && showCubeControl && (
         <ViewCube
           view={cubeAngles}
           onView={(angles, label) => {
@@ -3350,12 +3386,14 @@ export function View3D({
             bus.emit("view3d:orbit", { dAzimuth, dElevation, paneId })
           }
           home={cubeHome}
+          onContextMenu={onNavContextMenu}
         />
       )}
-      {showsControls && (
+      {showsControls && showListControl && (
       <div
         // fix/125: on the always-dark drawing — the canvas's text colour (tokens.css).
         className="view3d-presets"
+        onContextMenu={onNavContextMenu}
         style={{
           position: "absolute",
           // Below the cube WHEN BOTH ARE UP, which is no longer the default
@@ -3363,7 +3401,7 @@ export function View3D({
           // ordinarily the only one here and sits at the top itself. The offset
           // is what keeps the two from overlapping for anyone who turns the cube
           // back on with VIEWCUBE, which is the whole reason it stays a ternary.
-          top: showCube ? 120 : 8,
+          top: showCubeControl ? 120 : 8,
           right: 8,
           display: "grid",
           gridTemplateColumns: "repeat(2, auto)",
@@ -3399,7 +3437,7 @@ export function View3D({
             as a light list over a dark 3D pane — the same defect the Properties
             bar's dropdowns were converted for. The grid placement lives on a
             wrapper because `Select` styles its own button. */}
-        <div style={{ gridColumn: "1 / -1", marginTop: 2 }}>
+        <div style={{ gridColumn: "1 / -1", marginTop: 2, display: "flex", flexDirection: "column", gap: 3 }}>
           <Select
             ariaLabel={t("view3d.aria.visualStyle")}
             title={t("view3d.tip.visualStyle")}
@@ -3415,8 +3453,89 @@ export function View3D({
               applyVisualStyle(v as VisualStyle, paneId);
             }}
           />
+          <Select
+            ariaLabel={t("view3d.aria.lightingPreset")}
+            title={t("view3d.tip.lightingPreset")}
+            className="vs-sel"
+            value={lightingPreset}
+            options={LIGHTING_PRESET_IDS.map((id) => ({ value: id, label: lightingPresetLabel(id) }))}
+            onChange={(v: string) => {
+              const id = v as LightingPresetId;
+              applyLightingPreset(id);
+              useSettingsStore.getState().setDrafting({ lightingPreset: id });
+            }}
+          />
         </div>
       </div>
+      )}
+      {showsControls && !showListControl && (
+        <div
+          className="view3d-style-only"
+          onContextMenu={onNavContextMenu}
+          style={{
+            position: "absolute",
+            top: 120,
+            right: 8,
+            padding: 5,
+            borderRadius: 4,
+            background: "rgba(20,22,26,0.82)",
+            border: "1px solid var(--border, #2a2e36)",
+            display: "flex",
+            flexDirection: "column",
+            gap: 3,
+          }}
+        >
+          <Select
+            ariaLabel={t("view3d.aria.visualStyle")}
+            title={t("view3d.tip.visualStyle")}
+            className="vs-sel"
+            value={visualStyle}
+            options={VISUAL_STYLES.map((s) => ({ value: s, label: visualStyleLabel(s) }))}
+            onChange={(v: string) => applyVisualStyle(v as VisualStyle, paneId)}
+          />
+          <Select
+            ariaLabel={t("view3d.aria.lightingPreset")}
+            title={t("view3d.tip.lightingPreset")}
+            className="vs-sel"
+            value={lightingPreset}
+            options={LIGHTING_PRESET_IDS.map((id) => ({ value: id, label: lightingPresetLabel(id) }))}
+            onChange={(v: string) => {
+              const id = v as LightingPresetId;
+              applyLightingPreset(id);
+              useSettingsStore.getState().setDrafting({ lightingPreset: id });
+            }}
+          />
+        </div>
+      )}
+      {navMenu && (
+        <ContextMenu
+          x={navMenu.x}
+          y={navMenu.y}
+          onClose={() => setNavMenu(null)}
+          items={[
+            {
+              label: t("view3d.nav.menuLabel"),
+              onClick: () => {},
+              choices: [
+                {
+                  label: t("3d.navMode.list"),
+                  checked: navMode === "list",
+                  onClick: () => useSettingsStore.getState().setDrafting({ view3dNavMode: "list" }),
+                },
+                {
+                  label: t("3d.navMode.cube"),
+                  checked: navMode === "cube",
+                  onClick: () => useSettingsStore.getState().setDrafting({ view3dNavMode: "cube" }),
+                },
+                {
+                  label: t("3d.navMode.both"),
+                  checked: navMode === "both",
+                  onClick: () => useSettingsStore.getState().setDrafting({ view3dNavMode: "both" }),
+                },
+              ],
+            },
+          ]}
+        />
       )}
       </div>
     </div>

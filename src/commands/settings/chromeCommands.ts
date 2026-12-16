@@ -144,7 +144,7 @@ export const toolbarCommand: CommandDef = {
     const current = useSettingsStore.getState().drafting.showToolbars;
     const res = await ctx.getValue({
       prompt: onOffPrompt(t("subject.toolbars"), current, t("onoff.action.show"), t("onoff.action.hide")),
-      keywords: ["ON", "OFf", "Draw", "Modify", "Annotate", "Structure", "Model"],
+      keywords: ["ON", "OFf", "Draw", "Modify", "Annotate", "Structure", "Model", "Surfaces", "Parametric", "Output", "Visualize"],
       defaultValue: current ? 0 : 1,
     });
     if (res.kind === "cancelled") return;
@@ -179,6 +179,10 @@ const TOOLBAR_KEYWORD: Readonly<Record<string, ToolbarId>> = {
   Annotate: "annotate",
   Structure: "structure",
   Model: "model",
+  Surfaces: "surfaces",
+  Parametric: "parametric",
+  Output: "output",
+  Visualize: "visualize",
 };
 const TOOLBAR_NAME: Readonly<Record<ToolbarId, StringKey>> = {
   draw: "toolbar.name.draw",
@@ -186,6 +190,10 @@ const TOOLBAR_NAME: Readonly<Record<ToolbarId, StringKey>> = {
   annotate: "toolbar.name.annotate",
   structure: "toolbar.name.structure",
   model: "toolbar.name.model",
+  surfaces: "toolbar.name.surfaces",
+  parametric: "toolbar.name.parametric",
+  output: "toolbar.name.output",
+  visualize: "toolbar.name.visualize",
 };
 
 /**

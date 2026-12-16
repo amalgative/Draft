@@ -5,7 +5,7 @@ import type { StringKey } from "../i18n/catalog";
 import { useLanguage } from "../i18n/useLanguage";
 import { bus } from "../ipc/bus";
 import { unitName } from "../engine/units/units";
-import { PAPER_SIZES } from "../engine/scene/layout";
+import { allPaperNames } from "../engine/scene/layout";
 import {
   NO_PEN_TABLE,
   modelPlotPaperName,
@@ -111,6 +111,8 @@ export function ModelPlotDialog({
   const language = useLanguage();
   const plotText: PlotText = useMemo(() => modelPlotTextNow(), [language]);
   const units = useSettingsStore((s) => s.units);
+  const customPaperSizes = useSettingsStore((s) => s.drafting.customPaperSizes);
+  const paperNames = useMemo(() => allPaperNames(), [customPaperSizes]);
 
   /** The preset whose answers are in force, and its record. */
   const [presetName, setPresetName] = useState<string | undefined>();
@@ -553,7 +555,7 @@ export function ModelPlotDialog({
               ))}
               <ModelPaperControls
                 id="sec-paper"
-                paperNames={Object.keys(PAPER_SIZES)}
+                paperNames={paperNames}
                 paperName={paperName}
                 onPaperName={setPaperName}
               />

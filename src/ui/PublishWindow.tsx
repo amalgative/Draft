@@ -41,6 +41,10 @@ import {
   type PublishResult,
 } from "../commands/layout/publish";
 import { echoPublished, openPublishListFile } from "../commands/layout/publishCommand";
+import { executeRedlinePublish } from "../commands/layout/publishRedlineCommand";
+import { composeSheetsPdf } from "../commands/layout/plotJob";
+import { plotFileName } from "../commands/layout/writePlot";
+import { exportBaseName } from "../state/documents";
 import { errorText } from "../commands/errorText";
 
 /**
@@ -92,6 +96,9 @@ export function PublishWindow({
   const [busy, setBusy] = useState(false);
   const [progress, setProgress] = useState<PublishProgress | null>(null);
   const [result, setResult] = useState<PublishResult | null>(null);
+  const [redlineOpen, setRedlineOpen] = useState(() => !!list.redline?.code);
+  const [redlineStatus, setRedlineStatus] = useState<string | null>(null);
+  const [redlineUrl, setRedlineUrl] = useState<string | null>(null);
   const [printers, setPrinters] = useState<readonly PrinterInfo[] | null>(null);
   const [printerNote, setPrinterNote] = useState<string | null>(null);
   /** A browser: no printers to list, and Publish opens its print dialog. */
@@ -348,6 +355,122 @@ export function PublishWindow({
     }
   };
 
+  const out = list.output;
+  const stDrafting = useSettingsStore.getState().drafting;
+  const redlineTarget = list.redline ?? {
+    destination: "planroom" as const,
+    code: stDrafting.linkedPlanroomCode,
+    folder: stDrafting.linkedPlanroomFolder || "Issued",
+    createShare: false,
+    mode: out.kind === "pdf" && out.pdf === "perSheet" ? ("per-sheet" as const) : ("combined" as const),
+  };
+
+  const setRedlineTarget = (patch: Partial<typeof redlineTarget>) => {
+    edit({ ...list, redline: { ...redlineTarget, ...patch } });
+  };
+
+  const publishToRedline = async () => {
+    const code = redlineTarget.code.trim();
+    if (!code) {
+      setProblem(t("publishRedline.refuse.missingCode"));
+      return;
+    }
+    setBusy(true);
+    setProblem(null);
+    setRedlineStatus(null);
+    setRedlineUrl(null);
+    try {
+      const captured: { name: string; bytes: Uint8Array }[] = [];
+      const perSheet =
+        (redlineTarget.mode ?? (out.kind === "pdf" && out.pdf === "perSheet" ? "per-sheet" : "combined")) ===
+        "per-sheet";
+      if (list.entries.length > 0 && on > 0) {
+        const captureIo: PublishIo = {
+          ...tableIo,
+          writeFile: async (path, bytes) => {
+            const leaf = path.replace(/\\/g, "/").split("/").pop() || `${list.name}.pdf`;
+            captured.push({ name: leaf, bytes });
+          },
+        };
+        const syntheticTarget: PublishList = {
+          ...list,
+          output: perSheet
+            ? { kind: "pdf", pdf: "perSheet", folder: "redline://mem" }
+            : { kind: "pdf", pdf: "combined", path: `redline://mem/${list.name || "Set"}.pdf` },
+        };
+        const batch = await publishList(syntheticTarget, listPath, { io: captureIo, onProgress: setProgress });
+        setResult(batch);
+        if (!captured.length) {
+          setProblem(batch.message);
+          return;
+        }
+      } else {
+        const sheets = drawing.layouts();
+        if (!sheets.length) {
+          setProblem(t("publishRedline.refuse.noLayouts"));
+          return;
+        }
+        const baseName = exportBaseName(drawing);
+        if (perSheet) {
+          for (const sheet of sheets) {
+            const composed = await composeSheetsPdf(drawing, [sheet], { title: sheet.name });
+            if (!composed.ok) {
+              setProblem(composed.message);
+              return;
+            }
+            captured.push({ name: `${sheet.name}.pdf`, bytes: composed.bytes });
+          }
+        } else {
+          const primary = sheets[0]!;
+          const composed = await composeSheetsPdf(drawing, sheets, {
+            title: sheets.length > 1 ? baseName : primary.name,
+          });
+          if (!composed.ok) {
+            setProblem(composed.message);
+            return;
+          }
+          captured.push({ name: plotFileName(baseName, primary.name, sheets.length), bytes: composed.bytes });
+        }
+      }
+      const serverUrl =
+        redlineTarget.serverUrl?.trim() ||
+        useSettingsStore.getState().drafting.collabServerUrl ||
+        "http://localhost:8080";
+      const outcome = await executeRedlinePublish(
+        {
+          destination: redlineTarget.destination,
+          serverUrl,
+          code,
+          folder: redlineTarget.folder,
+          createShare: redlineTarget.createShare,
+          perSheet,
+        },
+        captured,
+      );
+      if (redlineTarget.destination === "planroom") {
+        useSettingsStore.getState().setDrafting({
+          ...(useSettingsStore.getState().drafting.linkedPlanroomCode ? {} : { linkedPlanroomCode: code }),
+          linkedPlanroomFolder: redlineTarget.folder || "Issued",
+        });
+      }
+      const share = outcome.items.find((i) => i.shareUrl)?.shareUrl;
+      const summary = tPlural("publishRedline.echo.published", outcome.items.length, {
+        target:
+          outcome.destination === "planroom"
+            ? `${code}${redlineTarget.folder ? `/${redlineTarget.folder}` : ""}`
+            : code,
+      });
+      setRedlineStatus(summary);
+      setRedlineUrl(share ?? outcome.desktopUrl);
+      bus.emit("cli:output", { text: summary, kind: "info" });
+    } catch (err) {
+      setProblem(t("publishRedline.refuse.failed", { error: errorText(err) }));
+    } finally {
+      setBusy(false);
+      setProgress(null);
+    }
+  };
+
   const listOptions = [
     ...(listPath ? [] : [{ value: UNSAVED, label: t("publish.list.unsaved", { name: list.name }) }]),
     ...[...new Set([...(listPath ? [listPath] : []), ...recent])].map((p) => ({
@@ -358,7 +481,6 @@ export function PublishWindow({
 
   const resultFor = (index: number) => result?.sheets.find((s) => s.index === index);
   const on = list.entries.filter((e) => e.enabled).length;
-  const out = list.output;
 
   return (
     <FloatingWindow
@@ -664,6 +786,63 @@ export function PublishWindow({
           )}
         </div>
 
+        <div style={{ ...row, borderTop: "1px solid var(--border)", justifyContent: "space-between" }}>
+          <button type="button" style={button} onClick={() => setRedlineOpen((v) => !v)}>
+            {redlineOpen ? t("publishRedline.ui.hideSection") : t("publishRedline.ui.showSection")}
+          </button>
+          {redlineStatus && (
+            <span style={{ fontSize: 11, color: "var(--accent)", overflow: "hidden", textOverflow: "ellipsis" }}>
+              {redlineStatus}{redlineUrl ? ` — ${redlineUrl}` : ""}
+            </span>
+          )}
+        </div>
+        {redlineOpen && (
+          <div style={{ ...grid, borderTop: "1px dashed var(--border)" }}>
+            <span style={label}>{t("publishRedline.ui.destination")}</span>
+            <Select
+              ariaLabel={t("publishRedline.ui.destination")}
+              value={redlineTarget.destination}
+              options={[
+                { value: "planroom", label: t("publishRedline.ui.destPlanroom") },
+                { value: "huddle", label: t("publishRedline.ui.destHuddle") },
+              ]}
+              onChange={(v) => setRedlineTarget({ destination: v === "huddle" ? "huddle" : "planroom" })}
+            />
+            <span style={label}>{t("publishRedline.ui.code")}</span>
+            <div style={{ display: "flex", gap: 6 }}>
+              <input
+                style={input}
+                aria-label={t("publishRedline.ui.code")}
+                placeholder={t("collabPanel.placeholder.planroomCode")}
+                value={redlineTarget.code}
+                onChange={(e) => setRedlineTarget({ code: e.target.value })}
+              />
+              {redlineTarget.destination === "planroom" && (
+                <input
+                  style={{ ...input, maxWidth: 140 }}
+                  aria-label={t("collabPanel.label.planroomFolder")}
+                  placeholder={t("publishRedline.ui.folderPlaceholder")}
+                  value={redlineTarget.folder ?? ""}
+                  onChange={(e) => setRedlineTarget({ folder: e.target.value })}
+                />
+              )}
+            </div>
+            {redlineTarget.destination === "planroom" && (
+              <>
+                <span style={label}>{t("publishRedline.ui.shareLabel")}</span>
+                <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                  <Toggle
+                    label={t("publishRedline.ui.shareLabel")}
+                    checked={redlineTarget.createShare === true}
+                    onChange={(v) => setRedlineTarget({ createShare: v })}
+                  />
+                  <span style={{ color: "var(--text-dim)", fontSize: 11 }}>{t("publishRedline.ui.shareHint")}</span>
+                </div>
+              </>
+            )}
+          </div>
+        )}
+
         <div style={{ ...row, borderTop: "1px solid var(--border)", marginTop: "auto" }}>
           <span style={{ flex: 1, color: "var(--text-dim)", whiteSpace: "normal" }}>
             {progress
@@ -672,6 +851,14 @@ export function PublishWindow({
                 ? result.message
                 : tPlural("publish.count.on", on, { total: list.entries.length })}
           </span>
+          <button
+            type="button"
+            style={button}
+            disabled={busy || !redlineTarget.code.trim()}
+            onClick={() => settle(publishToRedline())}
+          >
+            {t("publishRedline.ui.sendBtn")}
+          </button>
           <button type="button" style={{ ...button, fontWeight: 600 }} disabled={busy || on === 0} onClick={() => settle(publish())}>
             {t("publish.action.publish")}
           </button>

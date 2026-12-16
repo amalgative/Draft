@@ -531,6 +531,18 @@ function computeBoundsCentre(entities: readonly Entity[]): Point {
   return { x: (minX + maxX) / 2, y: (minY + maxY) / 2 };
 }
 
+let autoUpdateAssocViewsEnabled = true;
+
+/** Whether model edits automatically regenerate associative 2D projection/section/detail views. */
+export function isAutoUpdateAssocViewsEnabled(): boolean {
+  return autoUpdateAssocViewsEnabled;
+}
+
+/** Enable or pause automatic associative view regeneration on model changes. */
+export function setAutoUpdateAssocViewsEnabled(on: boolean): void {
+  autoUpdateAssocViewsEnabled = on;
+}
+
 /**
  * Re-generate every `BlockDefinition` marked with `assocView` from the current
  * 3D solids and surfaces in `drawing`. Returns the count of refreshed view blocks.

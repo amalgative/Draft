@@ -194,9 +194,16 @@ export async function reloadAll(
 }
 
 /** Attach or overlay a file, and place the reference (spec.md §7.5). */
-async function attach(ctx: CommandContext, mode: XrefMode, browse = false): Promise<void> {
+async function attach(
+  ctx: CommandContext,
+  mode: XrefMode,
+  browse = false,
+  presetPath?: string,
+): Promise<void> {
   let path: string | null;
-  if (browse) {
+  if (presetPath) {
+    path = presetPath;
+  } else if (browse) {
     /**
      * ⚠ Straight to the picker — the Xrefs panel's "+ Attach" asked for the
      * graphical route by being a button. The typed path below is NOT retired by
@@ -428,13 +435,24 @@ type XrefAction = "Attach" | "Overlay" | "Detach";
  * "+ Attach" in a panel has already chosen the graphical route and should get
  * the file browser, not a prompt whose second keyword is the thing they meant.
  */
-let preselectedAction: { action: XrefAction; browse: boolean } | null = null;
+let preselectedAction: { action: XrefAction; browse: boolean; path?: string } | null = null;
 
-export function preselectXrefAction(action: XrefAction, opts: { browse?: boolean } = {}): void {
-  preselectedAction = { action, browse: opts.browse ?? false };
+export function preselectXrefAction(
+  action: XrefAction,
+  opts: { browse?: boolean; path?: string } = {},
+): void {
+  preselectedAction = {
+    action,
+    browse: opts.browse ?? false,
+    ...(opts.path !== undefined ? { path: opts.path } : {}),
+  };
 }
 
-function takeXrefAction(): { action: XrefAction; browse: boolean } | null {
+export function clearPreselectedXrefAction(): void {
+  preselectedAction = null;
+}
+
+function takeXrefAction(): { action: XrefAction; browse: boolean; path?: string } | null {
   const a = preselectedAction;
   preselectedAction = null;
   return a;
@@ -466,7 +484,7 @@ export const xrefCommand: CommandDef = {
     const choice = what.kind === "keyword" ? what.keyword : "List";
 
     if (choice === "Attach" || choice === "Overlay") {
-      await attach(ctx, choice === "Attach" ? "attach" : "overlay", preset?.browse ?? false);
+      await attach(ctx, choice === "Attach" ? "attach" : "overlay", preset?.browse ?? false, preset?.path);
       return;
     }
     if (choice === "List") {

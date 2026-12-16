@@ -83,6 +83,7 @@ const on = (shown: Partial<Record<ToolbarId, string>>) =>
     useSettingsStore.getState().setDrafting({
       showToolbars: true,
       toolbarShown: {
+        ...initial.toolbarShown,
         draw: "draw" in shown,
         modify: "modify" in shown,
         annotate: "annotate" in shown,

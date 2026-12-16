@@ -64,12 +64,13 @@ describe("Menus, Toolbars placement, Surfaces grouping & Ribbon labels toggle", 
     expect(win.items[1]?.separatorBefore).toBe(true);
   });
 
-  it("exposes NURBS surface commands in Model menu/Surfaces group and Model toolbar, plus Constraints in Modify toolbar", () => {
+  it("exposes NURBS surface commands in Surfaces menu and Surfaces toolbar, plus Constraints in Modify toolbar", () => {
     const commands = menuBar().find((m) => m.title === "Commands")!;
-    const modelSub = commands.items.find((i) => i.label === "Model")!;
-    const surfHeader = modelSub.children!.find((i) => i.header && i.label === "Surfaces");
-    expect(surfHeader).toBeDefined();
-    const modelCmds = new Set(modelSub.children!.map((c) => c.command).filter(Boolean));
+    const surfSub = commands.items.find((i) => i.label === "Surfaces")!;
+    expect(surfSub).toBeDefined();
+    const createHeader = surfSub.children!.find((i) => i.header && i.label === "Create");
+    expect(createHeader).toBeDefined();
+    const surfCmds = new Set(surfSub.children!.map((c) => c.command).filter(Boolean));
     for (const id of [
       "draw3d.surfextrude",
       "draw3d.surfloft",
@@ -78,8 +79,10 @@ describe("Menus, Toolbars placement, Surfaces grouping & Ribbon labels toggle", 
       "draw3d.thicken",
       "draw3d.surfsculpt",
     ]) {
-      expect(modelCmds.has(id)).toBe(true);
-      expect(toolbarCommands("model")).toContain(id);
+      expect(surfCmds.has(id)).toBe(true);
+    }
+    for (const id of ["draw3d.surfextrude", "draw3d.surfloft", "draw3d.surfblend", "draw3d.subdbox"]) {
+      expect(toolbarCommands("surfaces")).toContain(id);
     }
     expect(toolbarCommands("modify")).toContain("modify.autoconstrain");
   });

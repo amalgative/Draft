@@ -36,11 +36,15 @@ import { rayCommand, xlineCommand } from "./draw/xlineCommands";
 import { polylineCommand, rectangleCommand } from "./draw/polyline";
 import { styleCommand, textCommand, textEditCommand, textSizeCommand } from "./draw/textCommands";
 import { tableCellCommand, tableCommand, tableEditCommand } from "./draw/tableCommands";
-import { bomScheduleCommand, tableCsvCommand } from "./draw/scheduleCommands";
+import { bomScheduleCommand, tableCsvCommand, tableUpdateCommand } from "./draw/scheduleCommands";
+import { constraintBadgesCommand } from "./settings/constraintBadgesCommand";
 import { mleaderStyleCommand } from "./annotate/mleaderStyleCommand";
 import { spellCommand } from "./annotate/spellCommand";
 import { toleranceCommand } from "./annotate/toleranceCommand";
 import { sheetSetCommand } from "./layout/sheetSetCommand";
+import { publishRedlineCommand } from "./layout/publishRedlineCommand";
+import { importMarkupsCommand, pullRedlineCommand } from "./xref/redlineReviewCommands";
+import { sequenceSyncCommand } from "./annotate/sequenceSyncCommand";
 import { auditCommand } from "./file/auditCommand";
 import { recoverCommand } from "./file/recoverCommand";
 import { designCenterCommand } from "./block/designCenterCommand";
@@ -218,6 +222,7 @@ import {
   detailViewCommand,
   sectionViewCommand,
   viewBaseCommand,
+  viewUpdateCommand,
 } from "./draw3d/assocViewCommands";
 import { spellCheckCommand } from "./settings/spellCheckCommand";
 import { sectionCommand, sliceCommand } from "./draw3d/cutCommands";
@@ -299,6 +304,7 @@ import {
 import { zoomSpeedCommand } from "./settings/zoomSpeedCommand";
 import { workingFolderCommand } from "./settings/workingFolderCommand";
 import { templatesFolderCommand } from "./settings/templatesFolderCommand";
+import { materialsFolderCommand } from "./settings/materialsFolderCommand";
 import { newFileCommand, saveTemplateCommand, templateCommand } from "./file/templateCommands";
 import { newSystemCommand, systemPropsCommand } from "./file/systemCommands";
 import { flexCommand, namedConfigCommand } from "./system/flexCommands";
@@ -364,10 +370,11 @@ import { plotCommand } from "./layout/plotCommand";
 import { plotPreviewCommand } from "./layout/plotPreviewCommand";
 import { publishCommand } from "./layout/publishCommand";
 import { pageSetupCommand } from "./layout/pageSetupCommand";
+import { customPaperCommand } from "./layout/customPaperCommand";
 import { plotStyleCommand } from "./layout/plotStyleCommand";
 import { snapColorCommand } from "./settings/snapColorCommand";
 import { gripColorCommand } from "./settings/gripColorCommand";
-import { gripSizeCommand, snapSizeCommand } from "./settings/gripSizeCommands";
+import { gripSizeCommand, gripStyleCommand, gripWidthCommand, snapSizeCommand } from "./settings/gripSizeCommands";
 import { mcpBridgeCommand } from "./settings/mcpBridgeCommand";
 import { pluginsCommand } from "./settings/pluginsCommand";
 import { aiAccessCommand } from "./settings/aiAccessCommand";
@@ -560,6 +567,7 @@ registry.register(flatshotCommand);
 registry.register(viewBaseCommand);
 registry.register(sectionViewCommand);
 registry.register(detailViewCommand);
+registry.register(viewUpdateCommand);
 registry.register(stlOutCommand);
 registry.register(objOutCommand);
 registry.register(plyOutCommand);
@@ -664,6 +672,7 @@ registry.register(cmdFontCommand);
 registry.register(zoomSpeedCommand);
 registry.register(workingFolderCommand);
 registry.register(templatesFolderCommand);
+registry.register(materialsFolderCommand);
 registry.register(newFileCommand);
 registry.register(openVersionCommand);
 registry.register(saveTemplateCommand);
@@ -755,6 +764,7 @@ registry.register(publishCommand);
 // sheet size meant deleting the layout and rebuilding it. Portrait was
 // unreachable altogether, every preset being stored landscape.
 registry.register(pageSetupCommand);
+registry.register(customPaperCommand);
 registry.register(plotStyleCommand);
 registry.register(propertiesCommand);
 registry.register(drawOrderCommand);
@@ -801,6 +811,8 @@ registry.register(snapColorCommand);
 registry.register(snapSizeCommand);
 registry.register(gripColorCommand);
 registry.register(gripSizeCommand);
+registry.register(gripStyleCommand);
+registry.register(gripWidthCommand);
 registry.register(languageCommand);
 registry.register(polarAngCommand);
 // §11.4's panels, from the inventory rather than one line each — a hand-written
@@ -826,6 +838,8 @@ registry.register(draftSpaceCommand);
 registry.register(serverAuthCommand);
 registry.register(bomScheduleCommand);
 registry.register(tableCsvCommand);
+registry.register(tableUpdateCommand);
+registry.register(constraintBadgesCommand);
 registry.register(mleaderStyleCommand);
 registry.register(sheetSetCommand);
 registry.register(auditCommand);
@@ -833,5 +847,9 @@ registry.register(recoverCommand);
 registry.register(designCenterCommand);
 registry.register(spellCommand);
 registry.register(toleranceCommand);
+registry.register(publishRedlineCommand);
+registry.register(pullRedlineCommand);
+registry.register(importMarkupsCommand);
+registry.register(sequenceSyncCommand);
 
 for (const def of panelCommands) registry.register(def);

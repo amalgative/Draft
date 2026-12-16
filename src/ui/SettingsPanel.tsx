@@ -15,12 +15,20 @@ import {
   type SettingRow,
 } from "./settings/settingsSchema";
 import { SnapDiagram } from "./settings/SnapDiagram";
+import { CustomPaperSizesEditor } from "./settings/CustomPaperSizesEditor";
 import { t, tPlural } from "../i18n/t";
 import { useLanguage } from "../i18n/useLanguage";
 import { registry } from "../commands/registry";
 import { bus } from "../ipc/bus";
 import { hasTauri } from "../ipc/commands";
 import type { CommandSession } from "../commands/session";
+
+function SubSurface({ surface }: { surface: string | undefined }) {
+  if (surface === "license") return <LicensePanel host={draftHost} />;
+  if (surface === "updates") return <UpdatesSettings downloadUrl={draftHost.downloadUrl} />;
+  if (surface === "paperSizes") return <CustomPaperSizesEditor />;
+  return null;
+}
 
 /**
  * MODELLED ON amalgative_editor (`src/ui/SettingsPanel.tsx`) — NOT forked.
@@ -524,7 +532,6 @@ export function SettingsPanel({
                       {subDef.noteKey ? t(subDef.noteKey) : subDef.note}
                     </p>
                   )}
-                  {subDef.surface === "license" && <LicensePanel host={draftHost} />}
                   {/*
                     ⚠ `downloadUrl` comes from `draftHost`, which already owns
                     every URL this product publishes. The updater module is meant
@@ -532,9 +539,7 @@ export function SettingsPanel({
                     phase 8), so a link written inside it would be Draft's
                     address travelling into two other applications.
                   */}
-                  {subDef.surface === "updates" && (
-                    <UpdatesSettings downloadUrl={draftHost.downloadUrl} />
-                  )}
+                  <SubSurface surface={subDef.surface} />
                   {subDef.rows.map((r) => (
                     <Row key={r.key} row={r} />
                   ))}

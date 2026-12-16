@@ -80,21 +80,32 @@ export function createLightingController(opts: CreateLightingOptions): LightingC
         const floorMat = new MeshBasicMaterial({ color: pal.floor, side: BackSide });
         const room = new Mesh(roomGeo, [roomMat, roomMat, ceilingMat, floorMat, roomMat, roomMat]);
         const panelGeo = new BoxGeometry(3.5, 0.2, 3.5);
+        const stripGeo = new BoxGeometry(5.5, 0.25, 0.8);
         const keyMat = new MeshBasicMaterial({ color: pal.keyPanel });
         const fillMat = new MeshBasicMaterial({ color: pal.fillPanel });
+        const rimMat = new MeshBasicMaterial({ color: pal.rimPanel });
+        const horizonMat = new MeshBasicMaterial({ color: pal.horizon });
         const keyPanel = new Mesh(panelGeo, keyMat);
         keyPanel.position.set(2.5, 3.8, 2);
         const fillPanel = new Mesh(panelGeo, fillMat);
         fillPanel.position.set(-2.5, 2.5, -2.5);
-        envScene.add(room, keyPanel, fillPanel);
+        const rimPanel = new Mesh(stripGeo, rimMat);
+        rimPanel.position.set(0, 3.2, -3.9);
+        const horizonBand = new Mesh(stripGeo, horizonMat);
+        horizonBand.position.set(-3.9, 0.2, 0);
+        horizonBand.rotation.y = Math.PI / 2;
+        envScene.add(room, keyPanel, fillPanel, rimPanel, horizonBand);
         envRt = pmrem.fromScene(envScene, 0.04);
         roomGeo.dispose();
         roomMat.dispose();
         ceilingMat.dispose();
         floorMat.dispose();
         panelGeo.dispose();
+        stripGeo.dispose();
         keyMat.dispose();
         fillMat.dispose();
+        rimMat.dispose();
+        horizonMat.dispose();
         envPreset = rig.preset;
       } catch {
         envRt = null;
@@ -113,6 +124,8 @@ export function createLightingController(opts: CreateLightingOptions): LightingC
     headlight.intensity = rig.keyIntensity;
     headlight.castShadow = rig.shadowsEnabled;
     headlight.shadow.radius = rig.shadowRadius;
+    headlight.shadow.bias = rig.shadowBias;
+    headlight.shadow.normalBias = rig.shadowNormalBias;
     fillLight.color.setHex(rig.fillColor);
     fillLight.intensity = rig.fillIntensity;
     for (const m of opts.getBasePbrMaterials()) {

@@ -1,4 +1,5 @@
-import { t } from "../../i18n/t";
+import { t, tPlural } from "../../i18n/t";
+import { useSettingsStore } from "../../state/settingsStore";
 import type { CommandContext, CommandDef } from "../types";
 import type { BlockRefEntity } from "../../engine/scene/entity";
 import { DEFAULT_APPEARANCE } from "../../engine/scene/entity";
@@ -8,7 +9,11 @@ import {
   parsePresetView,
   type ViewAngles,
 } from "../../engine/render3d/views";
-import { generateAssocViewEntities, type AssocViewSpec } from "../../engine/render3d/assocViews";
+import {
+  generateAssocViewEntities,
+  refreshAssocViews,
+  type AssocViewSpec,
+} from "../../engine/render3d/assocViews";
 import { blocked, needsSolids } from "../availability";
 
 const VIEW_KEYWORDS = [
@@ -246,5 +251,26 @@ export const detailViewCommand: CommandDef = {
     const placed = placeAssocBlock(ctx, "DETAIL-VIEW", spec, where.point, "DETAILVIEW");
     if (!placed) return;
     ctx.echo(t("assocView.echo.placed", { name: placed.name, count: String(placed.count) }));
+  },
+};
+
+/** Programmatically update `autoUpdateAssocViews` from settings/command callers. */
+export function setAutoUpdateAssocViewsSetting(enabled: boolean): void {
+  useSettingsStore.getState().setDrafting({ autoUpdateAssocViews: enabled });
+}
+
+/** VIEWUPDATE — immediately regenerate all associative base, section, and detail views. */
+export const viewUpdateCommand: CommandDef = {
+  id: "draw3d.viewupdate",
+  title: "Update Associative Views",
+  aliases: ["viewupdate", "assocupdate"],
+
+  async run(ctx) {
+    const updated = refreshAssocViews(ctx.drawing);
+    if (updated === 0) {
+      ctx.echo(t("assocView.echo.none"));
+      return;
+    }
+    ctx.echo(tPlural("assocView.echo.updated", updated));
   },
 };

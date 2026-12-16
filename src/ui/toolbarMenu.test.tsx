@@ -172,7 +172,7 @@ describe("⛔⛔ each toolbar on and off on its own — through every door", () 
     const s = session();
     const running = s.run(registry.get("settings.toolbar")!);
     await settle();
-    expect(s.prompt).toContain("[ON/OFf/Draw/Modify/Annotate/Structure/Model]");
+    expect(s.prompt).toContain("[ON/OFf/Draw/Modify/Annotate/Structure/Model/Surfaces/Parametric/Output/Visualize]");
     s.cancel();
     await running;
   });
@@ -183,8 +183,8 @@ describe("⛔⛔ each toolbar at its own edge — several on one edge stack", ()
     act(() =>
       useSettingsStore.getState().setDrafting({
         showToolbars: true,
-        toolbarShown: { draw: true, modify: true, annotate: true, structure: false, model: true },
-        toolbarDock: { draw: "top", modify: "top", annotate: "left", structure: "top", model: "bottom" },
+        toolbarShown: { ...initial.toolbarShown, draw: true, modify: true, annotate: true, structure: false, model: true },
+        toolbarDock: { ...initial.toolbarDock, draw: "top", modify: "top", annotate: "left", structure: "top", model: "bottom" },
       }),
     );
     const el = edges(session());

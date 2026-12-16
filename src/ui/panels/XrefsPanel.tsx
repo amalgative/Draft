@@ -1,19 +1,22 @@
 import { t, tPlural } from "../../i18n/t";
 import { failureText } from "../../failureText";
 import { useLanguage } from "../../i18n/useLanguage";
-import { useEffect, useState } from "react";
+import { useEffect, useState, type DragEvent } from "react";
 import type { Drawing } from "../../engine/scene/drawing";
 import type { CommandSession } from "../../commands/session";
 import { registry } from "../../commands/registry";
 import { BlockThumbnail } from "../BlockThumbnail";
 import { isNested, xrefPrefix, type XrefSource } from "../../engine/scene/xref";
+import { pathExtension, REFERENCE_EXTENSIONS } from "../../commands/file/openFormats";
 import {
+  clearPreselectedXrefAction,
   detachXref,
   preselectXrefAction,
   reloadAll,
   reloadXref,
   xrefs,
 } from "../../commands/xref/xrefCommands";
+import { carriesFiles, droppedFrom, resolveDroppedPath } from "../fileDrop";
 import { historyFor } from "../../engine/commands/historyFor";
 import { RemoveIcon } from "../icons";
 import { actionItem, commandItem, PanelMenu, usePanelMenu } from "./panelMenu";
@@ -145,9 +148,59 @@ export function XrefsPanel({
     </div>
   );
 
+  const [dragOver, setDragOver] = useState(false);
+
+  const onDragOver = (e: DragEvent<HTMLDivElement>) => {
+    if (!carriesFiles(e.dataTransfer?.types)) return;
+    e.preventDefault();
+    e.stopPropagation();
+    if (e.dataTransfer) e.dataTransfer.dropEffect = "copy";
+    setDragOver(true);
+  };
+
+  const onDragLeave = () => setDragOver(false);
+
+  const onDrop = (e: DragEvent<HTMLDivElement>) => {
+    if (!carriesFiles(e.dataTransfer?.types)) return;
+    e.preventDefault();
+    e.stopPropagation();
+    setDragOver(false);
+    const files = droppedFrom(e.dataTransfer);
+    const match = files.find((f) =>
+      (REFERENCE_EXTENSIONS as readonly string[]).includes(pathExtension(f.file.name)),
+    );
+    if (!match) {
+      session.echo(
+        t("xrefsPanel.drop.unsupported", { extensions: REFERENCE_EXTENSIONS.join(", ") }),
+        "error",
+      );
+      return;
+    }
+    const def = registry.get("xref.manage");
+    if (!def) return;
+    resolveDroppedPath(match)
+      .then((path) => {
+        preselectXrefAction("Attach", { path });
+        return session.run(def).finally(() => clearPreselectedXrefAction());
+      })
+      .catch((err) => session.echo(failureText(err), "error"));
+  };
+
+  const dropStyle = dragOver
+    ? { outline: "1px dashed var(--accent, #8b5cf6)", outlineOffset: -2 }
+    : undefined;
+
   if (!all.length) {
     return (
-      <div className="views-panel" onContextMenu={menu.open}>
+      <div
+        className="views-panel"
+        data-drop-target="xrefs"
+        style={dropStyle}
+        onDragOver={onDragOver}
+        onDragLeave={onDragLeave}
+        onDrop={onDrop}
+        onContextMenu={menu.open}
+      >
         {toolbar}
         <div className="palette-empty">
           {/* ⚠ XREF is a TYPED command — canonical. Only the sentence translates. */}
@@ -166,6 +219,11 @@ export function XrefsPanel({
   return (
     <div
       className="views-panel"
+      data-drop-target="xrefs"
+      style={dropStyle}
+      onDragOver={onDragOver}
+      onDragLeave={onDragLeave}
+      onDrop={onDrop}
       // ⚠ On the CONTAINER as well as the rows, so a right-click on the empty
       // space below the list still answers. "Reload all" is a panel-level
       // action and has nowhere else to live.

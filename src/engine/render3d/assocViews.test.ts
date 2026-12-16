@@ -8,7 +8,9 @@ import {
   clipHlrToCircle,
   fitCurvedHlrEdges,
   generateAssocViewEntities,
+  refreshAssocViews,
   sectionSolidsByPlane,
+  setAutoUpdateAssocViewsEnabled,
 } from "./assocViews";
 
 function makeBox(id: string, length: number, width: number, height: number): SolidEntity {
@@ -160,5 +162,62 @@ describe("Live associative 2D views & curved HLR", () => {
     const dto = serialize(d);
     const loaded = deserialize(dto, "d-loaded").drawing;
     expect(loaded.block("VIEW-FRONT")?.assocView).toEqual(spec);
+
+    // Pausing autoUpdateAssocViews defers regeneration for section/detail views until manual refresh
+    const secInit = generateAssocViewEntities(
+      d,
+      { kind: "section", view: { azimuth: 0, elevation: Math.PI / 2 }, scale: 1, sectionPlane: { normal: { x: 0, y: 0, z: 1 }, offset: 3 } },
+      () => d.nextId(),
+    );
+    d.setBlock({
+      id: "VIEW-SEC",
+      name: "VIEW-SEC",
+      basePoint: secInit.basePoint,
+      entities: secInit.entities,
+      assocView: {
+        kind: "section",
+        view: { azimuth: 0, elevation: Math.PI / 2 },
+        scale: 1,
+        sectionPlane: { normal: { x: 0, y: 0, z: 1 }, offset: 3 },
+      },
+    });
+    const detInit = generateAssocViewEntities(
+      d,
+      { kind: "detail", view: { azimuth: 0, elevation: Math.PI / 2 }, scale: 2, detail: { center: { x: 0, y: 0 }, radius: 10 } },
+      () => d.nextId(),
+    );
+    d.setBlock({
+      id: "VIEW-DET",
+      name: "VIEW-DET",
+      basePoint: detInit.basePoint,
+      entities: detInit.entities,
+      assocView: {
+        kind: "detail",
+        view: { azimuth: 0, elevation: Math.PI / 2 },
+        scale: 2,
+        detail: { center: { x: 0, y: 0 }, radius: 10 },
+      },
+    });
+
+    setAutoUpdateAssocViewsEnabled(false);
+    try {
+      d.replace({
+        ...box,
+        primitive: { kind: "box", length: 40, width: 4, height: 6 },
+      });
+      const xsPaused = d
+        .block("VIEW-FRONT")!
+        .entities.flatMap((e) => (e.type === "line" ? [e.a.x, e.b.x] : []));
+      expect(Math.max(...xsPaused) - Math.min(...xsPaused)).toBeCloseTo(24, 2);
+
+      const refreshed = refreshAssocViews(d);
+      expect(refreshed).toBe(3);
+      const xsNow = d
+        .block("VIEW-FRONT")!
+        .entities.flatMap((e) => (e.type === "line" ? [e.a.x, e.b.x] : []));
+      expect(Math.max(...xsNow) - Math.min(...xsNow)).toBeCloseTo(40, 2);
+    } finally {
+      setAutoUpdateAssocViewsEnabled(true);
+    }
   });
 });

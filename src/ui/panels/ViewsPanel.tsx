@@ -8,7 +8,7 @@ import type { NamedView } from "../../engine/scene/namedView";
 import { MODEL_SPACE } from "../../engine/scene/layout";
 import { PRESET_VIEWS, presetLabel, type PresetView } from "../../engine/render3d/views";
 import { visualStyleLabel } from "../../engine/render3d/visualStyle";
-import { restoreNamedView } from "../../commands/view/viewPreset";
+import { restoreNamedView, saveCurrentNamedView } from "../../commands/view/viewPreset";
 import type { CommandSession } from "../../commands/session";
 import { fmtLen } from "../../commands/format";
 
@@ -48,6 +48,8 @@ export function ViewsPanel({
   /** §11.4's right-click — the panel had none, so it fell through to the webview. */
   const menu = usePanelMenu();
   const [, bump] = useState(0);
+  const [saving, setSaving] = useState(false);
+  const [draftName, setDraftName] = useState("");
   useEffect(() => drawing.subscribe(() => bump((n) => n + 1)), [drawing]);
 
   const views = drawing.views.list();
@@ -56,10 +58,66 @@ export function ViewsPanel({
       ? t("viewsPanel.space.model")
       : (drawing.layout(space)?.name ?? t("viewsPanel.space.aLayout"));
 
+  const commitSave = () => {
+    const candidate = draftName.trim() || t("views.defaultName", { n: String(views.length + 1) });
+    const ok = saveCurrentNamedView(drawing, candidate, (text, kind) => session.echo(text, kind));
+    if (ok) {
+      setSaving(false);
+      setDraftName("");
+      bump((n) => n + 1);
+    }
+  };
+
+  const saveToolbar = (
+    <div style={{ display: "flex", gap: 4, padding: "4px 6px", borderBottom: "1px solid var(--border)" }}>
+      {!saving ? (
+        <button
+          type="button"
+          className="btn"
+          style={{ width: "100%" }}
+          title={t("viewsPanel.tip.saveNew")}
+          onClick={() => {
+            setDraftName(t("views.defaultName", { n: String(views.length + 1) }));
+            setSaving(true);
+          }}
+        >
+          {t("viewsPanel.btn.saveNew")}
+        </button>
+      ) : (
+        <form
+          style={{ display: "flex", gap: 4, width: "100%" }}
+          onSubmit={(e) => {
+            e.preventDefault();
+            commitSave();
+          }}
+        >
+          <input
+            type="text"
+            value={draftName}
+            aria-label={t("viewsPanel.aria.saveName")}
+            placeholder={t("viewsPanel.placeholder.saveName")}
+            autoFocus
+            style={{ flex: 1, minWidth: 0 }}
+            onChange={(e) => setDraftName(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Escape") setSaving(false);
+            }}
+          />
+          <button type="submit" className="btn btn-primary">
+            {t("viewsPanel.btn.saveConfirm")}
+          </button>
+        </form>
+      )}
+    </div>
+  );
+
   if (!views.length) {
     return (
-      <div className="palette-empty" onContextMenu={menu.open}>
-        {t("viewsPanel.empty.before")} <code>VIEW Save</code> {t("viewsPanel.empty.after")}
+      <div className="views-panel" onContextMenu={menu.open}>
+        {saveToolbar}
+        <div className="palette-empty">
+          {t("viewsPanel.empty.before")} <code>VIEW Save</code> {t("viewsPanel.empty.after")}
+        </div>
         <PanelMenu
           anchor={menu.anchor}
           onClose={menu.close}
@@ -75,6 +133,7 @@ export function ViewsPanel({
       // §16.4's named views — VIEW saves and restores, the presets are the standard six.
       onContextMenu={menu.open}
     >
+      {saveToolbar}
       {views.map((v) => {
         // A view of another space is shown rather than hidden — a drafter
         // looking for the view they saved on a sheet should find it and be told
@@ -96,6 +155,18 @@ export function ViewsPanel({
             >
               <span className="views-name">{v.name}</span>
               <span className="views-detail">{describe(v, spaceLabel)}</span>
+            </button>
+            <button
+              type="button"
+              className="views-delete"
+              aria-label={t("viewsPanel.aria.update", { name: v.name })}
+              title={t("viewsPanel.tip.update", { name: v.name })}
+              onClick={() => {
+                saveCurrentNamedView(drawing, v.name, (text, kind) => session.echo(text, kind));
+                bump((n) => n + 1);
+              }}
+            >
+              ↻
             </button>
             <button
               type="button"

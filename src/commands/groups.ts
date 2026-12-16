@@ -282,7 +282,7 @@ export const COMMAND_GROUPS: Record<CommandCategory, readonly CommandGroup[]> = 
        * a field is created.
        */
       title: "Fields",
-      commands: ["annotate.field"],
+      commands: ["annotate.field", "annotate.tableupdate"],
     },
     {
       title: "Settings",
@@ -386,26 +386,6 @@ export const COMMAND_GROUPS: Record<CommandCategory, readonly CommandGroup[]> = 
         "style.plinegen",
       ],
     },
-    {
-      title: "Sheets",
-      commands: [
-        "layout.manage",
-        "layout.mview",
-        "layout.mspace",
-        "layout.pspace",
-        "layout.vpscale",
-        "layout.vpview",
-        "layout.vplock",
-        "layout.vplayer",
-        "layout.vpclip",
-        "layout.pagesetup",
-        "layout.plot",
-        "layout.plotPreview",
-        "layout.publish",
-        "layout.plotstyle",
-        "layout.sheetset",
-      ],
-    },
   ],
 
   Model: [
@@ -433,32 +413,6 @@ export const COMMAND_GROUPS: Record<CommandCategory, readonly CommandGroup[]> = 
       ],
     },
     {
-      title: "Surfaces",
-      commands: [
-        "draw3d.surfextrude",
-        "draw3d.surfrevolve",
-        "draw3d.surfsweep",
-        "draw3d.surfloft",
-        "draw3d.surfloftguide",
-        "draw3d.surfpatch",
-        "draw3d.surfnetwork",
-        "draw3d.surfblend",
-        "draw3d.surfoffset",
-        "draw3d.thicken",
-        "draw3d.surfsculpt",
-        "draw3d.surfintersect",
-        "draw3d.surftrim",
-        "draw3d.surfsplit",
-        "draw3d.surfcvedit",
-        "draw3d.surfrebuild",
-        "draw3d.surfextractiso",
-        "draw3d.surfuntrim",
-        "draw3d.subdbox",
-        "draw3d.subdedit",
-        "draw3d.subdtonurbs",
-      ],
-    },
-    {
       title: "Booleans",
       commands: ["draw3d.union", "draw3d.subtract", "draw3d.intersect"],
     },
@@ -481,11 +435,6 @@ export const COMMAND_GROUPS: Record<CommandCategory, readonly CommandGroup[]> = 
         "draw3d.source",
         "draw3d.sourceclose",
         "draw3d.featuretree",
-        // `docs/internal/MATERIALS_SCOPE.md` §9. In Edit rather than a group of one: assigning
-        // a material changes a body that already exists, which is this group's
-        // definition, and a one-command group is a heading over a button.
-        "material.assign",
-        "material.preset",
       ],
     },
     {
@@ -497,14 +446,53 @@ export const COMMAND_GROUPS: Record<CommandCategory, readonly CommandGroup[]> = 
         "draw3d.viewbase",
         "draw3d.sectionview",
         "draw3d.detailview",
+        "draw3d.viewupdate",
         "draw3d.interfere",
-        "view.render",
+      ],
+    },
+  ],
+
+  Surfaces: [
+    {
+      title: "Create",
+      commands: [
+        "draw3d.surfextrude",
+        "draw3d.surfrevolve",
+        "draw3d.surfsweep",
+        "draw3d.surfloft",
+        "draw3d.surfloftguide",
+        "draw3d.surfpatch",
+        "draw3d.surfnetwork",
+        "draw3d.surfblend",
       ],
     },
     {
-      // §17's graph, its own group rather than folded into one above: it is not
-      // a primitive, an operation or a boolean, and every other Model group is
-      // named for a way of MAKING a solid. A graph makes whatever it is wired to.
+      title: "Edit",
+      commands: [
+        "draw3d.surfoffset",
+        "draw3d.thicken",
+        "draw3d.surfsculpt",
+        "draw3d.surfintersect",
+        "draw3d.surftrim",
+        "draw3d.surfsplit",
+        "draw3d.surfcvedit",
+        "draw3d.surfrebuild",
+        "draw3d.surfextractiso",
+        "draw3d.surfuntrim",
+      ],
+    },
+    {
+      title: "SubD",
+      commands: ["draw3d.subdbox", "draw3d.subdedit", "draw3d.subdtonurbs"],
+    },
+  ],
+
+  Parametric: [
+    {
+      title: "System",
+      commands: ["system.param", "system.refplane", "system.flex", "system.namedConfig", "system.flexTest"],
+    },
+    {
       title: "Node graph",
       commands: [
         "graph.nodeAdd",
@@ -520,14 +508,66 @@ export const COMMAND_GROUPS: Record<CommandCategory, readonly CommandGroup[]> = 
         "graph.nodeList",
       ],
     },
+  ],
+
+  Output: [
     {
-      // *System Definition Spec* §3.3, §6 and §8: flexing a system definition.
-      // Beside the node graph, which is what a system's parameters drive until
-      // §4's reference framework exists, and in the order an author uses them:
-      // declare a parameter, flex by hand, save a state worth testing, test
-      // them all.
-      title: "System",
-      commands: ["system.param", "system.refplane", "system.flex", "system.namedConfig", "system.flexTest"],
+      title: "Sheets",
+      commands: [
+        "layout.manage",
+        "layout.mview",
+        "layout.mspace",
+        "layout.pspace",
+        "layout.vpscale",
+        "layout.vpview",
+        "layout.vplock",
+        "layout.vplayer",
+        "layout.vpclip",
+        "layout.sheetset",
+      ],
+    },
+    {
+      title: "Plot & Setup",
+      commands: [
+        "layout.pagesetup",
+        "layout.papersize",
+        "layout.plot",
+        "layout.plotPreview",
+        "layout.publish",
+        "layout.plotstyle",
+      ],
+    },
+    {
+      title: "Suite",
+      commands: [
+        "layout.publishRedline",
+        "underlay.pullRedline",
+        "underlay.importMarkups",
+        "annotate.seqsync",
+      ],
+    },
+  ],
+
+  Visualize: [
+    {
+      title: "Materials",
+      commands: ["material.assign", "material.preset"],
+    },
+    {
+      title: "Render & Lighting",
+      commands: ["view.render", "view.lighting"],
+    },
+    {
+      title: "3D Views",
+      commands: [
+        "view.visualStyle",
+        "view.pane3d",
+        "view.orbit",
+        "view.preset",
+        "view.vports",
+        "view.ucs",
+        "view.ucsicon",
+      ],
     },
   ],
 };

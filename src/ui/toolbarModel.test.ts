@@ -118,8 +118,22 @@ describe("⛔⛔ each toolbar on its own, at its own edge — and the old TOOLBA
     const st = useSettingsStore.getState();
     st.setDrafting({
       showToolbars: true,
-      toolbarShown: { draw: true, modify: true, annotate: true, structure: true, model: true },
-      toolbarDock: { draw: "top", modify: "left", annotate: "top", structure: "bottom", model: "left" },
+      toolbarShown: {
+        ...st.drafting.toolbarShown,
+        draw: true,
+        modify: true,
+        annotate: true,
+        structure: true,
+        model: true,
+      },
+      toolbarDock: {
+        ...st.drafting.toolbarDock,
+        draw: "top",
+        modify: "left",
+        annotate: "top",
+        structure: "bottom",
+        model: "left",
+      },
     });
     const d = useSettingsStore.getState().drafting;
     expect(toolbarsOnEdge(d, "top")).toEqual(["draw", "annotate"]);

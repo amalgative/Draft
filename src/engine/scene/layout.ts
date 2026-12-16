@@ -75,6 +75,69 @@ export const PAPER_SIZES: Record<string, PaperStock> = {
   ISO_A1: { size: { width: 841, height: 594 }, unit: "millimeters" },
 };
 
+/** User-defined custom paper stock persisted in application settings. */
+export interface CustomPaperSize {
+  readonly name: string;
+  readonly width: number;
+  readonly height: number;
+  readonly unit: Extract<BaseUnit, "inches" | "millimeters">;
+}
+
+let customPaperSizes: CustomPaperSize[] = [];
+
+/** Replace the registered custom paper sizes (normalized, deduplicated, skipping built-in keys). */
+export function setCustomPaperSizes(list: readonly CustomPaperSize[]): void {
+  const builtinLower = new Set(Object.keys(PAPER_SIZES).map((k) => k.toLowerCase()));
+  const seen = new Set<string>();
+  const clean: CustomPaperSize[] = [];
+  for (const item of list) {
+    if (!item || typeof item !== "object") continue;
+    const name = typeof item.name === "string" ? item.name.trim() : "";
+    const width = Number(item.width);
+    const height = Number(item.height);
+    const unit = item.unit === "millimeters" ? "millimeters" : item.unit === "inches" ? "inches" : null;
+    if (!name || !unit || !Number.isFinite(width) || !Number.isFinite(height) || width <= 0 || height <= 0) {
+      continue;
+    }
+    const lower = name.toLowerCase();
+    if (builtinLower.has(lower) || seen.has(lower)) continue;
+    seen.add(lower);
+    clean.push({ name, width, height, unit });
+  }
+  customPaperSizes = clean;
+}
+
+/** Current registered custom paper sizes. */
+export function getCustomPaperSizes(): readonly CustomPaperSize[] {
+  return customPaperSizes;
+}
+
+/** Combined built-in and custom paper stocks in display order. */
+export function allPaperSizes(): Record<string, PaperStock> {
+  if (customPaperSizes.length === 0) return { ...PAPER_SIZES };
+  const merged: Record<string, PaperStock> = { ...PAPER_SIZES };
+  for (const c of customPaperSizes) {
+    merged[c.name] = { size: { width: c.width, height: c.height }, unit: c.unit };
+  }
+  return merged;
+}
+
+/** Ordered list of all built-in + custom paper stock names. */
+export function allPaperNames(): string[] {
+  return Object.keys(allPaperSizes());
+}
+
+/** Look up a paper stock by exact or case-insensitive name across built-in and custom sizes. */
+export function paperStockByName(name: string): PaperStock | undefined {
+  const table = allPaperSizes();
+  if (table[name]) return table[name];
+  const lower = name.trim().toLowerCase();
+  for (const [k, v] of Object.entries(table)) {
+    if (k.toLowerCase() === lower) return v;
+  }
+  return undefined;
+}
+
 /**
  * A stock sheet size expressed in a drawing's own units.
  *

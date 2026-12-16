@@ -1,16 +1,21 @@
 import { t, tPlural } from "../../i18n/t";
+import { failureText } from "../../failureText";
 import { useLanguage } from "../../i18n/useLanguage";
-import { useEffect, useState } from "react";
+import { useEffect, useState, type DragEvent } from "react";
 import type { Drawing } from "../../engine/scene/drawing";
 import type { CommandSession } from "../../commands/session";
+import { registry } from "../../commands/registry";
 import type { UnderlayEntity } from "../../engine/scene/entity";
 import type { PdfSheetOpen } from "../../io/pdfImport";
-import { isImageUnderlayPath } from "../../io/imageUnderlay";
+import { isImageUnderlayPath, UNDERLAY_EXTENSIONS } from "../../io/imageUnderlay";
+import { pathExtension } from "../../commands/file/openFormats";
 import {
+  preselectUnderlayAttach,
   underlayForget,
   underlaySheetReader,
   underlaysIn,
 } from "../../commands/xref/underlayCommands";
+import { carriesFiles, droppedFrom, resolveDroppedPath } from "../fileDrop";
 import { PanelToolbar } from "./PanelToolbar";
 import { PanelMenu, usePanelMenu } from "./panelMenu";
 import { panelLevelItems } from "./panelLevelMenu";
@@ -192,12 +197,55 @@ export function UnderlaysPanel({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [nextToCheck]);
 
+  const [dragOver, setDragOver] = useState(false);
+
+  const onDragOver = (e: DragEvent<HTMLDivElement>) => {
+    if (!carriesFiles(e.dataTransfer?.types)) return;
+    e.preventDefault();
+    e.stopPropagation();
+    if (e.dataTransfer) e.dataTransfer.dropEffect = "copy";
+    setDragOver(true);
+  };
+
+  const onDragLeave = () => setDragOver(false);
+
+  const onDrop = (e: DragEvent<HTMLDivElement>) => {
+    if (!carriesFiles(e.dataTransfer?.types)) return;
+    e.preventDefault();
+    e.stopPropagation();
+    setDragOver(false);
+    const files = droppedFrom(e.dataTransfer);
+    const match = files.find((f) =>
+      (UNDERLAY_EXTENSIONS as readonly string[]).includes(pathExtension(f.file.name)),
+    );
+    if (!match) {
+      session.echo(t("underlaysPanel.drop.unsupported", { extensions: UNDERLAY_EXTENSIONS.join(", ") }), "error");
+      return;
+    }
+    const def = registry.get("underlay.attach");
+    if (!def) return;
+    const errorMessage = (err: unknown): string => failureText(err);
+    resolveDroppedPath(match)
+      .then((path) => {
+        preselectUnderlayAttach({ path });
+        return session.run(def).finally(() => preselectUnderlayAttach(null));
+      })
+      .catch((err) => session.echo(errorMessage(err), "error"));
+  };
+
   const toolbar = (
     <PanelToolbar
       session={session}
-      items={[{ command: "underlay.attach" }, { command: "underlay.extract" }]}
+      items={[
+        { command: "underlay.attach", before: () => preselectUnderlayAttach({ browse: true }) },
+        { command: "underlay.extract" },
+      ]}
     />
   );
+
+  const dropStyle = dragOver
+    ? { outline: "1px dashed var(--accent, #8b5cf6)", outlineOffset: -2 }
+    : undefined;
 
   if (all.length === 0) {
     // ⚠ The toolbar is rendered by BOTH branches. An empty panel is exactly when
@@ -205,7 +253,15 @@ export function UnderlaysPanel({
     // shipped its footer only in the populated branch — missing at the moment it
     // was the only thing that could help.
     return (
-      <div className="views-panel" onContextMenu={menu.open}>
+      <div
+        className="views-panel"
+        data-drop-target="underlays"
+        style={dropStyle}
+        onDragOver={onDragOver}
+        onDragLeave={onDragLeave}
+        onDrop={onDrop}
+        onContextMenu={menu.open}
+      >
         {toolbar}
         <div className="palette-empty">{t("underlaysPanel.empty")}</div>
         <PanelMenu
@@ -220,7 +276,15 @@ export function UnderlaysPanel({
   return (
     // ⚠ The POPULATED background answers too, not just the empty state's — the
     // empty one is gone by the time a drafter has underlays to right-click.
-    <div className="views-panel" onContextMenu={menu.open}>
+    <div
+      className="views-panel"
+      data-drop-target="underlays"
+      style={dropStyle}
+      onDragOver={onDragOver}
+      onDragLeave={onDragLeave}
+      onDrop={onDrop}
+      onContextMenu={menu.open}
+    >
       {toolbar}
       <PanelMenu
         anchor={menu.anchor}

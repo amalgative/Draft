@@ -382,7 +382,7 @@ describe("⛔⛔ ONE bars-and-toolbars block, the same rows on every surface", (
     ];
     const expected = BLOCK();
     // ⚠ Lit state too: Draw and Model on, the rest off, on every surface alike.
-    expect(expected.map((b) => b.label)).toHaveLength(5);
+    expect(expected.map((b) => b.label)).toHaveLength(9);
     for (const [name, target] of surfaces) {
       const el = target();
       rightClick(el);
@@ -396,6 +396,10 @@ describe("⛔⛔ ONE bars-and-toolbars block, the same rows on every surface", (
         t("propBar.menu.off"),
         t("propBar.menu.off"),
         t("propBar.menu.on"),
+        t("propBar.menu.off"),
+        t("propBar.menu.off"),
+        t("propBar.menu.off"),
+        t("propBar.menu.off"),
       ]);
       act(() => roots.forEach((r) => r.unmount()));
       roots = [];

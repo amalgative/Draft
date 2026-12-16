@@ -12,7 +12,7 @@ import { viewNameProblem, type NamedView } from "../../engine/scene/namedView";
 import { MODEL_SPACE } from "../../engine/scene/layout";
 import { useSettingsStore } from "../../state/settingsStore";
 import { applyVisualStyle } from "./visualStyleCommands";
-import { getLightingState, updateLightingState } from "../../engine/render3d/lightingRig";
+import { applyLightingPreset, getLightingState, updateLightingState } from "../../engine/render3d/lightingRig";
 import { paneStyle, styleRefusedFor2d, styleTarget } from "../../engine/render3d/paneStyle";
 import { fmtLen } from "../format";
 import type { CommandContext, CommandDef } from "../types";
@@ -89,6 +89,41 @@ export const viewPresetCommand: CommandDef = {
 const activePaneStyle = (drawingId: string, fallback: VisualStyle): VisualStyle =>
   paneStyle(styleTarget(drawingId)) ?? fallback;
 
+/**
+ * Capture and save the current 2D/3D camera, visual style, lighting preset, and
+ * UCS as a named view bookmark — shared by `VIEW Save` and `ViewsPanel`.
+ */
+export function saveCurrentNamedView(
+  drawing: Drawing,
+  rawName: string,
+  echo: (text: string, kind?: "info" | "error") => void,
+): boolean {
+  const name = rawName.trim();
+  const problem = viewNameProblem(name);
+  if (problem) {
+    echo(problem, "error");
+    return false;
+  }
+  const rig = getLightingState();
+  const view: NamedView = {
+    // ⚠ THIS drawing's pane: the active pane may be one in another tab, and
+    // this record is saved in this drawing's file (`currentView.ts`).
+    ...currentCamera(drawing.id),
+    name,
+    // The ACTIVE pane's style (§16.7, §16.18).
+    visualStyle: activePaneStyle(drawing.id, useSettingsStore.getState().drafting.visualStyle),
+    lightingPreset: rig.preset,
+    ucs: drawing.ucs.current,
+    space: drawing.activeSpace,
+    ...(rig.projection === "perspective" ? { projection: rig.projection, fov: rig.fov } : {}),
+    ...(rig.clipPlane.enabled ? { clipPlane: { ...rig.clipPlane } } : {}),
+  };
+  const overwriting = drawing.views.get(view.name) !== null;
+  drawing.views.save(view);
+  echo(t(overwriting ? "view.echo.replaced" : "view.echo.saved", { name: view.name }));
+  return true;
+}
+
 async function save(ctx: CommandContext): Promise<void> {
   const existing = ctx.drawing.views.list();
   const name = await ctx.getString({
@@ -98,26 +133,7 @@ async function save(ctx: CommandContext): Promise<void> {
     validate: (v) => viewNameProblem(v),
   });
   if (name.kind !== "string") return;
-
-  const rig = getLightingState();
-  const view: NamedView = {
-    // ⚠ THIS drawing's pane: the active pane may be one in another tab, and
-    // this record is saved in this drawing's file (`currentView.ts`).
-    ...currentCamera(ctx.drawing.id),
-    name: name.value.trim(),
-    // The ACTIVE pane's style (§16.7, §16.18), which is the same amendment §16.4
-    // already made for the CAMERA: a named view records the viewport the drafter
-    // is working in, and the border is what makes that visible rather than a coin
-    // flip. `currentCamera()` above picks the same pane.
-    visualStyle: activePaneStyle(ctx.drawing.id, useSettingsStore.getState().drafting.visualStyle),
-    ucs: ctx.drawing.ucs.current,
-    space: ctx.drawing.activeSpace,
-    ...(rig.projection === "perspective" ? { projection: rig.projection, fov: rig.fov } : {}),
-    ...(rig.clipPlane.enabled ? { clipPlane: { ...rig.clipPlane } } : {}),
-  };
-  const overwriting = ctx.drawing.views.get(view.name) !== null;
-  ctx.drawing.views.save(view);
-  ctx.echo(t(overwriting ? "view.echo.replaced" : "view.echo.saved", { name: view.name }));
+  saveCurrentNamedView(ctx.drawing, name.value, (text, kind) => ctx.echo(text, kind));
 }
 
 /**
@@ -160,6 +176,9 @@ export function restoreNamedView(
   // the one being restored — so the style is skipped, as VS refuses there.
   if (!styleRefusedFor2d(drawing.id)) {
     applyVisualStyle(picked.visualStyle, styleTarget(drawing.id));
+    if (picked.lightingPreset) {
+      applyLightingPreset(picked.lightingPreset);
+    }
     if (picked.projection !== undefined || picked.clipPlane !== undefined) {
       updateLightingState({
         projection: picked.projection ?? "orthographic",

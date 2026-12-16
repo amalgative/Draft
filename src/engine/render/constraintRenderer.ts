@@ -24,6 +24,7 @@ export interface ConstraintBadge {
   readonly x: number;
   readonly y: number;
   readonly status: ConstraintBadgeStatus;
+  readonly parameterBound?: boolean;
 }
 
 function pointInWorld(e: Entity, p: Point): Point {
@@ -225,6 +226,8 @@ export function computeConstraintBadges(drawing: Drawing): ConstraintBadge[] {
       : redundantSet.has(c.id)
         ? "redundant"
         : "ok";
+    const parameterBound =
+      "parameterId" in c && typeof c.parameterId === "string" && c.parameterId.length > 0;
     out.push({
       id: c.id,
       kind: c.kind,
@@ -232,6 +235,7 @@ export function computeConstraintBadges(drawing: Drawing): ConstraintBadge[] {
       x: pos.x,
       y: pos.y,
       status,
+      ...(parameterBound ? { parameterBound: true } : {}),
     });
   }
   return out;
@@ -289,15 +293,20 @@ export function drawConstraints(
     const measured = typeof ctx.measureText === "function" ? ctx.measureText(b.label).width : b.label.length * 6;
     const w = Math.max(BADGE_MIN_W, Math.ceil(measured) + BADGE_PAD_X * 2);
     let cx = s.x;
-    const cy = s.y - 12;
+    let cy = s.y - 12;
 
-    // Offset horizontally if an existing badge center falls within 16 px.
+    // Offset horizontally first, then step upward if the row fills up.
     let guard = 0;
     while (
-      guard < 8 &&
-      placed.some((p) => Math.abs(p.x - cx) < (p.w + w) * 0.5 + 3 && Math.abs(p.y - cy) < BADGE_HEIGHT)
+      guard < 12 &&
+      placed.some((p) => Math.abs(p.x - cx) < (p.w + w) * 0.5 + 3 && Math.abs(p.y - cy) < BADGE_HEIGHT + 2)
     ) {
-      cx += Math.max(24, w + 4);
+      if (guard % 4 === 3) {
+        cx = s.x;
+        cy -= BADGE_HEIGHT + 3;
+      } else {
+        cx += Math.max(24, w + 4);
+      }
       guard++;
     }
     placed.push({ x: cx, y: cy, w });
@@ -309,11 +318,19 @@ export function drawConstraints(
 
     ctx.fillStyle = style.bg;
     ctx.strokeStyle = borderColor;
+    ctx.lineWidth = b.parameterBound && b.status === "ok" ? 1.5 : 1;
     roundRectPath(ctx, bx, by, w, BADGE_HEIGHT, 3);
     ctx.fill();
+    if (b.parameterBound && b.status === "ok") {
+      ctx.save();
+      ctx.globalAlpha = 0.14;
+      ctx.fillStyle = style.accent;
+      ctx.fill();
+      ctx.restore();
+    }
     ctx.stroke();
 
-    ctx.fillStyle = b.status === "ok" ? style.text : borderColor;
+    ctx.fillStyle = b.status === "ok" ? (b.parameterBound ? style.accent : style.text) : borderColor;
     ctx.fillText(b.label, cx, cy + 0.5);
   }
 

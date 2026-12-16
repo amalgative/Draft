@@ -86,11 +86,22 @@ export type PublishOutput =
       readonly tray?: string;
     };
 
+export interface PublishRedlineTarget {
+  readonly destination: "planroom" | "huddle";
+  readonly serverUrl?: string;
+  readonly code: string;
+  readonly folder?: string;
+  readonly createShare?: boolean;
+  readonly fileName?: string;
+  readonly mode?: "combined" | "per-sheet";
+}
+
 export interface PublishList {
   readonly name: string;
   readonly entries: readonly PublishEntry[];
   readonly settings: PublishSettingsChoice;
   readonly output: PublishOutput;
+  readonly redline?: PublishRedlineTarget;
 }
 
 export function emptyPublishList(name: string): PublishList {
@@ -207,6 +218,16 @@ const OutputRow = z.union([
   }),
 ]);
 
+const RedlineTargetRow = z.object({
+  destination: z.enum(["planroom", "huddle"]),
+  serverUrl: z.string().min(1).optional().catch(undefined),
+  code: z.string().min(1),
+  folder: z.string().optional().catch(undefined),
+  createShare: z.boolean().optional().catch(undefined),
+  fileName: z.string().min(1).optional().catch(undefined),
+  mode: z.enum(["combined", "per-sheet"]).optional().catch(undefined),
+});
+
 const ListRow = z.object({
   format: z.literal(PUBLISH_LIST_FORMAT),
   version: z.number().int(),
@@ -219,6 +240,7 @@ const ListRow = z.object({
    */
   settings: SettingsRow.catch({ kind: "each" }),
   output: OutputRow.catch({ kind: "pdf", pdf: "combined" }),
+  redline: RedlineTargetRow.optional().catch(undefined),
 });
 
 /**
@@ -277,6 +299,7 @@ export function readPublishList(text: string, listPath: string): PublishList {
     entries: row.entries.map((e) => ({ ...e, drawing: resolveFromList(listPath, e.drawing) })),
     settings: row.settings.kind === "preset" ? (row.settings as PublishSettingsChoice) : { kind: "each" },
     output,
+    ...(row.redline ? { redline: row.redline } : {}),
   };
 }
 
@@ -315,6 +338,7 @@ export function writePublishList(list: PublishList, listPath: string): string {
       })),
       settings,
       output,
+      ...(list.redline && list.redline.code.trim() ? { redline: list.redline } : {}),
     },
     null,
     2,

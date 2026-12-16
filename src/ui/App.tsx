@@ -85,6 +85,11 @@ import {
 import { CommandSession } from "../commands/session";
 import { registry } from "../commands/registry";
 import { carriesFiles, droppedFrom, handDropped } from "./fileDrop";
+import { getCurrentWebview } from "@tauri-apps/api/webview";
+import { pathExtension, REFERENCE_EXTENSIONS } from "../commands/file/openFormats";
+import { UNDERLAY_EXTENSIONS } from "../io/imageUnderlay";
+import { preselectUnderlayAttach } from "../commands/xref/underlayCommands";
+import { clearPreselectedXrefAction, preselectXrefAction } from "../commands/xref/xrefCommands";
 import { queueLaunched } from "../commands/file/launchFiles";
 import { submitLine } from "../commands/submitLine";
 import { abortReplay, start } from "../commands/macroReplay";
@@ -693,6 +698,69 @@ function Workspace({
     return () => {
       window.removeEventListener("dragover", onDragOver);
       window.removeEventListener("drop", onDrop);
+    };
+  }, [session]);
+
+  useEffect(() => {
+    if (!hasTauri()) return;
+    let disposed = false;
+    let off: (() => void) | undefined;
+    getCurrentWebview()
+      .onDragDropEvent((ev) => {
+        if (ev.payload.type !== "drop" || ev.payload.paths.length === 0) return;
+        const dpr = window.devicePixelRatio || 1;
+        const x = ev.payload.position.x / dpr;
+        const y = ev.payload.position.y / dpr;
+        const hit = document
+          .elementsFromPoint(x, y)
+          .find((el) => el.hasAttribute("data-drop-target"));
+        const target = hit?.getAttribute("data-drop-target");
+        if (target === "underlays") {
+          const path = ev.payload.paths.find((p) =>
+            (UNDERLAY_EXTENSIONS as readonly string[]).includes(pathExtension(p)),
+          );
+          if (!path) {
+            session.echo(
+              t("underlaysPanel.drop.unsupported", { extensions: UNDERLAY_EXTENSIONS.join(", ") }),
+              "error",
+            );
+            return;
+          }
+          const def = registry.get("underlay.attach");
+          if (!def) return;
+          preselectUnderlayAttach({ path });
+          session
+            .run(def)
+            .catch((err: unknown) => session.echo(failureText(err), "error"))
+            .finally(() => preselectUnderlayAttach(null));
+        } else if (target === "xrefs") {
+          const path = ev.payload.paths.find((p) =>
+            (REFERENCE_EXTENSIONS as readonly string[]).includes(pathExtension(p)),
+          );
+          if (!path) {
+            session.echo(
+              t("xrefsPanel.drop.unsupported", { extensions: REFERENCE_EXTENSIONS.join(", ") }),
+              "error",
+            );
+            return;
+          }
+          const def = registry.get("xref.manage");
+          if (!def) return;
+          preselectXrefAction("Attach", { path });
+          session
+            .run(def)
+            .catch((err: unknown) => session.echo(failureText(err), "error"))
+            .finally(() => clearPreselectedXrefAction());
+        }
+      })
+      .then((unlisten) => {
+        if (disposed) unlisten();
+        else off = unlisten;
+      })
+      .catch(() => {});
+    return () => {
+      disposed = true;
+      off?.();
     };
   }, [session]);
 

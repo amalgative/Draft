@@ -1,5 +1,5 @@
 import type { Drawing } from "./drawing";
-import { PAPER_SIZES, type Layout } from "./layout";
+import { paperStockByName, type Layout } from "./layout";
 import type { PenTable } from "./plotStyle";
 import { unitScaleFactor, type BaseUnit } from "../units/units";
 import type { FitBorder } from "./printerBorder";
@@ -216,7 +216,7 @@ export function modelPlotSettings(drawing: Drawing): SheetSettings {
  * a check print, and a 36-inch default is a roll of paper nobody asked for.
  */
 export function modelPlotPaperName(settings: PlotSettings, base: BaseUnit): string {
-  if (settings.paperName && PAPER_SIZES[settings.paperName]) return settings.paperName;
+  if (settings.paperName && paperStockByName(settings.paperName)) return settings.paperName;
   return base === "millimeters" || base === "centimeters" || base === "meters" ? "ISO_A4" : "ANSI-A";
 }
 

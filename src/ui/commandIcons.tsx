@@ -12,7 +12,7 @@ import { PANEL_PATHS } from "./icons";
  * data-driven surface has — the ribbon reads `categories.ts` and `groups.ts` and
  * has nothing else to look an icon up by.
  *
- * **A missing icon is not an error.** 417 commands and no drawing tool needs a
+ * **A missing icon is not an error.** 428 commands and no drawing tool needs a
  * glyph for VIEWTRANS; a command with no icon shows its label alone, and the
  * ribbon lays out fine either way. *(⚠ This said **128** until 2026-08-30 —
  * `registry.all().length`, and it had doubled underneath the sentence.)* That is deliberate: the alternative is a
@@ -256,6 +256,13 @@ export const COMMAND_ICONS: Record<string, ReactNode> = {
       <rect x="3" y="7" width="9" height="10" {...REF} />
       <path d="M5.5 8.5v7M8 8.5v7" {...S} strokeWidth={1.2} />
       <path d="M15 10h6M15 14h4" {...S} />
+    </>
+  ),
+  "annotate.tableupdate": (
+    <>
+      <rect x="3" y="4" width="13" height="14" {...REF} />
+      <path d="M3 8.5h13M8.5 8.5V18" {...REF} strokeWidth={1.1} />
+      <path d="M19 11a4 4 0 1 0 1.2 4.5M19 8v3.5h-3.5" {...S} />
     </>
   ),
   "modify.updatefield": (
@@ -1353,6 +1360,13 @@ export const COMMAND_ICONS: Record<string, ReactNode> = {
       {dot(15, 14)}
     </>
   ),
+  "layout.papersize": (
+    <>
+      <rect x="4" y="4" width="16" height="16" {...S} />
+      <path d="M7 10h10M12 7v6" {...REF} />
+      <path d="M4 17h16" {...REF} />
+    </>
+  ),
   /** PUBLISH: a stack of sheets leaving the plotter — PLOT's printer, three pages. */
   "layout.publish": (
     <>
@@ -1360,6 +1374,31 @@ export const COMMAND_ICONS: Record<string, ReactNode> = {
       <path d="M5 11V6h11v12h-3" {...REF} />
       <rect x="3" y="11" width="11" height="10" {...S} />
       <path d="M6 15h5M6 18h5" {...S} />
+    </>
+  ),
+  "layout.publishRedline": (
+    <>
+      <rect x="3" y="5" width="13" height="15" {...S} />
+      <path d="M6 9h7M6 13h5M16 14h5M18.5 11.5L21 14l-2.5 2.5" {...S} />
+    </>
+  ),
+  "underlay.pullRedline": (
+    <>
+      <rect x="3" y="5" width="13" height="15" {...S} />
+      <path d="M6 9h7M6 13h5M21 14h-5M18.5 11.5L16 14l2.5 2.5" {...S} />
+    </>
+  ),
+  "underlay.importMarkups": (
+    <>
+      <rect x="3" y="4" width="18" height="16" {...REF} />
+      <path d="M7 13a3 3 0 0 1 2-5 3.5 3.5 0 0 1 6 1 2.5 2.5 0 0 1 1 4.5z" {...S} />
+      <path d="M7 17h10" {...S} />
+    </>
+  ),
+  "annotate.seqsync": (
+    <>
+      <rect x="3" y="5" width="18" height="14" {...REF} />
+      <path d="M7 10h10M14 7l3 3-3 3M17 15H7M10 12l-3 3 3 3" {...S} />
     </>
   ),
   "layout.plotPreview": (
@@ -1719,6 +1758,12 @@ export const COMMAND_ICONS: Record<string, ReactNode> = {
       <circle cx="10.5" cy="10.5" r="6" {...S} />
       <path d="m15 15 4.5 4.5" {...S} />
       <rect x="8.5" y="8.5" width="4" height="4" {...REF} />
+    </>
+  ),
+  "draw3d.viewupdate": (
+    <>
+      <rect x="3" y="5" width="12" height="14" {...REF} />
+      <path d="M18.5 11a4.5 4.5 0 1 0 1 4.5M19 7.5V11h-3.5" {...S} />
     </>
   ),
   "draw3d.interfere": (

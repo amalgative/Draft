@@ -53,15 +53,20 @@ export function dropOpens(name: string): boolean {
   return opensDirectly(pathExtension(name));
 }
 
+/** Convert a dropped browser file/handle into a readable path/token. */
+export async function resolveDroppedPath({ file, handle }: DroppedFile): Promise<string> {
+  const theHandle = handle ? await handle : null;
+  return theHandle ? await rememberHandle(theHandle) : rememberFile(file);
+}
+
 /**
  * @returns how many files were handed to a command.
  */
 export async function handDropped(files: readonly DroppedFile[], doors: DropDoors): Promise<number> {
   let handed = 0;
-  for (const { file, handle } of files) {
-    const theHandle = handle ? await handle : null;
-    const path = theHandle ? await rememberHandle(theHandle) : rememberFile(file);
-    const opens = dropOpens(file.name);
+  for (const df of files) {
+    const path = await resolveDroppedPath(df);
+    const opens = dropOpens(df.file.name);
     (opens ? preselectOpenPath : preselectImportPath)(path);
     try {
       await (opens ? doors.open() : doors.import());

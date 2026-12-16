@@ -66,9 +66,37 @@ export const TOOLBAR_DEFS: Readonly<Record<ToolbarId, ToolbarDef>> = {
   model: {
     id: "model",
     category: "Model",
-    groups: ["Primitives", "From profiles", "Surfaces", "Booleans"],
+    groups: ["Primitives", "From profiles", "Booleans"],
     nameKey: "toolbar.name.model",
     shortKey: "category.Model",
+  },
+  surfaces: {
+    id: "surfaces",
+    category: "Surfaces",
+    groups: ["Create", "SubD"],
+    nameKey: "toolbar.name.surfaces",
+    shortKey: "category.Surfaces",
+  },
+  parametric: {
+    id: "parametric",
+    category: "Parametric",
+    groups: ["System"],
+    nameKey: "toolbar.name.parametric",
+    shortKey: "category.Parametric",
+  },
+  output: {
+    id: "output",
+    category: "Output",
+    groups: ["Plot & Setup", "Suite"],
+    nameKey: "toolbar.name.output",
+    shortKey: "category.Output",
+  },
+  visualize: {
+    id: "visualize",
+    category: "Visualize",
+    groups: ["Materials", "Render & Lighting"],
+    nameKey: "toolbar.name.visualize",
+    shortKey: "category.Visualize",
   },
 };
 

@@ -73,11 +73,14 @@ export function paintSolidGrips(
   /** How long an arrow is, in WORLD units. */
   arrow: number,
   gripSizePx = 8,
+  gripStyle: "hollow" | "filled" = "filled",
+  gripLineWidthPx = 1.5,
 ): void {
+  const strokeW = Math.max(1, Math.min(4, gripLineWidthPx));
   ctx.save();
   ctx.fillStyle = color;
   ctx.strokeStyle = color;
-  ctx.lineWidth = 1.5;
+  ctx.lineWidth = strokeW;
   ctx.setLineDash([]);
   for (const g of grips) {
     const s = toScreen(g.grip.at);
@@ -97,7 +100,8 @@ export function paintSolidGrips(
     ctx.lineTo(s.x, s.y + r);
     ctx.lineTo(s.x - r, s.y);
     ctx.closePath();
-    ctx.fill();
+    if (gripStyle === "hollow") ctx.stroke();
+    else ctx.fill();
   }
   ctx.restore();
 }

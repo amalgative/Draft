@@ -36,7 +36,7 @@ import type { SystemDefinition } from "../system/systemDefinition";
 import { drivenGraph, resolvedValues } from "../system/systemParameters";
 import { solveConstraints } from "../constraints/solver";
 import type { Constraint2D, DragTarget, SolveResult } from "../constraints/types";
-import { refreshAssocViews } from "../render3d/assocViews";
+import { isAutoUpdateAssocViewsEnabled, refreshAssocViews } from "../render3d/assocViews";
 import { arrayItems, arrayPlacements, refusedPlacements } from "./arrayEntity";
 import { rotateEntity, translateEntity } from "../geometry/transform";
 import { allocateDrawingRangeId } from "../version/idRange";
@@ -1424,6 +1424,7 @@ export class Drawing {
     if (graphReadsChanged) this.regenerateGraph();
     if (
       modelChanged &&
+      isAutoUpdateAssocViewsEnabled() &&
       !this.refreshingAssocViews &&
       this.blockTable.all().some((b) => b.assocView !== undefined)
     ) {

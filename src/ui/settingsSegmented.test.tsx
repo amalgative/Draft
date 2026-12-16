@@ -78,6 +78,7 @@ describe("⛔ the ribbon's Settings rows are segmented", () => {
     expect(seg.map((r) => r.key).sort()).toEqual([
       // ⛔ fix/124: where the activity bar sits — Left / Right / Top / Bottom.
       "activityBarPosition",
+      "gripStyle",
       "propBarSize",
       "ribbonAlign",
       "ribbonDock",
@@ -91,6 +92,7 @@ describe("⛔ the ribbon's Settings rows are segmented", () => {
       "toolbarEdgeLines.top",
       // ⛔ fix/125: the theme — Dark / Light / OLED / System (sorted last).
       "uiTheme",
+      "view3dNavMode",
     ]);
     for (const r of seg) {
       if (r.control.kind !== "choice") continue;

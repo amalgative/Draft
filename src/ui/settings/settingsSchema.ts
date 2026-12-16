@@ -1,6 +1,7 @@
 import { POINT_STYLES } from "../../engine/render/entityRenderer";
 import { TOOLBAR_SIZES } from "../toolbarIds";
 import { VISUAL_STYLES } from "../../engine/render3d/visualStyle";
+import { LIGHTING_PRESET_IDS } from "../../engine/render3d/lightingRig";
 import { VPORT_ARRANGEMENTS } from "../../engine/render3d/viewports";
 import { RIBBON_ALIGNMENTS, RIBBON_DOCKS, RIBBON_ICON_SIZES } from "../ribbonLayout";
 import { ACTIVITY_BAR_POSITIONS } from "../panels/railPlacement";
@@ -9,7 +10,7 @@ import { ZOOM_SPEED_MAX, ZOOM_SPEED_MIN } from "../../engine/viewport/zoomSpeed"
 import { INCH_FRACTIONS } from "../../engine/units/units";
 import { PRESET_VIEWS } from "../../engine/render3d/views";
 import { MAX_COMMAND_LINES, MAX_SUGGESTION_ROWS } from "../CommandLine";
-import { COMMAND_LINE_DOCKS } from "../../state/settingsStore";
+import { COMMAND_LINE_DOCKS, VIEW3D_NAV_MODES } from "../../state/settingsStore";
 import {
   MAX_COMMAND_FONT_PX,
   MAX_COMMAND_LINE_HEIGHT,
@@ -279,7 +280,7 @@ export interface SettingSub {
    * what was accepted and when, and how long this build has left. Every row in
    * this file names a command that changes a value; none of that does.
    */
-  readonly surface?: "license" | "updates";
+  readonly surface?: "license" | "updates" | "paperSizes";
   /**
    * ⛔ **The ONE width every field of this sub is drawn at** — number, text and
    * dropdown alike (`.settings-w-m`/`-l`/`-xl` on the section, 160, 220 and
@@ -513,6 +514,9 @@ export const SETTINGS_TREE: readonly SettingGroup[] = [
           { key: "gripHotColor", label: "Hot grip color", hint: "The grip a click has made active. Left unset it follows the theme.", labelKey: "settings.gripHotColor.label", hintKey: "settings.gripHotColor.hint", command: "GRIPCOLOR", control: { kind: "color", themeVar: "--grip-hot", themeFallback: "#ff5c5c" } },
           { key: "gripHoverColor", label: "Grip hover outline", hint: "The ring around the grip under the cursor. Left unset it follows the theme.", labelKey: "settings.gripHoverColor.label", hintKey: "settings.gripHoverColor.hint", command: "GRIPCOLOR", control: { kind: "color", themeVar: "--grip-hover", themeFallback: "#ff5c5c" } },
           { key: "gripSizePx", label: "Grip size", hint: "Size of selected object grab points in screen pixels.", labelKey: "settings.gripSizePx.label", hintKey: "settings.gripSizePx.hint", command: "GRIPSIZE", control: num(4, 24, 1) },
+          { key: "gripStyle", label: "Grip style", hint: "Draw selected object grab points as hollow outlines or filled shapes.", labelKey: "settings.gripStyle.label", hintKey: "settings.gripStyle.hint", command: "GRIPSTYLE", control: segmentedKeyed(["hollow", "filled"], ["settings.gripStyle.opt.hollow", "settings.gripStyle.opt.filled"]) },
+          { key: "gripLineWidthPx", label: "Grip line width", hint: "Stroke thickness of grip outlines in screen pixels.", labelKey: "settings.gripLineWidthPx.label", hintKey: "settings.gripLineWidthPx.hint", command: "GRIPWIDTH", control: num(1, 4, 0.5) },
+          { key: "showConstraintBadges", label: "Show 2D constraint badges", hint: "Display geometric and parametric dimensional constraint badges directly on 2D geometry.", labelKey: "settings.showConstraintBadges.label", hintKey: "settings.showConstraintBadges.hint", command: "CONSTRAINTBAR", control: toggle },
         ],
       },
       {
@@ -669,6 +673,7 @@ export const SETTINGS_TREE: readonly SettingGroup[] = [
         rows: [
           { key: "workingFolder", label: "Working folder", hint: "Where file dialogs start when nothing better is known — a project folder outlasts a session. WORKFOLDER opens a picker.", labelKey: "interface.workingFolder.label", hintKey: "interface.workingFolder.hint", command: "WORKFOLDER", control: text },
           { key: "templatesFolder", label: "Templates folder", hint: "Folder where new-drawing templates live. Leave empty for the shipped templates folder.", labelKey: "drawing.templatesFolder.label", hintKey: "drawing.templatesFolder.hint", command: "TEMPLATEFOLDER", control: text },
+          { key: "materialsFolder", label: "Materials folder", hint: "Folder of preset material files (.ammat.json / .json) shown in the Materials panel library.", labelKey: "drawing.materialsFolder.label", hintKey: "drawing.materialsFolder.hint", command: "MATERIALSFOLDER", control: text },
           { key: "dxfVersion", label: "DXF export version", hint: "Release written by EXPORT DXF. R2000 preserves true colors, lineweights and modern entities; R12 maximizes legacy compatibility.", labelKey: "drawing.dxfVersion.label", hintKey: "drawing.dxfVersion.hint", command: "DXFVERSION", control: choiceKeyed(["R2000", "R12"], [
             "settings.dxfVersion.r2000",
             "settings.dxfVersion.r12",
@@ -679,6 +684,15 @@ export const SETTINGS_TREE: readonly SettingGroup[] = [
           { label: "Drawing elevation…", hint: "Set default Z elevation for new 2D objects in this drawing.", command: "ELEV", labelKey: "settings.action.elev.label", hintKey: "settings.action.elev.hint" },
           { label: "Grid limits…", hint: "Set lower-left and upper-right drawing boundary limits.", command: "LIMITS", labelKey: "settings.action.limits.label", hintKey: "settings.action.limits.hint" },
           { label: "Reload settings file…", hint: "Reload settings.json from disk and merge changes now.", command: "SETTINGSRELOAD", labelKey: "settings.action.settingsreload.label", hintKey: "settings.action.settingsreload.hint" },
+        ],
+      },
+      {
+        sub: "Paper sizes",
+        subKey: "settings.sub.paperSizes",
+        surface: "paperSizes",
+        rows: [],
+        actions: [
+          { label: "Custom paper sizes (command line)…", hint: "Add, list, or remove custom paper stocks via PAPERSIZE.", command: "PAPERSIZE", labelKey: "settings.action.papersize.label", hintKey: "settings.action.papersize.hint" },
         ],
       },
     ],
@@ -753,6 +767,14 @@ export const SETTINGS_TREE: readonly SettingGroup[] = [
           { key: "toolbarDock.structure", label: "Structure toolbar position", hint: "Toolbars on one edge sit side by side; a side dock turns the strip into a column. Floating puts it over the drawing — drag its title strip to move it.", labelKey: "interface.toolbarDock.structure.label", hintKey: "interface.toolbarDock.hint", command: "TOOLBAR", control: choiceKeyed(TOOLBAR_PLACES, TOOLBAR_PLACE_KEYS) },
           { key: "toolbarShown.model", label: "Model toolbar", hint: "One strip of its ribbon tab's main groups. Shown when Toolbars is on; turning it on turns Toolbars on.", labelKey: "toolbar.name.model", hintKey: "interface.toolbarShown.hint", command: "TOOLBAR", control: toggle },
           { key: "toolbarDock.model", label: "Model toolbar position", hint: "Toolbars on one edge sit side by side; a side dock turns the strip into a column. Floating puts it over the drawing — drag its title strip to move it.", labelKey: "interface.toolbarDock.model.label", hintKey: "interface.toolbarDock.hint", command: "TOOLBAR", control: choiceKeyed(TOOLBAR_PLACES, TOOLBAR_PLACE_KEYS) },
+          { key: "toolbarShown.surfaces", label: "Surfaces toolbar", hint: "One strip of its ribbon tab's main groups. Shown when Toolbars is on; turning it on turns Toolbars on.", labelKey: "toolbar.name.surfaces", hintKey: "interface.toolbarShown.hint", command: "TOOLBAR", control: toggle },
+          { key: "toolbarDock.surfaces", label: "Surfaces toolbar position", hint: "Toolbars on one edge sit side by side; a side dock turns the strip into a column. Floating puts it over the drawing — drag its title strip to move it.", labelKey: "interface.toolbarDock.surfaces.label", hintKey: "interface.toolbarDock.hint", command: "TOOLBAR", control: choiceKeyed(TOOLBAR_PLACES, TOOLBAR_PLACE_KEYS) },
+          { key: "toolbarShown.parametric", label: "Parametric toolbar", hint: "One strip of its ribbon tab's main groups. Shown when Toolbars is on; turning it on turns Toolbars on.", labelKey: "toolbar.name.parametric", hintKey: "interface.toolbarShown.hint", command: "TOOLBAR", control: toggle },
+          { key: "toolbarDock.parametric", label: "Parametric toolbar position", hint: "Toolbars on one edge sit side by side; a side dock turns the strip into a column. Floating puts it over the drawing — drag its title strip to move it.", labelKey: "interface.toolbarDock.parametric.label", hintKey: "interface.toolbarDock.hint", command: "TOOLBAR", control: choiceKeyed(TOOLBAR_PLACES, TOOLBAR_PLACE_KEYS) },
+          { key: "toolbarShown.output", label: "Output toolbar", hint: "One strip of its ribbon tab's main groups. Shown when Toolbars is on; turning it on turns Toolbars on.", labelKey: "toolbar.name.output", hintKey: "interface.toolbarShown.hint", command: "TOOLBAR", control: toggle },
+          { key: "toolbarDock.output", label: "Output toolbar position", hint: "Toolbars on one edge sit side by side; a side dock turns the strip into a column. Floating puts it over the drawing — drag its title strip to move it.", labelKey: "interface.toolbarDock.output.label", hintKey: "interface.toolbarDock.hint", command: "TOOLBAR", control: choiceKeyed(TOOLBAR_PLACES, TOOLBAR_PLACE_KEYS) },
+          { key: "toolbarShown.visualize", label: "Visualize toolbar", hint: "One strip of its ribbon tab's main groups. Shown when Toolbars is on; turning it on turns Toolbars on.", labelKey: "toolbar.name.visualize", hintKey: "interface.toolbarShown.hint", command: "TOOLBAR", control: toggle },
+          { key: "toolbarDock.visualize", label: "Visualize toolbar position", hint: "Toolbars on one edge sit side by side; a side dock turns the strip into a column. Floating puts it over the drawing — drag its title strip to move it.", labelKey: "interface.toolbarDock.visualize.label", hintKey: "interface.toolbarDock.hint", command: "TOOLBAR", control: choiceKeyed(TOOLBAR_PLACES, TOOLBAR_PLACE_KEYS) },
           // ⛔ fix/123: ONE icon size for every toolbar — the owner: "if you set a size
           //   of toolbar icons it would be universal". A dropdown: five sizes do not
           //   fit a segmented row.
@@ -939,6 +961,16 @@ export const SETTINGS_TREE: readonly SettingGroup[] = [
             "3d.vport.reading",
           ]) },
           { key: "viewTransitionMs", label: "View transition", hint: "Milliseconds for an eased camera move. Zero is instant.", labelKey: "3d.viewTransitionMs.label", hintKey: "3d.viewTransitionMs.hint", command: "VIEWTRANS", control: num(0, 5000, 10) },
+          { key: "lightingPreset", label: "3D lighting & IBL preset", hint: "Default PBR environment and key/fill lighting preset for 3D viewports.", labelKey: "3d.lightingPreset.label", hintKey: "3d.lightingPreset.hint", command: "LIGHTING", control: choiceKeyed(LIGHTING_PRESET_IDS, [
+            "3d.lighting.draft",
+            "3d.lighting.studio",
+            "3d.lighting.daylight",
+            "3d.lighting.warm",
+            "3d.lighting.night",
+            "3d.lighting.overcast",
+            "3d.lighting.showroom",
+          ]) },
+          { key: "autoUpdateAssocViews", label: "Auto-update section & detail views", hint: "Automatically regenerate associative 2D projection, section, and detail views when 3D solids change.", labelKey: "3d.autoUpdateAssocViews.label", hintKey: "3d.autoUpdateAssocViews.hint", command: "VIEWUPDATE", control: toggle },
         ],
       },
       {
@@ -947,6 +979,11 @@ export const SETTINGS_TREE: readonly SettingGroup[] = [
         fieldWidth: "m",
         rows: [
           { key: "showViewCube", label: "Show the ViewCube", hint: "The orientation cube in the corner of a 3D pane — click a face to look at it.", labelKey: "3d.showViewCube.label", hintKey: "3d.showViewCube.hint", command: "VIEWCUBE", control: toggle },
+          { key: "view3dNavMode", label: "3D navigation widget", hint: "Choose the view list, the 3D ViewCube gizmo, or both in the 3D viewport corner (or right-click it to swap).", labelKey: "3d.view3dNavMode.label", hintKey: "3d.view3dNavMode.hint", command: "VIEWCUBE", control: segmentedKeyed(VIEW3D_NAV_MODES, [
+            "3d.navMode.list",
+            "3d.navMode.cube",
+            "3d.navMode.both",
+          ]) },
           { key: "viewCubeHome", label: "Home view", hint: "One of the named view presets, so Home is somewhere a drafter can also reach by NAME.", labelKey: "3d.viewCubeHome.label", hintKey: "3d.viewCubeHome.hint", command: "CUBEHOME", /* ⚠ Ten keys that ALREADY EXISTED — `presetLabel()` resolves them, and this
              list was showing `Sw`/`Se`/`Ne`/`Nw` instead of `SW Isometric`. */
           control: choiceKeyed(Object.keys(PRESET_VIEWS), [
@@ -994,9 +1031,14 @@ export const SETTINGS_TREE: readonly SettingGroup[] = [
       {
         sub: "Sharing & Spaces",
         subKey: "settings.sub.sharingSpaces",
+        fieldWidth: "l",
         rows: [
           { key: "collabAutoCheckpoint", label: "Auto-upload checkpoints", hint: "Automatically push compacted snapshots when collaborating inside a Draft Space.", labelKey: "settings.collabAutoCheckpoint.label", hintKey: "settings.collabAutoCheckpoint.hint", command: "VCOMPACT", control: toggle },
           { key: "collabShowCursors", label: "Show collaborator cursors", hint: "Display live peer selection and cursor presence indicators while sharing.", labelKey: "settings.collabShowCursors.label", hintKey: "settings.collabShowCursors.hint", command: "SHARE", control: toggle },
+          { key: "linkedPlanroomCode", label: "Linked Redline Plan Room", hint: "Default Plan Room code used by PUBLISHREDLINE and PULLREDLINE.", labelKey: "settings.linkedPlanroomCode.label", hintKey: "settings.linkedPlanroomCode.hint", command: "PUBLISHREDLINE", control: text },
+          { key: "linkedPlanroomFolder", label: "Linked Plan Room folder", hint: "Default target folder when publishing sheets to Redline.", labelKey: "settings.linkedPlanroomFolder.label", hintKey: "settings.linkedPlanroomFolder.hint", command: "PUBLISHREDLINE", control: text },
+          { key: "linkedSequenceRoomId", label: "Linked Sequence room ID", hint: "Default Sequence collaboration room ID used by SEQSYNC.", labelKey: "settings.linkedSequenceRoomId.label", hintKey: "settings.linkedSequenceRoomId.hint", command: "SEQSYNC", control: text },
+          { key: "linkedSequenceSheetId", label: "Linked Sequence sheet ID", hint: "Default Sequence sheet ID synchronized by SEQSYNC and TABLEUPDATE.", labelKey: "settings.linkedSequenceSheetId.label", hintKey: "settings.linkedSequenceSheetId.hint", command: "SEQSYNC", control: text },
         ],
         actions: [
           { label: "Draft Spaces…", hint: "Create or join project spaces, open rooms, invite members and sync shared assets.", command: "DRAFTSPACE", labelKey: "settings.action.draftspace.label", hintKey: "settings.action.draftspace.hint" },

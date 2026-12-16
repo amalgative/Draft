@@ -103,8 +103,22 @@ const set = (d: Partial<ReturnType<typeof useSettingsStore.getState>["drafting"]
 const everywhere = (names: boolean) =>
   set({
     showToolbars: true,
-    toolbarShown: { draw: true, modify: true, annotate: true, structure: true, model: true },
-    toolbarDock: { draw: "top", modify: "bottom", annotate: "left", structure: "right", model: "float" },
+    toolbarShown: {
+      ...initial.toolbarShown,
+      draw: true,
+      modify: true,
+      annotate: true,
+      structure: true,
+      model: true,
+    },
+    toolbarDock: {
+      ...initial.toolbarDock,
+      draw: "top",
+      modify: "bottom",
+      annotate: "left",
+      structure: "right",
+      model: "float",
+    },
     toolbarShowNames: names,
   });
 const nameOf = (id: ToolbarId) => document.querySelector<HTMLElement>(`.toolbar[data-toolbar="${id}"] .toolbar-name`);
@@ -118,6 +132,10 @@ const SHORT: Record<ToolbarId, StringKey> = {
   annotate: "category.Annotate",
   structure: "category.Structure",
   model: "category.Model",
+  surfaces: "category.Surfaces",
+  parametric: "category.Parametric",
+  output: "category.Output",
+  visualize: "category.Visualize",
 };
 
 describe("⛔⛔ the toolbar names toggle", () => {

@@ -24,6 +24,7 @@ import {
 import { currentPeers, currentShare, onPresenceChange, onShareChange } from "../../commands/version/shareCommands";
 import { PeerRosterSection } from "./collab/PeerRosterSection";
 import { ServerCloudCard } from "./collab/ServerCloudCard";
+import { buildRedlineHandoffUrls } from "../../net/redlineClient";
 import {
   currentDraftSpace,
   leaveActiveDraftSpace,
@@ -72,11 +73,23 @@ export function CollabPanel({
   const collabDisplayName = useSettingsStore((s) => s.drafting.collabDisplayName);
   const collabAutoCheckpoint = useSettingsStore((s) => s.drafting.collabAutoCheckpoint);
   const collabShowCursors = useSettingsStore((s) => s.drafting.collabShowCursors);
+  const linkedPlanroomCode = useSettingsStore((s) => s.drafting.linkedPlanroomCode);
+  const linkedPlanroomFolder = useSettingsStore((s) => s.drafting.linkedPlanroomFolder);
+  const linkedSequenceRoomId = useSettingsStore((s) => s.drafting.linkedSequenceRoomId);
+  const linkedSequenceSheetId = useSettingsStore((s) => s.drafting.linkedSequenceSheetId);
 
   const [serverDraft, setServerDraft] = useState(collabServerUrl);
   const [nameDraft, setNameDraft] = useState(collabDisplayName);
+  const [prCodeDraft, setPrCodeDraft] = useState(linkedPlanroomCode);
+  const [prFolderDraft, setPrFolderDraft] = useState(linkedPlanroomFolder);
+  const [seqRoomDraft, setSeqRoomDraft] = useState(linkedSequenceRoomId);
+  const [seqSheetDraft, setSeqSheetDraft] = useState(linkedSequenceSheetId);
   useEffect(() => setServerDraft(collabServerUrl), [collabServerUrl]);
   useEffect(() => setNameDraft(collabDisplayName), [collabDisplayName]);
+  useEffect(() => setPrCodeDraft(linkedPlanroomCode), [linkedPlanroomCode]);
+  useEffect(() => setPrFolderDraft(linkedPlanroomFolder), [linkedPlanroomFolder]);
+  useEffect(() => setSeqRoomDraft(linkedSequenceRoomId), [linkedSequenceRoomId]);
+  useEffect(() => setSeqSheetDraft(linkedSequenceSheetId), [linkedSequenceSheetId]);
 
   const [, bump] = useReducer((n: number) => n + 1, 0);
   useEffect(() => drawing.subscribe(bump), [drawing]);
@@ -478,6 +491,72 @@ export function CollabPanel({
             )}
           </>
         )}
+      </SectionBox>
+
+      <SectionBox title={t("collabPanel.section.linkedSuite")}>
+        <div style={{ display: "grid", gridTemplateColumns: "82px 1fr", gap: "4px 6px", alignItems: "center", fontSize: 11 }}>
+          <span style={{ color: "var(--text-dim)" }}>{t("collabPanel.label.planroomCode")}</span>
+          <input
+            type="text"
+            value={prCodeDraft}
+            placeholder={t("collabPanel.placeholder.planroomCode")}
+            onChange={(e) => setPrCodeDraft(e.target.value)}
+            onBlur={() => useSettingsStore.getState().setDrafting({ linkedPlanroomCode: prCodeDraft.trim() })}
+          />
+          <span style={{ color: "var(--text-dim)" }}>{t("collabPanel.label.planroomFolder")}</span>
+          <input
+            type="text"
+            value={prFolderDraft}
+            placeholder={t("publishRedline.ui.folderPlaceholder")}
+            onChange={(e) => setPrFolderDraft(e.target.value)}
+            onBlur={() => useSettingsStore.getState().setDrafting({ linkedPlanroomFolder: prFolderDraft.trim() || "Issued" })}
+          />
+          <span style={{ color: "var(--text-dim)" }}>{t("collabPanel.label.sequenceRoom")}</span>
+          <input
+            type="text"
+            value={seqRoomDraft}
+            placeholder={t("collabPanel.placeholder.sequenceRoom")}
+            onChange={(e) => setSeqRoomDraft(e.target.value)}
+            onBlur={() => useSettingsStore.getState().setDrafting({ linkedSequenceRoomId: seqRoomDraft.trim() })}
+          />
+          <span style={{ color: "var(--text-dim)" }}>{t("collabPanel.label.sequenceSheet")}</span>
+          <input
+            type="text"
+            value={seqSheetDraft}
+            placeholder={t("collabPanel.placeholder.sequenceSheet")}
+            onChange={(e) => setSeqSheetDraft(e.target.value)}
+            onBlur={() => useSettingsStore.getState().setDrafting({ linkedSequenceSheetId: seqSheetDraft.trim() })}
+          />
+        </div>
+        <div style={{ display: "flex", flexWrap: "wrap", gap: 4 }}>
+          <button type="button" className="btn btn-primary" onClick={() => runRegistered(session, "layout.publishRedline")}>
+            {t("collabPanel.button.publishRedline")}
+          </button>
+          <button type="button" className="btn" onClick={() => runRegistered(session, "underlay.pullRedline")}>
+            {t("collabPanel.button.pullRedline")}
+          </button>
+          <button type="button" className="btn" onClick={() => runRegistered(session, "underlay.importMarkups")}>
+            {t("collabPanel.button.importMarkups")}
+          </button>
+          <button type="button" className="btn" onClick={() => runRegistered(session, "annotate.seqsync")}>
+            {t("collabPanel.button.seqSync")}
+          </button>
+          {prCodeDraft.trim() && (
+            <button
+              type="button"
+              className="btn"
+              onClick={() => {
+                const { desktopUrl } = buildRedlineHandoffUrls(activeServer, {
+                  kind: "planroom",
+                  code: prCodeDraft.trim(),
+                });
+                void draftHost.openExternal(desktopUrl).catch((err) => session.echo(t("collabPanel.error", { detail: errorText(err) }), "error"));
+              }}
+            >
+              {t("collabPanel.button.openRedline")}
+            </button>
+          )}
+        </div>
       </SectionBox>
 
       <SectionBox title={t("collabPanel.section.peers", { count: peers.length })}>

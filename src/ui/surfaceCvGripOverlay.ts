@@ -60,6 +60,8 @@ export function paintSurfaceCvGrips(
   color: string,
   netColor: string,
   gripSizePx = 8,
+  gripStyle: "hollow" | "filled" = "filled",
+  gripLineWidthPx = 1.5,
 ): void {
   if (data.grips.length === 0) return;
   ctx.save();
@@ -77,16 +79,17 @@ export function paintSurfaceCvGrips(
     ctx.stroke();
   }
 
+  const hollow = gripStyle === "hollow";
   ctx.setLineDash([]);
   ctx.fillStyle = color;
-  ctx.strokeStyle = netColor;
-  ctx.lineWidth = 1.25;
+  ctx.strokeStyle = hollow ? color : netColor;
+  ctx.lineWidth = hollow ? Math.max(1, Math.min(4, gripLineWidthPx)) : 1.25;
   const r = Math.max(4, Math.min(24, gripSizePx)) * 0.5;
   for (const g of data.grips) {
     const s = toScreen(g.grip.at);
     ctx.beginPath();
     ctx.arc(s.x, s.y, r, 0, Math.PI * 2);
-    ctx.fill();
+    if (!hollow) ctx.fill();
     ctx.stroke();
   }
   ctx.restore();

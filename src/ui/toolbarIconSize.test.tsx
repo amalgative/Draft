@@ -74,8 +74,29 @@ const everywhere = () =>
   act(() =>
     useSettingsStore.getState().setDrafting({
       showToolbars: true,
-      toolbarShown: { draw: true, modify: true, annotate: true, structure: true, model: true },
-      toolbarDock: { draw: "top", modify: "left", annotate: "bottom", structure: "float", model: "float" },
+      toolbarShown: {
+        draw: true,
+        modify: true,
+        annotate: true,
+        structure: true,
+        model: true,
+        surfaces: true,
+        parametric: true,
+        output: true,
+        visualize: true,
+      },
+      toolbarDock: {
+        ...initial.toolbarDock,
+        draw: "top",
+        modify: "left",
+        annotate: "bottom",
+        structure: "float",
+        model: "float",
+        surfaces: "top",
+        parametric: "bottom",
+        output: "left",
+        visualize: "right",
+      },
       toolbarPalette: { ...initial.toolbarPalette, structure: "p", model: "p" },
     }),
   );
@@ -161,7 +182,7 @@ describe("⛔⛔ MIGRATION: per-toolbar sizes → one", () => {
   const d = useSettingsStore.getInitialState().drafting;
   const old = (shown: Partial<Record<ToolbarId, boolean>>, sizes: Record<string, unknown>) => ({
     showToolbars: true,
-    toolbarShown: { draw: false, modify: false, annotate: false, structure: false, model: false, ...shown },
+    toolbarShown: { ...d.toolbarShown, ...shown },
     toolbarSize: sizes,
   });
 

@@ -451,6 +451,10 @@ const TOOLBAR_CANONICAL: Readonly<Record<ToolbarId, string>> = {
   annotate: "Annotate toolbar",
   structure: "Structure toolbar",
   model: "Model toolbar",
+  surfaces: "Surfaces toolbar",
+  parametric: "Parametric toolbar",
+  output: "Output toolbar",
+  visualize: "Visualize toolbar",
 };
 
 /** Drop items naming a command that is not registered, recursively. */
@@ -511,8 +515,8 @@ export function aliasOf(i: MenuItem): string {
  * type: the whole point of a two-letter alias is that it is what the hand
  * learns.
  *
- * **190 of the 324 commands this menu names have one**, out of 220 in the whole
- * registry of 417 — the shorthands re-measured 2026-12-16, across all commands
+ * **192 of the 331 commands this menu names have one**, out of 223 in the whole
+ * registry of 428 — the shorthands re-measured 2026-12-16, across all commands
  * below, with `shorthandAlias(def, registry.aliasOverrides()) !== ""`.
  *
  * ⚠ 2026-12-14 (Track 2): `SURFREBUILD` (`srebuild`), `SURFEXTRACTISO` (`sextractiso`),

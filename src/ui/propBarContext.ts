@@ -150,7 +150,7 @@ export const HATCH_COMMANDS: ReadonlySet<string> = new Set([
  * ⚠ Modify, Annotate and Structure are NOT: a MOVE acts on its selection, and
  * the selection rule below already shows what that selection carries.
  */
-const DRAWING_CATEGORIES: ReadonlySet<CommandCategory> = new Set<CommandCategory>(["Draw", "Model"]);
+const DRAWING_CATEGORIES: ReadonlySet<CommandCategory> = new Set<CommandCategory>(["Draw", "Model", "Surfaces"]);
 
 /** What a running command adds to row 2. `null` id — nothing running — adds nothing. */
 export function commandGroups(id: string | null, category: CommandCategory | null): ContextGroup[] {

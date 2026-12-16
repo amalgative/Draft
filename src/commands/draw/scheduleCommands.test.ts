@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { CommandSession } from "../session";
 import { Drawing } from "../../engine/scene/drawing";
 import { makeBlockRefFields } from "../../engine/scene/block";
@@ -10,7 +10,13 @@ import {
 } from "../../engine/scene/entity";
 import { pt } from "../../engine/geometry/vec";
 import { evaluateTableCell } from "../../engine/scene/tableFormulas";
-import { bomScheduleCommand, tableCsvCommand } from "./scheduleCommands";
+import { bomScheduleCommand, mergeLinkedTableCells, tableCsvCommand, tableUpdateCommand } from "./scheduleCommands";
+
+const originalFetch = globalThis.fetch;
+afterEach(() => {
+  globalThis.fetch = originalFetch;
+  vi.restoreAllMocks();
+});
 
 function harness() {
   const drawing = new Drawing("d1", "Schedules");
@@ -94,5 +100,56 @@ describe("BOMSCHEDULE and TABLECSV commands", () => {
     await exp;
 
     expect(log.some((line) => line.includes("Total,10"))).toBe(true);
+    expect(imported.dataLink?.kind).toBe("csv");
+  });
+
+  it("TABLEUPDATE refreshes Sequence-linked tables while preserving live formula cells", async () => {
+    const { drawing, session } = harness();
+    const imp = session.run(tableCsvCommand);
+    await settle();
+    session.submitText("Import");
+    await settle();
+    session.submitText("0,0");
+    await settle();
+    session.submitText("Item,Qty\\nBolt,5\\nTotal,=B2*3");
+    await imp;
+
+    const tbl = [...drawing.all()].find((e): e is TableEntity => e.type === "table")!;
+    drawing.replace({
+      ...tbl,
+      dataLink: { kind: "sequence", source: "room_1", sheetId: "sheet_1" },
+    });
+
+    globalThis.fetch = vi.fn(async () =>
+      new Response(
+        JSON.stringify({
+          jsonrpc: "2.0",
+          id: "1",
+          result: {
+            structuredContent: {
+              columns: [
+                { id: "c_item", name: "Item" },
+                { id: "c_qty", name: "Qty" },
+              ],
+              rows: [
+                { id: "r_1", cells: { c_item: "Bolt", c_qty: 12 } },
+                { id: "r_2", cells: { c_item: "Total", c_qty: "" } },
+              ],
+            },
+          },
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } },
+      ),
+    ) as unknown as typeof fetch;
+
+    const upd = session.run(tableUpdateCommand);
+    await settle();
+    await upd;
+
+    const updated = drawing.get(tbl.id) as TableEntity;
+    expect(updated.cells[1][1]).toBe("12");
+    expect(updated.cells[2][1]).toBe("=B2*3");
+    expect(evaluateTableCell(updated, 2, 1)).toBe("36");
+    expect(mergeLinkedTableCells(updated, [["Item", "Qty"], ["Nut", "8"]]).cells[1][1]).toBe("8");
   });
 });

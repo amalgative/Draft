@@ -1,6 +1,7 @@
 import { t } from "../../i18n/t";
 import type { ViewCamera, Window2d } from "../render3d/currentView";
 import type { VisualStyle } from "../render3d/visualStyle";
+import type { LightingPresetId } from "../render3d/lightingRig";
 import { WORLD_UCS, type Ucs } from "./ucs";
 
 /**
@@ -26,6 +27,8 @@ export interface NamedView extends ViewCamera {
   name: string;
   /** The visual style current when it was saved (§16.7). */
   visualStyle: VisualStyle;
+  /** Optional 3D lighting / IBL environment preset active when saved. */
+  lightingPreset?: LightingPresetId;
   /** The frame current when it was saved (§16.3), by value. */
   ucs: Ucs;
   /**

@@ -75,7 +75,14 @@ const on = () =>
   act(() =>
     useSettingsStore.getState().setDrafting({
       showToolbars: true,
-      toolbarShown: { draw: true, modify: false, annotate: false, structure: true, model: true },
+      toolbarShown: {
+        ...initial.toolbarShown,
+        draw: true,
+        modify: false,
+        annotate: false,
+        structure: true,
+        model: true,
+      },
       toolbarDock: { ...initial.toolbarDock, draw: "top", structure: "float", model: "float" },
       toolbarPalette: { ...initial.toolbarPalette, structure: "p", model: "p" },
     }),

@@ -1,7 +1,7 @@
 import { t, tPlural } from "../../i18n/t";
 import { bus } from "../../ipc/bus";
 import { plotReport } from "../../engine/export/plotReport";
-import { PAPER_SIZES, formatScale, parseScale } from "../../engine/scene/layout";
+import { allPaperNames, formatScale, parseScale } from "../../engine/scene/layout";
 import { modelPlotPaperName, modelPlotSettings } from "../../engine/scene/plotPresets";
 import { plotInkOf, plotsLineweights, type PlotInk } from "../../ui/common/plotDialogModel";
 import { useSettingsStore } from "../../state/settingsStore";
@@ -164,7 +164,7 @@ export async function plotModelTyped(ctx: CommandContext, outPath: string | unde
   } else kind = "extents";
 
   // ── The paper ──
-  const sizes = Object.keys(PAPER_SIZES);
+  const sizes = allPaperNames();
   const paperDefault = modelPlotPaperName(start.settings, base);
   const paperRes = await ctx.getString({
     prompt: t("modelPlot.prompt.paper", { current: paperDefault }),

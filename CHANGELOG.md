@@ -18,6 +18,33 @@ Versions are `X.Y.Z` with a channel suffix: **B**eta, **RC**, **R**elease.
 
 ---
 
+## 0.9.4 — 2026-12-16
+### Added
+
+- **Nine ribbon tabs & matching toolbars, grips, paper sizes, materials library & drop insertion:**
+  - Split the ribbon and toolbars into 9 domain categories (`Draw`, `Modify`, `Annotate`, `Structure`, `Model`, `Surfaces`, `Parametric`, `Output`, `Visualize`) including **Output ▸ Redline & Suite**.
+  - Added hollow selection grips by default with configurable outline stroke thickness (`GRIPSTYLE`, `GRIPWIDTH`).
+  - Added custom architectural, engineering, and metric sheet size management (`PAPERSIZE`, **Settings ▸ Drawing ▸ Paper sizes**) across Plot, Plot Preview, and Sheet setup.
+  - Added configurable local preset materials library folder (`MATERIALSFOLDER`) with a collapsible **Library** section and **Save to library** actions in **Materials**.
+  - Updated `UNDERLAY` and `XREF` to default directly to file browsing and accept drag-and-drop onto panels or canvas with live footprint previews.
+  - Added right-click swapping on the top-right 3D navigation widget between **View list**, **3D ViewCube**, and **Both**.
+- **Suite Integrations (Amalgative Redline & Amalgative Sequence):**
+  - Added direct publishing of calibrated PDFs (`Creator="Amalgative Draft"`, `amalgative:draft-meta=v1` sheet/unit metadata) to Redline Plan Rooms and Huddles via `PUBLISHREDLINE`, **Publish** (`Redline destination…` + persisted `.amdpub` targets + optional `/s/:token` share link), and Plot Preview **Send to Redline…**.
+  - Added Redline review round-trip via `PULLREDLINE` (locked, faded, non-plotting `REDLINE-REVIEW` underlay layer) and `IMPORTMARKUPS` (XFDF XML and Redline JSON onto `REDLINE-MARKUPS`).
+  - Added `SEQSYNC` (`PushTable`, `PullTable`, `PullParams`) and **Linked Project (Redline & Sequence)** controls in **Collaboration** and **Settings ▸ Collaboration**.
+- **Parametric & Block Polish:**
+  - Added on-canvas 2D geometric/dimensional constraint badges (`CONSTRAINTBAR`, collision stacking, accent tinting for parameter-bound dimensions), hover/hot guide axes and `<label> = <value>` pill callouts on parametric block grips, and `TABLEUPDATE` live CSV/Sequence schedule refreshes preserving `=` formulas.
+- **3D & Visualization Polish:**
+  - Added `Overcast` and `Showroom` PBR/IBL lighting presets powered by multi-panel PMREM domes and `shadowNormalBias`, an inline Lighting/IBL selector in `View3D`, **Views** panel `+ Save View` / `↻` camera bookmarks preserving active lighting presets, and `VIEWUPDATE` / `autoUpdateAssocViews` automatic associative section/detail view refresh.
+
+### Changed
+
+### Fixed
+
+### Removed
+
+---
+
 ## 0.9.3 — 2026-12-16
 ### Added
 

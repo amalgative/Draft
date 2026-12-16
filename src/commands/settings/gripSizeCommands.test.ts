@@ -1,10 +1,10 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { registry } from "../registry";
 import { useSettingsStore } from "../../state/settingsStore";
-import type { CommandContext, ValueRequest, ValueResult } from "../types";
-import { gripSizeCommand, snapSizeCommand } from "./gripSizeCommands";
+import type { CommandContext, StringRequest, StringResult, ValueRequest, ValueResult } from "../types";
+import { gripSizeCommand, gripStyleCommand, gripWidthCommand, snapSizeCommand } from "./gripSizeCommands";
 
-function makeCtx(value: number): {
+function makeCtx(value: number, kw?: string): {
   ctx: CommandContext;
   echoes: string[];
   requests: ValueRequest[];
@@ -16,6 +16,8 @@ function makeCtx(value: number): {
       requests.push(req);
       return { kind: "value", value };
     },
+    getString: async (_req: StringRequest): Promise<StringResult> =>
+      kw ? { kind: "keyword", keyword: kw } : { kind: "cancelled" },
     echo: (text: string) => {
       echoes.push(text);
     },
@@ -24,12 +26,20 @@ function makeCtx(value: number): {
 }
 
 afterEach(() => {
-  useSettingsStore.getState().setDrafting({ gripSizePx: 8, snapMarkerSizePx: 9 });
+  useSettingsStore.getState().setDrafting({
+    gripSizePx: 8,
+    gripStyle: "hollow",
+    gripLineWidthPx: 1.5,
+    snapMarkerSizePx: 9,
+  });
 });
 
 describe("GRIPSIZE and SNAPSIZE settings commands", () => {
   it("registers both commands and resolves aliases", () => {
     expect(registry.resolve("gripsize")?.id).toBe(gripSizeCommand.id);
+    expect(registry.resolve("gripstyle")?.id).toBe(gripStyleCommand.id);
+    expect(registry.resolve("gripwidth")?.id).toBe(gripWidthCommand.id);
+    expect(registry.resolve("griplinewidth")?.id).toBe(gripWidthCommand.id);
     expect(registry.resolve("snapsize")?.id).toBe(snapSizeCommand.id);
     expect(registry.resolve("autosnapsize")?.id).toBe(snapSizeCommand.id);
   });
@@ -52,5 +62,25 @@ describe("GRIPSIZE and SNAPSIZE settings commands", () => {
     expect(requests[0].validate?.(3)).toBeTruthy();
     expect(requests[0].validate?.(35)).toBeTruthy();
     expect(requests[0].validate?.(15)).toBeNull();
+  });
+
+  it("toggles gripStyle via GRIPSTYLE", async () => {
+    expect(useSettingsStore.getState().drafting.gripStyle).toBe("hollow");
+    const filled = makeCtx(0, "Filled");
+    await gripStyleCommand.run(filled.ctx);
+    expect(useSettingsStore.getState().drafting.gripStyle).toBe("filled");
+    const hollow = makeCtx(0, "Hollow");
+    await gripStyleCommand.run(hollow.ctx);
+    expect(useSettingsStore.getState().drafting.gripStyle).toBe("hollow");
+  });
+
+  it("updates gripLineWidthPx and validates range 1..4 via GRIPWIDTH", async () => {
+    const { ctx, echoes, requests } = makeCtx(2.5);
+    await gripWidthCommand.run(ctx);
+    expect(useSettingsStore.getState().drafting.gripLineWidthPx).toBe(2.5);
+    expect(echoes[0]).toContain("2.5");
+    expect(requests[0].validate?.(0.5)).toBeTruthy();
+    expect(requests[0].validate?.(5)).toBeTruthy();
+    expect(requests[0].validate?.(2)).toBeNull();
   });
 });

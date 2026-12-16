@@ -88,6 +88,13 @@ export interface TableEntityFields {
    * second way to say "not merged".
    */
   merges?: Record<string, CellSpan>;
+  /** Optional external schedule link (CSV import or Sequence sheet sync) for `TABLEUPDATE`. */
+  dataLink?: {
+    kind: "csv" | "sequence";
+    source: string;
+    sheetId?: string;
+    updatedAt?: string;
+  };
   /**
    * The heights actually DRAWN, cached — `undefined` when no cell needs more
    * than its authored height, which is the ordinary case.

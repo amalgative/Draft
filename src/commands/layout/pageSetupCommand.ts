@@ -1,4 +1,4 @@
-import { PAPER_SIZES, paperSizeIn, type Layout, type PaperSize } from "../../engine/scene/layout";
+import { allPaperNames, allPaperSizes, paperSizeIn, paperStockByName, type Layout, type PaperSize } from "../../engine/scene/layout";
 import type { BaseUnit } from "../../engine/units/units";
 import { useSettingsStore } from "../../state/settingsStore";
 import { SetLayoutPaperCommand } from "../../engine/commands/layoutCommands";
@@ -78,7 +78,7 @@ function oriented(p: PaperSize, landscape: boolean): PaperSize {
 function presetName(p: PaperSize, base: BaseUnit): string | null {
   const long = Math.max(p.width, p.height);
   const short = Math.min(p.width, p.height);
-  for (const [name, stock] of Object.entries(PAPER_SIZES)) {
+  for (const [name, stock] of Object.entries(allPaperSizes())) {
     const size = paperSizeIn(stock, base);
     if (Math.max(size.width, size.height) === long && Math.min(size.width, size.height) === short) {
       return name;
@@ -214,7 +214,7 @@ export const pageSetupCommand: CommandDef = {
     const unit = useSettingsStore.getState().units.baseUnit;
     ctx.echo(t("layout.echo.layoutPaper", { name: layout.name, paper: describe(layout.paper, unit) }));
 
-    const sizes = Object.keys(PAPER_SIZES);
+    const sizes = allPaperNames();
     const current = presetName(layout.paper, unit);
     // ⚠ The size KEYS are typed vocabulary — `ARCH-D`, `A1` — so only the
     // label around the list translates.
@@ -263,7 +263,7 @@ export const pageSetupCommand: CommandDef = {
         const key = sizes.find((k) => k.toLowerCase() === answer.toLowerCase())!;
         // ⚠ Converted: a chosen preset arrives in its standard's unit and the
         // sheet is measured in the drawing's. See `presetName` above.
-        base = paperSizeIn(PAPER_SIZES[key]!, unit);
+        base = paperSizeIn(paperStockByName(key)!, unit);
       }
       const turn = await ctx.getString({
         // ⚠ The DEFAULT shown is the typed keyword, so it stays canonical and

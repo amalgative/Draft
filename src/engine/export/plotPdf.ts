@@ -26,6 +26,7 @@ import {
   type PaperRect,
   type PlotSink,
 } from "./plotSheet";
+export { POINTS_PER_INCH };
 import { CENTERED, sheetOriginOnPage, type PlotPlacement } from "../../ui/common/plotCamera";
 import {
   stampPlacement,
@@ -44,7 +45,8 @@ import type { PlotContext, PlotPrimitive, PlotRaster, PlotText } from "./plotGeo
 import type { PlotInk, PlotMargins } from "../../ui/common/plotDialogModel";
 import { placedCorners } from "../scene/underlay";
 import type { Drawing } from "../scene/drawing";
-import type { Layout } from "../scene/layout";
+import { allPaperSizes, paperSizeIn, type Layout, type PaperSize } from "../scene/layout";
+import type { BaseUnit } from "../units/units";
 import {
   gradientColorAt,
   gradientGeometry,
@@ -1236,6 +1238,150 @@ export interface PlotSetOptions {
    * compares against — which is the defect this sentence was reworded to remove.
    */
   clampedUnderlays?: { targetDpi: number; reached: readonly number[] };
+  /**
+   * Optional explicit drawing base unit for Redline auto-calibration PDF metadata
+   * (`PlotPdfMetadata`). Inferred from `pointsPerPaperUnit` when omitted.
+   */
+  units?: BaseUnit | string;
+  /** Optional document title written into the PDF Info dictionary. */
+  title?: string;
+}
+
+/**
+ * Per-sheet calibration metadata embedded in PDF Keywords so Amalgative Redline
+ * auto-calibrates measurement scale and auto-labels sheet pages on open.
+ */
+export interface PlotPdfSheetMeta {
+  readonly page: number;
+  readonly name: string;
+  readonly paper: string;
+  readonly widthIn: number;
+  readonly heightIn: number;
+  readonly scale: number;
+}
+
+/** Parsed calibration metadata extracted from a Draft-plotted PDF's Keywords. */
+export interface PlotPdfMetadata {
+  readonly version: "v1";
+  readonly units: string;
+  readonly sheets: readonly PlotPdfSheetMeta[];
+}
+
+function inferUnitFromPointsPerUnit(ppu: number): BaseUnit {
+  if (Math.abs(ppu - POINTS_PER_INCH / 25.4) < 0.05) return "millimeters";
+  if (Math.abs(ppu - POINTS_PER_INCH / 2.54) < 0.05) return "centimeters";
+  if (Math.abs(ppu - (POINTS_PER_INCH * 100) / 2.54) < 0.5) return "meters";
+  return "inches";
+}
+
+function primaryViewportScale(layout: Layout): number {
+  let bestArea = -1;
+  let bestScale = 1;
+  for (const e of layout.space.all()) {
+    if (e.type !== "viewport") continue;
+    const area = Math.abs(e.width * e.height);
+    if (area > bestArea && Number.isFinite(e.scale) && e.scale > 0) {
+      bestArea = area;
+      bestScale = e.scale;
+    }
+  }
+  return bestScale;
+}
+
+function resolvePaperName(paper: PaperSize, base: BaseUnit): string | undefined {
+  const sizes = allPaperSizes();
+  for (const [name, stock] of Object.entries(sizes)) {
+    const p = paperSizeIn(stock, base);
+    if (
+      (Math.abs(p.width - paper.width) < 1e-3 && Math.abs(p.height - paper.height) < 1e-3) ||
+      (Math.abs(p.width - paper.height) < 1e-3 && Math.abs(p.height - paper.width) < 1e-3)
+    ) {
+      return name;
+    }
+  }
+  return undefined;
+}
+
+/**
+ * Build structured Redline auto-calibration & sheet metadata for a plotted set.
+ */
+export function buildPlotPdfMeta(
+  _drawing: Drawing,
+  sheets: readonly { layout: Layout; options?: PlotOptions }[],
+  unitsHint?: string,
+): PlotPdfMetadata {
+  const firstPpu = sheets[0]?.options?.pointsPerPaperUnit ?? POINTS_PER_INCH;
+  const inferred = inferUnitFromPointsPerUnit(firstPpu);
+  const units = unitsHint || inferred;
+  const round4 = (n: number) => Math.round(n * 10000) / 10000;
+  const round6 = (n: number) => Math.round(n * 1_000_000) / 1_000_000;
+  const sheetEntries: PlotPdfSheetMeta[] = sheets.map((s, idx) => {
+    const opts = s.options ?? {};
+    const unit = opts.pointsPerPaperUnit ?? POINTS_PER_INCH;
+    const factor = opts.outputScale ?? 1;
+    const rect = plotPageRect(s.layout, opts.window);
+    const sheetW = rect.max.x - rect.min.x;
+    const sheetH = rect.max.y - rect.min.y;
+    const paperW = opts.paper?.width ?? sheetW * factor;
+    const paperH = opts.paper?.height ?? sheetH * factor;
+    const base = inferUnitFromPointsPerUnit(unit);
+    const paperLabel = resolvePaperName(s.layout.paper, base) ?? `${round4(paperW)}x${round4(paperH)}`;
+    const vpScale = primaryViewportScale(s.layout) * factor;
+    return {
+      page: idx + 1,
+      name: s.layout.name,
+      paper: paperLabel,
+      widthIn: round4((paperW * unit) / POINTS_PER_INCH),
+      heightIn: round4((paperH * unit) / POINTS_PER_INCH),
+      scale: round6(vpScale > 0 ? vpScale : 1),
+    };
+  });
+  return {
+    version: "v1",
+    units,
+    sheets: sheetEntries,
+  };
+}
+
+/**
+ * Parse `PlotPdfMetadata` back from a PDF's Keywords string (`PDFDocument.getKeywords()`).
+ * Returns `null` when the PDF was not tagged with Draft calibration tokens.
+ */
+export function parsePlotPdfMeta(keywords: string | undefined): PlotPdfMetadata | null {
+  if (!keywords) return null;
+  const tokens = keywords.trim().split(/[\s,;]+/);
+  let version: string | null = null;
+  let units = "inches";
+  let sheetsRaw: string | null = null;
+  for (const tok of tokens) {
+    if (tok.startsWith("amalgative:draft-meta=")) {
+      version = tok.slice("amalgative:draft-meta=".length);
+    } else if (tok.startsWith("amalgative:units=")) {
+      units = decodeURIComponent(tok.slice("amalgative:units=".length));
+    } else if (tok.startsWith("amalgative:sheets=")) {
+      sheetsRaw = tok.slice("amalgative:sheets=".length);
+    }
+  }
+  if (version !== "v1" || !sheetsRaw) return null;
+  try {
+    const decoded = decodeURIComponent(sheetsRaw);
+    const parsed = JSON.parse(decoded);
+    if (!Array.isArray(parsed)) return null;
+    const sheets: PlotPdfSheetMeta[] = parsed.filter(
+      (x): x is PlotPdfSheetMeta =>
+        !!x &&
+        typeof x === "object" &&
+        typeof (x as PlotPdfSheetMeta).page === "number" &&
+        typeof (x as PlotPdfSheetMeta).name === "string" &&
+        typeof (x as PlotPdfSheetMeta).paper === "string" &&
+        typeof (x as PlotPdfSheetMeta).widthIn === "number" &&
+        typeof (x as PlotPdfSheetMeta).heightIn === "number" &&
+        typeof (x as PlotPdfSheetMeta).scale === "number",
+    );
+    return { version: "v1", units, sheets };
+  } catch {
+    return null;
+  }
 }
 
 /**
@@ -1372,6 +1518,21 @@ export async function plotLayoutsToPdf(
     const note = t("plot.note.faceSubstituted", { asked, got });
     if (!degraded.includes(note)) degraded.push(note);
   }
+  const meta = buildPlotPdfMeta(drawing, sheets, set.units);
+  doc.setCreator("Amalgative Draft");
+  doc.setProducer("Amalgative Draft PDF Plotter");
+  const title =
+    set.title?.trim() ||
+    (sheets.length === 1 ? sheets[0]!.layout.name : sheets[0]!.layout.name + " (+" + (sheets.length - 1) + ")");
+  doc.setTitle(title);
+  doc.setSubject(
+    `Draft ${meta.units} (${meta.sheets.map((s) => `${s.name}:${s.paper}`).join(", ")})`,
+  );
+  doc.setKeywords([
+    "amalgative:draft-meta=v1",
+    `amalgative:units=${encodeURIComponent(meta.units)}`,
+    `amalgative:sheets=${encodeURIComponent(JSON.stringify(meta.sheets))}`,
+  ]);
   return { bytes: await doc.save(), degraded };
 }
 

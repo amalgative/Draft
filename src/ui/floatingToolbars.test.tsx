@@ -142,6 +142,7 @@ const set = (d: Partial<ReturnType<typeof useSettingsStore.getState>["drafting"]
 const shown = (ids: ToolbarId[]) => ({
   showToolbars: true,
   toolbarShown: {
+    ...initial.toolbarShown,
     draw: ids.includes("draw"),
     modify: ids.includes("modify"),
     annotate: ids.includes("annotate"),

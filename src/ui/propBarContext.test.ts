@@ -116,9 +116,13 @@ describe("⛔ the RUNNING command expands row 2", () => {
     const want: Record<CommandCategory, readonly string[]> = {
       Draw: ["object"],
       Model: ["object"],
+      Surfaces: ["object"],
       Modify: [],
       Annotate: [],
       Structure: [],
+      Parametric: [],
+      Output: [],
+      Visualize: [],
     };
     for (const c of COMMAND_CATEGORIES) {
       expect(commandGroups("some.unlisted", c), c).toEqual(want[c]);

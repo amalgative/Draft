@@ -583,7 +583,7 @@ export function DrawingView({
             },
           },
         );
-        if (!onPaper && drawing.constraints().length > 0) {
+        if (!onPaper && d.showConstraintBadges && drawing.constraints().length > 0) {
           drawConstraints(ctx, cam, drawing, {
             bg: cssVar("--bg-panel", "#16181d"),
             border: cssVar("--border", "#384152"),
@@ -627,7 +627,7 @@ export function DrawingView({
         canvasBackground: cssVar("--canvas-bg", "#14161a"),
         ...gripColors(),
       };
-      const gripPx = useSettingsStore.getState().drafting.gripSizePx;
+      const { gripSizePx: gripPx, gripStyle, gripLineWidthPx: gripLinePx } = useSettingsStore.getState().drafting;
       stack.withLayer("dynamic", (ctx) =>
         clipped(ctx, () =>
           // The point style goes to the HIGHLIGHT too: it traces the same symbol,
@@ -637,6 +637,8 @@ export function DrawingView({
             pointStyle: useSettingsStore.getState().drafting.pointStyle,
             pointSize: useSettingsStore.getState().drafting.pointSize,
             gripSizePx: gripPx,
+            gripStyle,
+            gripLineWidthPx: gripLinePx,
           }),
         ),
       );
@@ -653,6 +655,8 @@ export function DrawingView({
           gripColors().grip,
           screenToWorldDist(cam, 18),
           gripPx,
+          gripStyle,
+          gripLinePx,
         );
         paintSurfaceCvGrips(
           ctx,
@@ -661,6 +665,8 @@ export function DrawingView({
           gripColors().grip,
           cssVar("--text-dim", "#9aa0ab"),
           gripPx,
+          gripStyle,
+          gripLinePx,
         );
         const m = marqueeRef.current;
         if (m) {

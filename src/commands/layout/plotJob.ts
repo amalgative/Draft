@@ -1,3 +1,4 @@
+import { t } from "../../i18n/t";
 import { unitName } from "../../engine/units/units";
 import type { PlotPlacement } from "../../ui/common/plotCamera";
 import type {
@@ -14,6 +15,7 @@ import { inkOptions, type PaperRect, type PlotInkOptions } from "../../engine/ex
 import type { PlotOutput } from "../../engine/scene/printerBorder";
 import { fontFor } from "../../ipc/commands";
 import { useSettingsStore } from "../../state/settingsStore";
+import { exportBaseName } from "../../state/documents";
 import { pointsPerPaperUnit } from "./plotUnits";
 import type { Drawing } from "../../engine/scene/drawing";
 import type { Layout } from "../../engine/scene/layout";
@@ -149,6 +151,8 @@ export async function composePlot(
     underlayImage: underlayImageFrom(underlays),
     underlayPages: [...underlays.byBytes.values()].map((pg) => ({ bytes: pg.bytes, mime: pg.mime })),
     ...(clamped ? { clampedUnderlays: clamped } : {}),
+    units: units.baseUnit,
+    title: set ? exportBaseName(drawing) : layout.name,
   };
   const { plotLayoutToPdf, plotLayoutsToPdf } = await import("../../engine/export/plotPdf");
   const { bytes, degraded } = planned
@@ -172,5 +176,54 @@ export async function composePlot(
     setNotes: planned ? planned.plans.map((p) => p.note).filter((n): n is string => !!n) : [],
     ...(planned?.borderNote ? { borderNote: planned.borderNote } : {}),
     set,
+  };
+}
+
+/**
+ * Compose one or more layouts using each sheet's own resolved page setup (`planSet`),
+ * yielding calibrated PDF bytes ready for local writing or Redline publishing.
+ */
+export async function composeSheetsPdf(
+  drawing: Drawing,
+  sheets: readonly Layout[],
+  how: { output?: PlotOutput; loadFont?: FontLoader; title?: string } = {},
+): Promise<ComposedPlot> {
+  if (!sheets.length) return { ok: false, message: t("publishRedline.refuse.noLayouts") };
+  const loadFont = how.loadFont ?? fontFor;
+  const units = useSettingsStore.getState().units;
+  const ppu = pointsPerPaperUnit(units.baseUnit);
+  const planned = planSet(drawing, sheets, {
+    pointsPerPaperUnit: ppu,
+    unit: units.baseUnit,
+    unitName: unitName(units.baseUnit),
+    ...(how.output ? { output: how.output } : {}),
+  });
+  if ("error" in planned) return { ok: false, message: planned.error };
+  const underlays = await prepareUnderlaysForPlot(
+    drawing,
+    planned.plans.map((pl) => pl.layout),
+    ppu,
+  );
+  const clamped = clampedUnderlaysFrom(underlays);
+  const underlaySet = {
+    underlayImage: underlayImageFrom(underlays),
+    underlayPages: [...underlays.byBytes.values()].map((pg) => ({ bytes: pg.bytes, mime: pg.mime })),
+    ...(clamped ? { clampedUnderlays: clamped } : {}),
+    units: units.baseUnit,
+    title: how.title ?? (sheets.length === 1 ? sheets[0]!.name : exportBaseName(drawing)),
+  };
+  const { plotLayoutsToPdf } = await import("../../engine/export/plotPdf");
+  const { bytes, degraded } = await plotLayoutsToPdf(
+    drawing,
+    planned.plans.map((pl) => ({ ...pl, options: { ...pl.options, loadFont } })),
+    underlaySet,
+  );
+  return {
+    ok: true,
+    bytes,
+    degraded,
+    setNotes: planned.plans.map((p) => p.note).filter((n): n is string => !!n),
+    ...(planned.borderNote ? { borderNote: planned.borderNote } : {}),
+    set: sheets.length > 1 ? sheets : null,
   };
 }

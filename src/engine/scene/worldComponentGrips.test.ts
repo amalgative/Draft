@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   applyComponentGrip,
   componentGripLabel,
+  componentGripPillText,
   worldComponentGrips,
 } from "./worldComponentGrips";
 import { gripPoints, DEFAULT_APPEARANCE, makeLine, type BlockRefEntity } from "./entity";
@@ -196,5 +197,17 @@ describe("what the undo list says", () => {
 describe("applying it directly", () => {
   it("refuses an index past the end", () => {
     expect(applyComponentGrip(ref(), blocks, 9, pt(0, 0))).toBeNull();
+  });
+});
+
+describe("non-uniform scale & parameter grip callout pill", () => {
+  it("computes perUnit along a non-uniformly scaled grip axis and builds clean callout text", () => {
+    // Non-uniform squash on X=1, Y=3: if the handle moves along (1, 0), perUnit stays 1;
+    // when rotated or under swapped/diagonal directions, Math.hypot(dx*sx, dy*sy) tracks the true length.
+    const r = ref({ scale: { x: 2, y: 4 } });
+    const g = worldComponentGrips(r, blocks)[0];
+    const pill = componentGripPillText({ paramSchema: { "n1.value": { name: "Radius" } } }, g);
+    expect(pill).toBe("Radius = 5");
+    expect(g.perUnit).toBeCloseTo(2, 6);
   });
 });

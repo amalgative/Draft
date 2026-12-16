@@ -100,7 +100,17 @@ describe("⚠⚠ the identity twin is never translated", () => {
    */
   it("COMMAND_CATEGORIES stay canonical — they are persisted inside groupKey", () => {
     setLanguageSource(() => "fr-FR");
-    expect([...COMMAND_CATEGORIES]).toEqual(["Draw", "Modify", "Annotate", "Structure", "Model"]);
+    expect([...COMMAND_CATEGORIES]).toEqual([
+      "Draw",
+      "Modify",
+      "Annotate",
+      "Structure",
+      "Model",
+      "Surfaces",
+      "Parametric",
+      "Output",
+      "Visualize",
+    ]);
     // …while the DISPLAY follows the language.
     expect(categoryTitle("Draw")).toBe("Dessiner");
   });

@@ -120,9 +120,11 @@ export interface ViewCubeProps {
   onOrbit: (dxRadians: number, dyRadians: number) => void;
   /** The view HOME goes to (spec.md §16.5), defaulting to SW isometric. */
   home?: keyof typeof PRESET_VIEWS;
+  /** Context menu handler (e.g. swapping between ViewCube and preset view list). */
+  onContextMenu?: React.MouseEventHandler<HTMLDivElement>;
 }
 
-export function ViewCube({ view, onView, onOrbit, home = DEFAULT_HOME }: ViewCubeProps) {
+export function ViewCube({ view, onView, onOrbit, home = DEFAULT_HOME, onContextMenu }: ViewCubeProps) {
   const [hover, setHover] = useState<string | null>(null);
   // A drag that has moved is not a click. Without this, orbiting the cube and
   // releasing over a face would snap the view the drafter just spent the drag
@@ -153,7 +155,9 @@ export function ViewCube({ view, onView, onOrbit, home = DEFAULT_HOME }: ViewCub
   return (
     <div
       className="viewcube"
+      onContextMenu={onContextMenu}
       onPointerDown={(e) => {
+        if (e.button !== 0) return;
         drag.current = { x: e.clientX, y: e.clientY, moved: false };
         (e.target as Element).setPointerCapture?.(e.pointerId);
       }}

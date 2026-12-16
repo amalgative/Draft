@@ -52,10 +52,7 @@ import {
   sheetPenTable,
   sheetPlotSettings,
 } from "../engine/scene/plotPresets";
-import { PAPER_SIZES, paperSizeIn } from "../engine/scene/layout";
-
-/** ⚠ Draft's papers, named for the portable control that must not import them. */
-const PAPER_NAMES = Object.keys(PAPER_SIZES);
+import { allPaperNames, allPaperSizes, paperSizeIn, paperStockByName } from "../engine/scene/layout";
 import {
   fitCamera,
   plotPageRect,
@@ -178,6 +175,8 @@ export function PlotPreview({
 }) {
   // ⚠ The plot controls' words are memoised on this below.
   const language = useLanguage();
+  const customPaperSizes = useSettingsStore((s) => s.drafting.customPaperSizes);
+  const paperNames = useMemo(() => allPaperNames(), [customPaperSizes]);
   /**
    * ⚠⚠ **Draft's words for the portable plot controls.** They are byte-identity
    * gated against Redline's copies and may import nothing outside `ui/common`,
@@ -643,9 +642,9 @@ export function PlotPreview({
    * jsdom render of such a preset never returned (`modelPlotDialog.test.tsx`).
    */
   const paper = useMemo(() => {
-    const stock = paperName ? PAPER_SIZES[paperName] : null;
+    const stock = paperName ? paperStockByName(paperName) : null;
     return stock ? paperSizeIn(stock, units.baseUnit) : null;
-  }, [paperName, units.baseUnit]);
+  }, [paperName, units.baseUnit, customPaperSizes]);
   const plotPage = sheetSize
     ? {
         id: layout?.id ?? "",
@@ -910,7 +909,7 @@ export function PlotPreview({
       return;
     }
     setPaperName(undefined);
-    const stock = setup.paperName ? PAPER_SIZES[setup.paperName] : undefined;
+    const stock = setup.paperName ? paperStockByName(setup.paperName) : undefined;
     // ⚠ Same conversion as above -- see the note there.
     const paper = stock ? paperSizeIn(stock, units.baseUnit) : undefined;
     if (!paper) return;
@@ -938,7 +937,7 @@ export function PlotPreview({
           // ⚠⚠ Converted before comparing, for `presetName`'s reason: the stock
           // is in its standard's unit and the sheet is in the drawing's, so raw
           // comparison matched only where the two happened to agree.
-          const named = Object.entries(PAPER_SIZES).find(([, stock]) => {
+          const named = Object.entries(allPaperSizes()).find(([, stock]) => {
             const p = paperSizeIn(stock, units.baseUnit);
             return (
               p.width === (layout?.paper.width ?? 0) && p.height === (layout?.paper.height ?? 0)
@@ -1508,7 +1507,7 @@ export function PlotPreview({
             <PlotPaperControls
               text={plotText}
               id="sec-paper"
-              paperNames={PAPER_NAMES}
+              paperNames={paperNames}
               paperName={paperName}
               onPaperName={setPaperName}
               onScaleMode={setScaleMode}
@@ -1845,6 +1844,17 @@ export function PlotPreview({
            * beside them, and the gap between "leave" and "spend paper" was one
            * button's width.
            */}
+          <button
+            className="btn"
+            disabled={!layout || writing}
+            title={t("plot.tip.sendRedline")}
+            onClick={() => {
+              onClose();
+              bus.emit("publish:open", undefined);
+            }}
+          >
+            {t("plot.btn.sendRedline")}
+          </button>
           <button
             className="btn btn-primary"
             disabled={!layout || writing}

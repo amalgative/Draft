@@ -1,4 +1,5 @@
 import { MAX_SKETCH_VERTICES } from "../engine/geometry/sketchTrail";
+import { setCustomPaperSizes, type CustomPaperSize } from "../engine/scene/layout";
 import { DEFAULT_DXF_VERSION, type DxfVersion } from "../engine/export/dxfVersion";
 import type { BlockLibrary } from "../engine/scene/blockLibrary";
 import { create } from "zustand";
@@ -10,6 +11,8 @@ import {
   DEFAULT_VISUAL_STYLE,
   type VisualStyle,
 } from "../engine/render3d/visualStyle";
+import { applyLightingPreset, type LightingPresetId } from "../engine/render3d/lightingRig";
+import { setAutoUpdateAssocViewsEnabled } from "../engine/render3d/assocViews";
 import { DEFAULT_ARRANGEMENT, type VportArrangement } from "../engine/render3d/viewports";
 import { DEFAULT_ZOOM_SPEED } from "../engine/viewport/zoomSpeed";
 import type { Workspace } from "../engine/workspace";
@@ -170,6 +173,10 @@ export interface DraftingSettings {
   gripHoverColor: string;
   /** Selected object grip handle size, screen px (4..24). */
   gripSizePx: number;
+  /** Whether resting selected grips are outlined ("hollow") or solid ("filled"). */
+  gripStyle: "hollow" | "filled";
+  /** Outline stroke width for grips, screen px (1..4). */
+  gripLineWidthPx: number;
   /**
    * The MCP bridge's endpoint (`plan.md` Phase 6), or EMPTY for off.
    *
@@ -333,6 +340,8 @@ export interface DraftingSettings {
    * `resolveTemplatesFolder()` is the one place that answers.
    */
   templatesFolder: string;
+  /** Folder of saved preset material files (.ammat.json / .json). MATERIALSFOLDER sets it. */
+  materialsFolder: string;
   /**
    * Folders pinned to the chooser's sidebar.
    *
@@ -669,6 +678,8 @@ export interface DraftingSettings {
    * is the value a reader is checking when they come looking.
    */
   showViewCube: boolean;
+  /** Which navigation controls appear in 3D viewports: view list, ViewCube gizmo, or both. */
+  view3dNavMode: View3dNavMode;
   /**
    * §16.5's Home view — "bound to a user-settable view, defaulting to SW
    * isometric". One of §16.4's ten presets, because Home has to be somewhere a
@@ -938,11 +949,31 @@ export interface DraftingSettings {
   collabAutoCheckpoint: boolean;
   /** Show live collaborator cursors and presence indicators while sharing a drawing. */
   collabShowCursors: boolean;
+  /** Default Redline Plan Room join code linked to this project workspace. */
+  linkedPlanroomCode: string;
+  /** Default folder inside the linked Redline Plan Room (e.g. "Issued"). */
+  linkedPlanroomFolder: string;
+  /** Default Sequence room ID linked to this project workspace. */
+  linkedSequenceRoomId: string;
+  /** Default Sequence sheet ID inside the linked room. */
+  linkedSequenceSheetId: string;
+  /** Display 2D geometric & dimensional constraint badges on the canvas. */
+  showConstraintBadges: boolean;
+  /** Default 3D PBR lighting & IBL environment preset. */
+  lightingPreset: LightingPresetId;
+  /** Automatically refresh associative base/section/detail views when 3D solids change. */
+  autoUpdateAssocViews: boolean;
+  /** User-defined custom paper stocks offered alongside built-in PAPER_SIZES. */
+  customPaperSizes: CustomPaperSize[];
 }
 
 /** §10.5's three positions. */
 export const COMMAND_LINE_DOCKS = ["bottom", "top", "floating"] as const;
 export type CommandLineDock = (typeof COMMAND_LINE_DOCKS)[number];
+
+/** Right-click / Settings options for the 3D viewport corner navigation control. */
+export const VIEW3D_NAV_MODES = ["list", "cube", "both"] as const;
+export type View3dNavMode = (typeof VIEW3D_NAV_MODES)[number];
 
 interface SettingsStore {
   theme: ThemeSettings;
@@ -991,6 +1022,8 @@ export const useSettingsStore = create<SettingsStore>((set) => ({
     gripHotColor: "",
     gripHoverColor: "",
     gripSizePx: 8,
+    gripStyle: "hollow",
+    gripLineWidthPx: 1.5,
     // ⚠ OFF. Never a default endpoint — see the field.
     mcpBridgeUrl: "",
     // ⚠ EMPTY. Draft never guesses: a default path would be wrong, or would
@@ -1025,6 +1058,7 @@ export const useSettingsStore = create<SettingsStore>((set) => ({
     precisionInchDecimals: DEFAULT_PRECISION.inchDecimals,
     workingFolder: "",
     templatesFolder: "",
+    materialsFolder: "",
     favouriteFolders: [],
     visualStyle: DEFAULT_VISUAL_STYLE,
     vportArrangement: DEFAULT_ARRANGEMENT,
@@ -1087,6 +1121,7 @@ export const useSettingsStore = create<SettingsStore>((set) => ({
     // already has a persisted `drafting` keeps the cube until they toggle it,
     // which is the intended behaviour and the reason this is not a migration.
     showViewCube: false,
+    view3dNavMode: "list",
     viewCubeHome: DEFAULT_HOME,
     // The size the panel shipped at before it could be dragged, kept as the
     // default so an existing profile opens exactly where it left off.
@@ -1129,6 +1164,14 @@ export const useSettingsStore = create<SettingsStore>((set) => ({
     collabDisplayName: "",
     collabAutoCheckpoint: false,
     collabShowCursors: true,
+    linkedPlanroomCode: "",
+    linkedPlanroomFolder: "Issued",
+    linkedSequenceRoomId: "",
+    linkedSequenceSheetId: "",
+    showConstraintBadges: true,
+    lightingPreset: "draft",
+    autoUpdateAssocViews: true,
+    customPaperSizes: [],
   },
   units: { ...DEFAULT_UNITS },
   setTheme: (t) => set((s) => ({ theme: { ...s.theme, ...t } })),
@@ -1143,6 +1186,18 @@ export const useSettingsStore = create<SettingsStore>((set) => ({
       drafting: { ...s.drafting, polar: !s.drafting.polar, ortho: false },
     })),
 }));
+
+useSettingsStore.subscribe((state, prev) => {
+  if (state.drafting.customPaperSizes !== prev.drafting.customPaperSizes) {
+    setCustomPaperSizes(state.drafting.customPaperSizes);
+  }
+  if (state.drafting.lightingPreset !== prev.drafting.lightingPreset) {
+    applyLightingPreset(state.drafting.lightingPreset);
+  }
+  if (state.drafting.autoUpdateAssocViews !== prev.drafting.autoUpdateAssocViews) {
+    setAutoUpdateAssocViewsEnabled(state.drafting.autoUpdateAssocViews);
+  }
+});
 
 /** fix/106: the drafter's precision defaults for a new drawing, as `withPrecisionDefaults` takes them. */
 export function precisionDefaults(d: DraftingSettings = useSettingsStore.getState().drafting): PrecisionDefaults {
@@ -1186,6 +1241,16 @@ function withToolbarRules(
       const order = (next.toolbarOrder ?? DEFAULT_TOOLBAR_ORDER).filter((k) => !moved.includes(k));
       next = { ...next, toolbarOrder: [...order, ...moved] };
     }
+  }
+  if (patch.view3dNavMode !== undefined && patch.view3dNavMode !== prev.view3dNavMode && patch.showViewCube === undefined) {
+    next = { ...next, showViewCube: patch.view3dNavMode !== "list" };
+  } else if (patch.showViewCube !== undefined && patch.showViewCube !== prev.showViewCube && patch.view3dNavMode === undefined) {
+    next = {
+      ...next,
+      view3dNavMode: patch.showViewCube ? (prev.view3dNavMode === "cube" ? "cube" : "both") : "list",
+    };
+  } else if (patch.showViewCube === true && next.view3dNavMode === "list" && prev.view3dNavMode === "list") {
+    next = { ...next, view3dNavMode: "both" };
   }
   const shown = next.toolbarShown ?? DEFAULT_TOOLBAR_SHOWN;
   const any = Object.values(shown).some(Boolean);

@@ -28,7 +28,7 @@ import {
   type ModelSheetProblem,
   type ModelTile,
 } from "../../engine/export/modelPlot";
-import { PAPER_SIZES, formatScale, paperSizeIn } from "../../engine/scene/layout";
+import { allPaperNames, formatScale, paperSizeIn, paperStockByName } from "../../engine/scene/layout";
 import { unitName, type BaseUnit } from "../../engine/units/units";
 import { useSettingsStore } from "../../state/settingsStore";
 import { fitBorder, type FitBorder, type PlotOutput } from "../../engine/scene/printerBorder";
@@ -224,8 +224,8 @@ export function planModelPlot(drawing: Drawing, choice: ModelPlotChoice): ModelP
   const area = resolveModelArea(drawing, choice.kind, choice.pane);
   if ("refusal" in area) return area;
   const base = useSettingsStore.getState().units.baseUnit;
-  const stock = PAPER_SIZES[choice.paperName];
-  if (!stock) return { refusal: t("layout.validate.oneOf", { options: Object.keys(PAPER_SIZES).join(", ") }) };
+  const stock = paperStockByName(choice.paperName);
+  if (!stock) return { refusal: t("layout.validate.oneOf", { options: allPaperNames().join(", ") }) };
   const flat = paperSizeIn(stock, base);
   const paper =
     choice.orientation === "landscape"

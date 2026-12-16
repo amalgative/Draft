@@ -1,11 +1,12 @@
 import { DEFAULT_APPEARANCE, flatten, type Entity, type ViewportEntity } from "../../engine/scene/entity";
 import { useSettingsStore } from "../../state/settingsStore";
 import {
+  allPaperNames,
   loopArea,
   MODEL_SPACE,
-  PAPER_SIZES,
   defaultSheetName,
   paperSizeIn,
+  paperStockByName,
   formatScale,
   makeViewportFields,
   parseScale,
@@ -94,7 +95,7 @@ export const layoutCommand: CommandDef = {
       });
       if (nameRes.kind !== "string") return;
 
-      const sizes = Object.keys(PAPER_SIZES);
+      const sizes = allPaperNames();
       ctx.echo(t("layout.echo.sheetSizes", { sizes: sizes.join(", ") }));
       // ⚠ The default a sheet nobody chose gets — ISO A1 on a metric drawing,
       // ARCH-D otherwise (`DEFAULT_SHEET_PAPER`, ruled 2026-10-21) — so Enter
@@ -123,7 +124,7 @@ export const layoutCommand: CommandDef = {
       const layout = addNamedSheet(
         ctx.drawing,
         nameRes.value.trim(),
-        paperSizeIn(PAPER_SIZES[key]!, useSettingsStore.getState().units.baseUnit),
+        paperSizeIn(paperStockByName(key)!, useSettingsStore.getState().units.baseUnit),
       );
       ctx.echo(
         t("layout.echo.layoutCreated", {
@@ -549,7 +550,7 @@ export async function layoutFittedToModel(ctx: CommandContext): Promise<void> {
   });
   if (nameRes.kind !== "string") return;
 
-  const sizes = Object.keys(PAPER_SIZES);
+  const sizes = allPaperNames();
   ctx.echo(t("layout.echo.sheetSizes", { sizes: sizes.join(", ") }));
   // ⚠ `LAYOUT New`'s default, for its reason (`DEFAULT_SHEET_PAPER`).
   const offered = defaultSheetName(useSettingsStore.getState().units.baseUnit);
@@ -565,7 +566,7 @@ export async function layoutFittedToModel(ctx: CommandContext): Promise<void> {
   const key = sizes.find((k) => k.toLowerCase() === sizeRes.value.trim().toLowerCase())!;
   // ⚠ Converted for the reason above: a chosen paper arrives in ITS standard's
   // unit and the sheet is measured in the DRAWING's.
-  const paper = paperSizeIn(PAPER_SIZES[key]!, useSettingsStore.getState().units.baseUnit);
+  const paper = paperSizeIn(paperStockByName(key)!, useSettingsStore.getState().units.baseUnit);
 
   const layout = ctx.drawing.addLayout(nameRes.value.trim(), paper);
 

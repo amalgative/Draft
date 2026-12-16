@@ -1,7 +1,14 @@
 import { t, tPlural } from "../../i18n/t";
 import { columnCount, REMEASURE, rowCount, withMerge } from "../../engine/scene/tableEntity";
 import { buildBomTableRows, parseCsvToCells, tableToCsv } from "../../engine/scene/tableFormulas";
-import type { TableEntity } from "../../engine/scene/entity";
+import type { Entity, TableEntity } from "../../engine/scene/entity";
+import { ModifyEntitiesCommand } from "../../engine/commands/entityCommands";
+import { historyFor } from "../../engine/commands/historyFor";
+import { getStoredServerSession, wsToHttpBase } from "../../net/serverAuth";
+import { readSequenceSheet } from "../../net/sequenceClient";
+import { useSettingsStore } from "../../state/settingsStore";
+import { readFileBytes, pickFileToRead } from "../../ipc/commands";
+import { errorText } from "../errorText";
 import type { CommandContext, CommandDef } from "../types";
 import { makeTable } from "./tableCommands";
 
@@ -126,9 +133,170 @@ export const tableCsvCommand: CommandDef = {
     const entity: TableEntity = {
       ...base,
       cells,
+      dataLink: {
+        kind: "csv",
+        source: "pasted-csv",
+        updatedAt: new Date().toISOString(),
+      },
       ...REMEASURE,
     };
     ctx.commit([entity], "TABLECSV");
     ctx.echo(tPlural("tablecsv.echo.imported", cells.length));
+  },
+};
+
+/**
+ * Merge refreshed incoming rows into a table while preserving any existing cells
+ * whose authored content is a formula (`=…`). Expands/shrinks `rowHeights` and
+ * `colWidths` safely to maintain `tableInvariant`.
+ */
+export function mergeLinkedTableCells(
+  table: TableEntity,
+  incoming: readonly (readonly string[])[],
+): Pick<TableEntity, "cells" | "rowHeights" | "colWidths"> {
+  const cols = Math.max(
+    1,
+    columnCount(table),
+    ...incoming.map((r) => r.length),
+  );
+  const rows = Math.max(1, incoming.length);
+  const cells: string[][] = [];
+  for (let r = 0; r < rows; r++) {
+    const srcRow = incoming[r] ?? [];
+    const oldRow = table.cells[r] ?? [];
+    const nextRow: string[] = [];
+    for (let c = 0; c < cols; c++) {
+      const existing = oldRow[c] ?? "";
+      if (existing.trim().startsWith("=")) {
+        nextRow.push(existing);
+      } else {
+        nextRow.push(srcRow[c] ?? "");
+      }
+    }
+    cells.push(nextRow);
+  }
+  const defaultH = table.rowHeights[0] ?? 0.5;
+  const defaultW = table.colWidths[0] ?? 2.2;
+  const rowHeights = Array.from({ length: rows }, (_, r) => table.rowHeights[r] ?? defaultH);
+  const colWidths = Array.from({ length: cols }, (_, c) => table.colWidths[c] ?? defaultW);
+  return { cells, rowHeights, colWidths };
+}
+
+/**
+ * `TABLEUPDATE` (`DATALINKUPDATE`) — refresh linked CSV or Sequence tables
+ * (preserving `=` formulas) and recompute table layout metrics undoably.
+ */
+export const tableUpdateCommand: CommandDef = {
+  id: "annotate.tableupdate",
+  title: "Update Linked Tables",
+  aliases: ["tableupdate", "datalinkupdate"],
+
+  async run(ctx: CommandContext) {
+    const selectedTables = [...ctx.drawing.selected]
+      .map((id) => ctx.drawing.get(id))
+      .filter((e): e is TableEntity => e?.type === "table");
+    const allTables = [...ctx.drawing.all()].filter((e): e is TableEntity => e.type === "table");
+    const targets =
+      selectedTables.length > 0
+        ? selectedTables
+        : allTables.filter((tbl) => tbl.dataLink !== undefined);
+    const working = targets.length > 0 ? targets : allTables;
+    if (!working.length) {
+      ctx.refuse(t("tablecsv.refuse.noTable"));
+      return;
+    }
+
+    const st = useSettingsStore.getState();
+    const serverUrl = wsToHttpBase(st.drafting.collabServerUrl.trim() || "http://localhost:8080");
+    const token = getStoredServerSession(serverUrl)?.token ?? "";
+
+    const before: Entity[] = [];
+    const after: Entity[] = [];
+    let csvCache: string[][] | null = null;
+
+    for (const tbl of working) {
+      if (tbl.dataLink?.kind === "sequence" && tbl.dataLink.sheetId) {
+        try {
+          const snap = await readSequenceSheet(serverUrl, token, {
+            roomId: tbl.dataLink.source,
+            sheetId: tbl.dataLink.sheetId,
+          });
+          const merged = mergeLinkedTableCells(tbl, snap.grid.length ? snap.grid : [[snap.title ?? tbl.dataLink.sheetId]]);
+          before.push(tbl);
+          after.push({
+            ...tbl,
+            ...merged,
+            dataLink: {
+              ...tbl.dataLink,
+              updatedAt: new Date().toISOString(),
+            },
+            ...REMEASURE,
+          });
+        } catch (err) {
+          ctx.refuse(t("tableUpdate.refuse.failed", { error: errorText(err) }));
+          return;
+        }
+      } else if (tbl.dataLink?.kind === "csv") {
+        if (!csvCache) {
+          let rawCsv: string | null = null;
+          if (tbl.dataLink.source && tbl.dataLink.source !== "pasted-csv" && !tbl.dataLink.source.startsWith("mem:")) {
+            try {
+              const bytes = await readFileBytes(tbl.dataLink.source);
+              rawCsv = new TextDecoder().decode(bytes);
+            } catch {
+              rawCsv = null;
+            }
+          }
+          if (!rawCsv) {
+            const promptRes = await ctx.getString({
+              prompt: t("tableUpdate.prompt.csvOrBrowse"),
+              keywords: ["Browse"],
+              defaultValue: "Browse",
+            });
+            if (promptRes.kind === "cancelled") return;
+            if (promptRes.kind === "keyword" || !promptRes.value.trim()) {
+              const picked = await pickFileToRead(
+                t("tableUpdate.pick.title"),
+                t("tableUpdate.pick.label"),
+                ["csv", "tsv", "txt"],
+              );
+              if (!picked) continue;
+              const bytes = await readFileBytes(picked);
+              rawCsv = new TextDecoder().decode(bytes);
+            } else {
+              const txt = promptRes.value;
+              rawCsv = txt.includes("\n") ? txt : txt.replace(/\\n/g, "\n");
+            }
+          }
+          if (rawCsv && rawCsv.trim()) {
+            csvCache = parseCsvToCells(rawCsv);
+          }
+        }
+        if (csvCache) {
+          const merged = mergeLinkedTableCells(tbl, csvCache);
+          before.push(tbl);
+          after.push({
+            ...tbl,
+            ...merged,
+            dataLink: {
+              ...tbl.dataLink,
+              updatedAt: new Date().toISOString(),
+            },
+            ...REMEASURE,
+          });
+        }
+      } else {
+        before.push(tbl);
+        after.push({ ...tbl, ...REMEASURE });
+      }
+    }
+
+    if (!after.length) {
+      ctx.echo(t("tableUpdate.echo.noneUpdated"));
+      return;
+    }
+
+    historyFor(ctx.drawing).execute(new ModifyEntitiesCommand(ctx.drawing, before, after, "TABLEUPDATE"));
+    ctx.echo(tPlural("tableUpdate.echo.updated", after.length));
   },
 };

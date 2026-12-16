@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { Drawing } from "../scene/drawing";
-import { drawSelection } from "./entityRenderer";
+import { DEFAULT_STYLE, drawSelection, type RenderStyle } from "./entityRenderer";
 import { defaultLayers } from "../scene/layer";
 import { makeLine } from "../scene/entity";
 import { pt } from "../geometry/vec";
@@ -53,9 +53,12 @@ function selectedLine(): Drawing {
   return d;
 }
 
-function paint(grips?: Parameters<typeof drawSelection>[4]): Op[] {
+function paint(
+  grips?: Parameters<typeof drawSelection>[4],
+  style?: RenderStyle,
+): Op[] {
   const { ctx, ops } = recordingContext();
-  drawSelection(ctx, CAM, selectedLine(), COLORS, grips);
+  drawSelection(ctx, CAM, selectedLine(), COLORS, grips, style);
   return ops;
 }
 
@@ -81,5 +84,13 @@ describe("grip states each paint from their own colour", () => {
     expect(rings[0].stroke).toBe(COLORS.gripHover);
     // …and the hovered grip itself keeps the resting fill.
     expect(ops.filter((o) => o.op === "fillRect").every((o) => o.fill === COLORS.grip)).toBe(true);
+  });
+
+  it("draws hollow resting grips via strokeRect with no fillRect", () => {
+    const ops = paint(undefined, { ...DEFAULT_STYLE, gripStyle: "hollow", gripLineWidthPx: 2.5 });
+    expect(ops.filter((o) => o.op === "fillRect")).toHaveLength(0);
+    const rects = ops.filter((o) => o.op === "strokeRect");
+    expect(rects.length).toBeGreaterThan(0);
+    expect(new Set(rects.map((o) => o.stroke))).toEqual(new Set([COLORS.grip]));
   });
 });

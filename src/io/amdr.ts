@@ -22,6 +22,7 @@ import { blockScale } from "../engine/scene/block";
 import { MODEL_SPACE } from "../engine/scene/layout";
 import type { NamedView } from "../engine/scene/namedView";
 import { VISUAL_STYLES, type VisualStyle } from "../engine/render3d/visualStyle";
+import { LIGHTING_PRESET_IDS, type LightingPresetId } from "../engine/render3d/lightingRig";
 import { normalizeUcs } from "../engine/scene/ucs";
 import { MATERIAL_SOURCES, TEXTURE_SLOTS, type Material } from "../engine/scene/material";
 import { firstById, type SystemDefinition } from "../engine/system/systemDefinition";
@@ -533,6 +534,7 @@ const NamedViewRow = z.object({
   azimuth: z.number(),
   elevation: z.number(),
   visualStyle: z.string(),
+  lightingPreset: z.string().optional().catch(undefined),
   ucs: UcsRow,
   space: z.string(),
 });
@@ -3128,12 +3130,22 @@ export function deserialize(
  * modes; losing one costs a drafter nothing they cannot re-pick.
  */
 function asNamedView(row: z.infer<typeof NamedViewRow>): NamedView {
+  const { lightingPreset: rawLighting, ...rest } = row;
   const style = VISUAL_STYLES.includes(row.visualStyle as VisualStyle)
     ? (row.visualStyle as VisualStyle)
     : "wireframe";
+  const lightingPreset =
+    rawLighting && (LIGHTING_PRESET_IDS as readonly string[]).includes(rawLighting)
+      ? (rawLighting as LightingPresetId)
+      : undefined;
   // The embedded frame is made whole for the same reason the drawing's own is:
   // a view saved before §16.1's plane existed names a plan frame by omission.
-  return { ...row, visualStyle: style, ucs: normalizeUcs(row.ucs) };
+  return {
+    ...rest,
+    visualStyle: style,
+    ...(lightingPreset ? { lightingPreset } : {}),
+    ucs: normalizeUcs(row.ucs),
+  };
 }
 
 /** A brand-new empty drawing has one layer, "0", and nothing on it. */

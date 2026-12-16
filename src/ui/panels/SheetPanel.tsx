@@ -6,9 +6,10 @@ import type { Drawing } from "../../engine/scene/drawing";
 import type { ViewportEntity } from "../../engine/scene/entity";
 import type { Layer } from "../../engine/scene/layer";
 import {
+  allPaperNames,
+  allPaperSizes,
   formatScale,
   isRectangularViewport,
-  PAPER_SIZES,
   paperSizeIn,
   parseScale,
   scaleLabel,
@@ -111,6 +112,8 @@ export function SheetPanel({ drawing, session }: { drawing: Drawing; session?: C
   // dockview mounts this panel in its own React root, so a language switch has
   // to reach it here (see `LayersPanel`).
   const language = useLanguage();
+  const customPaperSizes = useSettingsStore((s) => s.drafting.customPaperSizes);
+  const paperNames = useMemo(() => allPaperNames(), [customPaperSizes]);
   /** The PLOT dialog's own words for the shared pen-table control. */
   const plotText = useMemo(() => plotTextNow(), [language]);
   /**
@@ -513,7 +516,7 @@ export function SheetPanel({ drawing, session }: { drawing: Drawing; session?: C
                 ariaLabel={t("sheetPanel.print.paper")}
                 value={paperKey ?? OWN_PAPER}
                 options={[
-                  ...Object.keys(PAPER_SIZES).map((k) => ({ value: k, label: k })),
+                  ...paperNames.map((k) => ({ value: k, label: k })),
                   ...(paperKey ? [] : [{ value: OWN_PAPER, label: t("sheetPanel.print.ownPaper"), disabled: true }]),
                 ]}
                 onChange={(k) => {
@@ -855,7 +858,7 @@ function stockPaperOf(p: PaperSize, base: Parameters<typeof paperSizeIn>[1]): st
   const long = Math.max(p.width, p.height);
   const short = Math.min(p.width, p.height);
   const near = (a: number, b: number) => Math.abs(a - b) < 1e-9 * Math.max(1, Math.abs(a));
-  for (const [name, stock] of Object.entries(PAPER_SIZES)) {
+  for (const [name, stock] of Object.entries(allPaperSizes())) {
     const s = paperSizeIn(stock, base);
     if (near(Math.max(s.width, s.height), long) && near(Math.min(s.width, s.height), short)) return name;
   }

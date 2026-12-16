@@ -134,5 +134,16 @@ describe("lightingRig", () => {
     expect(switched.fov).toBe(60);
     expect(switched.clipPlane).toEqual({ enabled: true, axis: "y", offset: 3, flipped: false });
     expect(iblPaletteForPreset("night").keyPanel).not.toBe(iblPaletteForPreset("warm").keyPanel);
+
+    const overcast = applyLightingPreset("overcast");
+    expect(overcast.preset).toBe("overcast");
+    expect(overcast.shadowRadius).toBeGreaterThanOrEqual(4);
+    expect(iblPaletteForPreset("overcast").rimPanel).toBeDefined();
+
+    const showroom = applyLightingPreset("showroom");
+    expect(showroom.preset).toBe("showroom");
+    expect(showroom.iblIntensity).toBeGreaterThan(1);
+    expect(showroom.shadowBias).toBeLessThan(0);
+    expect(iblPaletteForPreset("showroom").ceiling).not.toBe(iblPaletteForPreset("overcast").ceiling);
   });
 });

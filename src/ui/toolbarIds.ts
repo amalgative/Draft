@@ -7,7 +7,17 @@ import type { RibbonDock, RibbonIconSize } from "./ribbonLayout";
  * take the defaults without importing the command registry (`toolbarModel.ts`
  * reads `groups.ts`, and the registry's commands import the store).
  */
-export const TOOLBAR_IDS = ["draw", "modify", "annotate", "structure", "model"] as const;
+export const TOOLBAR_IDS = [
+  "draw",
+  "modify",
+  "annotate",
+  "structure",
+  "model",
+  "surfaces",
+  "parametric",
+  "output",
+  "visualize",
+] as const;
 export type ToolbarId = (typeof TOOLBAR_IDS)[number];
 
 /**
@@ -22,6 +32,10 @@ export const DEFAULT_TOOLBAR_SHOWN: Record<ToolbarId, boolean> = {
   annotate: false,
   structure: false,
   model: false,
+  surfaces: false,
+  parametric: false,
+  output: false,
+  visualize: false,
 };
 export const DEFAULT_TOOLBAR_DOCK: Record<ToolbarId, ToolbarPlace> = {
   draw: "top",
@@ -29,6 +43,10 @@ export const DEFAULT_TOOLBAR_DOCK: Record<ToolbarId, ToolbarPlace> = {
   annotate: "top",
   structure: "top",
   model: "top",
+  surfaces: "top",
+  parametric: "top",
+  output: "top",
+  visualize: "top",
 };
 /**
  * ⛔ fix/121 (2026-10-31): a TOOLBAR's sizes — the ribbon's three and two larger.
@@ -63,6 +81,10 @@ export const DEFAULT_TOOLBAR_LINES: Record<ToolbarId, ToolbarLines> = {
   annotate: 1,
   structure: 1,
   model: 1,
+  surfaces: 1,
+  parametric: 1,
+  output: 1,
+  visualize: 1,
 };
 
 /**
@@ -97,6 +119,10 @@ export const DEFAULT_TOOLBAR_FLOAT: Record<ToolbarId, FloatAt> = {
   annotate: { x: 0.05, y: 0.35 },
   structure: { x: 0.05, y: 0.5 },
   model: { x: 0.05, y: 0.65 },
+  surfaces: { x: 0.12, y: 0.12 },
+  parametric: { x: 0.12, y: 0.27 },
+  output: { x: 0.12, y: 0.42 },
+  visualize: { x: 0.12, y: 0.57 },
 };
 
 /**
@@ -120,6 +146,10 @@ export const DEFAULT_TOOLBAR_PALETTE: Record<ToolbarId, string> = {
   annotate: "annotate",
   structure: "structure",
   model: "model",
+  surfaces: "surfaces",
+  parametric: "parametric",
+  output: "output",
+  visualize: "visualize",
 };
 
 const EDGES: readonly RibbonDock[] = ["top", "bottom", "left", "right"];

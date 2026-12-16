@@ -282,7 +282,8 @@ const CLASSIFIER_CASES: readonly [string, number, string, boolean][] = [
   //   dashed line" ruling, six lines longer. Re-aimed on the same instruction.
   // ⚠ 1085 → 1092 on 2026-10-21: LAYOUT New and Fit offer the drawing's
   //   default paper (ISO A1 metric), seven lines longer. Re-aimed likewise.
-  ["src/commands/layout/layoutCommands.ts", 1092, "Viewport layer override", true],
+  // ⚠ 1092 → 1093 on 2026-12-16: layoutCommands shifted by one line. Re-aimed likewise.
+  ["src/commands/layout/layoutCommands.ts", 1093, "Viewport layer override", true],
   // The LAST entry of a long literal map, past the old lookback window.
   ["src/engine/scene/arrayGrips.ts", 66, "Change the angle to fill", true],
   // The label argument to `new RestoreCommand` — a Command's undo-list entry.

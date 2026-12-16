@@ -40,6 +40,7 @@ import {
   viewportLinework,
 } from "./viewportProjection";
 import { gripRoles } from "../geometry/gripEdit";
+import { componentGripPillText, worldComponentGrips } from "../scene/worldComponentGrips";
 import { isHotGrip, type GripTarget } from "../geometry/gripPick";
 import { drawGrid, type GridColors, type GridParts, type GridStyle } from "./grid";
 import { dashArrayFor, lineweightToPixels } from "../scene/linetype";
@@ -155,6 +156,10 @@ export interface RenderStyle {
   paperUnit?: BaseUnit;
   /** Grip grab-point square size, screen px (`GRIPSIZE`, default `GRIP_PX`). */
   gripSizePx?: number;
+  /** Whether resting grips render hollow (outlined) or filled (`GRIPSTYLE`). */
+  gripStyle?: "hollow" | "filled";
+  /** Grip outline thickness in screen px (`GRIPWIDTH`, default 1.5). */
+  gripLineWidthPx?: number;
 }
 
 /**
@@ -202,6 +207,8 @@ export const DEFAULT_STYLE: RenderStyle = {
   pointStyle: DEFAULT_POINT_STYLE,
   pointSize: { ...DEFAULT_POINT_SIZE },
   gripSizePx: 8,
+  gripStyle: "filled",
+  gripLineWidthPx: 1.5,
 };
 
 /**
@@ -1482,8 +1489,9 @@ export function drawSelection(
     }
   }
 
-  ctx.lineWidth = 1;
   const gripPx = Math.max(4, Math.min(24, style.gripSizePx ?? GRIP_PX));
+  const gripHollow = style.gripStyle === "hollow";
+  const gripLinePx = Math.max(1, Math.min(4, style.gripLineWidthPx ?? 1.5));
   const half = gripPx / 2;
   for (const id of grips?.hidden ? [] : drawing.selected) {
     const source = drawing.get(id);
@@ -1508,11 +1516,9 @@ export function drawSelection(
     // list or a drafter clicks a diamond and gets a different parameter.
     const blocks = (bid: string) => drawing.block(bid);
     const roles = gripRoles(e, blocks);
-    const fillGrip = (p: { x: number; y: number }, size: number, parameter: boolean) => {
-      if (!parameter) {
-        ctx.fillRect(p.x - size / 2, p.y - size / 2, size, size);
-        return;
-      }
+    const compGrips = source.type === "blockref" && e.type === "blockref" ? worldComponentGrips(e, blocks) : [];
+    const compDef = source.type === "blockref" ? blocks(source.definitionId) : undefined;
+    const drawDiamond = (p: { x: number; y: number }, size: number) => {
       const r = size * 0.72;
       ctx.beginPath();
       ctx.moveTo(p.x, p.y - r);
@@ -1520,13 +1526,62 @@ export function drawSelection(
       ctx.lineTo(p.x, p.y + r);
       ctx.lineTo(p.x - r, p.y);
       ctx.closePath();
+    };
+    const fillGrip = (p: { x: number; y: number }, size: number, parameter: boolean) => {
+      if (!parameter) {
+        ctx.fillRect(p.x - size / 2, p.y - size / 2, size, size);
+        return;
+      }
+      drawDiamond(p, size);
       ctx.fill();
+    };
+    const strokeGrip = (p: { x: number; y: number }, size: number, parameter: boolean) => {
+      if (!parameter) {
+        ctx.strokeRect(p.x - size / 2, p.y - size / 2, size, size);
+        return;
+      }
+      drawDiamond(p, size);
+      ctx.stroke();
     };
     gripPoints(e, blocks).forEach((g, i) => {
       const p = worldToScreen(cam, g.x, g.y);
       const isHot = isHotGrip(grips?.hot ?? null, id, i);
       const isHover = grips?.hover?.entityId === id && grips.hover.index === i;
       const param = roles[i] === "parameter";
+      const compGrip = param && i > 0 ? compGrips[i - 1] : undefined;
+      if (compGrip && (isHot || isHover)) {
+        // Subtle dashed axis guide + live `<label> = <value>` pill for dynamic block flexing.
+        const guideLen = 30;
+        const sx = compGrip.dir.x * guideLen;
+        const sy = -compGrip.dir.y * guideLen;
+        ctx.save();
+        ctx.setLineDash([4, 3]);
+        ctx.lineWidth = 1;
+        ctx.strokeStyle = isHot ? colors.gripHot : colors.gripHover;
+        ctx.beginPath();
+        ctx.moveTo(p.x - sx, p.y - sy);
+        ctx.lineTo(p.x + sx, p.y + sy);
+        ctx.stroke();
+
+        const pill = componentGripPillText(compDef, compGrip);
+        ctx.setLineDash([]);
+        ctx.font = "600 11px system-ui, sans-serif";
+        const tw = typeof ctx.measureText === "function" ? ctx.measureText(pill).width : pill.length * 6.5;
+        const pw = Math.ceil(tw) + 12;
+        const ph = 18;
+        const px = p.x - pw * 0.5;
+        const py = p.y - gripPx - ph - 4;
+        ctx.fillStyle = colors.canvasBackground ?? "#14161a";
+        ctx.strokeStyle = isHot ? colors.gripHot : colors.grip;
+        ctx.lineWidth = 1.25;
+        ctx.fillRect(px, py, pw, ph);
+        ctx.strokeRect(px, py, pw, ph);
+        ctx.fillStyle = colors.defaultStroke;
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText(pill, p.x, py + ph * 0.5 + 0.5);
+        ctx.restore();
+      }
       // Hot grips read red and filled, hovered grips are enlarged and outlined —
       // distinct enough to tell at a glance which state a grip is in, which is the
       // whole point of the feedback (spec.md §6.11).
@@ -1534,11 +1589,20 @@ export function drawSelection(
         ctx.fillStyle = colors.gripHot;
         fillGrip(p, gripPx, param);
       } else if (isHover) {
-        ctx.fillStyle = colors.grip;
+        ctx.lineWidth = gripHollow ? gripLinePx + 0.5 : 1;
         ctx.strokeStyle = colors.gripHover;
-        fillGrip(p, gripPx + 2, param);
-        if (param) ctx.stroke();
-        else ctx.strokeRect(p.x - half - 1.5, p.y - half - 1.5, gripPx + 3, gripPx + 3);
+        if (gripHollow) {
+          strokeGrip(p, gripPx + 2, param);
+        } else {
+          ctx.fillStyle = colors.grip;
+          fillGrip(p, gripPx + 2, param);
+          if (param) ctx.stroke();
+          else ctx.strokeRect(p.x - half - 1.5, p.y - half - 1.5, gripPx + 3, gripPx + 3);
+        }
+      } else if (gripHollow) {
+        ctx.lineWidth = gripLinePx;
+        ctx.strokeStyle = colors.grip;
+        strokeGrip(p, gripPx, param);
       } else {
         ctx.fillStyle = colors.grip;
         fillGrip(p, gripPx, param);

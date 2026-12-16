@@ -57,6 +57,14 @@ import { Select } from "../common/Select";
 import { Toggle } from "../common/Toggle";
 import { panelLevelItems } from "./panelLevelMenu";
 import { bus } from "../../ipc/bus";
+import { pickFolder } from "../../ipc/commands";
+import { failureText } from "../../failureText";
+import { useSettingsStore } from "../../state/settingsStore";
+import {
+  listMaterialLibrary,
+  saveMaterialToLibrary,
+  type LibraryMaterialEntry,
+} from "../../io/materialLibrary";
 import { materialAssignMessage } from "../../commands/material/materialAssignCommand";
 import { FoldButton, useFold } from "./foldSection";
 
@@ -187,6 +195,31 @@ export function MaterialsPanel({
 
   const materials = drawing.materials();
   const usage = drawing.materialUsage();
+  const materialsFolder = useSettingsStore((s) => s.drafting.materialsFolder);
+  const libraryFold = useFold("collapsedMaterialSections", "library");
+  const [libraryItems, setLibraryItems] = useState<LibraryMaterialEntry[]>([]);
+  const [libraryLoading, setLibraryLoading] = useState(false);
+
+  const loadLibrary = (folder: string) => {
+    const trimmed = folder.trim();
+    if (!trimmed) {
+      setLibraryItems([]);
+      setLibraryLoading(false);
+      return;
+    }
+    setLibraryLoading(true);
+    listMaterialLibrary(trimmed)
+      .then((items) => setLibraryItems(items))
+      .catch((err) => {
+        setLibraryItems([]);
+        setNote(failureText(err));
+      })
+      .finally(() => setLibraryLoading(false));
+  };
+
+  useEffect(() => {
+    loadLibrary(materialsFolder);
+  }, [materialsFolder]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   // A deleted or undone row leaves the id dangling; it resolves back to null.
   const selected = selectedId ? (drawing.material(selectedId) ?? null) : null;
@@ -299,11 +332,45 @@ export function MaterialsPanel({
   const deleteRefusal = selected ? materialDeleteRefusal(drawing, selected.id) : null;
   const selectionNames = selection.filter((e) => e.material !== undefined).length;
 
+  const saveToLibrary = (m: Material) => {
+    saveMaterialToLibrary(materialsFolder, m)
+      .then((savedPath) => {
+        say(t("materialsPanel.library.saved", { name: m.name, path: savedPath }));
+        if (materialsFolder.trim()) loadLibrary(materialsFolder);
+      })
+      .catch((err) => setNote(failureText(err)));
+  };
+
+  const importFromLibrary = (entry: LibraryMaterialEntry) => {
+    const copy = duplicateMaterial(
+      entry.material,
+      newMaterialId(),
+      materials.some((x) => x.name.toLowerCase() === entry.name.toLowerCase())
+        ? duplicateName(materials, entry.name)
+        : entry.name,
+    );
+    copy.source = "draft";
+    history.execute(new AddMaterialCommand(drawing, copy));
+    openEditor(copy.id);
+    say(t("materialsPanel.library.imported", { name: copy.name }));
+  };
+
+  const chooseMaterialsFolder = () => {
+    pickFolder(t("materialsFolder.dialog.title"))
+      .then((chosen) => {
+        if (!chosen) return;
+        useSettingsStore.getState().setDrafting({ materialsFolder: chosen });
+        say(t("materialsFolder.echo.set", { folder: chosen }));
+      })
+      .catch((err) => setNote(failureText(err)));
+  };
+
   const rowMenu = (m: Material): ContextMenuItem[] => {
     const cannotDelete = materialDeleteRefusal(drawing, m.id);
     return [
       { label: t("material.menu.rename", { name: m.name }), onClick: () => setEditing({ target: m.id, text: m.name }) },
       { label: t("material.menu.duplicate", { name: m.name }), onClick: () => duplicate(m) },
+      { label: t("material.menu.saveToLibrary", { name: m.name }), onClick: () => saveToLibrary(m) },
       { label: t("material.menu.new"), onClick: create },
       {
         label: t("material.menu.assign", { name: m.name }),
@@ -468,6 +535,14 @@ export function MaterialsPanel({
               >
                 {t("materialsPanel.btn.clear")}
               </button>
+              <button
+                type="button"
+                style={toolBtn}
+                title={t("materialsPanel.tip.saveToLibrary")}
+                onClick={() => saveToLibrary(editingMaterial)}
+              >
+                {t("materialsPanel.btn.saveToLibrary")}
+              </button>
               {readoutSpan}
             </div>
             <MaterialDetail
@@ -567,6 +642,60 @@ export function MaterialsPanel({
                 </tbody>
               </table>
             )}
+            <div style={{ borderTop: "1px solid var(--border)", marginTop: 8 }}>
+              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "4px 6px 2px 2px", gap: 4 }}>
+                <FoldButton
+                  open={libraryFold.open}
+                  name={t("materialsPanel.library.heading")}
+                  onToggle={libraryFold.toggle}
+                  style={{ ...sectionName, padding: "2px 4px", width: "auto" }}
+                />
+                <div style={{ display: "flex", gap: 4 }}>
+                  <button type="button" style={toolBtn} onClick={chooseMaterialsFolder}>
+                    {t("materialsPanel.library.chooseFolder")}
+                  </button>
+                  {materialsFolder.trim() && (
+                    <button type="button" style={toolBtn} onClick={() => loadLibrary(materialsFolder)}>
+                      {t("materialsPanel.library.refresh")}
+                    </button>
+                  )}
+                </div>
+              </div>
+              {libraryFold.open && (
+                <div style={{ padding: "2px 6px 8px" }}>
+                  {!materialsFolder.trim() ? (
+                    <div style={emptyNote}>{t("materialsPanel.library.unset")}</div>
+                  ) : libraryLoading ? (
+                    <div style={emptyNote}>{t("materialsPanel.library.loading")}</div>
+                  ) : libraryItems.length === 0 ? (
+                    <div style={emptyNote}>{t("materialsPanel.library.empty")}</div>
+                  ) : (
+                    <div style={{ display: "flex", flexDirection: "column", gap: 3 }}>
+                      {libraryItems.map((entry) => (
+                        <div
+                          key={entry.path}
+                          style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 6, padding: "2px 4px" }}
+                        >
+                          <span style={{ display: "flex", alignItems: "center", gap: 6, minWidth: 0 }}>
+                            <Chip color={entry.material.diffuse} />
+                            <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                              {entry.name}
+                            </span>
+                          </span>
+                          <button
+                            type="button"
+                            style={toolBtn}
+                            onClick={() => importFromLibrary(entry)}
+                          >
+                            {t("materialsPanel.library.use")}
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
           </div>
         </>
       )}

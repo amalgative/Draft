@@ -25,7 +25,17 @@ import { COMMAND_GROUPS } from "./groups";
  */
 
 /** The menus generated from the registry, in the order they appear. */
-export const COMMAND_CATEGORIES = ["Draw", "Modify", "Annotate", "Structure", "Model"] as const;
+export const COMMAND_CATEGORIES = [
+  "Draw",
+  "Modify",
+  "Annotate",
+  "Structure",
+  "Model",
+  "Surfaces",
+  "Parametric",
+  "Output",
+  "Visualize",
+] as const;
 
 export type CommandCategory = (typeof COMMAND_CATEGORIES)[number];
 
@@ -41,29 +51,13 @@ const NAMESPACE_CATEGORY: Record<string, CommandCategory> = {
   draw: "Draw",
   draw3d: "Model",
   /**
-   * §17's node graph is **Model**, beside `draw3d`, and for that entry's own
-   * reason rather than by mechanical mapping: a drafter reaching for NODE is
-   * doing something different from one reaching for LINE. It is not Draw because
-   * NODE authors nothing itself — it edits the thing that authors — and it is not
-   * Structure because a graph is not named in the drawing the way a block or a
-   * layer is.
+   * §17's node graph lives in **Parametric** alongside system definitions.
    */
-  graph: "Model",
-  /**
-   * `docs/internal/MATERIALS_SCOPE.md` §9's MATERIALASSIGN is **Model**: a material says what
-   * a SURFACE is made of, and the objects that can take one are solids,
-   * surfaces and regions — the things the Model menu makes. The material TABLE
-   * is edited in its panel, which is an application namespace like every panel.
-   */
-  material: "Model",
-  /**
-   * *System Definition Spec* §3.3/§6's FLEX, NAMEDCONFIG and FLEXTEST are
-   * **Model**, beside `graph`, for that entry's reason: they turn the values
-   * a system's geometry is made from, and draw nothing themselves. ⚠ NEWSYSTEM
-   * and SYSPROPS stay `file.*` — they make and describe a DOCUMENT, which is
-   * File's; these work inside one.
-   */
-  system: "Model",
+  graph: "Parametric",
+  /** Materials belong in **Visualize** alongside rendering and lighting. */
+  material: "Visualize",
+  /** System definitions live in **Parametric**. */
+  system: "Parametric",
   modify: "Modify",
   annotate: "Annotate",
   layer: "Structure",
@@ -90,7 +84,7 @@ const NAMESPACE_CATEGORY: Record<string, CommandCategory> = {
   // a drafter looking for it will look where GROUP is.
   group: "Structure",
   style: "Structure",
-  layout: "Structure",
+  layout: "Output",
   /**
    * CAM (`docs/internal/CAM_SCOPE.md`) is **Modify**, beside §6.12's inquiries, and in a
    * NAMESPACE of its own rather than as `inquiry.` ids. PROFILECHECK is an

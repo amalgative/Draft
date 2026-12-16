@@ -59,21 +59,25 @@ export function worldComponentGrips(
     const y = (p.y - def.basePoint.y) * ref.scale.y;
     return { x: ref.at.x + x * c - y * s, y: ref.at.y + x * s + y * c };
   };
-  return grips.map((g) => ({
-    ...g,
-    at: place(g.at),
-    dir: { x: g.dir.x * c - g.dir.y * s, y: g.dir.x * s + g.dir.y * c },
-    /**
-     * ⚠ **X, and it is an approximation the widening makes visible rather than
-     * introduces.** `perUnit` is how far a grip moves per unit of its parameter
-     * — one scalar for a direction that is now scaled differently on each axis.
-     * Under a uniform scale this was exact; under a mirror it is exact in
-     * magnitude; under a genuine squash a diagonal grip drags slightly wrong.
-     * Recorded rather than papered over: the honest fix is a per-axis `perUnit`,
-     * which is §17.6's shape to change and not this widening's.
-     */
-    perUnit: g.perUnit * ref.scale.x,
-  }));
+  return grips.map((g) => {
+    const sx = g.dir.x * ref.scale.x;
+    const sy = g.dir.y * ref.scale.y;
+    const scaleAlongDir = Math.hypot(sx, sy);
+    // Transformed world movement vector for +1 unit of g.dir (handles rotation + non-uniform scale / mirror).
+    const wx = sx * c - sy * s;
+    const wy = sx * s + sy * c;
+    const wLen = Math.hypot(wx, wy);
+    const dir =
+      wLen > 1e-9
+        ? { x: wx / wLen, y: wy / wLen }
+        : { x: g.dir.x * c - g.dir.y * s, y: g.dir.x * s + g.dir.y * c };
+    return {
+      ...g,
+      at: place(g.at),
+      dir,
+      perUnit: g.perUnit * (scaleAlongDir > 1e-9 ? scaleAlongDir : Math.abs(ref.scale.x)),
+    };
+  });
 }
 
 /**
@@ -127,3 +131,17 @@ export function applyComponentGrip(
  * both read as one shared commit.
  */
 export const componentGripLabel = (key: string): string => `Change ${key}`;
+
+/**
+ * Screen-facing parameter callout text for a hovered or dragged dynamic block grip,
+ * e.g. `"Width = 36"` when the parameter schema supplies a name.
+ */
+export function componentGripPillText(
+  def: Pick<BlockDefinition, "paramSchema"> | undefined,
+  grip: Pick<WorldGrip, "key" | "value">,
+): string {
+  const schemaName = def?.paramSchema?.[grip.key]?.name?.trim();
+  const label = schemaName || grip.key;
+  const rounded = Math.round(grip.value * 100) / 100;
+  return `${label} = ${rounded}`;
+}

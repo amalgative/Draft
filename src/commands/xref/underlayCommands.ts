@@ -323,26 +323,36 @@ function refusalMessage(
  * placeholder in the right place — §7.5's rule that a drawing whose reference
  * server is down does not rearrange itself, applied to extents.
  */
+let preselectedAttach: { browse?: boolean; path?: string } | null = null;
+
+/** One-shot preselection for `UNDERLAY` (panel Browse button or dropped file). */
+export function preselectUnderlayAttach(opts: { browse?: boolean; path?: string } | null): void {
+  preselectedAttach = opts;
+}
+
+function takeUnderlayAttach(): { browse?: boolean; path?: string } | null {
+  const p = preselectedAttach;
+  preselectedAttach = null;
+  return p;
+}
+
 export const underlayAttachCommand: CommandDef = {
   id: "underlay.attach",
   title: "Underlay",
   aliases: ["underlay", "pdfattach", "ul"],
 
   async run(ctx) {
+    const preset = takeUnderlayAttach();
     const open = readSheet;
     if (!open) {
       ctx.echo(t("underlay.refuse.noReader"), "error");
       return;
     }
 
-    const typed = await ctx.getString({
-      prompt: t("underlay.attach.prompt.pathOrBrowse"),
-      keywords: ["Browse"],
-      validate: (v) => (v.trim() ? null : t("underlay.attach.validate.path")),
-    });
-    if (typed.kind === "cancelled") return;
     let path: string | null;
-    if (typed.kind === "keyword") {
+    if (preset?.path) {
+      path = preset.path;
+    } else if (preset?.browse) {
       path = await pickFileToRead(
         t("underlay.attach.pick.title"),
         t("underlay.attach.pick.label"),
@@ -353,7 +363,25 @@ export const underlayAttachCommand: CommandDef = {
         return;
       }
     } else {
-      path = typed.value.trim();
+      const typed = await ctx.getString({
+        prompt: t("underlay.attach.prompt.pathOrBrowse"),
+        keywords: ["Browse"],
+        defaultValue: "Browse",
+      });
+      if (typed.kind === "cancelled") return;
+      if (typed.kind === "keyword" || !typed.value.trim()) {
+        path = await pickFileToRead(
+          t("underlay.attach.pick.title"),
+          t("underlay.attach.pick.label"),
+          [...UNDERLAY_EXTENSIONS],
+        );
+        if (!path) {
+          ctx.echo(t("underlay.attach.echo.nothingChosen"));
+          return;
+        }
+      } else {
+        path = typed.value.trim();
+      }
     }
 
     const image = isImageUnderlayPath(path);
@@ -389,7 +417,19 @@ export const underlayAttachCommand: CommandDef = {
       return;
     }
 
-    const at = await ctx.getPoint({ prompt: t("underlay.attach.prompt.at") });
+    const w = opened.sheet.width;
+    const h = opened.sheet.height;
+    const at = await ctx.getPoint({
+      prompt: t("underlay.attach.prompt.at"),
+      onPreview: (pt, ghost) =>
+        ghost.polyline([
+          pt,
+          { x: pt.x + w, y: pt.y },
+          { x: pt.x + w, y: pt.y + h },
+          { x: pt.x, y: pt.y + h },
+          pt,
+        ]),
+    });
     if (at.kind !== "point") return;
 
     const scaleRes = await ctx.getValue({
