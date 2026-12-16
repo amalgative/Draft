@@ -510,6 +510,17 @@ export class DraftTransport {
     this.send?.({ t: "draftIdReq" });
   }
 
+  /** Current highest known server sequence number for `branch`. */
+  headOf(branch: string): number {
+    return this.head.get(branch) ?? 0;
+  }
+
+  /** Advance the known server sequence cursor for `branch` (e.g. from a checkpoint). */
+  setHead(branch: string, seq: number): void {
+    if (!Number.isFinite(seq) || seq < 0) return;
+    this.head.set(branch, Math.max(this.head.get(branch) ?? 0, Math.floor(seq)));
+  }
+
   /**
    * A frame arrived.
    *

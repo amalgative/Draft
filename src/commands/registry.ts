@@ -90,6 +90,8 @@ import {
   vmergeCommand,
 } from "./version/branchCommands";
 import { shareCommand, unshareCommand } from "./version/shareCommands";
+import { serverAuthCommand } from "./version/serverAuthCommand";
+import { draftSpaceCommand } from "./version/draftSpaceCommand";
 import { macroCommand, macroStopCommand } from "./settings/macroCommand";
 import { workspaceCommand } from "./settings/workspaceCommand";
 import { wsresetCommand } from "./settings/wsresetCommand";
@@ -813,6 +815,8 @@ registry.register(vmergeCommand);
 // you do to the document's history, and a drafter who finds VMERGE will look here.
 registry.register(shareCommand);
 registry.register(unshareCommand);
+registry.register(draftSpaceCommand);
+registry.register(serverAuthCommand);
 registry.register(bomScheduleCommand);
 registry.register(tableCsvCommand);
 registry.register(mleaderStyleCommand);

@@ -12,7 +12,7 @@ import { PANEL_PATHS } from "./icons";
  * data-driven surface has — the ribbon reads `categories.ts` and `groups.ts` and
  * has nothing else to look an icon up by.
  *
- * **A missing icon is not an error.** 410 commands and no drawing tool needs a
+ * **A missing icon is not an error.** 412 commands and no drawing tool needs a
  * glyph for VIEWTRANS; a command with no icon shows its label alone, and the
  * ribbon lays out fine either way. *(⚠ This said **128** until 2026-08-30 —
  * `registry.all().length`, and it had doubled underneath the sentence.)* That is deliberate: the alternative is a
@@ -2510,6 +2510,22 @@ export const COMMAND_ICONS: Record<string, ReactNode> = {
       <line x1="8.2" y1="10.9" x2="15.8" y2="7.1" {...REF} />
       <line x1="8.2" y1="13.1" x2="15.8" y2="16.9" {...REF} />
       <line x1="4" y1="20" x2="20" y2="4" {...S} />
+    </>
+  ),
+  "version.draftspace": (
+    <>
+      <rect x="4" y="4" width="7" height="7" rx="1.2" {...S} />
+      <rect x="13" y="13" width="7" height="7" rx="1.2" {...S} />
+      <path d="M11 7.5h4a1.5 1.5 0 0 1 1.5 1.5V13" {...S} />
+      <path d="M7.5 11v4A1.5 1.5 0 0 0 9 16.5h4" {...S} />
+    </>
+  ),
+  "version.auth": (
+    <>
+      <circle cx="8.5" cy="12" r="4" {...S} />
+      <line x1="12.5" y1="12" x2="21" y2="12" {...S} />
+      <line x1="17" y1="12" x2="17" y2="15.5" {...S} />
+      <line x1="20" y1="12" x2="20" y2="15" {...S} />
     </>
   ),
 };

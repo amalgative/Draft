@@ -1,4 +1,4 @@
-import type { DraftClientMsg } from "./draftWire";
+import { DRAFT_SCHEMA_VERSION, type DraftClientMsg } from "./draftWire";
 
 /**
  * The WebSocket a `DraftTransport` talks through (§18.5).
@@ -27,6 +27,9 @@ export const ROOM_SCHEMA_VERSION = "1.0.0";
  * data arriving from elsewhere, not prose this codebase owns, so it is
  * substituted into a keyed sentence rather than translated.
  */
+export const WS_CLOSE_GOING_AWAY = 1001;
+export const WS_REASON_SERVER_SHUTDOWN = "server_shutdown";
+
 export type NetStatus =
   | { kind: "connected"; room: string }
   | { kind: "refused"; code: string; message: string }
@@ -35,7 +38,7 @@ export type NetStatus =
    * ⚠ `retryInMs` is part of the fact: one line per attempt, with the wait in it,
    * rather than a "disconnected" line and a "retrying" line for every failure.
    */
-  | { kind: "disconnected"; retryInMs: number }
+  | { kind: "disconnected"; retryInMs: number; reason?: "server_shutdown" }
   /**
    * No connection has opened yet, and the next attempt is scheduled. ⚠ Distinct
    * from `disconnected` because "Disconnected" is untrue to a drafter who was
@@ -160,12 +163,12 @@ export function openDraftSocket(opts: DraftSocketOptions): { close(): void } {
    * guard and is recorded as UNGATED: with the aborts in place no path reaches it
    * twice, and a mutation removing it survives every test (2026-10-03, as in August).
    */
-  const scheduleRetry = () => {
+  const scheduleRetry = (reason?: "server_shutdown") => {
     if (stopped || timer !== null) return;
     const wait = delay;
     opts.onStatus(
       everConnected
-        ? { kind: "disconnected", retryInMs: wait }
+        ? { kind: "disconnected", retryInMs: wait, ...(reason ? { reason } : {}) }
         : { kind: "unreachable", url: opts.url, retryInMs: wait },
     );
     timer = setTimeout(() => {
@@ -188,6 +191,8 @@ export function openDraftSocket(opts: DraftSocketOptions): { close(): void } {
           t: "hello",
           protocol: PROTOCOL_VERSION,
           schemaVersion: ROOM_SCHEMA_VERSION,
+          product: "draft",
+          productSchemaVersion: DRAFT_SCHEMA_VERSION,
           room: opts.room,
           clientId: opts.clientId,
           token: opts.token ?? "",
@@ -220,15 +225,31 @@ export function openDraftSocket(opts: DraftSocketOptions): { close(): void } {
        * against a server too old to carry one. A drafter seeing nothing would believe
        * their work was shared.
        */
-      const o = parsed as { t?: unknown; code?: unknown; message?: unknown };
+      const o = parsed as { t?: unknown; code?: unknown; message?: unknown; fatal?: unknown };
       if (o?.t === "error") {
         opts.onStatus({ kind: "refused", code: String(o.code), message: String(o.message) });
+        if (o.fatal === true) {
+          stopped = true;
+          if (timer !== null) {
+            clearTimeout(timer);
+            timer = null;
+          }
+          mine.abort();
+          if (everConnected) opts.onClose();
+          ws.close();
+        }
         return;
       }
       opts.onMessage(parsed);
     });
 
-    on("close", () => {
+    on("close", (ev) => {
+      const closeEv = ev as { code?: unknown; reason?: unknown } | undefined;
+      const isServerShutdown =
+        closeEv?.code === WS_CLOSE_GOING_AWAY && closeEv?.reason === WS_REASON_SERVER_SHUTDOWN;
+      if (isServerShutdown) {
+        delay = RECONNECT_FIRST_MS;
+      }
       /**
        * ⚠⚠ **The transport is told FIRST, and the retry is scheduled second.**
        * `disconnect()` nulls `send` and clears the per-connection holds, so nothing
@@ -247,7 +268,7 @@ export function openDraftSocket(opts: DraftSocketOptions): { close(): void } {
        * leaving `receive`'s "deliberately NOT connected" test device alone.
        */
       mine.abort();
-      scheduleRetry();
+      scheduleRetry(isServerShutdown ? WS_REASON_SERVER_SHUTDOWN : undefined);
     });
 
     /**

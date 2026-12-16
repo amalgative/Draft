@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { openDraftSocket, RECONNECT_FIRST_MS, RECONNECT_MAX_MS, type NetStatus } from "./draftSocket";
+import { DRAFT_SCHEMA_VERSION } from "./draftWire";
 
 /**
  * §18.5's socket and its reconnection loop — harvested 2026-10-03 from `636b01ef`, an
@@ -291,6 +292,62 @@ describe("⚠⚠ the reconnection loop — what crosses to the transport", () =>
     dead.fire("message", { data: JSON.stringify({ t: "draftLog", branch: "main" }) });
     expect(messages, "a dead socket delivered into an offline transport").toEqual([]);
     expect(dead.count("message"), "its listeners were not removed").toBe(0);
+    sock.close();
+  });
+
+  it("sends product: draft and productSchemaVersion in hello, and stops retrying on fatal errors", () => {
+    const status: NetStatus[] = [];
+    let closedCount = 0;
+    const sock = openDraftSocket({
+      url: "ws://x",
+      room: "doc:p/d",
+      clientId: "me",
+      token: "ams_tok_123",
+      identity: "ada@firm.example",
+      onStatus: (s) => status.push(s),
+      onMessage: () => {},
+      onOpen: () => {},
+      onClose: () => {
+        closedCount += 1;
+      },
+    });
+
+    const first = last();
+    first.fire("open", {});
+    const hello = JSON.parse(first.sent[0]!);
+    expect(hello).toMatchObject({
+      t: "hello",
+      product: "draft",
+      productSchemaVersion: DRAFT_SCHEMA_VERSION,
+      room: "doc:p/d",
+      token: "ams_tok_123",
+      identity: "ada@firm.example",
+    });
+
+    first.fire("message", {
+      data: JSON.stringify({ t: "error", code: "unauthorized", message: "bad token", fatal: true }),
+    });
+    expect(status.some((s) => s.kind === "refused" && s.code === "unauthorized")).toBe(true);
+    expect(first.closed).toBe(true);
+    expect(closedCount).toBe(1);
+    expect(vi.getTimerCount()).toBe(0);
+    vi.advanceTimersByTime(RECONNECT_MAX_MS * 2);
+    expect(FakeSocket.live).toHaveLength(1);
+    sock.close();
+  });
+
+  it("treats close 1001 server_shutdown as a normal restart trigger and resets backoff to RECONNECT_FIRST_MS", () => {
+    const { sock, status } = rig();
+    last().fire("open", {});
+    last().fire("close", { code: 1001, reason: "server_shutdown" });
+
+    expect(status[status.length - 1]).toEqual({
+      kind: "disconnected",
+      retryInMs: RECONNECT_FIRST_MS,
+      reason: "server_shutdown",
+    });
+    vi.advanceTimersByTime(RECONNECT_FIRST_MS);
+    expect(FakeSocket.live).toHaveLength(2);
     sock.close();
   });
 });

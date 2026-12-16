@@ -18,6 +18,24 @@ Versions are `X.Y.Z` with a channel suffix: **B**eta, **RC**, **R**elease.
 
 ---
 
+## 0.9.1 — 2026-12-16
+### Added
+
+- **Amalgative Server v0.2.1 collaboration (`DRAFTSPACE` / `SERVERAUTH`):**
+  - Added `DRAFTSPACE` (`dspace`) to create or join project spaces, manage member invites (`view`/`edit`/`manage`), create and open drawing rooms, push/pull `VCOMPACT` checkpoints, and upload/download content-addressed XREF/asset blobs with `ETag` / `304` caching.
+  - Added `SERVERAUTH` (`collabauth`) to sign in via Email OTP or OIDC SSO (`GET /auth/config`) and persist per-server `ams_...` tokens for vouched attribution in `SHARE`.
+  - Wired `VCOMPACT` to persist checkpoints via `PUT /draft-spaces/:id/drawings/:drawingId/checkpoint` when compacting during an active Draft Space session.
+  - Updated the WebSocket `hello` handshake to identify `product: "draft"` and `productSchemaVersion` and stop retrying on fatal server errors.
+  - Added Amalgative Server v0.2.4 compatibility: Email OTP challenge normalization (`expiresInSec` + `expiresAt`), `SERVERAUTH` `Browser` (`/login?app_redirect=amalgative-draft://auth` handoff), `Sessions` (`GET /auth/sessions`), `SignOutOthers` (`POST /auth/logout-others`), and fast-reconnect handling for graceful server shutdown (`1001 server_shutdown`).
+
+### Changed
+
+### Fixed
+
+### Removed
+
+---
+
 ## 0.9.0 — 2026-12-15
 ### Added
 

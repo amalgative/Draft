@@ -23,22 +23,22 @@ export type Channel = "dev" | "beta" | "rc" | "release";
 export const VERSION = {
   product: "Amalgative Draft",
   /** Numeric only - what the OS installer sees. */
-  version: "0.9.0",
+  version: "0.9.1",
   channel: "release" as Channel,
   counter: 1,
   /** Sorts correctly, feeds tooling: "0.5.0-beta.1". */
-  canonical: "0.9.0",
+  canonical: "0.9.1",
   /** What a human quotes: "0.5.0 B1". */
-  display: "0.9.0 R",
+  display: "0.9.1 R",
   /** Bug reports. A trailing + on the commit means the tree was dirty. */
-  full: "Amalgative Draft 0.9.0 R (061ae3ea+, 2026-12-15)",
-  commit: "061ae3ea",
+  full: "Amalgative Draft 0.9.1 R (6540c203+, 2026-12-16)",
+  commit: "6540c203",
   dirty: true,
   /** Release date, epoch ms. Gates update entitlement - see versioning.md. */
-  releasedOnMs: 1797292800000,
-  releasedOn: "2026-12-15",
+  releasedOnMs: 1797379200000,
+  releasedOn: "2026-12-16",
   /** The day this build was made. Accurate because the build regenerates this. */
-  builtOn: "2026-12-15",
+  builtOn: "2026-12-16",
   /**
    * Whether CHANGELOG.md carries a release heading for this exact version.
    * FALSE means `releasedOn` is still a placeholder and must not be shown as

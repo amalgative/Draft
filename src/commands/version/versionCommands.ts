@@ -1,6 +1,7 @@
 import { t, tPlural } from "../../i18n/t";
 import { formatDateTime } from "../../i18n/t";
 import type { CommandDef } from "../types";
+import { errorText } from "../errorText";
 import { RestoreCommand, currentTableRow } from "../../engine/commands/restoreCommand";
 import { detail, drawDiff, summarise, tableDetail } from "./drawDiff";
 import { authorSuffix } from "../../engine/version/versionLog";
@@ -8,6 +9,9 @@ import {
   GHOST_TOLERANCE,
   previewContext,
 } from "../../engine/render/previewGeometry";
+import { serialize } from "../../io/amdr";
+import { putDraftCheckpoint } from "../../net/draftSpacesClient";
+import { currentShare } from "./shareCommands";
 
 /**
  * §18.1's four commands: name a point, list them, compare two, come back to one.
@@ -255,6 +259,32 @@ export const vcompactCommand: CommandDef = {
       );
     } else {
       ctx.echo(tPlural("version.echo.alreadyCompact", res.snapshotsKept));
+    }
+
+    const share = currentShare();
+    if (share?.space) {
+      const branch = ctx.versions.branch();
+      const seq = share.headOf(branch);
+      try {
+        await putDraftCheckpoint(
+          share.space.baseUrl,
+          share.space.spaceId,
+          share.space.drawingId,
+          share.space.token,
+          {
+            branch,
+            seq,
+            snapshot: serialize(ctx.drawing) as unknown as Record<string, unknown>,
+          },
+        );
+        ctx.echo(t("vcompact.echo.checkpointSaved", { branch, seq: String(seq) }));
+      } catch (err) {
+        ctx.echo(
+          t("vcompact.echo.checkpointFailed", {
+            detail: errorText(err),
+          }),
+        );
+      }
     }
   },
 };

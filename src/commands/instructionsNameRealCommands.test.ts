@@ -487,8 +487,7 @@ describe("⚠⚠ an instruction a drafter reads names a command that EXISTS", ()
       // `SURFLOFTGUIDE`, `SUBDBOX`, `SUBDEDIT`, `SUBDTONURBS`, `FEATURETREE`,
       // `VIEWBASE`, `SECTIONVIEW`, `DETAILVIEW`, `BOMSCHEDULE`, `TABLECSV`,
       // `MLEADERSTYLE`, `SHEETSET`, `IGESOUT`, `3MFOUT`, `LIGHTING`).
-      // ⚠ 2026-12-15: 403 -> 410 (AUDIT, RECOVER, DESIGNCENTER, SPELL, TOLERANCE,
-      // MATERIALPRESET, GRADIENT).
-    ).toBe(410);
+      // ⚠ 2026-12-15: 410 -> 412 (DRAFTSPACE, SERVERAUTH).
+    ).toBe(412);
   });
 });

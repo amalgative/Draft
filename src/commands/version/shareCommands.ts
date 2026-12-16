@@ -3,10 +3,19 @@ import type { CommandDef, CommandContext } from "../types";
 import { blocked } from "../availability";
 import { enabled as stageEnabled } from "../../licensing/core/stage.ts";
 import { VERSION } from "../../version";
-import { DraftTransport } from "../../net/draftTransport";
+import { DraftTransport, DRAFT_TRUNK } from "../../net/draftTransport";
 import { applyIncoming } from "../../net/applyIncoming";
 import { openDraftSocket } from "../../net/draftSocket";
+import {
+  clearStoredServerSession,
+  getServerAuthConfig,
+  getServerAuthSession,
+  getStoredServerSession,
+  ServerHttpError,
+  wsToHttpBase,
+} from "../../net/serverAuth";
 import { resolveConflicts } from "./resolveConflicts";
+import { signInInteractive } from "./serverAuthCommand";
 import { parseAuthorTag } from "../../engine/scene/entity";
 
 /**
@@ -36,10 +45,34 @@ import { parseAuthorTag } from "../../engine/scene/entity";
  * file, which is the argument for probes over prose.
  */
 
+export interface DraftSpaceSessionContext {
+  readonly baseUrl: string;
+  readonly spaceId: string;
+  readonly spaceName?: string;
+  readonly drawingId: string;
+  readonly drawingName?: string;
+  readonly token: string;
+}
+
+export interface ShareSessionInfo {
+  readonly room: string;
+  readonly url: string;
+  readonly space?: DraftSpaceSessionContext;
+  headOf(branch?: string): number;
+}
+
+export interface StartShareOptions {
+  readonly token?: string;
+  readonly identity?: string;
+  readonly space?: DraftSpaceSessionContext;
+}
+
 interface Session {
   readonly transport: DraftTransport;
   readonly socket: { close(): void };
   readonly room: string;
+  readonly url: string;
+  readonly space?: DraftSpaceSessionContext;
 }
 
 let session: Session | null = null;
@@ -93,8 +126,15 @@ async function resolveIncoming(
 }
 
 /** For tests and for `UNSHARE`. Exported so nothing has to reach into the module. */
-export function currentShare(): { room: string } | null {
-  return session ? { room: session.room } : null;
+export function currentShare(): ShareSessionInfo | null {
+  if (!session) return null;
+  const active = session;
+  return {
+    room: active.room,
+    url: active.url,
+    ...(active.space !== undefined ? { space: active.space } : {}),
+    headOf: (branch = DRAFT_TRUNK) => active.transport.headOf(branch),
+  };
 }
 
 export function endShare(): void {
@@ -113,6 +153,7 @@ export function startShare(
   open: (o: Parameters<typeof openDraftSocket>[0]) => { close(): void },
   url: string,
   clientId: string,
+  opts?: StartShareOptions,
 ): void {
   const transport = new DraftTransport(
     ctx.versions,
@@ -214,6 +255,8 @@ export function startShare(
     url,
     room,
     clientId,
+    ...(opts?.token ? { token: opts.token } : {}),
+    ...(opts?.identity ? { identity: opts.identity } : {}),
     /**
      * ⚠⚠ **The wording lives HERE, and used to live in `src/net/`.** That
      * directory imports no `t` and never has, so the four sentences it produced
@@ -242,7 +285,9 @@ export function startShare(
          */
         case "disconnected":
           return ctx.echo(
-            t("net.status.disconnectedRetrying", { seconds: Math.round(status.retryInMs / 1000) }),
+            status.reason === "server_shutdown"
+              ? t("net.status.serverRestartingRetrying", { seconds: Math.round(status.retryInMs / 1000) })
+              : t("net.status.disconnectedRetrying", { seconds: Math.round(status.retryInMs / 1000) }),
           );
         case "unreachable":
           return ctx.echo(
@@ -262,7 +307,13 @@ export function startShare(
     onClose: () => transport.disconnect(),
   });
 
-  session = { transport, socket, room };
+  session = {
+    transport,
+    socket,
+    room,
+    url,
+    ...(opts?.space !== undefined ? { space: opts.space } : {}),
+  };
 }
 
 /**
@@ -317,6 +368,37 @@ export const shareCommand: CommandDef = {
       defaultValue: "ws://localhost:8080",
     });
     if (url.kind !== "string") return;
+    const wsUrl = url.value.trim();
+    const baseUrl = wsToHttpBase(wsUrl);
+    let token: string | undefined;
+    const stored = getStoredServerSession(baseUrl);
+    if (stored) {
+      const storedToken = stored.token;
+      try {
+        const active = await getServerAuthSession(baseUrl, storedToken);
+        token = storedToken;
+        ctx.echo(t("share.echo.usingSignedIn", { email: active.identity }));
+      } catch (err) {
+        if (err instanceof ServerHttpError && err.status === 401) {
+          clearStoredServerSession(baseUrl);
+        } else {
+          token = storedToken;
+        }
+      }
+    }
+    if (!token) {
+      try {
+        const authConfig = await getServerAuthConfig(baseUrl);
+        if (authConfig.mode === "required") {
+          const obtained = await signInInteractive(ctx, baseUrl, true);
+          if (!obtained) return;
+          token = obtained;
+        }
+      } catch {
+        // Ignore auth-config failures so legacy/offline WebSocket rooms still connect.
+      }
+    }
+
     const room = await ctx.getString({
       prompt: t("share.prompt.room"),
       defaultValue: "doc:project/drawing",
@@ -330,7 +412,14 @@ export const shareCommand: CommandDef = {
      * identity is the author TAG, which the server grants and which persists.
      */
     const clientId = `draft-${Math.random().toString(36).slice(2, 10)}`;
-    startShare(ctx, room.value.trim(), openDraftSocket, url.value.trim(), clientId);
+    startShare(
+      ctx,
+      room.value.trim(),
+      openDraftSocket,
+      wsUrl,
+      clientId,
+      token ? { token } : undefined,
+    );
     ctx.echo(
       t("share.echo.connecting"),
     );

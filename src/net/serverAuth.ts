@@ -1,0 +1,309 @@
+/**
+ * HTTP client for Amalgative Server `/auth/*` self-hosted identity endpoints
+ * (Email OTP, OIDC SSO, and vouched `ams_...` session tokens).
+ *
+ * Intentionally i18n-free (`src/net/` reports facts/errors; callers translate).
+ */
+
+export type FetchLike = (input: string | URL, init?: RequestInit) => Promise<Response>;
+
+export type ServerAuthMode = "off" | "optional" | "required";
+
+export interface ServerAuthConfig {
+  readonly mode: ServerAuthMode;
+  readonly emailEnabled: boolean;
+  readonly oidcEnabled: boolean;
+  readonly oidcIssuer?: string;
+  readonly allowedDomains: readonly string[];
+  readonly sessionTtlHours: number;
+  readonly legacyJoinAllowed: boolean;
+}
+
+export interface ServerAuthSessionInfo {
+  readonly id?: string;
+  readonly identity: string;
+  readonly provider?: string;
+  readonly createdAt?: number;
+  readonly expiresAt?: number;
+}
+
+export interface ServerAuthActiveSession extends ServerAuthSessionInfo {
+  readonly id: string;
+  readonly name?: string;
+  readonly lastSeen?: number;
+  readonly revokedAt?: number | null;
+  readonly current: boolean;
+}
+
+export interface StoredServerSession {
+  readonly baseUrl: string;
+  readonly token: string;
+  readonly identity: string;
+  readonly provider?: string;
+  readonly expiresAt?: number;
+}
+
+export class ServerHttpError extends Error {
+  constructor(
+    readonly status: number,
+    readonly reason: string,
+    message = `HTTP ${status}: ${reason}`,
+  ) {
+    super(message);
+    this.name = "ServerHttpError";
+  }
+}
+
+/** Normalize a WebSocket or HTTP server URL to an HTTP origin/base with no trailing slash. */
+export function wsToHttpBase(raw: string): string {
+  const trimmed = raw.trim().replace(/\/+$/, "");
+  if (trimmed.startsWith("wss://")) return `https://${trimmed.slice(6)}`;
+  if (trimmed.startsWith("ws://")) return `http://${trimmed.slice(5)}`;
+  if (!/^https?:\/\//i.test(trimmed)) return `http://${trimmed}`;
+  return trimmed;
+}
+
+/** Normalize an HTTP or WebSocket server URL to a WS base with no trailing slash. */
+export function httpToWsBase(raw: string): string {
+  const trimmed = raw.trim().replace(/\/+$/, "");
+  if (trimmed.startsWith("https://")) return `wss://${trimmed.slice(8)}`;
+  if (trimmed.startsWith("http://")) return `ws://${trimmed.slice(7)}`;
+  if (!/^wss?:\/\//i.test(trimmed)) return `ws://${trimmed}`;
+  return trimmed;
+}
+
+/** Build the Server `/login` browser handoff URL with an optional `app_redirect` callback URI. */
+export function buildBrowserLoginUrl(serverUrl: string, appRedirect?: string): string {
+  const base = wsToHttpBase(serverUrl);
+  if (!appRedirect?.trim()) return `${base}/login`;
+  const qs = new URLSearchParams({ app_redirect: appRedirect.trim() });
+  return `${base}/login?${qs.toString()}`;
+}
+
+/** Extract an `ams_...` session token pasted raw, as `#token=...`, or inside a full redirect URI. */
+export function extractTokenFromRedirect(raw: string): string {
+  const trimmed = raw.trim();
+  const hashIdx = trimmed.indexOf("#");
+  if (hashIdx >= 0) {
+    const fromHash = new URLSearchParams(trimmed.slice(hashIdx + 1)).get("token");
+    if (fromHash) return fromHash.trim();
+  }
+  const queryIdx = trimmed.indexOf("?");
+  if (queryIdx >= 0) {
+    const fromQuery = new URLSearchParams(trimmed.slice(queryIdx + 1)).get("token");
+    if (fromQuery) return fromQuery.trim();
+  }
+  return trimmed;
+}
+
+/** Parse a JSON response or throw `ServerHttpError` with the server's `reason`/`error`. */
+export async function readJsonResponse<T>(res: Response): Promise<T> {
+  const text = await res.text();
+  let parsed: unknown = null;
+  if (text) {
+    try {
+      parsed = JSON.parse(text);
+    } catch {
+      parsed = { reason: text };
+    }
+  }
+  if (!res.ok) {
+    const obj = parsed && typeof parsed === "object" ? (parsed as Record<string, unknown>) : {};
+    const reason =
+      typeof obj.reason === "string"
+        ? obj.reason
+        : typeof obj.error === "string"
+          ? obj.error
+          : `http_${res.status}`;
+    throw new ServerHttpError(res.status, reason);
+  }
+  return parsed as T;
+}
+
+/** Inspect server auth configuration (`GET /auth/config`). */
+export async function getServerAuthConfig(
+  serverUrl: string,
+  fetchFn: FetchLike = fetch,
+): Promise<ServerAuthConfig> {
+  const base = wsToHttpBase(serverUrl);
+  const res = await fetchFn(`${base}/auth/config`, { method: "GET" });
+  return readJsonResponse<ServerAuthConfig>(res);
+}
+
+/** Start Email OTP + magic-link sign-in (`POST /auth/email/start`). */
+export async function startEmailAuth(
+  serverUrl: string,
+  email: string,
+  fetchFn: FetchLike = fetch,
+): Promise<{ ok: boolean; challengeId: string; expiresInSec: number; expiresAt: number }> {
+  const base = wsToHttpBase(serverUrl);
+  const res = await fetchFn(`${base}/auth/email/start`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ email: email.trim() }),
+  });
+  const data = await readJsonResponse<{
+    ok: boolean;
+    challengeId: string;
+    expiresInSec?: number;
+    expiresAt?: number;
+  }>(res);
+  const now = Date.now();
+  const expiresAt =
+    typeof data.expiresAt === "number"
+      ? data.expiresAt
+      : now + (typeof data.expiresInSec === "number" ? data.expiresInSec * 1000 : 600_000);
+  const expiresInSec =
+    typeof data.expiresInSec === "number"
+      ? data.expiresInSec
+      : Math.max(0, Math.round((expiresAt - now) / 1000));
+  return {
+    ok: data.ok,
+    challengeId: data.challengeId,
+    expiresInSec,
+    expiresAt,
+  };
+}
+
+/** Verify a 6-digit email OTP code and obtain a vouched `ams_...` token (`POST /auth/email/verify`). */
+export async function verifyEmailAuth(
+  serverUrl: string,
+  req: { challengeId: string; email: string; code: string },
+  fetchFn: FetchLike = fetch,
+): Promise<{ ok: boolean; token: string; session: ServerAuthSessionInfo }> {
+  const base = wsToHttpBase(serverUrl);
+  const res = await fetchFn(`${base}/auth/email/verify`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({
+      challengeId: req.challengeId,
+      email: req.email.trim(),
+      code: req.code.trim(),
+    }),
+  });
+  return readJsonResponse<{ ok: boolean; token: string; session: ServerAuthSessionInfo }>(res);
+}
+
+/** Request the OIDC authorize URL (`GET /auth/oidc/start?format=json`). */
+export async function startOidcAuth(
+  serverUrl: string,
+  redirect?: string,
+  fetchFn: FetchLike = fetch,
+): Promise<{ authorizeUrl: string; state: string }> {
+  const base = wsToHttpBase(serverUrl);
+  const qs = new URLSearchParams({ format: "json" });
+  if (redirect) qs.set("redirect", redirect);
+  const res = await fetchFn(`${base}/auth/oidc/start?${qs.toString()}`, { method: "GET" });
+  return readJsonResponse<{ authorizeUrl: string; state: string }>(res);
+}
+
+/** Verify an `ams_...` bearer token (`GET /auth/session`). */
+export async function getServerAuthSession(
+  serverUrl: string,
+  token: string,
+  fetchFn: FetchLike = fetch,
+): Promise<ServerAuthSessionInfo> {
+  const base = wsToHttpBase(serverUrl);
+  const res = await fetchFn(`${base}/auth/session`, {
+    method: "GET",
+    headers: { authorization: `Bearer ${token.trim()}` },
+  });
+  const data = await readJsonResponse<{ session?: ServerAuthSessionInfo } & ServerAuthSessionInfo>(res);
+  return data.session ?? { identity: data.identity, provider: data.provider, expiresAt: data.expiresAt };
+}
+
+/** List active sessions for the signed-in identity (`GET /auth/sessions`). */
+export async function listServerAuthSessions(
+  serverUrl: string,
+  token: string,
+  fetchFn: FetchLike = fetch,
+): Promise<readonly ServerAuthActiveSession[]> {
+  const base = wsToHttpBase(serverUrl);
+  const res = await fetchFn(`${base}/auth/sessions`, {
+    method: "GET",
+    headers: { authorization: `Bearer ${token.trim()}` },
+  });
+  const data = await readJsonResponse<{ ok: boolean; sessions?: ServerAuthActiveSession[] }>(res);
+  return data.sessions ?? [];
+}
+
+/** Revoke an active `ams_...` session on the server (`POST /auth/logout`). */
+export async function logoutServerAuth(
+  serverUrl: string,
+  token: string,
+  fetchFn: FetchLike = fetch,
+): Promise<void> {
+  const base = wsToHttpBase(serverUrl);
+  const res = await fetchFn(`${base}/auth/logout`, {
+    method: "POST",
+    headers: { authorization: `Bearer ${token.trim()}` },
+  });
+  await readJsonResponse<{ ok: boolean }>(res);
+}
+
+/** Revoke all other sessions for the signed-in identity (`POST /auth/logout-others`). */
+export async function logoutOtherServerSessions(
+  serverUrl: string,
+  token: string,
+  fetchFn: FetchLike = fetch,
+): Promise<{ ok: boolean; revoked: number }> {
+  const base = wsToHttpBase(serverUrl);
+  const res = await fetchFn(`${base}/auth/logout-others`, {
+    method: "POST",
+    headers: { authorization: `Bearer ${token.trim()}` },
+  });
+  return readJsonResponse<{ ok: boolean; revoked: number }>(res);
+}
+
+const STORAGE_KEY = "amalgative.draft.serverAuth.v1";
+const memoryFallback = new Map<string, StoredServerSession>();
+
+function readStore(): Record<string, StoredServerSession> {
+  try {
+    const raw = typeof globalThis.localStorage !== "undefined" ? globalThis.localStorage.getItem(STORAGE_KEY) : null;
+    if (raw) {
+      const parsed = JSON.parse(raw) as unknown;
+      if (parsed && typeof parsed === "object") return parsed as Record<string, StoredServerSession>;
+    }
+  } catch {
+    // Fall back to in-memory map in headless/restricted environments.
+  }
+  return Object.fromEntries(memoryFallback.entries());
+}
+
+function writeStore(data: Record<string, StoredServerSession>): void {
+  memoryFallback.clear();
+  for (const [k, v] of Object.entries(data)) memoryFallback.set(k, v);
+  try {
+    if (typeof globalThis.localStorage !== "undefined") {
+      globalThis.localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
+    }
+  } catch {
+    // Headless test environment without localStorage.
+  }
+}
+
+export function getStoredServerSession(serverUrl: string): StoredServerSession | null {
+  const key = wsToHttpBase(serverUrl);
+  const s = readStore()[key];
+  if (!s) return null;
+  if (s.expiresAt !== undefined && Date.now() >= s.expiresAt) {
+    clearStoredServerSession(serverUrl);
+    return null;
+  }
+  return s;
+}
+
+export function setStoredServerSession(serverUrl: string, session: StoredServerSession): void {
+  const key = wsToHttpBase(serverUrl);
+  const map = readStore();
+  map[key] = { ...session, baseUrl: key };
+  writeStore(map);
+}
+
+export function clearStoredServerSession(serverUrl: string): void {
+  const key = wsToHttpBase(serverUrl);
+  const map = readStore();
+  delete map[key];
+  writeStore(map);
+}
