@@ -45,6 +45,12 @@ import type { PlotInk, PlotMargins } from "../../ui/common/plotDialogModel";
 import { placedCorners } from "../scene/underlay";
 import type { Drawing } from "../scene/drawing";
 import type { Layout } from "../scene/layout";
+import {
+  gradientColorAt,
+  gradientGeometry,
+  loopsBounds,
+  type HatchGradient,
+} from "../scene/hatch";
 import type { Point } from "../geometry/vec";
 import { t, tPlural } from "../../i18n/t";
 
@@ -438,6 +444,13 @@ export class PdfSink implements PlotSink {
     }
 
     if (primitive.kind === "fill") {
+      if (primitive.gradient) {
+        const bounds = loopsBounds(primitive.loops);
+        if (bounds) {
+          this.drawGradientFill(primitive.loops, bounds, primitive.gradient, PdfSink.alpha(primitive));
+          return;
+        }
+      }
       // ONE path with every loop as a subpath, not one path per loop.
       //
       // Filling each loop separately paints the islands solid instead of leaving
@@ -564,6 +577,99 @@ export class PdfSink implements PlotSink {
   }
 
   popClip(): void {
+    this.page.pushOperators(popGraphicsState());
+  }
+
+  private drawGradientFill(
+    loops: readonly (readonly Point[])[],
+    bounds: { minX: number; minY: number; maxX: number; maxY: number },
+    gradient: HatchGradient,
+    opacity: number | undefined,
+  ): void {
+    const clipOps = [pushGraphicsState()];
+    let hasLoop = false;
+    loops.forEach((loop, index) => {
+      const pts = loop.map(this.toPage);
+      if (pts.length < 3) return;
+      hasLoop = true;
+      const ccw = signedArea(pts) >= 0;
+      const wound = index === 0 ? (ccw ? pts : [...pts].reverse()) : ccw ? [...pts].reverse() : pts;
+      clipOps.push(moveTo(wound[0].x, wound[0].y));
+      for (let i = 1; i < wound.length; i++) clipOps.push(lineTo(wound[i].x, wound[i].y));
+      clipOps.push(closePath());
+    });
+    if (!hasLoop) return;
+    clipOps.push(clip(), endPath());
+    this.page.pushOperators(...clipOps);
+
+    const geom = gradientGeometry(bounds, gradient);
+    const steps = 24;
+    const minP = this.toSvg({ x: bounds.minX, y: bounds.maxY });
+    const maxP = this.toSvg({ x: bounds.maxX, y: bounds.minY });
+    const boxW = Math.max(1, Math.abs(maxP.x - minP.x));
+    const boxH = Math.max(1, Math.abs(maxP.y - minP.y));
+
+    if (geom.radial) {
+      const c0 = this.toPage(geom.p0);
+      const cCenter = this.toPage(geom.center);
+      const cEdge = this.toPage(geom.p1);
+      const rMax = Math.max(1, Math.hypot(cEdge.x - cCenter.x, cEdge.y - cCenter.y));
+      const pad = 4;
+      this.page.drawRectangle({
+        x: Math.min(cCenter.x - rMax, c0.x - rMax, minP.x, maxP.x) - pad,
+        y: Math.min(cCenter.y - rMax, c0.y - rMax) - pad,
+        width: Math.max(boxW, rMax * 2) + Math.abs(cCenter.x - c0.x) + pad * 2,
+        height: Math.max(boxH, rMax * 2) + pad * 2,
+        color: toRgb(gradientColorAt(gradient, 1)),
+        ...(opacity !== undefined ? { opacity } : {}),
+        borderWidth: 0,
+      });
+      for (let i = steps - 1; i >= 0; i--) {
+        const u = i / steps;
+        const r = Math.max(0.5, rMax * ((i + 1) / steps));
+        const cx = c0.x + (cCenter.x - c0.x) * u;
+        const cy = c0.y + (cCenter.y - c0.y) * u;
+        this.page.drawCircle({
+          x: cx,
+          y: cy,
+          size: r,
+          color: toRgb(gradientColorAt(gradient, u)),
+          ...(opacity !== undefined ? { opacity } : {}),
+          borderWidth: 0,
+        });
+      }
+    } else {
+      const a = this.toSvg(geom.p0);
+      const b = this.toSvg(geom.p1);
+      const dx = b.x - a.x;
+      const dy = b.y - a.y;
+      const len = Math.max(1e-3, Math.hypot(dx, dy));
+      const ux = dx / len;
+      const uy = dy / len;
+      const nx = -uy;
+      const ny = ux;
+      const halfPerp = Math.hypot(boxW, boxH) + 8;
+      for (let i = 0; i < steps; i++) {
+        const t0 = i / steps - 0.002;
+        const t1 = (i + 1) / steps + 0.002;
+        const s0 = { x: a.x + dx * t0, y: a.y + dy * t0 };
+        const s1 = { x: a.x + dx * t1, y: a.y + dy * t1 };
+        const q = [
+          { x: s0.x - nx * halfPerp, y: s0.y - ny * halfPerp },
+          { x: s1.x - nx * halfPerp, y: s1.y - ny * halfPerp },
+          { x: s1.x + nx * halfPerp, y: s1.y + ny * halfPerp },
+          { x: s0.x + nx * halfPerp, y: s0.y + ny * halfPerp },
+        ];
+        const path = `M ${q[0].x} ${q[0].y} L ${q[1].x} ${q[1].y} L ${q[2].x} ${q[2].y} L ${q[3].x} ${q[3].y} Z`;
+        this.page.drawSvgPath(path, {
+          color: toRgb(gradientColorAt(gradient, (i + 0.5) / steps)),
+          ...(opacity !== undefined ? { opacity } : {}),
+          borderWidth: 0,
+          x: 0,
+          y: this.page.getHeight(),
+        });
+      }
+    }
     this.page.pushOperators(popGraphicsState());
   }
 

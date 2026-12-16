@@ -2,7 +2,39 @@ import { worldToScreen, type CameraState } from "../viewport/camera";
 import { applyDashes, clipToRegion, islandLoops, spanPoints } from "../hatch/clip";
 import { generateLines } from "../hatch/pattern";
 import { resolvePattern, type PatternLookup } from "../hatch/resolve";
-import { loopsBounds, type HatchEntityFields } from "../scene/hatch";
+import {
+  gradientGeometry,
+  gradientStops,
+  loopsBounds,
+  type HatchEntityFields,
+  type HatchGradient,
+} from "../scene/hatch";
+import type { Point } from "../geometry/vec";
+
+/** Build a CanvasGradient in canvas pixel space from any mapped point converter. */
+export function createCanvasHatchGradient(
+  ctx: CanvasRenderingContext2D,
+  bounds: { minX: number; minY: number; maxX: number; maxY: number },
+  gradient: HatchGradient,
+  toCanvas: (p: Point) => Point,
+): CanvasGradient {
+  const geom = gradientGeometry(bounds, gradient);
+  const stops = gradientStops(gradient);
+  let cg: CanvasGradient;
+  if (geom.radial) {
+    const c0 = toCanvas(geom.p0);
+    const cCenter = toCanvas(geom.center);
+    const cEdge = toCanvas(geom.p1);
+    const r = Math.max(1e-3, Math.hypot(cEdge.x - cCenter.x, cEdge.y - cCenter.y));
+    cg = ctx.createRadialGradient(c0.x, c0.y, 0, cCenter.x, cCenter.y, r);
+  } else {
+    const a = toCanvas(geom.p0);
+    const b = toCanvas(geom.p1);
+    cg = ctx.createLinearGradient(a.x, a.y, b.x, b.y);
+  }
+  for (const s of stops) cg.addColorStop(s.offset, s.color);
+  return cg;
+}
 
 /**
  * Hatch rendering (spec.md §7.6).
@@ -87,6 +119,17 @@ export function drawHatch(
     ctx.fillStyle = background;
     // ⚠ A mask's loops are its outer boundary alone already (`hatchLoops`).
     path(e.loops);
+    ctx.fill("evenodd");
+    ctx.restore();
+    return;
+  }
+
+  if (e.gradient) {
+    ctx.save();
+    ctx.fillStyle = createCanvasHatchGradient(ctx, region, e.gradient, (p) =>
+      worldToScreen(cam, p.x, p.y),
+    );
+    path();
     ctx.fill("evenodd");
     ctx.restore();
     return;

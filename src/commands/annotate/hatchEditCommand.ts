@@ -77,6 +77,14 @@ export function describeHatch(e: HatchEntityFields): string {
   // has no scale, angle or origin, and the commas between them are punctuation
   // the language owns.
   const islands = islandWord(e.islandMode);
+  if (e.gradient) {
+    return t("hatch.describe.gradient", {
+      kind: e.gradient.kind,
+      color1: e.gradient.color1,
+      color2: e.gradient.color2,
+      islands,
+    });
+  }
   return hasPattern(e)
     ? t("hatch.describe.pattern", {
         pattern: e.patternName,
@@ -145,9 +153,10 @@ async function edited(
         validate: (v) =>
           patternByName(v) ? null : t("hatch.refuse.noSuchPattern", { name: v.trim() }),
       });
-      return res.kind === "string"
-        ? { ...e, patternName: patternByName(res.value)!.name }
-        : null;
+      if (res.kind !== "string") return null;
+      const updated = { ...e, patternName: patternByName(res.value)!.name };
+      delete updated.gradient;
+      return updated;
     }
     case "Scale": {
       const res = await ctx.getValue({

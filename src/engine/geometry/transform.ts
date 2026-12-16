@@ -373,6 +373,7 @@ export function rotateEntity(e: Entity, origin: Point, angle: number): Entity {
         // The pattern turns WITH the region, so a rotated detail keeps its
         // hatching at the same angle relative to the geometry.
         patternAngle: e.patternAngle + angle,
+        ...(e.gradient ? { gradient: { ...e.gradient, angle: e.gradient.angle + angle } } : {}),
         loops: e.loops.map((l) => l.map((p) => rotate(p, origin, angle))),
         ...hatchPickPoint(e, (p) => rotate(p, origin, angle)),
       };
@@ -1130,14 +1131,17 @@ export function mirrorEntity(e: Entity, a1: Point, a2: Point): Entity {
     case "viewport":
       return { ...e, center: rp(e.center) };
 
-    case "hatch":
+    case "hatch": {
+      const mirrorAngle = 2 * Math.atan2(a2.y - a1.y, a2.x - a1.x);
       return {
         ...e,
         patternOrigin: rp(e.patternOrigin),
-        patternAngle: 2 * Math.atan2(a2.y - a1.y, a2.x - a1.x) - e.patternAngle,
+        patternAngle: mirrorAngle - e.patternAngle,
+        ...(e.gradient ? { gradient: { ...e.gradient, angle: mirrorAngle - e.gradient.angle } } : {}),
         loops: e.loops.map((l) => l.map((p) => rp(p))),
         ...hatchPickPoint(e, rp),
       };
+    }
 
     case "blockref": {
       // ⚠⚠ **THE CONTENTS ARE MIRRORED NOW, AND THE COMMENT THAT SAID THEY WERE

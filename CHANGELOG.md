@@ -18,6 +18,23 @@ Versions are `X.Y.Z` with a channel suffix: **B**eta, **RC**, **R**elease.
 
 ---
 
+## 0.9.0 — 2026-12-15
+### Added
+
+- **Final 5 classic CAD commands (0 remaining in Command Register).** Added `AUDIT` (7-point drawing integrity check and atomic repair), `RECOVER` (lenient recovery of damaged `.amdr`, `.amsys`, `.bak`, `.dxf`, and `.dwg` files into a new unsaved tab), `DESIGNCENTER` (`ADCENTER`/`DC` browser to inspect and import blocks, layers, styles, materials, and layouts from open tabs or external files), `SPELL` (`SP` drawing-wide spell checker with Levenshtein suggestions and `ChangeAll`), and `TOLERANCE` (`TOL`/`GDT`/`FCF` ASME Y14.5 GD&T feature control frame blocks with DXF `%%v` codec).
+- **3D PBR shading, auto-UVs, textures & `MATERIALPRESET`.** `View3D` Shaded mode now renders per-material PBR `MeshStandardMaterial` surfaces (base color, roughness, metalness, opacity, emissive, box-projection auto-UVs, deterministic procedural maps for wood/concrete/brick/brushed metal/checker, and image/URL texture loading with clipping plane inheritance). Added `MATERIALPRESET` (`MATPRESET`) with 7 one-click presets (`OakWood`, `Concrete`, `Brick`, `BrushedSteel`, `Copper`, `Glass`, `Checker`).
+- **Gradient `HATCH` & `GRADIENT` (`GD`).** Added `HatchGradient` fills supporting `Linear`, `Cylinder`, `InvCylinder`, `Spherical`, `Hemispherical`, and `Curved` styles across the 2D canvas, Plot Preview canvas, clipped vector PDF plotting, `.amdr` round-trip, transforms (`ROTATE`/`MIRROR`), `HATCHEDIT`, and `SOLID` fallback in DXF export.
+
+### Changed
+
+- **Command Register Rev 210.** Reached 410 commands, 785 aliases, 6,864 catalog keys (100% overlay parity), and 0 absent commands.
+
+### Fixed
+
+### Removed
+
+---
+
 ## 0.8.0 — 2026-12-15
 ### Added
 

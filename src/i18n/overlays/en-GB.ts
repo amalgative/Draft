@@ -157,4 +157,7 @@ export const OVERLAY: Partial<Record<StringKey, string>> = {
     // 2026-09-29, the bar's dimension text placements — §8.3's own word.
     "propBar.opt.dimV.centered": "Centred",
     "propBar.opt.dimH.centered": "Centred",
+    "gradient.prompt.color1": "Enter first gradient colour <#1e40af>",
+    "gradient.prompt.color2": "Enter second gradient colour <#93c5fd>",
+    "gradient.validate.color": "Enter a #rrggbb hex colour or standard colour name (red, green, blue, yellow, cyan, magenta, white, black, gray).",
   };

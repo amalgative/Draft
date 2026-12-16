@@ -11,6 +11,7 @@ import {
   BufferGeometry,
   type Camera,
   Color,
+  DataTexture,
   DirectionalLight,
   DoubleSide,
   FrontSide,
@@ -22,11 +23,17 @@ import {
   MeshBasicMaterial,
   MeshLambertMaterial,
   MeshStandardMaterial,
+  NoColorSpace,
   OrthographicCamera,
   PerspectiveCamera,
   Plane,
   PMREMGenerator,
+  RepeatWrapping,
+  RGBAFormat,
   Scene,
+  SRGBColorSpace,
+  type Texture,
+  TextureLoader,
   Vector3,
   WebGLRenderer,
   type WebGLRenderTarget,
@@ -49,6 +56,15 @@ import {
   sunDirectionFromAngles,
   type LightingRigState,
 } from "../engine/render3d/lightingRig";
+import {
+  extractPbrProps,
+  generateBoxUVs,
+  generateProceduralTextureData,
+  isProceduralTexturePath,
+  resolveEntityMaterial,
+} from "../engine/render3d/pbrMaterials";
+import type { Material as SceneMaterial, MaterialTexture } from "../engine/scene/material";
+import { readFileBytes } from "../ipc/commands";
 import type { Entity } from "../engine/scene/entity";
 import type { SelectionWindow } from "../engine/scene/selectionWindow";
 import { placeEntities } from "../commands/draw3d/alignCommands";
@@ -769,6 +785,11 @@ export function View3D({
         m.clippingPlanes = activeClipPlanes;
         m.needsUpdate = true;
       }
+      for (const entry of customPbrMeshes) {
+        entry.mat.clippingPlanes = activeClipPlanes;
+        entry.mat.envMapIntensity = rig.pbrEnabled && rig.iblEnabled ? rig.iblIntensity : 0;
+        entry.mat.needsUpdate = true;
+      }
       for (const m of edges) {
         m.material.clippingPlanes = activeClipPlanes;
       }
@@ -776,10 +797,93 @@ export function View3D({
         m.material.clippingPlanes = activeClipPlanes;
       }
     };
-    applyLightingRig();
 
     let solidMesh: Mesh | null = null;
     let surfaceMesh: Mesh | null = null;
+    const customPbrMeshes: { mesh: Mesh; mat: MeshStandardMaterial }[] = [];
+    const textureCache = new Map<string, Texture>();
+    const pendingTextureLoads = new Set<string>();
+    const texLoader = new TextureLoader();
+    let disposed = false;
+
+    const clearCustomPbrMeshes = () => {
+      for (const entry of customPbrMeshes) {
+        scene.remove(entry.mesh);
+        entry.mesh.geometry.dispose();
+        entry.mat.dispose();
+      }
+      customPbrMeshes.length = 0;
+    };
+
+    const resolveThreeTexture = (
+      tex: MaterialTexture | null,
+      isColor: boolean,
+      role: "diffuse" | "bump" | "scalar",
+    ): Texture | null => {
+      if (!tex || !tex.enabled || !tex.path.trim()) return null;
+      const cacheKey = `${tex.path}|${role}|${tex.repeat.u},${tex.repeat.v}|${tex.offset.u},${tex.offset.v}|${tex.rotation}`;
+      const cached = textureCache.get(cacheKey);
+      if (cached) return cached;
+
+      const configure = (tObj: Texture): Texture => {
+        tObj.wrapS = RepeatWrapping;
+        tObj.wrapT = RepeatWrapping;
+        tObj.repeat.set(tex.repeat.u || 1, tex.repeat.v || 1);
+        tObj.offset.set(tex.offset.u || 0, tex.offset.v || 0);
+        tObj.rotation = ((tex.rotation || 0) * Math.PI) / 180;
+        tObj.colorSpace = isColor ? SRGBColorSpace : NoColorSpace;
+        tObj.needsUpdate = true;
+        return tObj;
+      };
+
+      const procKind = isProceduralTexturePath(tex.path);
+      if (procKind) {
+        const gen = generateProceduralTextureData(procKind, 128);
+        const pixels = role === "bump" ? gen.bump : gen.diffuse;
+        const dt = configure(new DataTexture(pixels, gen.size, gen.size, RGBAFormat));
+        textureCache.set(cacheKey, dt);
+        return dt;
+      }
+
+      if (pendingTextureLoads.has(cacheKey)) return null;
+      pendingTextureLoads.add(cacheKey);
+
+      const finishUrl = (url: string, revoke: boolean) => {
+        texLoader.load(
+          url,
+          (loaded) => {
+            if (revoke) URL.revokeObjectURL(url);
+            if (disposed) {
+              loaded.dispose();
+              return;
+            }
+            textureCache.set(cacheKey, configure(loaded));
+            sync();
+          },
+          undefined,
+          () => {
+            if (revoke) URL.revokeObjectURL(url);
+          },
+        );
+      };
+
+      if (/^(https?:|data:|blob:)/i.test(tex.path)) {
+        finishUrl(tex.path, false);
+      } else {
+        void readFileBytes(tex.path)
+          .then((bytes) => {
+            if (disposed) return;
+            const blob = new Blob([bytes]);
+            finishUrl(URL.createObjectURL(blob), true);
+          })
+          .catch(() => {
+            /* Missing external texture path degrades cleanly to flat PBR color */
+          });
+      }
+      return null;
+    };
+
+    applyLightingRig();
 
     // §16.18: a four-up's panes each open at their own preset. Defaulted so the
     // single pane still opens where it always did.
@@ -1110,17 +1214,46 @@ export function View3D({
         // that shade are suppressed (§16.7).
         include: traits.edges ? undefined : (e) => !hasFaces(e),
       });
+      const rig = getLightingState();
+      const usePbr = rig.pbrEnabled;
+      const shadePerMat = traits.faces === "shade" && usePbr;
+
+      const unassigned: Entity[] = [];
+      const byMat = new Map<string, { sceneMat: SceneMaterial; entities: Entity[] }>();
+      if (shadePerMat) {
+        for (const e of shown) {
+          const mat = !selected.has(e.id) ? resolveEntityMaterial(e, drawing) : null;
+          if (!mat) {
+            unassigned.push(e);
+          } else {
+            let bucket = byMat.get(mat.id);
+            if (!bucket) {
+              bucket = { sceneMat: mat, entities: [] };
+              byMat.set(mat.id, bucket);
+            }
+            bucket.entities.push(e);
+          }
+        }
+      }
+
       const faces =
         traits.faces === "none"
           ? null
-          : buildFaces(shown, {
-              tolerance,
-              colorOf,
-              // ⚠ The same expansion the wireframe uses, or a block draws its
-              // edges here and shades nothing — see `buildFaces`.
-              parts: (e) => drawing.parts3d(e),
-              colouredParts,
-            });
+          : byMat.size === 0
+            ? buildFaces(shown, {
+                tolerance,
+                colorOf,
+                // ⚠ The same expansion the wireframe uses, or a block draws its
+                // edges here and shades nothing — see `buildFaces`.
+                parts: (e) => drawing.parts3d(e),
+                colouredParts,
+              })
+            : buildFaces(unassigned, {
+                tolerance,
+                colorOf,
+                parts: (e) => drawing.parts3d(e),
+                colouredParts,
+              });
 
       clearEdges();
       edges = lineMeshes(wire);
@@ -1140,7 +1273,6 @@ export function View3D({
       // made visible. In Hidden and X-Ray both take the one material, because
       // occluding and see-through are properties of the STYLE rather than of
       // whether the thing has volume.
-      const usePbr = getLightingState().pbrEnabled;
       const body =
         traits.faces === "occlude"
           ? occlude
@@ -1160,14 +1292,73 @@ export function View3D({
       solidMesh = setFaceMesh(solidMesh, faces?.solids ?? null, body);
       surfaceMesh = setFaceMesh(surfaceMesh, faces?.surfaces ?? null, skin);
 
-      // Frame once, on the first sync that has anything to frame — after that
-      // the user owns the camera and a rebuild must not yank it back. The extent
-      // unions edges AND faces: in Shaded the edge set is empty, and framing on
-      // it alone would leave a shaded model unframed forever.
-      const extent = unionBounds3(
+      clearCustomPbrMeshes();
+      let extent = unionBounds3(
         wire.bounds,
         unionBounds3(faces?.solids.bounds ?? null, faces?.surfaces.bounds ?? null),
       );
+
+      if (shadePerMat && byMat.size > 0) {
+        const defaults = { roughness: rig.defaultRoughness, metalness: rig.defaultMetalness };
+        const addMatMesh = (
+          data: FaceMesh,
+          pbrMat: MeshStandardMaterial,
+        ) => {
+          if (data.triangleCount === 0) return;
+          const geom = new BufferGeometry();
+          geom.setAttribute("position", new BufferAttribute(data.positions, 3));
+          geom.setAttribute("normal", new BufferAttribute(data.normals, 3));
+          geom.setAttribute("uv", new BufferAttribute(generateBoxUVs(data.positions, data.normals), 2));
+          const m = new Mesh(geom, pbrMat);
+          m.castShadow = rig.shadowsEnabled;
+          m.receiveShadow = rig.shadowsEnabled;
+          scene.add(m);
+          customPbrMeshes.push({ mesh: m, mat: pbrMat });
+        };
+
+        for (const { sceneMat, entities } of byMat.values()) {
+          const matFaces = buildFaces(entities, {
+            tolerance,
+            colorOf,
+            parts: (e) => drawing.parts3d(e),
+            colouredParts,
+          });
+          extent = unionBounds3(
+            extent,
+            unionBounds3(matFaces.solids.bounds ?? null, matFaces.surfaces.bounds ?? null),
+          );
+          const props = extractPbrProps(sceneMat, defaults);
+          const map = resolveThreeTexture(props.diffuseTex, true, "diffuse");
+          const roughnessMap = resolveThreeTexture(props.roughnessTex, false, "scalar");
+          const metalnessMap = resolveThreeTexture(props.metalnessTex, false, "scalar");
+          const bumpMap = resolveThreeTexture(props.bumpTex, false, "bump");
+
+          const makeStdMat = (side: typeof FrontSide | typeof DoubleSide) =>
+            new MeshStandardMaterial({
+              color: map ? new Color(1, 1, 1) : new Color(props.color.r, props.color.g, props.color.b),
+              emissive: new Color(props.emissive.r, props.emissive.g, props.emissive.b),
+              roughness: props.roughness,
+              metalness: props.metalness,
+              opacity: props.opacity,
+              transparent: props.transparent,
+              depthWrite: !props.transparent,
+              ...(map ? { map } : {}),
+              ...(roughnessMap ? { roughnessMap } : {}),
+              ...(metalnessMap ? { metalnessMap } : {}),
+              ...(bumpMap ? { bumpMap, bumpScale: 0.08 } : {}),
+              envMapIntensity: rig.iblEnabled ? rig.iblIntensity : 0,
+              clippingPlanes: activeClipPlanes,
+              side,
+            });
+
+          if (matFaces.solids.triangleCount > 0) {
+            addMatMesh(matFaces.solids, makeStdMat(FrontSide));
+          }
+          if (matFaces.surfaces.triangleCount > 0) {
+            addMatMesh(matFaces.surfaces, makeStdMat(DoubleSide));
+          }
+        }
+      }
       if (!framed && extent) {
         const { w, h } = size();
         frame(orbit, extent, w / h);
@@ -2807,6 +2998,10 @@ export function View3D({
       clearSilhouettes();
       offBusy();
       clearEdges();
+      clearCustomPbrMeshes();
+      disposed = true;
+      for (const tex of textureCache.values()) tex.dispose();
+      textureCache.clear();
       solidMesh?.geometry.dispose();
       surfaceMesh?.geometry.dispose();
       solidShade.dispose();

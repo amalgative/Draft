@@ -119,6 +119,7 @@ const DOCUMENT_MAKERS: Record<
   "file/transferCommands.ts": { makes: ["file.import"] },
   "file/systemCommands.ts": { makes: ["file.newSystem"] },
   "file/openVersionCommand.ts": { makes: ["file.openVersion"] },
+  "file/recoverCommand.ts": { makes: ["file.recover"] },
   "block/blockEditCommands.ts": {
     makes: [],
     needsTheOpenOne: [

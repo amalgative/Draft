@@ -272,6 +272,15 @@ function onPaper(
       // blackening it would plot a solid bar across the drawing it exists to
       // clean up. The same exemption §8.2's text mask has.
       color: primitive.mask ? primitive.color : ink(primitive.color),
+      ...(primitive.gradient
+        ? {
+            gradient: {
+              ...primitive.gradient,
+              color1: ink(primitive.gradient.color1),
+              color2: ink(primitive.gradient.color2),
+            },
+          }
+        : {}),
     };
   }
   if (primitive.kind === "raster") {

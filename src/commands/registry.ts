@@ -38,7 +38,12 @@ import { styleCommand, textCommand, textEditCommand, textSizeCommand } from "./d
 import { tableCellCommand, tableCommand, tableEditCommand } from "./draw/tableCommands";
 import { bomScheduleCommand, tableCsvCommand } from "./draw/scheduleCommands";
 import { mleaderStyleCommand } from "./annotate/mleaderStyleCommand";
+import { spellCommand } from "./annotate/spellCommand";
+import { toleranceCommand } from "./annotate/toleranceCommand";
 import { sheetSetCommand } from "./layout/sheetSetCommand";
+import { auditCommand } from "./file/auditCommand";
+import { recoverCommand } from "./file/recoverCommand";
+import { designCenterCommand } from "./block/designCenterCommand";
 import { eraseCommand } from "./modify/erase";
 import { detachCommand } from "./modify/detachCommand";
 import {
@@ -119,6 +124,7 @@ import { chamferCommand, filletCommand } from "./modify/filletCommands";
 import { stretchCommand } from "./modify/stretchArrayCommands";
 import { changeLayerCommand, layerCommand } from "./layer/layerCommands";
 import { materialAssignCommand } from "./material/materialAssignCommand";
+import { materialPresetCommand } from "./material/materialPresetCommand";
 import {
   linetypeCommand,
   lineweightCommand,
@@ -327,6 +333,7 @@ import {
   hatchConstructionCommand,
   hatchCommand,
 } from "./annotate/hatchCommand";
+import { gradientCommand } from "./annotate/gradientCommand";
 import { maskCommand } from "./annotate/maskCommand";
 import { hatchEditCommand } from "./annotate/hatchEditCommand";
 import { hatchImportCommand } from "./annotate/hatchImportCommand";
@@ -443,6 +450,7 @@ registry.register(stretchCommand);
 registry.register(layerCommand);
 registry.register(changeLayerCommand);
 registry.register(materialAssignCommand);
+registry.register(materialPresetCommand);
 registry.register(linetypeCommand);
 registry.register(lineweightCommand);
 registry.register(ltscaleCommand);
@@ -705,6 +713,7 @@ registry.register(underlayAttachCommand);
 registry.register(underlayExtractCommand);
 registry.register(libraryCommand);
 registry.register(hatchCommand);
+registry.register(gradientCommand);
 registry.register(maskCommand);
 registry.register(hatchEditCommand);
 registry.register(hatchImportCommand);
@@ -808,5 +817,10 @@ registry.register(bomScheduleCommand);
 registry.register(tableCsvCommand);
 registry.register(mleaderStyleCommand);
 registry.register(sheetSetCommand);
+registry.register(auditCommand);
+registry.register(recoverCommand);
+registry.register(designCenterCommand);
+registry.register(spellCommand);
+registry.register(toleranceCommand);
 
 for (const def of panelCommands) registry.register(def);

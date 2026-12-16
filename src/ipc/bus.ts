@@ -422,6 +422,8 @@ export type AppEvents = {
    * (`paneViewGate.ts`; both kinds of pane go through its rule).
    */
   "view:restore": NamedView;
+  /** Open the DesignCenter modal dialog to import content from another drawing. */
+  "designcenter:open": { targetDrawingId: string };
 };
 
 export const bus = new EventBus<AppEvents>();

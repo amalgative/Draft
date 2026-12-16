@@ -79,6 +79,7 @@ export const COMMAND_GROUPS: Record<CommandCategory, readonly CommandGroup[]> = 
         // says; editing one and importing patterns for one file beside it.
         // ⚠ Listing an id here DECIDES its category (`categories.ts`, Q15).
         "annotate.hatch",
+        "annotate.gradient",
         "annotate.hatchedit",
         "annotate.hatchimport",
         // §7.6a's mask is a hatch that fills with the PAPER, so it files with
@@ -292,6 +293,8 @@ export const COMMAND_GROUPS: Record<CommandCategory, readonly CommandGroup[]> = 
         "annotate.hpxline",
         "annotate.textmask",
         "annotate.mleaderstyle",
+        "annotate.tolerance",
+        "annotate.spell",
       ],
     },
   ],
@@ -343,6 +346,7 @@ export const COMMAND_GROUPS: Record<CommandCategory, readonly CommandGroup[]> = 
         // WBLOCK writes a definition OUT to a file, and a library is a folder of
         // such files read back IN.
         "block.library",
+        "block.designcenter",
       ],
     },
     // §7.5's commands, and §7.5b's. Beside Blocks rather than under it, because
@@ -481,6 +485,7 @@ export const COMMAND_GROUPS: Record<CommandCategory, readonly CommandGroup[]> = 
         // a material changes a body that already exists, which is this group's
         // definition, and a one-command group is a heading over a button.
         "material.assign",
+        "material.preset",
       ],
     },
     {

@@ -857,7 +857,8 @@ function writeHatch(w: DxfWriter, e: Extract<Entity, { type: "hatch" }>, ctx: Wr
    * arrives the colour it is drawn, exactly; what does not travel is the
    * entity colour it replaced, which a solid fill never shows.
    */
-  const inked = solid && e.solidColor !== undefined ? ({ ...e, color: e.solidColor } as Entity) : e;
+  const fillHex = e.gradient ? e.gradient.color1 : e.solidColor;
+  const inked = solid && fillHex !== undefined ? ({ ...e, color: fillHex } as Entity) : e;
   head(w, "HATCH", inked, ctx.paperSpace);
   w.point(10, { x: 0, y: 0 }, z(e));
   w.push(210, 0).push(220, 0).push(230, 1);
@@ -2100,7 +2101,8 @@ function writeEntity(w: DxfWriter, e: Entity, ctx: WriteContext): number {
         // ⚠ Every BOUNDARY — each loop nested in nothing — rather than
         // `loops[0]`, which in a hatch read from a file is often an island or
         // one of several separate regions (`loopDepths`).
-        const inked = e.solidColor !== undefined ? ({ ...e, color: e.solidColor } as Entity) : e;
+        const fillHex = e.gradient ? e.gradient.color1 : e.solidColor;
+        const inked = fillHex !== undefined ? ({ ...e, color: fillHex } as Entity) : e;
         const depths = loopDepths(covered);
         for (const loop of covered.filter((_, k) => depths[k] === 0)) {
           for (let i = 1; i + 1 < loop.length; i++) {

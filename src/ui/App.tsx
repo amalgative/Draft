@@ -40,6 +40,7 @@ import { listen } from "@tauri-apps/api/event";
 import { useLanguage } from "../i18n/useLanguage";
 import { draftHost } from "../licensing/draftHost";
 import { NewFileDialog } from "./NewFileDialog";
+import { DesignCenterDialog } from "./DesignCenterDialog";
 import { usePlotPreview } from "./plotPreviewState";
 import { useModelPlot } from "./modelPlotState";
 import { SpaceTabs } from "./SpaceTabs";
@@ -2621,6 +2622,7 @@ export default function App() {
           is accepted. Mounting a second one here would replace that listener
           (`serveFileDialog` keeps ONE) and unmount it with the app. */}
       <NewFileDialog />
+      <DesignCenterDialog />
       {/* §11.1's settings notices -- outside Workspace, so no dock layout can
           unmount the only thing that can say a recovery happened. */}
       <SettingsNotices />

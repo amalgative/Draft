@@ -22,6 +22,8 @@ import { isEmptyFormat, type RunFormat } from "../scene/textRuns";
 import { cssFont, underlineMetrics, type TextStyle } from "../scene/textStyle";
 import type { PlotContext, PlotPrimitive, PlotRaster, PlotText } from "./plotGeometry";
 import { placedCorners } from "../scene/underlay";
+import { createCanvasHatchGradient } from "../render/hatchRenderer";
+import { loopsBounds } from "../scene/hatch";
 import type { Drawing } from "../scene/drawing";
 import type { Layout } from "../scene/layout";
 import type { Point } from "../geometry/vec";
@@ -257,7 +259,11 @@ export class CanvasSink implements PlotSink {
       // for the rule that needs no winding at all. A hatched wall with an opening
       // must come out with the opening in it, not painted over.
       this.ctx.save();
-      this.ctx.fillStyle = primitive.color;
+      const bounds = primitive.gradient ? loopsBounds(primitive.loops) : null;
+      this.ctx.fillStyle =
+        primitive.gradient && bounds
+          ? createCanvasHatchGradient(this.ctx, bounds, primitive.gradient, this.at)
+          : primitive.color;
       this.ctx.beginPath();
       for (const loop of primitive.loops) {
         const pts = loop.map(this.at);

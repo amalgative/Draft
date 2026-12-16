@@ -47,6 +47,7 @@ const DRAWING_SETTINGS = new Set(["settings.units", "settings.elev", "settings.l
 const SAFE_IDS = new Set([
   "file.new",
   "file.open",
+  "file.recover",
   "file.template",
   "file.quit",
   /**

@@ -12,7 +12,7 @@ import { PANEL_PATHS } from "./icons";
  * data-driven surface has — the ribbon reads `categories.ts` and `groups.ts` and
  * has nothing else to look an icon up by.
  *
- * **A missing icon is not an error.** 403 commands and no drawing tool needs a
+ * **A missing icon is not an error.** 410 commands and no drawing tool needs a
  * glyph for VIEWTRANS; a command with no icon shows its label alone, and the
  * ribbon lays out fine either way. *(⚠ This said **128** until 2026-08-30 —
  * `registry.all().length`, and it had doubled underneath the sentence.)* That is deliberate: the alternative is a
@@ -169,6 +169,14 @@ export const COMMAND_ICONS: Record<string, ReactNode> = {
     <>
       <rect x="4" y="6" width="16" height="12" {...S} />
       <path d="M6 16 10 8M10 16 14 8M14 16 18 8" {...REF} strokeWidth={1.4} opacity={0.7} />
+    </>
+  ),
+  "annotate.gradient": (
+    <>
+      <rect x="4" y="6" width="16" height="12" {...S} />
+      <rect x="5.5" y="7.5" width="4.5" height="9" fill="currentColor" opacity={0.75} />
+      <rect x="10" y="7.5" width="4" height="9" fill="currentColor" opacity={0.42} />
+      <rect x="14" y="7.5" width="4.5" height="9" fill="currentColor" opacity={0.16} />
     </>
   ),
   // Linework running behind a filled panel and stopping dead at it — the mask
@@ -978,6 +986,13 @@ export const COMMAND_ICONS: Record<string, ReactNode> = {
       <path d="M15 20h6M18 17l3 3-3 3" {...S} strokeWidth={1.3} />
     </>
   ),
+  "material.preset": (
+    <>
+      <circle cx="10" cy="10" r="6.5" {...S} />
+      <path d="M6 8.5a4 2.5 0 0 1 8 0" {...REF} />
+      <path d="M16 15l2 2 3.5-4" {...S} strokeWidth={1.5} />
+    </>
+  ),
   "layer.rename": (
     <>
       <path d="M12 4 4 8l8 4 8-4z" {...S} />
@@ -1225,6 +1240,40 @@ export const COMMAND_ICONS: Record<string, ReactNode> = {
       <rect x="4" y="7" width="13" height="13" {...S} />
       <path d="M8 4h12v12" {...REF} />
       <path d="M7 12h7M7 15.5h5" {...S} strokeWidth={1.2} />
+    </>
+  ),
+  "file.audit": (
+    <>
+      <rect x="4" y="4" width="16" height="16" rx="2" {...REF} />
+      <path d="m8 12 3 3 5-6" {...S} />
+    </>
+  ),
+  "file.recover": (
+    <>
+      <path d="M5 4h10l4 4v12H5z" {...REF} />
+      <path d="M12 10v6M9 13h6" {...S} />
+    </>
+  ),
+  "block.designcenter": (
+    <>
+      <rect x="3" y="4" width="18" height="16" rx="1.5" {...REF} />
+      <path d="M10 4v16" {...S} strokeWidth={1.2} />
+      <rect x="13" y="7" width="5" height="4" {...S} />
+      <rect x="13" y="13" width="5" height="4" {...S} />
+    </>
+  ),
+  "annotate.spell": (
+    <>
+      <path d="M5 17 8.5 7 12 17M6.2 14h4.6" {...S} />
+      <path d="m14 14 2.2 2.2L20 11.5" {...S} />
+    </>
+  ),
+  "annotate.tolerance": (
+    <>
+      <rect x="3" y="7" width="18" height="10" {...S} />
+      <path d="M9 7v10M15 7v10" {...S} strokeWidth={1.2} />
+      <circle cx="6" cy="12" r="1.8" {...S} strokeWidth={1.2} />
+      <path d="M6 9.5v5M3.5 12h5" {...S} strokeWidth={1} />
     </>
   ),
   "layout.mview": (

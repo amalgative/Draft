@@ -4,7 +4,8 @@ import { loopOf, orderLoops } from "../../engine/hatch/boundary";
 import type { Point } from "../../engine/geometry/vec";
 import { patternByName } from "../../engine/hatch/pattern";
 import type { IslandMode } from "../../engine/hatch/clip";
-import type { CommandDef } from "../types";
+import type { CommandContext, CommandDef } from "../types";
+import type { Loop } from "../../engine/hatch/clip";
 import { noteTiltedPlane } from "../planeGuard";
 import { t, tPlural } from "../../i18n/t";
 import { echoPatternTable } from "./patternTable";
@@ -38,6 +39,59 @@ const ISLAND_KEYWORDS: Record<string, IslandMode> = {
 const keywordFor = (mode: IslandMode): string =>
   Object.keys(ISLAND_KEYWORDS).find((k) => ISLAND_KEYWORDS[k] === mode) ?? "Normal";
 
+export async function acquireHatchBoundary(ctx: CommandContext): Promise<{
+  loops: Loop[];
+  boundaryIds: string[];
+  pickPoint?: Point;
+} | null> {
+  const first = await ctx.getPoint({
+    prompt: t("hatch.prompt.internalPoint"),
+    keywords: ["Select"],
+  });
+  if (first.kind === "cancelled") return null;
+
+  if (first.kind === "point") {
+    // ⛔ `hatchRegionAt`, not `regionAt`: the region's islands AND what is
+    // nested inside them, so `Normal` can fill an island's island (D3).
+    const found = ctx.drawing.hatchRegionAt(first.point);
+    if ("refusal" in found) {
+      ctx.echo(found.refusal, "error");
+      return null;
+    }
+    return {
+      loops: found.loops,
+      boundaryIds: ctx.drawing.regionSources(found.loops),
+      pickPoint: first.point,
+    };
+  }
+
+  const sel = await ctx.getSelection({
+    prompt: t("hatch.prompt.selectBoundary"),
+    useExisting: true,
+  });
+  if (sel.kind === "cancelled" || !sel.ids.length) return null;
+
+  const chosen = sel.ids
+    .map((id) => ctx.drawing.get(id))
+    .filter((e): e is Entity => e !== undefined);
+
+  const usable = chosen.filter((e) => loopOf(e) !== null);
+  if (!usable.length) {
+    // Naming the requirement, not just failing: an open polyline looks closed
+    // on screen when its ends overlap, and "nothing happened" gives the
+    // drafter nothing to act on.
+    ctx.echo(t("hatch.refuse.noClosedBoundary"), "error");
+    return null;
+  }
+  if (usable.length < chosen.length) {
+    ctx.echo(tPlural("hatch.echo.openIgnored", chosen.length - usable.length));
+  }
+  return {
+    loops: orderLoops(usable.map((e) => loopOf(e)!)),
+    boundaryIds: usable.map((e) => e.id),
+  };
+}
+
 export const hatchCommand: CommandDef = {
   id: "annotate.hatch",
   title: "Hatch",
@@ -46,59 +100,9 @@ export const hatchCommand: CommandDef = {
   async run(ctx) {
     noteTiltedPlane(ctx, "plane.thing.hatch");
 
-    const first = await ctx.getPoint({
-      prompt: t("hatch.prompt.internalPoint"),
-      keywords: ["Select"],
-    });
-    if (first.kind === "cancelled") return;
-
-    // What the two halves produce is the same thing — an ordered list of loops
-    // with the outer first — so everything below this point is shared. The only
-    // other difference is what the hatch REMEMBERS about where they came from.
-    let loops;
-    let boundaryIds: string[];
-    let pickPoint: Point | undefined;
-
-    if (first.kind === "point") {
-      // ⛔ `hatchRegionAt`, not `regionAt`: the region's islands AND what is
-      // nested inside them, so `Normal` can fill an island's island (D3).
-      const found = ctx.drawing.hatchRegionAt(first.point);
-      if ("refusal" in found) {
-        ctx.echo(found.refusal, "error");
-        return;
-      }
-      loops = found.loops;
-      pickPoint = first.point;
-      // The dependency of a pick-point hatch is a REGION rather than a list: its
-      // boundary belongs to no single entity, so anything overlapping the area
-      // it covers can change it. `regionSources` is that, and §16.11's region
-      // PRESSPULL asks the same question through the same accessor.
-      boundaryIds = ctx.drawing.regionSources(loops);
-    } else {
-      const sel = await ctx.getSelection({
-        prompt: t("hatch.prompt.selectBoundary"),
-        useExisting: true,
-      });
-      if (sel.kind === "cancelled" || !sel.ids.length) return;
-
-      const chosen = sel.ids
-        .map((id) => ctx.drawing.get(id))
-        .filter((e): e is Entity => e !== undefined);
-
-      const usable = chosen.filter((e) => loopOf(e) !== null);
-      if (!usable.length) {
-        // Naming the requirement, not just failing: an open polyline looks closed
-        // on screen when its ends overlap, and "nothing happened" gives the
-        // drafter nothing to act on.
-        ctx.echo(t("hatch.refuse.noClosedBoundary"), "error");
-        return;
-      }
-      if (usable.length < chosen.length) {
-        ctx.echo(tPlural("hatch.echo.openIgnored", chosen.length - usable.length));
-      }
-      loops = orderLoops(usable.map((e) => loopOf(e)!));
-      boundaryIds = usable.map((e) => e.id);
-    }
+    const acquired = await acquireHatchBoundary(ctx);
+    if (!acquired) return;
+    const { loops, boundaryIds, pickPoint } = acquired;
 
     /*
      * ⚠ Pattern NAMES are drawing vocabulary — a drafter types `ANSI31` — so

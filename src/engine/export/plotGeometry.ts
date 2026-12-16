@@ -14,7 +14,7 @@ import type { Bounds } from "../viewport/camera";
 import { applyDashes, clipToRegion, islandLoops, spanPoints } from "../hatch/clip";
 import { generateLines } from "../hatch/pattern";
 import { resolvePattern, type PatternLookup } from "../hatch/resolve";
-import { loopsBounds } from "../scene/hatch";
+import { loopsBounds, type HatchGradient } from "../scene/hatch";
 import { LINE_SPACING, type TextStyle } from "../scene/textStyle";
 import type { TextRun } from "../scene/textRuns";
 import { plotTextOf, typographyOf } from "../scene/textExtent";
@@ -56,6 +56,8 @@ export interface PlotFill {
   /** Loops; the first is the outer boundary, the rest are holes. */
   loops: Point[][];
   color: string;
+  /** Optional two-colour gradient fill (linear, cylindrical, radial, curved). */
+  gradient?: HatchGradient;
   /**
    * §7.6a's mask: this fill is PAPER, not ink.
    *
@@ -717,6 +719,16 @@ function plotOne(e: Entity, ctx: PlotContext): PlotPrimitive[] {
       // ⛔ §7.6's island mode, as the screen reads it (`islandLoops`): every
       // sink fills a `PlotFill` even-odd, so these loops ARE the region.
       const covered = islandLoops(e.loops, e.islandMode);
+      if (e.gradient) {
+        return [
+          {
+            kind: "fill",
+            loops: covered,
+            color: e.gradient.color1,
+            gradient: { ...e.gradient },
+          },
+        ];
+      }
       if (!pattern || !pattern.lines.length) {
         return [{ kind: "fill", loops: covered, color: e.solidColor ?? ctx.color }];
       }

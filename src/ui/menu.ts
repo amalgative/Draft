@@ -210,6 +210,8 @@ function authoredMenus(): Menu[] {
          * free to drift from the first.
          */
         item("file.package"),
+        item("file.audit", undefined, true),
+        item("file.recover"),
         item("layout.plot", "Plot…", true, "menuItem.layout.plot"),
         item("layout.plotPreview", "Plot Preview…", false, "menuItem.layout.plotPreview"),
         // ⚠ Beside PLOT, because it IS plotting — many sheets, from one drawing
@@ -304,6 +306,9 @@ function authoredMenus(): Menu[] {
         item("annotate.dimstyle", "Dimension Style…", false, "menuItem.annotate.dimstyle"),
         item("annotate.hpgaptol", "Hatch Gap Tolerance…", false, "menuItem.annotate.hpgaptol"),
         item("annotate.hpxline", "Hatch Construction Lines…", false, "menuItem.annotate.hpxline"),
+        item("annotate.spell", undefined, true),
+        item("annotate.tolerance"),
+        item("block.designcenter"),
       ],
     },
     {
@@ -503,8 +508,8 @@ export function aliasOf(i: MenuItem): string {
  * type: the whole point of a two-letter alias is that it is what the hand
  * learns.
  *
- * **182 of the 312 commands this menu names have one**, out of 212 in the whole
- * registry of 403 — the shorthands re-measured 2026-10-03, after the merge
+ * **187 of the 319 commands this menu names have one**, out of 217 in the whole
+ * registry of 410 — the shorthands re-measured 2026-12-15, across all commands
  * below, with `shorthandAlias(def, registry.aliasOverrides()) !== ""`.
  *
  * ⚠ 2026-12-14 (Track 2): `SURFREBUILD` (`srebuild`), `SURFEXTRACTISO` (`sextractiso`),

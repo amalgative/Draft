@@ -19,6 +19,32 @@ import type { IslandMode, Loop } from "../hatch/clip";
  * it changes what the next command MAKES, so it belongs to the thing being made
  * rather than to the machine.
  */
+export const GRADIENT_KINDS = [
+  "linear",
+  "cylinder",
+  "invCylinder",
+  "spherical",
+  "hemispherical",
+  "curved",
+] as const;
+
+export type GradientKind = (typeof GRADIENT_KINDS)[number];
+
+/**
+ * Two-colour gradient fill definition on a SOLID hatch entity (spec.md §7.6).
+ *
+ * Stored sparsely as `gradient?` on `HatchEntityFields` so non-gradient
+ * hatches carry no extra field and round-trip identically.
+ */
+export interface HatchGradient {
+  kind: GradientKind;
+  color1: string;
+  color2: string;
+  /** Direction angle in radians CCW from +X in world space. */
+  angle: number;
+  centered?: boolean;
+}
+
 export interface CurrentHatch {
   patternName: string;
   patternScale: number;
@@ -69,6 +95,9 @@ export interface HatchEntityFields {
 
   /** Solid fills use this; a line pattern strokes in the entity's own colour. */
   solidColor?: string;
+
+  /** Optional two-colour gradient fill (used instead of flat solid fill when present). */
+  gradient?: HatchGradient;
 
   /**
    * §7.6a's WIPEOUT — a region filled with the BACKGROUND, hiding what is under
@@ -131,6 +160,7 @@ export const makeHatchFields = (
     patternOrigin?: Point;
     islandMode?: IslandMode;
     solidColor?: string;
+    gradient?: HatchGradient;
     /**
      * §7.6a's MASK. Only ever `true` — see the field's own note for why absent
      * is the other state rather than `false`.
@@ -155,6 +185,7 @@ export const makeHatchFields = (
   boundaryIds: [...boundaryIds],
   loops: loops.map((l) => l.map((p) => ({ ...p }))),
   ...(opts.solidColor !== undefined ? { solidColor: opts.solidColor } : {}),
+  ...(opts.gradient ? { gradient: { ...opts.gradient } } : {}),
   // Written only when TRUE, so a drawing that masks nothing carries no field
   // about masking — the rule `elevation` and `plotStyle` already follow.
   ...(opts.mask ? { mask: true as const } : {}),
@@ -202,4 +233,161 @@ export function loopsBounds(
     }
   }
   return any ? { minX, minY, maxX, maxY } : null;
+}
+
+/** Parse a `#rgb` or `#rrggbb` hex colour into `[r, g, b]` bytes. */
+export function parseHexRgb(hex: string): [number, number, number] {
+  const clean = hex.trim().replace(/^#/, "");
+  if (/^[0-9a-fA-F]{6}$/.test(clean)) {
+    return [
+      parseInt(clean.slice(0, 2), 16),
+      parseInt(clean.slice(2, 4), 16),
+      parseInt(clean.slice(4, 6), 16),
+    ];
+  }
+  if (/^[0-9a-fA-F]{3}$/.test(clean)) {
+    return [
+      parseInt(clean[0]! + clean[0]!, 16),
+      parseInt(clean[1]! + clean[1]!, 16),
+      parseInt(clean[2]! + clean[2]!, 16),
+    ];
+  }
+  return [0, 0, 0];
+}
+
+/** Linearly interpolate two hex colours at normalized parameter `t` in `[0, 1]`. */
+export function interpolateHexColor(c1: string, c2: string, t: number): string {
+  const u = Math.max(0, Math.min(1, t));
+  const [r1, g1, b1] = parseHexRgb(c1);
+  const [r2, g2, b2] = parseHexRgb(c2);
+  const byte = (a: number, b: number) =>
+    Math.round(a + (b - a) * u)
+      .toString(16)
+      .padStart(2, "0");
+  return `#${byte(r1, r2)}${byte(g1, g2)}${byte(b1, b2)}`;
+}
+
+/** True when `kind` renders radially from center outward rather than linearly along an angle. */
+export function isRadialGradient(kind: GradientKind): boolean {
+  return kind === "spherical" || kind === "hemispherical";
+}
+
+/** Map a normalized `[0, 1]` sweep/radius coordinate into a `[0, 1]` colour blend factor. */
+export function gradientBlendFactor(kind: GradientKind, t: number): number {
+  const u = Math.max(0, Math.min(1, t));
+  switch (kind) {
+    case "linear":
+      return u;
+    case "cylinder":
+      return Math.abs(2 * u - 1);
+    case "invCylinder":
+      return 1 - Math.abs(2 * u - 1);
+    case "spherical":
+      return u;
+    case "hemispherical":
+      return Math.sin((u * Math.PI) / 2);
+    case "curved":
+      return Math.pow(u, 0.7);
+  }
+}
+
+/** Color stops (`[offset, color]`) along the canonical 0..1 axis/radius for a gradient. */
+export function gradientStops(g: HatchGradient): { offset: number; color: string }[] {
+  switch (g.kind) {
+    case "linear":
+      return [
+        { offset: 0, color: g.color1 },
+        { offset: 1, color: g.color2 },
+      ];
+    case "cylinder":
+      return [
+        { offset: 0, color: g.color2 },
+        { offset: 0.5, color: g.color1 },
+        { offset: 1, color: g.color2 },
+      ];
+    case "invCylinder":
+      return [
+        { offset: 0, color: g.color1 },
+        { offset: 0.5, color: g.color2 },
+        { offset: 1, color: g.color1 },
+      ];
+    case "spherical":
+    case "hemispherical": {
+      const steps = 6;
+      return Array.from({ length: steps + 1 }, (_, i) => {
+        const offset = i / steps;
+        return {
+          offset,
+          color: interpolateHexColor(g.color1, g.color2, gradientBlendFactor(g.kind, offset)),
+        };
+      });
+    }
+    case "curved": {
+      const steps = 6;
+      return Array.from({ length: steps + 1 }, (_, i) => {
+        const offset = i / steps;
+        return {
+          offset,
+          color: interpolateHexColor(g.color1, g.color2, gradientBlendFactor("curved", offset)),
+        };
+      });
+    }
+  }
+}
+
+/** Evaluate exact gradient colour at normalized coordinate `t` in `[0, 1]`. */
+export function gradientColorAt(g: HatchGradient, t: number): string {
+  return interpolateHexColor(g.color1, g.color2, gradientBlendFactor(g.kind, t));
+}
+
+export interface GradientGeometry {
+  radial: boolean;
+  /** Linear sweep start (or radial highlight center). */
+  p0: Point;
+  /** Linear sweep end (or radial outer circle point `center + (r, 0)`). */
+  p1: Point;
+  /** Outer radius in the input coordinate frame. */
+  radius: number;
+  /** Center of the gradient region. */
+  center: Point;
+}
+
+/**
+ * Compute world/paper-space endpoints for a hatch gradient over `bounds`.
+ * Mapping `p0`, `p1`, and `center` through a similarity transform keeps
+ * orientation and aspect exact on both Y-up PDF pages and Y-down canvases.
+ */
+export function gradientGeometry(
+  bounds: { minX: number; minY: number; maxX: number; maxY: number },
+  g: HatchGradient,
+): GradientGeometry {
+  const cx = (bounds.minX + bounds.maxX) / 2;
+  const cy = (bounds.minY + bounds.maxY) / 2;
+  const halfW = Math.max(1e-6, (bounds.maxX - bounds.minX) / 2);
+  const halfH = Math.max(1e-6, (bounds.maxY - bounds.minY) / 2);
+  const ux = Math.cos(g.angle);
+  const uy = Math.sin(g.angle);
+  const halfSpan = Math.max(1e-6, Math.abs(ux) * halfW + Math.abs(uy) * halfH);
+  const radial = isRadialGradient(g.kind);
+  const radius = Math.max(1e-6, Math.hypot(halfW, halfH));
+  if (radial) {
+    const shift = g.centered === false ? 0.35 : 0;
+    const ox = cx - ux * halfW * shift;
+    const oy = cy - uy * halfH * shift;
+    const maxR = shift > 0 ? radius * 1.35 : radius;
+    return {
+      radial: true,
+      p0: { x: ox, y: oy },
+      p1: { x: cx + maxR, y: cy },
+      radius: maxR,
+      center: { x: cx, y: cy },
+    };
+  }
+  return {
+    radial: false,
+    p0: { x: cx - ux * halfSpan, y: cy - uy * halfSpan },
+    p1: { x: cx + ux * halfSpan, y: cy + uy * halfSpan },
+    radius,
+    center: { x: cx, y: cy },
+  };
 }
