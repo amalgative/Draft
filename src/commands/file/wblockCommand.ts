@@ -25,6 +25,7 @@ import { exportBaseName } from "../../state/documents";
 /** The drawing a `WblockContent` describes, ready to serialize. */
 export function drawingFrom(content: WblockContent, name: string, handles: number): Drawing {
   const out = new Drawing(`wblock:${name}`, name);
+  if (content.materials?.length) out.setMaterials(content.materials);
   // Layers FIRST: everything else resolves appearance through them, and a
   // drawing with none falls back to the shipped table (§13.1), which would
   // quietly re-colour every object that arrived.

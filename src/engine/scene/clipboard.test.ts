@@ -5,7 +5,9 @@ import {
   encodeClipboard,
   mergeByName,
   mergeTables,
+  respellReferences,
 } from "./clipboard";
+import { newMaterial } from "./materialEdit";
 import type { WblockContent } from "./wblock";
 
 /**
@@ -156,5 +158,36 @@ describe("mergeTables", () => {
       textStyles: [{ id: "Standard", name: "Standard" } as never],
       plotStyleTables: [{ name: "Monochrome", styles: [] } as never],
     })).adopted).toEqual([]);
+  });
+
+  it("carries materials through encode/decode, merges new materials, and respells refs", () => {
+    const mExisting = newMaterial("Mat-Steel", "Steel");
+    const mUpdated = { ...mExisting, id: "mat-steel", shine: 99 };
+    const mNew = newMaterial("mat-copper", "Copper");
+    const payload = decodeClipboard(
+      encodeClipboard(
+        empty({
+          entities: [{ id: "1", type: "line", layerId: "0", material: "mat-steel" } as never],
+          materials: [mUpdated, mNew],
+        }),
+      ),
+    );
+    expect(payload?.content.materials?.map((m) => m.id)).toEqual(["mat-steel", "mat-copper"]);
+
+    const merged = mergeTables(
+      {
+        layers: [],
+        textStyles: [],
+        dimStyles: [],
+        plotStyleTables: [],
+        blocks: [],
+        materials: [mExisting],
+      },
+      payload!.content,
+    );
+    expect(merged.materials.merged.map((m) => m.id)).toEqual(["Mat-Steel", "mat-copper"]);
+    expect(merged.adopted).toContain("Mat-Steel");
+    const respelled = respellReferences(payload!.content.entities[0], merged);
+    expect(respelled.material).toBe("Mat-Steel");
   });
 });

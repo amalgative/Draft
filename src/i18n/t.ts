@@ -137,7 +137,7 @@ export type Params = Readonly<Record<string, string | number>>;
  * the name — so a desktop path or a drafter's own text is never touched. The
  * token itself stays the identity everywhere else; this is display only.
  */
-const BROWSER_TOKEN = /^(?:mem|fsa):[^/\\]+\/(.+)$/;
+const BROWSER_TOKEN = /^(?:mem|fsa|fsadir):[^/\\]+\/(.+)$/;
 function shown(v: string | number): string {
   const s = String(v);
   return BROWSER_TOKEN.exec(s)?.[1] ?? s;

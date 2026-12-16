@@ -273,6 +273,7 @@ describe("the desktop .amdr round trip", () => {
      * blob, and the desktop-written cross-read fixture proves it does.
      */
     "savedView",
+    "aiCloudConsent",
     /**
      * ⛔ **The drawing's DEFAULT pen table, added 2026-10-06** (the plot
      * presets and pen tables).

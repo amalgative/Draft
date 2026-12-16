@@ -4,6 +4,7 @@ import type { TextStyle } from "./textStyle";
 import type { DimStyle } from "./dimStyle";
 import type { PenTable } from "./plotStyle";
 import type { Entity } from "./entity";
+import type { Material } from "./material";
 import type { WblockContent } from "./wblock";
 
 /**
@@ -68,6 +69,7 @@ export function decodeClipboard(text: string): ClipboardPayload | null {
       textStyles: c.textStyles ?? [],
       dimStyles: c.dimStyles ?? [],
       plotStyleTables: c.plotStyleTables ?? [],
+      ...(Array.isArray(c.materials) && c.materials.length ? { materials: c.materials } : {}),
     },
   };
 }
@@ -171,7 +173,8 @@ export interface PasteTables {
   readonly dimStyles: TableMerge<DimStyle>;
   readonly plotStyleTables: TableMerge<PenTable>;
   readonly blocks: TableMerge<BlockDefinition>;
-  /** Every adopted name across all five, for one report. */
+  readonly materials: TableMerge<Material>;
+  /** Every adopted name across all tables, for one report. */
   readonly adopted: string[];
 }
 
@@ -182,6 +185,7 @@ export function mergeTables(
     dimStyles: readonly DimStyle[];
     plotStyleTables: readonly PenTable[];
     blocks: readonly BlockDefinition[];
+    materials?: readonly Material[];
   },
   content: WblockContent,
 ): PasteTables {
@@ -196,12 +200,14 @@ export function mergeTables(
     (t) => t.name,
   );
   const blocks = mergeByName(target.blocks, content.blocks, byId);
+  const materials = mergeByName(target.materials ?? [], content.materials ?? [], byId);
   return {
     layers,
     textStyles,
     dimStyles,
     plotStyleTables,
     blocks,
+    materials,
     // ⚠ One flat list, de-duplicated: a name used as both a layer and a style
     // would otherwise be reported twice and read as two problems.
     adopted: [
@@ -211,6 +217,7 @@ export function mergeTables(
         ...dimStyles.adopted,
         ...plotStyleTables.adopted,
         ...blocks.adopted,
+        ...materials.adopted,
       ]),
     ].sort(),
   };
@@ -228,6 +235,10 @@ export function mergeTables(
 export function respellReferences(e: Entity, tables: PasteTables): Entity {
   const layerId = tables.layers.respell.get(e.layerId);
   let out = layerId === undefined ? e : { ...e, layerId };
+  if (out.material) {
+    const material = tables.materials.respell.get(out.material);
+    if (material !== undefined) out = { ...out, material };
+  }
   if (out.type === "text") {
     const styleId = tables.textStyles.respell.get(out.styleId);
     if (styleId !== undefined) out = { ...out, styleId };

@@ -176,4 +176,15 @@ describe("what makes it a VIEW rather than a camera", () => {
     expect(s.get("Site")!.ucs.name).toBe("World");
     expect(s.get("Site")!.ucs.angle).toBe(0);
   });
+
+  it("deep-clones perspective projection and live clipPlane state", () => {
+    const s = new ViewState();
+    const clipPlane = { enabled: true, axis: "z" as const, offset: 5, flipped: false };
+    s.save(view({ projection: "perspective", fov: 62, clipPlane }));
+    clipPlane.offset = 999;
+    const restored = s.get("Site")!;
+    expect(restored.projection).toBe("perspective");
+    expect(restored.fov).toBe(62);
+    expect(restored.clipPlane).toEqual({ enabled: true, axis: "z", offset: 5, flipped: false });
+  });
 });

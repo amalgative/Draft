@@ -74,6 +74,7 @@ export const HELP_GROUPS: readonly HelpGroup[] = [
 const RESIDUAL_NAMESPACE_GROUP: Record<string, string> = {
   settings: "Settings",
   file: "menu:File",
+  version: "menu:File",
   view: "menu:View",
 };
 

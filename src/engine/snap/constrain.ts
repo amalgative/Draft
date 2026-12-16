@@ -4,6 +4,7 @@ import type { Drawing } from "../scene/drawing";
 import { findSnap, type SnapCandidate, type SnapOverride, type SnapSettings } from "./snap";
 import type { Acquisition } from "./extension";
 import type { ParallelRef } from "./parallel";
+import { findOtrack, type OtrackPoint, type OtrackRay } from "./otrack";
 import {
   angleFromUcs,
   fromUcs,
@@ -94,6 +95,9 @@ export interface ConstraintSettings {
    * existing caller keeps what it had.
    */
   parallelRefs?: readonly ParallelRef[];
+  /** Object Snap Tracking (F11 / OTRACK) enabled flag and acquired points in plan. */
+  otrack?: boolean;
+  otrackPoints?: readonly OtrackPoint[];
 }
 
 export interface ConstrainedPoint {
@@ -123,6 +127,8 @@ export interface ConstrainedPoint {
    * produced the angle, rather than in the pane.
    */
   trackingBase: Point | null;
+  /** Active Object Snap Tracking rays in PLAN coordinates, when OTRACK aligned. */
+  otrackRays?: readonly OtrackRay[];
 }
 
 const DEG = Math.PI / 180;
@@ -295,6 +301,40 @@ export function constrain(
   if (!onPlane) return { point: cursor, snap: null, trackingAngle: null, trackingBase: null };
 
   let point = toUcs(u, onPlane);
+
+  // 1b. Object Snap Tracking (F11 / OTRACK): direct snap lost, check rays off
+  //     recently acquired snap points before falling back to grid / ortho.
+  if (
+    override !== "none" &&
+    settings.otrack &&
+    settings.otrackPoints &&
+    settings.otrackPoints.length > 0
+  ) {
+    const ucsPts: OtrackPoint[] = [];
+    for (const op of settings.otrackPoints) {
+      const pOnPlane = toPlane(op.at);
+      if (pOnPlane) ucsPts.push({ at: toUcs(u, pOnPlane), entityId: op.entityId });
+    }
+    const otrackHit = findOtrack(point, ucsPts, {
+      aperture,
+      polar: settings.polar,
+      polarIncrement: settings.polarIncrement,
+      polarThreshold: settings.polarThreshold,
+      isometric: settings.isometric,
+    });
+    if (otrackHit) {
+      return {
+        point: planeToPlan(u, elev, fromUcs(u, otrackHit.point)),
+        snap: null,
+        trackingAngle: null,
+        trackingBase: null,
+        otrackRays: otrackHit.rays.map((ray) => ({
+          base: planeToPlan(u, elev, fromUcs(u, ray.base)),
+          angle: planBearing(u, angleFromUcs(u, ray.angle)),
+        })),
+      };
+    }
+  }
 
   // 2. Grid snap — square, or §2.3's ISOMETRIC lattice.
   if (settings.gridSnap && settings.snapSpacing > 0) {

@@ -162,6 +162,22 @@ export const DRAFTING_TOGGLES: Toggle[] = [
     describe: (on) => t(on ? "toggle.osnap.on" : "toggle.osnap.off"),
   },
   {
+    id: "settings.otrack",
+    title: "Object Snap Tracking",
+    aliases: ["otrack", "autosnap"],
+    get: (d) => d.otrack,
+    set: (on) => patch({ otrack: on }),
+    describe: (on) => t(on ? "toggle.otrack.on" : "toggle.otrack.off"),
+  },
+  {
+    id: "settings.dyninput",
+    title: "Dynamic Input",
+    aliases: ["dyninput", "dynmode"],
+    get: (d) => d.dynamicInput,
+    set: (on) => patch({ dynamicInput: on }),
+    describe: (on) => t(on ? "toggle.dyninput.on" : "toggle.dyninput.off"),
+  },
+  {
     // §16.3's Dynamic UCS, F6. `UCSDETECT` is the conventional sysvar name, carried by
     // the §0.1 familiarity rule the way every other toggle here carries one.
     id: "settings.dynucs",

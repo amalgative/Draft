@@ -1,4 +1,5 @@
 import { DEFAULT_VIEW, PRESET_VIEWS, type ViewAngles } from "./views";
+import type { ClipPlaneState, ProjectionMode } from "./lightingRig";
 
 /**
  * Where each pane is looking, right now (spec.md §16.4, §16.14).
@@ -41,6 +42,9 @@ export interface ViewCamera extends ViewAngles {
   target: ViewTarget;
   /** Half the VERTICAL extent of the view, in world units. */
   halfHeight: number;
+  projection?: ProjectionMode;
+  fov?: number;
+  clipPlane?: ClipPlaneState;
 }
 
 /** The 2D pane's window: it is a fixed top view, so it has no direction. */

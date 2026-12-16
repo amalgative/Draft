@@ -201,7 +201,7 @@ export const COMMAND_GROUPS: Record<CommandCategory, readonly CommandGroup[]> = 
     // see `categories.ts` on the `cam` namespace.
     {
       title: "CAM",
-      commands: ["cam.profilecheck", "cam.profileout", "cam.profilesvg"],
+      commands: ["cam.profilecheck", "cam.profileout", "cam.profilesvg", "cam.nest2d", "cam.textoutline"],
     },
     {
       // §6.15's clipboard is an EDIT, filed with Modify for §6.12's reason: it

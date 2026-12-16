@@ -2,6 +2,7 @@ import { t } from "../i18n/t";
 import { failureText } from "../failureText";
 import { deserialize } from "./amdr";
 import { isExternalXrefPath } from "../commands/file/openFormats";
+import { resolveRelativeInBrowserDir } from "../ipc/browserDirs";
 import type { Drawing } from "../engine/scene/drawing";
 import type { BlockDefinition } from "../engine/scene/block";
 import type { Entity } from "../engine/scene/entity";
@@ -83,6 +84,12 @@ export interface XrefLoad {
  * also the one case that cannot arise: a file that has never been written cannot
  * be the file a drafter picks.
  */
+/** Resolve a relative XREF target against a `fsadir:` host path when in a browser folder. */
+function resolveXrefTargetPath(targetPath: string, hostPath: string | null): string {
+  if (!hostPath) return targetPath;
+  return resolveRelativeInBrowserDir(hostPath, targetPath) ?? targetPath;
+}
+
 export async function loadXref(opts: {
   path: string;
   mode: XrefMode;
@@ -90,10 +97,11 @@ export async function loadXref(opts: {
   read: ReadDrawing;
   loadExternal?: LoadExternalDrawing;
 }): Promise<XrefLoad> {
-  const { path, mode, hostPath, read, loadExternal } = opts;
+  const { path: rawPath, mode, hostPath, read, loadExternal } = opts;
+  const path = resolveXrefTargetPath(rawPath, hostPath);
   const prefix = xrefPrefix(path);
   const chain = hostPath ? [hostPath] : [];
-  const source: XrefSource = { path, mode, status: "loaded", via: [] };
+  const source: XrefSource = { path: rawPath, mode, status: "loaded", via: [] };
 
   const content = await resolveFile(path, chain, read, loadExternal);
   if ("failed" in content) {
@@ -254,7 +262,7 @@ async function resolveFile(
       continue;
     }
 
-    const child = await resolveFile(src.path, [...chain, path], read);
+    const child = await resolveFile(resolveXrefTargetPath(src.path, path), [...chain, path], read, loadExternal);
     if ("failed" in child) {
       // The copy saved inside the parent is what stays. It may be stale, and a
       // note says so — an empty hole where a building was would be worse, and it

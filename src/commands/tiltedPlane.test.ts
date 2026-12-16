@@ -460,7 +460,7 @@ describe("the cursor is read on the construction plane too", () => {
    * measurement, and it is the thing that will still be true next month.
    */
   const GUARDED: { readonly id: string; readonly command: CommandDef; readonly before: readonly string[] }[] = [
-    { id: "modify.trim", command: trimCommand, before: [] },
+    { id: "modify.trim", command: trimCommand, before: [""] },
     { id: "modify.extend", command: extendCommand, before: [] },
     { id: "modify.offset", command: offsetCommand, before: ["2"] },
     { id: "modify.fillet", command: filletCommand, before: [] },

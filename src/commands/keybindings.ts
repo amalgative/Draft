@@ -244,6 +244,8 @@ export const DEFAULT_KEYBINDINGS: readonly KeyBinding[] = [
   { key: "f8", command: "settings.ortho" },
   { key: "f9", command: "settings.snap" },
   { key: "f10", command: "settings.polar" },
+  { key: "f11", command: "settings.otrack" },
+  { key: "f12", command: "settings.dyninput" },
   // Noun-verb erase (§4.1). The `when` is the clause §11.1 promised: Delete only
   // means ERASE when something is selected, nothing is running, and the drafter
   // is not typing — where it means "delete a character" and always will.

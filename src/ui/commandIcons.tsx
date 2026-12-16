@@ -12,7 +12,7 @@ import { PANEL_PATHS } from "./icons";
  * data-driven surface has — the ribbon reads `categories.ts` and `groups.ts` and
  * has nothing else to look an icon up by.
  *
- * **A missing icon is not an error.** 398 commands and no drawing tool needs a
+ * **A missing icon is not an error.** 403 commands and no drawing tool needs a
  * glyph for VIEWTRANS; a command with no icon shows its label alone, and the
  * ribbon lays out fine either way. *(⚠ This said **128** until 2026-08-30 —
  * `registry.all().length`, and it had doubled underneath the sentence.)* That is deliberate: the alternative is a
@@ -674,6 +674,24 @@ export const COMMAND_ICONS: Record<string, ReactNode> = {
       <path d="M4 5v14h9" {...S} />
       <circle cx="9.5" cy="11" r="2.5" {...REF} />
       <path d="M14 19c1.5-4 4-5.5 7-5.5m-2.5-2.5L21 13.5 18.5 16" {...S} strokeWidth={1.4} />
+    </>
+  ),
+  // A sheet with packed rectangles inside it: 2D nesting.
+  "cam.nest2d": (
+    <>
+      <rect x="3" y="4" width="18" height="16" {...REF} />
+      <rect x="5.5" y="6.5" width="7" height="5" {...S} />
+      <rect x="5.5" y="13" width="13" height="4.5" {...S} />
+      <rect x="14.5" y="6.5" width="4" height="5" {...S} />
+    </>
+  ),
+  // Letter 'A' outlined with vertex handles: text to vector outlines.
+  "cam.textoutline": (
+    <>
+      <path d="M6 19 12 5l6 14M8.2 14h7.6" {...S} />
+      {dot(6, 19)}
+      {dot(12, 5)}
+      {dot(18, 19)}
     </>
   ),
 
@@ -2352,6 +2370,13 @@ export const COMMAND_ICONS: Record<string, ReactNode> = {
       <line x1="12" y1="3" x2="12" y2="21" {...REF} />
       <circle cx="12" cy="12" r="3.4" {...S} />
       {dot(12, 12)}
+    </>
+  ),
+  "version.compact": (
+    <>
+      <line x1="12" y1="3" x2="12" y2="21" {...REF} />
+      <circle cx="12" cy="12" r="2.6" {...S} />
+      <path d="M5 7l3 3-3 3M19 7l-3 3 3 3" {...S} strokeWidth={1.5} />
     </>
   ),
   "version.list": (

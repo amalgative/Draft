@@ -487,6 +487,6 @@ describe("⚠⚠ an instruction a drafter reads names a command that EXISTS", ()
       // `SURFLOFTGUIDE`, `SUBDBOX`, `SUBDEDIT`, `SUBDTONURBS`, `FEATURETREE`,
       // `VIEWBASE`, `SECTIONVIEW`, `DETAILVIEW`, `BOMSCHEDULE`, `TABLECSV`,
       // `MLEADERSTYLE`, `SHEETSET`, `IGESOUT`, `3MFOUT`, `LIGHTING`).
-    ).toBe(398);
+    ).toBe(403);
   });
 });

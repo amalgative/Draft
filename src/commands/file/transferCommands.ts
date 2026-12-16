@@ -15,6 +15,7 @@ import { allowDiscard } from "./closeGuard";
 import { commandTitle } from "../commandTitle";
 import { historyFor } from "../../engine/commands/historyFor";
 import { hasTauri, pickFileToRead, pickSaveFormats, readFileBytes } from "../../ipc/commands";
+import { nativeFilesAvailable } from "../../ipc/browserHandles";
 import { allImportExtensions, importFormatFor, type ImportFormat } from "./importFormats";
 import { SAVE_FORMATS, saveFormatFor } from "./saveFormats";
 import { pathExtension } from "./openFormats";
@@ -586,7 +587,7 @@ export const exportCommand: CommandDef = {
      * desktop dropdown is built from, so a new writer joins it with nothing to
      * edit. Not a format chooser: the typed commands ARE §11.1's route.
      */
-    if (!hasTauri()) ctx.echo(t("export.echo.browserOneFormat", browserFormatNote()));
+    if (!hasTauri() && !nativeFilesAvailable()) ctx.echo(t("export.echo.browserOneFormat", browserFormatNote()));
     // ⚠ `pathExtension`, the one parser — see its note for what the three
     // disagreeing hand-written copies did to a path with a dotted directory.
     const chosen = pathExtension(path);

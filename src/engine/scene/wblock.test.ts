@@ -18,6 +18,7 @@ import { makeBlockRefFields } from "./block";
 import { pt } from "../geometry/vec";
 import { extractForWblock } from "./wblock";
 import { drawingFrom } from "../../commands/file/wblockCommand";
+import { newMaterial } from "./materialEdit";
 
 /**
  * §7.8's extraction: WHICH objects leave, and what has to leave with them.
@@ -262,5 +263,21 @@ describe("the file it writes", () => {
     // And the proof of what that is FOR: the next id the written file mints is
     // one nothing in it already carries.
     expect([...out.all()].map((e) => e.id)).not.toContain(out.nextId());
+  });
+
+  it("carries referenced entity and layer materials and omits unreferenced ones", () => {
+    const d = drawing();
+    const steel = { ...newMaterial("mat-steel", "Steel") };
+    const brick = { ...newMaterial("mat-brick", "Brick") };
+    const unused = { ...newMaterial("mat-unused", "Unused") };
+    d.setMaterials([steel, brick, unused]);
+    d.updateLayer("A-WALL", { material: brick.id });
+    const ent = { ...makeLine("m", P(0, 0), P(5, 0), "A-WALL"), material: steel.id };
+    d.add(ent);
+
+    const c = extractForWblock(d, [ent], P(0, 0));
+    expect(c.materials?.map((m) => m.id).sort()).toEqual(["mat-brick", "mat-steel"]);
+    const out = drawingFrom(c, "part", d.handleWatermark);
+    expect(out.materials().map((m) => m.id).sort()).toEqual(["mat-brick", "mat-steel"]);
   });
 });

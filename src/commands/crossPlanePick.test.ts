@@ -69,12 +69,8 @@ describe("§16.1 picking while the plane is tilted", () => {
     const before = [...drawing.all()].find((e) => e.id === "A");
     expect(before!.type === "line" && before!.b.x).toBe(20);
 
-    // ⚠ Quick mode (§6.8): every visible entity is an implicit cutting edge, so
-    // the FIRST prompt is already "select object to trim" and the click says
-    // which part goes. A leading Enter ends the loop instead — which made an
-    // earlier draft of this test pass while trimming nothing, in the plan case
-    // too. 12,5 is the stub beyond the crossing.
-    await run(session, trimCommand, ["12,5"]);
+    // First move asks for cutting edges (Enter for all); then 12,5 clicks the stub beyond the crossing.
+    await run(session, trimCommand, ["", "12,5"]);
 
     const after = [...drawing.all()].find((e) => e.id === "A");
     expect(after, "A was erased rather than trimmed").toBeDefined();
@@ -99,7 +95,7 @@ describe("§16.1 picking while the plane is tilted", () => {
     const { drawing, session, echoes } = harness(WORLD_UCS);
     drawing.add(makeLine("A", pt(0, 5), pt(20, 5), drawing.activeLayer));
     drawing.add(makeLine("B", pt(10, 0), pt(10, 20), drawing.activeLayer));
-    await run(session, trimCommand, ["12,5"]);
+    await run(session, trimCommand, ["", "12,5"]);
     expect(echoes.join(" ")).not.toMatch(/tilted/i);
     // The same positive assertion as the tilted case, so "it cut" is proved on
     // the path that always worked as well as on the one that did not.

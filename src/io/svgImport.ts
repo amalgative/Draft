@@ -861,14 +861,19 @@ function element(node: XmlNode, ctx: Ctx): void {
        * the matrix and measured. A `<g transform="scale(2)">` doubles the text
        * with everything else, and reading `font-size` directly would not.
        */
-      const at = p(len(a.x, ctx), len(a.y, ctx));
-      const up = p(len(a.x, ctx), len(a.y, ctx) - size);
+      const x = len(a.x, ctx);
+      const y = len(a.y, ctx);
+      const at = p(x, y);
+      const up = p(x, y - size);
+      const right = p(x + size, y);
       const height = Math.hypot(up.x - at.x, up.y - at.y);
       if (!(height > 0)) {
         skip(ctx, "text");
         return;
       }
-      
+      const rawRot = Math.atan2(right.y - at.y, right.x - at.x);
+      const rotation = Math.abs(rawRot) < 1e-9 ? 0 : rawRot;
+
       /*
        * ⚠⚠ **A NON-SIMILARITY SHEARS TEXT, AND DRAFT'S TEXT CANNOT SHEAR.** SVG
        * allows `scale(2 1)` on a string; §8.2's text has one height and one
@@ -877,11 +882,20 @@ function element(node: XmlNode, ctx: Ctx): void {
        * geometry that arrived, but not as the file drew it.
        */
       if (!isSimilarity(ctx.m)) ctx.approximated.count++;
-      
+
       // `text-anchor` is SVG's spelling of §8.2's horizontal justification.
       const anchor = (a["text-anchor"] ?? "").trim();
       const hAlign = anchor === "middle" ? "center" : anchor === "end" ? "right" : "left";
-      
+      const baseline = (a["dominant-baseline"] ?? "").trim();
+      const vAlign =
+        baseline === "middle" || baseline === "central"
+          ? "middle"
+          : baseline === "hanging" || baseline === "text-before-edge"
+            ? "top"
+            : baseline === "text-after-edge" || baseline === "ideographic"
+              ? "bottom"
+              : "baseline";
+
       /*
        * ⚠ The family is the element's own or the one it INHERITED — `font-family`
        * cascades in SVG. Empty is legitimate: the file named no font, and the
@@ -890,10 +904,10 @@ function element(node: XmlNode, ctx: Ctx): void {
       const family = (a["font-family"] ?? ctx.font ?? "").trim();
       add(
         makeText(ctx.nextId(), at, content, height, ctx.layer, {
+          rotation,
           styleId: ctx.resolveStyle(family),
           hAlign,
-          // SVG's y IS the baseline, which is §8.2's `baseline` exactly.
-          vAlign: "baseline",
+          vAlign,
         }),
       );
       return;

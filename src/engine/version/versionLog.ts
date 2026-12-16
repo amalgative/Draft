@@ -1130,6 +1130,105 @@ export class VersionLog {
   }
 
   /**
+   * Compact redundant intermediate snapshots while preserving restore points:
+   * - the latest `keepRecent` snapshots on each branch,
+   * - the latest snapshot on a branch covering each named `VersionMark` on that branch,
+   * - the latest snapshot on a parent branch covering each child branch's `forkAt`.
+   */
+  compactSnapshots(keepRecent = 2): { readonly snapshotsRemoved: number; readonly snapshotsKept: number } {
+    const keepCount = Math.max(1, Math.floor(keepRecent));
+    const latestAtOrBefore = (list: readonly VersionSnapshot[], targetAt: number): number | null => {
+      let best: number | null = null;
+      for (const s of list) {
+        if (s.at <= targetAt) best = s.at;
+        else break;
+      }
+      return best;
+    };
+
+    const protectedAts = new Map<string, Set<number>>();
+    const protect = (branch: string, at: number | null): void => {
+      if (at === null) return;
+      let set = protectedAts.get(branch);
+      if (!set) {
+        set = new Set<number>();
+        protectedAts.set(branch, set);
+      }
+      set.add(at);
+    };
+
+    for (const [branch, marks] of this.markLists) {
+      const snaps = this.snapLists.get(branch) ?? [];
+      for (const m of marks) {
+        protect(branch, latestAtOrBefore(snaps, m.at));
+      }
+    }
+
+    for (const rec of this.branchRecords.values()) {
+      if (rec.from === null) continue;
+      // Walk up parents in case a snapshot sits above an intermediate branch.
+      let curParent: string | null = rec.from;
+      let limitAt = rec.forkAt;
+      while (curParent !== null) {
+        const snaps = this.snapLists.get(curParent) ?? [];
+        const hit = latestAtOrBefore(snaps, limitAt);
+        if (hit !== null) {
+          protect(curParent, hit);
+          break;
+        }
+        const pRec = this.branchRecords.get(curParent);
+        if (!pRec || pRec.from === null) break;
+        limitAt = pRec.forkAt;
+        curParent = pRec.from;
+      }
+    }
+
+    let snapshotsRemoved = 0;
+    let snapshotsKept = 0;
+    for (const [branch, list] of this.snapLists) {
+      const tailStart = Math.max(0, list.length - keepCount);
+      for (let i = tailStart; i < list.length; i++) {
+        protect(branch, list[i]!.at);
+      }
+      const keepSet = protectedAts.get(branch) ?? new Set<number>();
+      const next = list.filter((s) => keepSet.has(s.at));
+      snapshotsRemoved += list.length - next.length;
+      snapshotsKept += next.length;
+      if (next.length !== list.length) {
+        this.snapLists.set(branch, next);
+      }
+    }
+
+    if (snapshotsRemoved > 0) this.changed();
+    return { snapshotsRemoved, snapshotsKept };
+  }
+
+  /** Return each branch's own chain length as a save watermark map. */
+  persistedWatermarks(): Map<string, number> {
+    const out = new Map<string, number>();
+    for (const [branch, chain] of this.chains) {
+      out.set(branch, chain.length);
+    }
+    return out;
+  }
+
+  /**
+   * Like `serialize()`, but omits deltas whose 1-based `seq` is already <=
+   * `persistedSeq.get(branch)` so repeated saves on large drawings avoid
+   * re-serializing historical deltas.
+   */
+  serializeIncremental(
+    persistedSeq: ReadonlyMap<string, number>,
+  ): ReturnType<VersionLog["serialize"]> {
+    const base = this.serialize();
+    if (persistedSeq.size === 0) return base;
+    return {
+      ...base,
+      deltas: base.deltas.filter((d) => d.seq > (persistedSeq.get(d.branch) ?? 0)),
+    };
+  }
+
+  /**
    * The log as the `.amdr` stores it (`plan.md` 7.1b).
    *
    * ⚠ **`seq` is the POSITION, one-based**, and it is derived here rather than

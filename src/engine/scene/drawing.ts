@@ -39,6 +39,7 @@ import type { Constraint2D, DragTarget, SolveResult } from "../constraints/types
 import { refreshAssocViews } from "../render3d/assocViews";
 import { arrayItems, arrayPlacements, refusedPlacements } from "./arrayEntity";
 import { rotateEntity, translateEntity } from "../geometry/transform";
+import { allocateDrawingRangeId } from "../version/idRange";
 import { DEFAULT_TEXT_STYLE_ID, defaultTextStyles, type TextStyle } from "./textStyle";
 import { DEFAULT_DIM_STYLE_ID, defaultDimStyles, type DimStyle } from "./dimStyle";
 import {
@@ -520,6 +521,8 @@ export class Drawing {
   }
 
   nextId(): EntityId {
+    const ranged = allocateDrawingRangeId(this, formatHandle);
+    if (ranged !== null) return ranged;
     const seq = formatHandle(++this.handleSeq);
     return this.authorTag ? `${this.authorTag}-${seq}` : seq;
   }
@@ -2601,6 +2604,7 @@ export class Drawing {
     // ⚠ Unconditional for `savedView`'s reason: a file without one must not
     // leave the previous contents' last plot window behind.
     this.lastPlotWindowValue = other.lastPlotWindow;
+    this.aiCloudConsentValue = other.aiCloudConsent;
     this.openingCount++;
     this.notify();
   }
@@ -3137,6 +3141,24 @@ export class Drawing {
   }
 
   private lastPlotWindowValue: PlotWindow | null = null;
+
+  /**
+   * Per-drawing consent for sending drawing geometry/context to a cloud AI
+   * assistant provider (`plan.md` §7.3). Persisted inside `.amdr` because
+   * confidentiality belongs to the drawing rather than the machine.
+   */
+  get aiCloudConsent(): boolean {
+    return this.aiCloudConsentValue;
+  }
+
+  setAiCloudConsent(enabled: boolean): void {
+    const next = enabled === true;
+    if (this.aiCloudConsentValue === next) return;
+    this.aiCloudConsentValue = next;
+    this.notify();
+  }
+
+  private aiCloudConsentValue = false;
 
   /**
    * **How many times this drawing has been handed new contents to be LOOKED AT

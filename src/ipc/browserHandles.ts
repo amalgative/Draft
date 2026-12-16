@@ -409,3 +409,30 @@ export async function pickSaveHandle(
   }
   return handle ? await rememberHandle(handle) : null;
 }
+
+/**
+ * The browser's save picker offering every format row (Chromium W4/EXPORT parity),
+ * answering a `fsa:` token or `null` when cancelled.
+ */
+export async function pickSaveHandleFormats(
+  suggestedName: string,
+  formats: readonly { label: string; extensions: readonly string[] }[],
+): Promise<string | null> {
+  const types: PickerType[] = [];
+  for (const f of formats) {
+    if (!f.extensions.length) continue;
+    const tList = typesFor(f.extensions, f.label);
+    if (tList) types.push(...tList);
+  }
+  let handle: FileHandleLike;
+  try {
+    handle = await pickers().showSaveFilePicker!({
+      ...(types.length ? { types } : {}),
+      suggestedName,
+    });
+  } catch (e) {
+    if (isAbort(e)) return null;
+    throw e;
+  }
+  return handle ? await rememberHandle(handle) : null;
+}

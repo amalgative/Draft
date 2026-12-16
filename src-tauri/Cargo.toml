@@ -1,6 +1,6 @@
 [package]
 name = "amalgative-draft"
-version = "0.7.0"
+version = "0.8.0"
 description = "Amalgative Draft — 2D/3D drafting"
 # ⚠⚠ The EMAIL is load-bearing: this becomes the Debian package's Maintainer
 # field, and `bundle.publisher` in tauri.conf.json does NOT override it — the

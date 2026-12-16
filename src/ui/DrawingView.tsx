@@ -34,15 +34,17 @@ import { historyFor } from "../engine/commands/historyFor";
 import { gripPoints, type Entity } from "../engine/scene/entity";
 import { previewContext, previewPaths } from "../engine/render/previewGeometry";
 import { projectToPlan } from "../engine/scene/project";
-import { planToPlane, planeToPlan } from "../engine/scene/ucs";
+import { planToPlane, planeToPlan, toUcs } from "../engine/scene/ucs";
 import { overlapsExactlyAt } from "../engine/geometry/exactOverlap";
 import { gripsAt, type GripCandidate, type GripTarget } from "../engine/geometry/gripPick";
 import { constraintBase } from "./constraintBase";
 import { drawExtensionLead, drawSnapMarker, drawTrackingVector } from "../engine/render/snapMarker";
+import { drawDynamicInputHud, formatDynamicInputHud } from "../engine/render/dynamicInputHud";
 import { drawConstraints } from "../engine/render/constraintRenderer";
 import { drawPaperSpaceIcon, drawUcsIcon } from "../engine/render/ucsIcon";
 import { constrain, type ConstraintSettings } from "../engine/snap/constrain";
 import { acquire, type Acquisition } from "../engine/snap/extension";
+import { acquireOtrack, type OtrackPoint, type OtrackRay } from "../engine/snap/otrack";
 import { acquireParallel, directionAt, type ParallelRef } from "../engine/snap/parallel";
 import type { SnapCandidate } from "../engine/snap/snap";
 import {
@@ -183,6 +185,11 @@ export function DrawingView({
    * for the armed snap override.
    */
   const acquiredRef = useRef<readonly Acquisition[]>([]);
+  /** Object Snap Tracking (F11) acquired snap points and active rays. */
+  const otrackPointsRef = useRef<readonly OtrackPoint[]>([]);
+  const otrackRaysRef = useRef<readonly OtrackRay[]>([]);
+  /** Latest constrained plan point and screen position for the F12 Dynamic Input HUD. */
+  const lastHudCursorRef = useRef<{ screen: Point; plan: Point } | null>(null);
   /**
    * §2.5's PARALLEL references, acquired by HOVER (ruled 2026-09-01).
    *
@@ -203,6 +210,8 @@ export function DrawingView({
    */
   /** Where a press on a SOLID's grip began, so a drag's release can answer it. */
   const solidGripDragRef = useRef<{ x: number; y: number } | null>(null);
+  /** Where an empty-space press began for a `dragRelease` point prompt (e.g. TRIM crossing). */
+  const pointDragRef = useRef<{ x: number; y: number } | null>(null);
   const gripEditRef = useRef<{
     /**
      * Every entity being edited, with its own hot grip indices.
@@ -692,6 +701,20 @@ export function DrawingView({
         // Tracking vector under the marker, so a snap glyph is never obscured.
         const tr = trackRef.current;
         if (tr) drawTrackingVector(ctx, cam, tr.base, tr.angle, cssVar("--accent", "#a78bfa"));
+        for (const ray of otrackRaysRef.current) {
+          drawTrackingVector(ctx, cam, ray.base, ray.angle, "#3cc85a");
+          const sb = worldToScreen(cam, ray.base.x, ray.base.y);
+          ctx.save();
+          ctx.strokeStyle = "#3cc85a";
+          ctx.lineWidth = 1.4;
+          ctx.beginPath();
+          ctx.moveTo(sb.x - 4, sb.y);
+          ctx.lineTo(sb.x + 4, sb.y);
+          ctx.moveTo(sb.x, sb.y - 4);
+          ctx.lineTo(sb.x, sb.y + 4);
+          ctx.stroke();
+          ctx.restore();
+        }
         const sn = snapRef.current;
         // §2.5's EXTENSION lead-line, under the marker for the same reason: the
         // point is out in empty space, and the dashed line back to the acquired
@@ -701,6 +724,32 @@ export function DrawingView({
           if (from) drawExtensionLead(ctx, cam, from.at, sn.point, snapColor);
         }
         if (sn) drawSnapMarker(ctx, cam, sn, snapColor);
+
+        if (
+          draftingRef.current.dynamicInput &&
+          (session.pickIsAnswer || gripEditRef.current) &&
+          lastHudCursorRef.current
+        ) {
+          const { screen, plan } = lastHudCursorRef.current;
+          const ucs = drawing.ucs.current;
+          const elev = drawing.currentElevation;
+          const onPlane = planToPlane(ucs, elev, plan);
+          if (onPlane) {
+            const ptUcs = toUcs(ucs, onPlane);
+            const rawBase = constraintBase(gripEditRef.current?.base, session.pendingBasePoint);
+            const baseUcs = rawBase ? toUcs(ucs, rawBase) : null;
+            const hudText = formatDynamicInputHud({
+              pointUcs: ptUcs,
+              basePointUcs: baseUcs,
+              units: useSettingsStore.getState().units,
+            });
+            drawDynamicInputHud(ctx, screen, hudText, stack.cssSize, {
+              bg: cssVar("--bg-panel", "#1e222a"),
+              border: cssVar("--border", "#3a404d"),
+              fg: cssVar("--text", "#e6e9ef"),
+            });
+          }
+        }
 
         // The UCS icon last, so it reads over everything (spec.md §16.3). On the
         // INTERACTION layer rather than the static one because it follows the
@@ -1033,6 +1082,7 @@ export function DrawingView({
       if (!force && !session.pickIsAnswer) {
         snapRef.current = null;
         trackRef.current = null;
+        otrackRaysRef.current = [];
         return raw;
       }
       const d = draftingRef.current;
@@ -1064,6 +1114,8 @@ export function DrawingView({
         elevation: drawing.currentElevation,
         acquired: acquiredRef.current,
         parallelRefs: parallelRefsRef.current,
+        otrack: d.otrack && d.osnap,
+        otrackPoints: otrackPointsRef.current,
       };
       /**
        * ⚠ **A HOT GRIP IS ITS OWN BASE POINT**, and without this line Ortho and
@@ -1103,6 +1155,19 @@ export function DrawingView({
           entityId: r.snap.entityId,
         });
       }
+      if (
+        d.otrack &&
+        r.snap &&
+        r.snap.kind !== "nearest" &&
+        r.snap.kind !== "extension" &&
+        r.snap.kind !== "parallel"
+      ) {
+        otrackPointsRef.current = acquireOtrack(otrackPointsRef.current, {
+          at: r.snap.point,
+          entityId: r.snap.entityId,
+        });
+      }
+      otrackRaysRef.current = r.otrackRays ?? [];
       /**
        * §2.5's PARALLEL acquires here, and its gesture is a HOVER rather than
        * Extension's fired snap — see `parallel.ts` for why neither a dwell nor
@@ -1275,6 +1340,8 @@ export function DrawingView({
       // forgotten by the same call — including on Escape, which routes here.
       acquiredRef.current = [];
       parallelRefsRef.current = [];
+      otrackPointsRef.current = [];
+      otrackRaysRef.current = [];
     };
 
     const commitGrip = (to: Point): void => {
@@ -1618,11 +1685,18 @@ export function DrawingView({
       // space as the start of a drag. An ANGLE prompt is one of these too, and
       // was not: see `pickIsAnswer`.
       if (session.pickIsAnswer) {
+        const hit = drawing.pick(world, tol);
+        if (!hit && session.pendingDragRelease) {
+          pointDragRef.current = { x: e.clientX, y: e.clientY };
+          consumeOverride();
+          session.pointerPick(world, null, e.shiftKey);
+          return;
+        }
         // The command receives the SNAPPED coordinate, never the raw cursor
         // (spec.md §2.5) — that is the entire promise of object snap.
         const picked = constrained(world);
         consumeOverride();
-        session.pointerPick(picked, drawing.pick(world, tol)?.id ?? null, e.shiftKey);
+        session.pointerPick(picked, hit?.id ?? null, e.shiftKey);
         return;
       }
 
@@ -1880,6 +1954,13 @@ export function DrawingView({
         }
         previewGrip(to);
         setCursor(to);
+        {
+          const rect = host.getBoundingClientRect();
+          lastHudCursorRef.current = {
+            screen: { x: e.clientX - rect.left, y: e.clientY - rect.top },
+            plan: to,
+          };
+        }
         // ⚠ The SESSION hears the cursor too, though no command is running: a
         // bare `10` typed at the hot grip is DIRECT DISTANCE along it
         // (`hotGripInput.ts`), and the session's cursor is what that direction
@@ -1905,10 +1986,17 @@ export function DrawingView({
           scheduleOverlay();
         }
       }
-      // A marquee drag is a screen gesture, not a coordinate, so it must not be
+      // A marquee or drag-release crossing is a screen gesture, not a coordinate, so it must not be
       // snapped — otherwise the selection box jumps to nearby geometry.
-      const world = m ? raw : constrained(raw);
+      const world = m || pointDragRef.current ? raw : constrained(raw);
       setCursor(world);
+      {
+        const rect = host.getBoundingClientRect();
+        lastHudCursorRef.current = {
+          screen: { x: e.clientX - rect.left, y: e.clientY - rect.top },
+          plan: world,
+        };
+      }
       session.pointerMove(world);
       scheduleOverlay();
     };
@@ -1942,6 +2030,18 @@ export function DrawingView({
       const raw = screenToWorld(icam(), e.clientX - r.left, e.clientY - r.top);
       consumeOverride();
       session.pointerPick(constrained(raw), null);
+    };
+
+    const endPointDrag = (e: PointerEvent) => {
+      const from = pointDragRef.current;
+      if (!from) return;
+      pointDragRef.current = null;
+      if (Math.hypot(e.clientX - from.x, e.clientY - from.y) < MARQUEE_MIN_PX) return;
+      if (!session.pickIsAnswer) return;
+      const r = host.getBoundingClientRect();
+      const raw = screenToWorld(icam(), e.clientX - r.left, e.clientY - r.top);
+      consumeOverride();
+      session.pointerPick(raw, null, e.shiftKey);
     };
 
     const endGripDrag = (e: PointerEvent) => {
@@ -2037,6 +2137,7 @@ export function DrawingView({
         changed = true;
       }
       solidGripDragRef.current = null;
+      pointDragRef.current = null;
       if (marqueeRef.current) {
         marqueeRef.current = null;
         changed = true;
@@ -2056,6 +2157,8 @@ export function DrawingView({
       setCursor(null);
       snapRef.current = null;
       trackRef.current = null;
+      otrackRaysRef.current = [];
+      lastHudCursorRef.current = null;
       scheduleOverlay();
     };
     const onAuxClick = (e: MouseEvent) => {
@@ -2128,6 +2231,7 @@ export function DrawingView({
     host.addEventListener("pointerup", endRealtimeDrag);
     host.addEventListener("pointerup", endGripDrag);
     host.addEventListener("pointerup", endSolidGripDrag);
+    host.addEventListener("pointerup", endPointDrag);
     host.addEventListener("pointerup", endMarquee);
     // ⚠ Every way a gesture can end WITHOUT a release — `abandonGestures`.
     host.addEventListener("pointercancel", onPointerCancel);
@@ -2417,6 +2521,7 @@ export function DrawingView({
       host.removeEventListener("pointerup", endRealtimeDrag);
       host.removeEventListener("pointerup", endGripDrag);
       host.removeEventListener("pointerup", endSolidGripDrag);
+      host.removeEventListener("pointerup", endPointDrag);
       host.removeEventListener("pointerup", endMarquee);
       host.removeEventListener("pointercancel", onPointerCancel);
       host.removeEventListener("lostpointercapture", onPointerCancel);

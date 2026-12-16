@@ -1,5 +1,6 @@
 import { t } from "../i18n/t";
 import { hasHandle, isHandlePath, nativeFilesAvailable, pickOpenHandles, readHandleBytes } from "./browserHandles";
+import { isBrowserDirPath, readBrowserDirFileBytes } from "./browserDirs";
 
 /**
  * ## Files a drafter CHOSE, in a browser — a path of their own (WEB_SCOPE W1)
@@ -184,13 +185,14 @@ export async function readMemText(path: string): Promise<string> {
   return new TextDecoder("utf-8", { fatal: true }).decode(await readMemBytes(path));
 }
 
-/** Is this a path the BROWSER made — an upload token or a handle token? */
+/** Is this a path the BROWSER made — an upload token, file handle, or directory handle path? */
 export function isBrowserPath(path: string): boolean {
-  return isMemPath(path) || isHandlePath(path);
+  return isMemPath(path) || isHandlePath(path) || isBrowserDirPath(path);
 }
 
-/** The bytes behind a browser path — the real file for a handle, else this tab's. */
+/** The bytes behind a browser path — directory file, file handle, or this tab's upload. */
 export async function readBrowserBytes(path: string): Promise<Uint8Array> {
+  if (isBrowserDirPath(path)) return await readBrowserDirFileBytes(path);
   return isHandlePath(path) ? await readHandleBytes(path) : await readMemBytes(path);
 }
 

@@ -566,9 +566,14 @@ export const CATALOG = {
   "drafting.polarThreshold.hint": "How near a direction the cursor must be, in degrees, before polar engages.",
   "drafting.osnap.label": "Object snap",
   "drafting.osnap.hint": "The master toggle. F3.",
+  "drafting.otrack.label": "Object snap tracking",
+  "drafting.otrack.hint": "Track alignment rays off acquired object snap points. F11.",
   "drafting.dynucs.label": "Dynamic UCS",
   "drafting.dynucs.hint":
     "Hovering a solid's face lends its plane while a command asks for a point. F6.",
+  "drafting.dyninput.label": "Dynamic input",
+  "drafting.dyninput.hint":
+    "Show a live distance and angle readout beside the cursor while picking. F12.",
   "drafting.aperturePx.label": "Aperture",
   "drafting.aperturePx.hint": "Snap search radius in screen pixels.",
   /* ── Object-snap COMMAND output (OSNAPS, APERTURE, SNAPCOLOR) ────────── */
@@ -1598,6 +1603,9 @@ export const CATALOG = {
     "This drawing has not been approved to leave this machine. Run AIACCESS to allow it.",
   "assistant.status.ready": "Ready — {provider}.",
   "assistant.status.readyModel": "Ready — {provider}, using {model}.",
+  "assistant.label.provider": "Provider",
+  "assistant.label.cloudConsent": "Allow cloud AI on this drawing",
+  "assistant.hint.cloudConsent": "Grant per-drawing consent to send geometry summary and prompts to cloud providers.",
   /**
    * ⚠⚠ TWO STATES, NOT ONE. A server RUNNING WITH NO MODEL answers 200 with an
    * empty list — and telling that drafter to install what they already have is
@@ -1875,7 +1883,9 @@ export const CATALOG = {
   "status.ortho.hint": "Ortho (F8, ORTHO)",
   "status.polar.hint": "Polar tracking (F10, POLAR)",
   "status.osnap.hint": "Object snap (F3)",
+  "status.otrack.hint": "Object snap tracking (F11, OTRACK)",
   "status.dynucs.hint": "Dynamic UCS (F6)",
+  "status.dyninput.hint": "Dynamic input (F12, DYNINPUT)",
   "status.lwt.hint": "Show lineweights — off draws everything hairline for crisp drafting",
   "status.vs.hint": "Visual style of the active 3D pane",
 
@@ -3047,6 +3057,8 @@ export const CATALOG = {
   "cmd.inquiry.massprop.title": "Mass Properties",
   /* ── cam. ──                                                           */
   "cmd.cam.profilecheck.title": "Profile Check",
+  "cmd.cam.nest2d.title": "Nest 2D Parts",
+  "cmd.cam.textoutline.title": "Text to Outlines",
   "cmd.cam.profileout.title": "Profile Export",
   "cmd.cam.profilesvg.title": "Profile SVG Export",
   /* ── layer. ──                                                         */
@@ -3117,6 +3129,7 @@ export const CATALOG = {
   "cmd.version.diff.title": "Compare Versions",
   "cmd.version.list.title": "List Versions",
   "cmd.version.mark.title": "Name a Version",
+  "cmd.version.compact.title": "Compact History",
   "cmd.version.merge.title": "Merge a Branch",
   "cmd.version.restore.title": "Restore a Version",
   "cmd.version.share.title": "Share This Drawing",
@@ -3160,7 +3173,9 @@ export const CATALOG = {
   "cmd.settings.menubar.title": "Menu Bar",
   "cmd.settings.ortho.title": "Ortho",
   "cmd.settings.osnap.title": "Object Snap",
+  "cmd.settings.otrack.title": "Object Snap Tracking",
   "cmd.settings.dynucs.title": "Dynamic UCS",
+  "cmd.settings.dyninput.title": "Dynamic Input",
   "cmd.settings.osnaps.title": "Object Snap Types",
   "cmd.settings.pdmode.title": "Point Style",
   "cmd.settings.pdsize.title": "Point Size",
@@ -4464,6 +4479,10 @@ export const CATALOG = {
   "count.items.other": "{count} items",
   "count.unresolvedConflicts.one": "{count} unresolved conflict",
   "count.unresolvedConflicts.other": "{count} unresolved conflicts",
+  "count.snapshots.one": "{count} snapshot",
+  "count.snapshots.other": "{count} snapshots",
+  "count.outlinePolylines.one": "{count} outline polyline",
+  "count.outlinePolylines.other": "{count} outline polylines",
   /* ══ commands/file (§7.8, §13.2 and the document tabs) ═══════════════ */
   /* ⚠ `String(err)` stays interpolated everywhere below: it is a SYSTEM error
      text, not ours to translate, and inventing a sentence around it would hide
@@ -6948,6 +6967,21 @@ export const CATALOG = {
      formatted; a gap below the display precision arrives in full, because
      "0.0000 apart" reads as "they meet". Points arrive as "(x, y)". */
   "profileCheck.prompt.select": "Select the objects to cut",
+  "cam.nest.prompt.select": "Select closed parts or contours to nest",
+  "cam.nest.prompt.sheetWidth": "Specify sheet width",
+  "cam.nest.prompt.sheetHeight": "Specify sheet height",
+  "cam.nest.prompt.spacing": "Specify part spacing",
+  "cam.nest.validate.positive": "Value must be greater than zero.",
+  "cam.nest.validate.nonNegative": "Value cannot be negative.",
+  "cam.nest.refuse.noParts": "No parts fit inside the specified sheet dimensions.",
+  "cam.nest.echo.placed.one": "Nested {count} part across {sheets} ({utilization}% utilization).",
+  "cam.nest.echo.placed.other": "Nested {count} parts across {sheets} ({utilization}% utilization).",
+  "cam.nest.echo.unplaced.one": "{count} part exceeded sheet dimensions and could not be nested.",
+  "cam.nest.echo.unplaced.other": "{count} parts exceeded sheet dimensions and could not be nested.",
+  "cam.textOutline.prompt.select": "Select text objects to convert to outlines",
+  "cam.textOutline.refuse.needText": "Select one or more text objects.",
+  "cam.textOutline.echo.converted.one": "Converted {count} text object into {paths}.",
+  "cam.textOutline.echo.converted.other": "Converted {count} text objects into {paths}.",
   "profileCheck.echo.nothingToCut": "Nothing in that selection is linework a laser could cut.",
   "profileCheck.echo.parts.one": "{count} part — a closed outline of material.",
   "profileCheck.echo.parts.other": "{count} parts — closed outlines of material.",
@@ -9946,6 +9980,10 @@ export const CATALOG = {
   "version.prompt.diffReview":
     "Changes since \"{name}\" — ghosts are how it was. Escape when done",
   "version.echo.none": "No versions yet. VERSION names the current state.",
+  "version.echo.compacted.one": "Removed {count} redundant snapshot; {kept} remaining.",
+  "version.echo.compacted.other": "Removed {count} redundant snapshots; {kept} remaining.",
+  "version.echo.alreadyCompact.one": "History is already compact ({count} snapshot kept).",
+  "version.echo.alreadyCompact.other": "History is already compact ({count} snapshots kept).",
   "version.echo.row": "{name} — {when}{who} (step {at})",
   /** The file chooser's version strip heading. ⚠ Rendered UPPERCASE by CSS. */
   "version.preview.head": "Versions",
@@ -10158,8 +10196,12 @@ export const CATALOG = {
   "toggle.polar.off": "Polar tracking off.",
   "toggle.osnap.on": "Object snap on.",
   "toggle.osnap.off": "Object snap off.",
+  "toggle.otrack.on": "Object snap tracking on.",
+  "toggle.otrack.off": "Object snap tracking off.",
   "toggle.dynucs.on": "Dynamic UCS on.",
   "toggle.dynucs.off": "Dynamic UCS off.",
+  "toggle.dyninput.on": "Dynamic input on.",
+  "toggle.dyninput.off": "Dynamic input off.",
   "toggle.lineweight.on": "Lineweight display on.",
   "toggle.lineweight.off": "Lineweight display off.",
   "isoplane.name.left": "Left",
@@ -11986,6 +12028,7 @@ export const CATALOG = {
   "subd.prompt.vertexIndex": "Specify cage vertex index (0-{max})",
   "subd.validate.vertexIndex": "Enter a valid integer vertex index.",
   "subd.prompt.moveDelta": "Specify displacement dx,dy,dz",
+  "subd.prompt.vertexMoveTo": "Move SubD cage vertex {index} to:",
   "subd.refuse.invalidDelta": "Enter displacement as dx,dy,dz.",
   "subd.echo.vertexMoved": "Moved SubD cage vertex {index}.",
   "subd.prompt.bridgeFaces": "Specify two face indices (fA,fB) from 0-{max}",
@@ -12113,6 +12156,12 @@ export const CATALOG = {
   "lighting.refuse.exposureRange": "Exposure must be between 0.2 and 3.0.",
   "lighting.refuse.unknownPreset": "Unknown preset. Choose Draft, Studio, Daylight, Warm, or Night.",
   "lighting.refuse.unknownOption": "Unknown lighting option.",
+  "lighting.prompt.projection": "Choose 3D projection mode",
+  "lighting.prompt.fov": "Specify perspective field of view in degrees (15 to 90) <{current}>",
+  "lighting.refuse.fovRange": "Field of view must be between 15 and 90 degrees.",
+  "lighting.prompt.clip": "Configure live 3D section clipping plane",
+  "lighting.prompt.clipOffset": "Specify section plane offset <{current}>",
+  "lighting.echo.viewMode": "Projection: {projection} ({fov} deg), section clip: {clip}.",
   // ⚠ Command TITLES are not in the catalogue yet — no command is migrated, and
   // a key with no consumer is a second place to be wrong. They arrive with the
   // slice that migrates commands.

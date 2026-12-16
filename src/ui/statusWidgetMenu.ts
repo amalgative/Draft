@@ -99,9 +99,11 @@ export const STATUS_WIDGET_MENU: Record<string, StatusWidgetMenu> = {
     leadExtras: ["settings.osnaps"],
     snapTypes: true,
   },
+  OTRACK: { toggle: "settings.otrack" },
   // §16.3's Dynamic UCS: on or off, nothing to set — the same shape as AXES,
   // ORTHO and LWT above. The plane it borrows is decided by what the cursor is
   // over, not by a value a menu could offer.
   DYNUCS: { toggle: "settings.dynucs" },
+  DYN: { toggle: "settings.dyninput" },
   LWT: { toggle: "settings.lineweightdisplay" },
 };

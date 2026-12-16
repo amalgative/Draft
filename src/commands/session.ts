@@ -746,6 +746,12 @@ export class CommandSession {
     return p?.kind === "point" && p.req.edgePick ? p.req.edgePick : null;
   }
 
+  /** Whether empty-space press may begin a drag-release corner sequence (`PointRequest.dragRelease`). */
+  get pendingDragRelease(): boolean {
+    const p = this.pending;
+    return p?.kind === "point" && p.req.dragRelease === true;
+  }
+
   /** The pending prompt measures ALONG a world direction (`DistanceRequest.along`). */
   get pendingAlong(): { origin: Point3; dir: Point3 } | null {
     const p = this.pending;

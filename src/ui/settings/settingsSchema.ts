@@ -429,7 +429,9 @@ export const SETTINGS_TREE: readonly SettingGroup[] = [
         noteKey: "settings.note.objectSnap",
         rows: [
           { key: "osnap", label: "Object snap", hint: "The master toggle. F3.", labelKey: "drafting.osnap.label", hintKey: "drafting.osnap.hint", command: "OSNAP", control: toggle },
+          { key: "otrack", label: "Object snap tracking", hint: "Track alignment rays off acquired object snap points. F11.", labelKey: "drafting.otrack.label", hintKey: "drafting.otrack.hint", command: "OTRACK", control: toggle },
           { key: "dynamicUcs", label: "Dynamic UCS", hint: "Hovering a solid's face lends its plane while a command asks for a point. F6.", labelKey: "drafting.dynucs.label", hintKey: "drafting.dynucs.hint", command: "DYNUCS", control: toggle },
+          { key: "dynamicInput", label: "Dynamic input", hint: "Show a live distance and angle readout beside the cursor while picking. F12.", labelKey: "drafting.dyninput.label", hintKey: "drafting.dyninput.hint", command: "DYNINPUT", control: toggle },
           ...SNAP_TYPES.map(([key, label, hint]) => ({
             key: `snaps.${key}`,
             label,

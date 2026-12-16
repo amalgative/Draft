@@ -5,6 +5,7 @@ import type { BlockDefinition, BlockDefinitionId } from "./block";
 import type { Entity, EntityId } from "./entity";
 import type { Layer } from "./layer";
 import type { DimStyle } from "./dimStyle";
+import type { Material } from "./material";
 import type { TextStyle } from "./textStyle";
 import { namedTables, type PlotStyleTable } from "./plotStyle";
 
@@ -25,6 +26,7 @@ export interface WblockContent {
   textStyles: TextStyle[];
   dimStyles: DimStyle[];
   plotStyleTables: PlotStyleTable[];
+  materials?: Material[];
 }
 
 /**
@@ -161,6 +163,13 @@ export function extractForWblock(
     t.styles.some((s) => styleNames.has(s.name)),
   );
 
+  const materialIds = new Set(
+    [...written.map((e) => e.material), ...layers.map((l) => l.material)].filter(
+      (n): n is string => typeof n === "string" && n !== "",
+    ),
+  );
+  const materials = drawing.materials().filter((m) => materialIds.has(m.id));
+
   return {
     entities: entities.map((e) => translateEntity(e, -base.x, -base.y)),
     blocks,
@@ -168,5 +177,6 @@ export function extractForWblock(
     textStyles,
     dimStyles,
     plotStyleTables,
+    ...(materials.length ? { materials } : {}),
   };
 }

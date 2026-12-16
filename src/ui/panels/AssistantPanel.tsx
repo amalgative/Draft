@@ -3,7 +3,10 @@ import { t } from "../../i18n/t";
 import { useLanguage } from "../../i18n/useLanguage";
 import { PanelMenu, usePanelMenu } from "./panelMenu";
 import { panelLevelItems } from "./panelLevelMenu";
-import { ASSISTANT_PROVIDERS } from "../../assistant/providers";
+import { Select } from "../common/Select";
+import { ASSISTANT_PROVIDERS, providerById, type ProviderId } from "../../assistant/providers";
+import { getChosenProvider, onChosenProviderChange, setChosenProvider } from "../../assistant/providerChoice";
+import { onKeysChanged } from "../../assistant/keyStore";
 import { detectLocalRunner, type LocalDetection } from "../../assistant/localRunner";
 import { assistantReport, statusMessage } from "../../commands/settings/assistantCommand";
 import {
@@ -83,43 +86,40 @@ export function AssistantPanel({
   void promptSeq;
   const menu = usePanelMenu();
   const [statuses, setStatuses] = useState<AssistantStatus[] | null>(null);
-  /**
-   * ⚠⚠ **The input and the conversation live in `askThread`, not in React
-   * state**, because a backtick line at the command line has to be able to put
-   * a question here — and an unsent one back into the field. This subscription
-   * is what re-renders when it does.
-   */
+  const [chosen, setChosen] = useState<ProviderId>(() => getChosenProvider());
   const [, threadChanged] = useReducer((n: number) => n + 1, 0);
   useEffect(() => onAskThreadChange(threadChanged), []);
+  useEffect(() => onChosenProviderChange(() => setChosen(getChosenProvider())), []);
   const drawing = session.currentDrawing();
+  const [, drawingChanged] = useReducer((n: number) => n + 1, 0);
+  useEffect(() => drawing.subscribe(drawingChanged), [drawing]);
+  const [keyVersion, bumpKeys] = useReducer((n: number) => n + 1, 0);
+  useEffect(() => {
+    onKeysChanged(() => bumpKeys());
+    return () => onKeysChanged(null);
+  }, []);
   const thread = askThread(drawing);
   const inputRef = useRef<HTMLInputElement | null>(null);
+  const consented = drawing.aiCloudConsent;
 
-  /**
-   * ⚠⚠ **THE PROBE RUNS WHEN THE PANEL OPENS, and this is the panel's whole
-   * reason to exist.** Today a drafter has to run a command to learn whether a
-   * local model is up; §11.4's inventory is for things you want to SEE.
-   *
-   * ⚠ One detection shared by every row rather than one per provider —
-   * `assistantReport` probes only for a provider that stays on the machine, and
-   * three localhost ports probed four times over is work nobody asked for.
-   */
   useEffect(() => {
     let live = true;
-    const drawingId = session.currentDrawing().id;
+    const drawingId = drawing.id;
     void (async () => {
       const local: LocalDetection = await detectLocalRunner((url, init) =>
         fetch(url, init) as unknown as Promise<{ ok: boolean; json(): Promise<unknown> }>,
       );
       const rows = await Promise.all(
-        ASSISTANT_PROVIDERS.map((p) => assistantReport(p.id, drawingId, async () => local)),
+        ASSISTANT_PROVIDERS.map((p) =>
+          assistantReport(p.id, drawingId, async () => local, consented),
+        ),
       );
       if (live) setStatuses(rows);
     })();
     return () => {
       live = false;
     };
-  }, [session]);
+  }, [session, drawing.id, consented, chosen, keyVersion]);
 
   /**
    * Ask, by TYPING — the panel is another keyboard, not another driver.
@@ -149,7 +149,8 @@ export function AssistantPanel({
     });
   };
 
-  const ready = statuses?.some((s) => s.kind === "ready") ?? false;
+  const chosenDef = providerById(chosen);
+  const ready = statuses?.some((s) => s.kind === "ready" && s.provider === chosen) ?? false;
 
   /**
    * A bare backtick at the command line asked for the caret here.
@@ -205,6 +206,27 @@ export function AssistantPanel({
         onClose={menu.close}
         items={panelLevelItems(session, "assistant")}
       />
+      <div className="palette-foot">
+        <label className="palette-row">
+          <span>{t("assistant.label.provider")}</span>
+          <Select<ProviderId>
+            value={chosen}
+            ariaLabel={t("assistant.label.provider")}
+            options={ASSISTANT_PROVIDERS.map((p) => ({ value: p.id, label: p.id }))}
+            onChange={(next) => setChosenProvider(next)}
+          />
+        </label>
+        {chosenDef?.leavesTheMachine && (
+          <label className="palette-row" title={t("assistant.hint.cloudConsent")}>
+            <input
+              type="checkbox"
+              checked={consented}
+              onChange={(e) => drawing.setAiCloudConsent(e.target.checked)}
+            />
+            <span>{t("assistant.label.cloudConsent")}</span>
+          </label>
+        )}
+      </div>
       <ul className="palette-list">
         {(statuses ?? []).map((s, i) => (
           /**

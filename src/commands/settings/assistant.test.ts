@@ -40,11 +40,11 @@ afterEach(() => onKeysChanged(null));
 
 describe("what it reports", () => {
   /** ⚠ `local` can be asked now; the three cloud rows cannot and say so. */
-  it("the cloud rows are unbuilt and say so; local is not", async () => {
+  it("all built rows report actionable status; local is ready when running", async () => {
     for (const p of ASSISTANT_PROVIDERS) {
       const s = await assistantReport(p.id, "d1", async () => RUNNING);
-      if (p.ask === null) expect(s.kind, p.id).toBe("not-built");
-      else expect(s.kind, p.id).not.toBe("not-built");
+      expect(p.ask, p.id).not.toBeNull();
+      expect(s.kind, p.id).not.toBe("not-built");
     }
   });
 
@@ -85,14 +85,13 @@ describe("what it reports", () => {
    * takes a key and that Draft cannot talk to. **Chosen by those two properties
    * now**, so it survives the next row as well.
    */
-  it("a stored key does not make an unbuilt provider ready", async () => {
-    const unbuilt = ASSISTANT_PROVIDERS.find((p) => p.needsKey && p.ask === null);
-    expect(unbuilt, "no keyed row is unbuilt — re-read this case").toBeDefined();
-    // ⚠ A placeholder, not a credential: it is checked for being non-empty and
-    // never sent anywhere, because the row it is set on has nothing to send it with.
-    setKey(unbuilt!.id, "placeholder-not-a-key");
-    const s = await assistantReport(unbuilt!.id, "d1", async () => null);
-    expect(s.kind).toBe("not-built");
+  it("a stored key requires drawing consent before a cloud provider becomes ready", async () => {
+    const cloud = ASSISTANT_PROVIDERS.find((p) => p.needsKey && p.leavesTheMachine && p.ask !== null)!;
+    setKey(cloud.id, "placeholder-not-a-key");
+    const blocked = await assistantReport(cloud.id, "d1", async () => null, false);
+    expect(blocked.kind).toBe("needs-consent");
+    const ready = await assistantReport(cloud.id, "d1", async () => null, true);
+    expect(ready.kind).toBe("ready");
   });
 });
 
@@ -161,8 +160,8 @@ describe("the command is reachable and says something", () => {
     expect(def).toBeDefined();
     await session.run(def);
     await settle();
-    // ⚠ One per provider, plus the invocation echo.
-    expect(said.length).toBeGreaterThanOrEqual(ASSISTANT_PROVIDERS.length);
+    // Invocation echo + unique status per distinct fact (identical needs-consent rows de-duplicate).
+    expect(said.length).toBeGreaterThanOrEqual(2);
   });
 
   /**

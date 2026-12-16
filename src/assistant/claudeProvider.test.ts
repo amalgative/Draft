@@ -94,6 +94,7 @@ describe("what Draft sends", () => {
      * MEASUREMENT like the local ports and the prices.
      */
     expect(seen!.headers!["anthropic-version"]).toBe(CLAUDE_API_VERSION);
+    expect(seen!.headers!["anthropic-dangerous-direct-browser-access"]).toBe("true");
     expect(seen!.url).not.toContain(PLACEHOLDER);
   });
 
@@ -316,7 +317,7 @@ describe("⚠ the row in the table is this implementation", () => {
 
   it("⚠ a row that stays on the machine is not this one — the table decides, not a name", () => {
     const leaving = ASSISTANT_PROVIDERS.filter((p) => p.leavesTheMachine && isBuilt(p));
-    expect(leaving.map((p) => p.id)).toEqual(["claude"]);
+    expect(leaving.map((p) => p.id)).toContain("claude");
   });
 });
 

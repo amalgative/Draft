@@ -38,6 +38,11 @@ export interface PointRequest {
   /** Selectable options, e.g. ["Close", "Undo"]. Rendered as [Close/Undo]. */
   keywords?: readonly string[];
   /**
+   * Typed shortcuts that WIN over the prefix rule, e.g. `{ C: "Crossing" }`, for
+   * a prompt where a classic one-letter answer would otherwise be ambiguous.
+   */
+  keywordShortcuts?: Readonly<Record<string, string>>;
+  /**
    * The point this input is measured from. Enables the rubber band, relative and
    * polar coordinates, direct distance entry, and ortho/polar constraint.
    */
@@ -66,6 +71,12 @@ export interface PointRequest {
    * drawn on top of it, and states no Z to tell them apart with.
    */
   edgePick?: { readonly solids: readonly EntityId[] };
+  /**
+   * Pressing on empty space starts a follow-up corner pick that may also
+   * complete on pointer release after dragging (used by TRIM/EXTEND crossing
+   * selection so both click-move-click and click-drag-release work).
+   */
+  dragRelease?: boolean;
 }
 
 export type PointResult =

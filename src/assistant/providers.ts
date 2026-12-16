@@ -1,6 +1,7 @@
 import { askLocal, systemPrompt, type AskResult } from "./localAsk";
-import { askClaude } from "./claudeProvider";
-import { CLAUDE_PRICING } from "./claudeProvider";
+import { askClaude, CLAUDE_PRICING } from "./claudeProvider";
+import { askOpenAi } from "./openaiProvider";
+import { askGoogle } from "./googleProvider";
 import type { FetchLike, LocalRunner } from "./localRunner";
 /**
  * §7.3's providers, as DATA — the table before the row.
@@ -104,6 +105,7 @@ export interface AskIo {
   readonly model: string | null;
   readonly key: string | null;
   readonly fetch: FetchLike;
+  readonly drawingContext?: string;
 }
 
 export type ProviderAsk = (question: string, io: AskIo) => Promise<AskResult>;
@@ -135,7 +137,7 @@ export const ASSISTANT_PROVIDERS: readonly AssistantProvider[] = [
      */
     ask: async (question, io) =>
       io.runner && io.model
-        ? await askLocal(io.runner, io.model, question, io.fetch)
+        ? await askLocal(io.runner, io.model, question, io.fetch, undefined, io.drawingContext)
         : { ok: false, refusal: "unreachable", detail: null },
   },
   {
@@ -164,7 +166,8 @@ export const ASSISTANT_PROVIDERS: readonly AssistantProvider[] = [
      * for a consent nothing can grant.** That is three separate missing pieces,
      * and none of them is this function.
      */
-    ask: async (question, io) => await askClaude(systemPrompt(), question, io.key, io.fetch),
+    ask: async (question, io) =>
+      await askClaude(systemPrompt(io.drawingContext), question, io.key, io.fetch),
   },
   // ⚠ `ask: null` is the honest state: not refused, not forgotten — UNBUILT, and
   // `isBuilt` reads it rather than a flag somebody has to remember to change.
@@ -176,8 +179,22 @@ export const ASSISTANT_PROVIDERS: readonly AssistantProvider[] = [
   // two hops later, and there is no key here to find out with. Each needs its
   // request and response shapes read from the vendor's own published docs, and
   // its prices read from the vendor's own page with the date.
-  { id: "openai", needsKey: true, leavesTheMachine: true, pricing: null, ask: null },
-  { id: "google", needsKey: true, leavesTheMachine: true, pricing: null, ask: null },
+  {
+    id: "openai",
+    needsKey: true,
+    leavesTheMachine: true,
+    pricing: null,
+    ask: async (question, io) =>
+      await askOpenAi(systemPrompt(io.drawingContext), question, io.key, io.fetch),
+  },
+  {
+    id: "google",
+    needsKey: true,
+    leavesTheMachine: true,
+    pricing: null,
+    ask: async (question, io) =>
+      await askGoogle(systemPrompt(io.drawingContext), question, io.key, io.fetch),
+  },
 ];
 
 export const providerById = (id: string): AssistantProvider | null =>

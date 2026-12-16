@@ -108,6 +108,12 @@ export function saveKindProblem(drawing: Drawing, path: string): string | null {
   return null;
 }
 
+/** Track last persisted version-chain watermarks per VersionLog + path so repeat saves skip re-serializing older deltas. */
+const savedVersionWatermarks = new WeakMap<
+  VersionLog,
+  { readonly path: string; readonly watermarks: Map<string, number> }
+>();
+
 async function saveTo(path: string, ctx: Parameters<CommandDef["run"]>[0]): Promise<boolean> {
   const wrongKind = saveKindProblem(ctx.drawing, path);
   if (wrongKind) {
@@ -144,7 +150,16 @@ async function saveTo(path: string, ctx: Parameters<CommandDef["run"]>[0]): Prom
      * length and the obvious place for an off-by-one to eat a step.
      */
     captureSnapshotIfDue(ctx);
-    await amdrAppendVersions(path, JSON.stringify(ctx.versions.serialize()));
+    const cached = savedVersionWatermarks.get(ctx.versions);
+    const versionPayload =
+      cached && cached.path === path
+        ? ctx.versions.serializeIncremental(cached.watermarks)
+        : ctx.versions.serialize();
+    await amdrAppendVersions(path, JSON.stringify(versionPayload));
+    savedVersionWatermarks.set(ctx.versions, {
+      path,
+      watermarks: ctx.versions.persistedWatermarks(),
+    });
     /**
      * ⚠⚠ **The file is complete only now** — in a browser this is the download
      * (WEB_SCOPE W2), and it must follow the log or the drafter is handed a

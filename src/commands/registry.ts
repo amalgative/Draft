@@ -72,6 +72,7 @@ import { keybindCommand } from "./settings/keybindCommand";
 import { propertiesBarCommand } from "./settings/propertiesBarCommand";
 import { copyHistoryCommand, historyCommand } from "./settings/historyCommands";
 import {
+  vcompactCommand,
   vdiffCommand,
   versionCommand,
   versionsCommand,
@@ -277,6 +278,8 @@ import {
 import { ifcBrowserCommand } from "./inquiry/ifcBrowserCommand";
 import { profileCheckCommand } from "./cam/profileCheckCommand";
 import { profileOutCommand, profileSvgCommand } from "./cam/profileOutCommand";
+import { nest2dCommand } from "./cam/nest2dCommand";
+import { textOutlineCommand } from "./cam/textOutlineCommand";
 import {
   cmdDockCommand,
   cmdFontCommand,
@@ -579,6 +582,8 @@ registry.register(ifcBrowserCommand);
 registry.register(profileCheckCommand);
 registry.register(profileOutCommand);
 registry.register(profileSvgCommand);
+registry.register(nest2dCommand);
+registry.register(textOutlineCommand);
 registry.register(filterCommand);
 registry.register(breakCommand);
 registry.register(joinCommand);
@@ -788,6 +793,7 @@ registry.register(versionCommand);
 registry.register(versionsCommand);
 registry.register(vdiffCommand);
 registry.register(vrestoreCommand);
+registry.register(vcompactCommand);
 // §18.2's branches and §18.3's merge, beside them for the same reason: a drafter who
 // finds VBRANCH expects VBRANCHES and VMERGE next to it (§11.1).
 registry.register(vbranchCommand);

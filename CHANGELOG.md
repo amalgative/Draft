@@ -18,6 +18,27 @@ Versions are `X.Y.Z` with a channel suffix: **B**eta, **RC**, **R**elease.
 
 ---
 
+## 0.8.0 — 2026-12-15
+### Added
+
+- **3D PBR environment lighting, Perspective camera, live section clipping & material carry.** Added procedural IBL environment maps via `PMREMGenerator` for PBR 3D shading, toggleable Perspective projection with configurable FOV and live X/Y/Z/Offset/Flip section clipping planes inside `View3D`, `LIGHTING`, and persisted `NamedView` state, plus full material carry across `WBLOCK` and `COPYCLIP`/`PASTECLIP`.
+- **AI Assistant cloud providers & per-drawing consent.** Added OpenAI (`gpt-5.2`) and Google Gemini (`gemini-2.5-pro`) cloud providers alongside Claude and local Ollama, a persisted local-first provider chooser (`Local` / `Claude` / `OpenAI` / `Gemini`), per-drawing `.amdr` cloud consent controls in the `Assistant` panel, and structured semantic drawing context summaries sent with questions.
+- **Drafting ergonomics, live SubD cage grips & SVG text fidelity.** Added `OTRACK` (`F11`) single-ray and two-ray intersection snap tracking, `DYNINPUT` (`F12`) Dynamic Input cursor HUD, interactive 3D SubD control-cage vertex grips and crease highlights in `View3D`, and full rotation and `dominant-baseline` alignment fidelity when importing SVG `<text>` elements.
+- **Web parity, PWA manifest & Chromium folder access.** Added Anthropic direct-browser CORS support for web AI queries, an installable PWA `manifest.webmanifest`, Chromium multi-format `EXPORT` save pickers (`File System Access API`), and persistent Chromium directory handles (`fsadir:`) for folder-based Plugins and XREFs.
+- **Collaboration, version compaction & CAM follow-ons.** Added `VCOMPACT` (`COMPACTHISTORY`) snapshot compaction, incremental delta saves, collaborative ID-range request protocol (`idRange`), deterministic 2D sheet nesting via `NEST2D` (`SHEETNEST`), and CAM text-to-outline polyline conversion via `TXTOUTLINE` (`TEXTOUTLINE`, `TXTEXP`).
+
+### Changed
+
+- **`TRIM` cutting-edge-first flow & crossing selection.** `TRIM` now prompts to select cutting edges first (press Enter for all visible edges), supports empty-space click-drag crossing boxes and the unambiguous `C` (`Crossing`) shortcut, and carries matching Shift-to-Extend inversion.
+
+### Fixed
+
+- Resolved `View3D` lighting initialization order (`occlude`/`xray` TDZ before `applyLightingRig`), `DrawingView` Dynamic Input HUD `--bg-panel` theme token, `HELP` grouping for `version.*` commands, clean separation of system-prompt drawing context in Assistant requests, and pluralised i18n forms across CAM and version echoes.
+
+### Removed
+
+---
+
 ## 0.7.0 — 2026-12-15
 ### Added
 

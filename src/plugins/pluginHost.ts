@@ -1,4 +1,5 @@
 import { hasTauri, isDir, listDir } from "../ipc/commands";
+import { isBrowserDirPath } from "../ipc/browserDirs";
 import { classifyFolder, type PluginCandidate } from "./pluginFolder";
 
 /**
@@ -42,7 +43,7 @@ export async function readPluginFolder(folder: string): Promise<FolderReading> {
   // ⚠ A browser or a test has no filesystem. Not an error and not empty-because
   // -nothing-is-there: those are different answers and the caller must be able
   // to tell them apart.
-  if (!hasTauri()) return nothing("no-host");
+  if (!hasTauri() && !isBrowserDirPath(folder)) return nothing("no-host");
   try {
     if (!(await isDir(folder))) return nothing("not-a-folder");
     return { found: classifyFolder(await listDir(folder)), problem: null };

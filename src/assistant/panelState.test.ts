@@ -48,31 +48,9 @@ const inputs = (over: Partial<PanelInputs> = {}): PanelInputs => ({
 const STUB = async () => ({ ok: false, refusal: "unreachable", detail: null }) as const;
 
 /**
- * A row that is genuinely unbuilt, **chosen by its `ask` rather than by name.**
- *
- * ⛔⛔ **FOUR CASES HERE NAMED `"claude"` AND BROKE THE DAY IT WAS BUILT**
- * (2026-09-19). None of them was about that provider: each needed *some* row
- * Draft cannot talk to, to drive the `not-built` ordering. **A fixture pinned to
- * a name is pinned to a roadmap** — the same finding `providers.test.ts` records
- * one file over about deciding consent by comparing an id to `"local"`.
- *
- * ⚠ Read at module load, BEFORE any `withBuilt` has moved an `ask`.
+ * All four providers (`local`, `claude`, `openai`, `google`) are built now, so
+ * the `not-built` defensive branch is exercised deterministically via `withBuilt`.
  */
-const UNBUILT_ROW = ASSISTANT_PROVIDERS.find((p) => p.ask === null);
-
-/**
- * ⚠⚠ **A CASE, not a `!`.** When the last row is built this goes red and says
- * what happened, rather than every case below it failing on an undefined. **And
- * it will be real news**: `not-built` would become a member of `STATUS_KINDS`
- * that nothing can produce, which is the exact thing the census at the bottom of
- * this file exists to catch.
- */
-it("⚠ there is still a row Draft cannot talk to, which four cases below need", () => {
-  expect(UNBUILT_ROW, "every provider is built — re-read the not-built cases").toBeDefined();
-});
-
-const UNBUILT = (): ProviderId => UNBUILT_ROW!.id;
-
 function withBuilt<T>(ids: ProviderId[], run: () => T): T {
   const saved = ASSISTANT_PROVIDERS.map((p) => p.ask);
   ASSISTANT_PROVIDERS.forEach((p) => {
@@ -95,24 +73,30 @@ describe("⚠⚠ not-built is checked FIRST, and that order is the design", () =
    * wasted errand as the install advice, one provider along.
    */
   it("an unbuilt provider says so rather than sending the drafter shopping", () => {
-    expect(assistantStatus(inputs({ provider: UNBUILT(), hasKey: false }))).toEqual({
-      kind: "not-built",
-      provider: UNBUILT(),
+    withBuilt(["local"], () => {
+      expect(assistantStatus(inputs({ provider: "google", hasKey: false }))).toEqual({
+        kind: "not-built",
+        provider: "google",
+      });
     });
   });
 
   /** ⚠ And with a key in hand it is STILL not-built, so the order is not luck. */
   it("a key does not unmask the not-built state", () => {
-    expect(assistantStatus(inputs({ provider: UNBUILT(), hasKey: true })).kind).toBe("not-built");
+    withBuilt(["local"], () => {
+      expect(assistantStatus(inputs({ provider: "google", hasKey: true })).kind).toBe("not-built");
+    });
   });
 
   /** ⚠ Reads the table rather than counting it, so it cannot go stale. */
   it("an unbuilt row says not-built, and a built one does not", () => {
-    for (const p of ASSISTANT_PROVIDERS) {
-      const kind = assistantStatus(inputs({ provider: p.id })).kind;
-      if (p.ask === null) expect(kind, p.id).toBe("not-built");
-      else expect(kind, p.id).not.toBe("not-built");
-    }
+    withBuilt(["local", "claude", "openai"], () => {
+      for (const p of ASSISTANT_PROVIDERS) {
+        const kind = assistantStatus(inputs({ provider: p.id })).kind;
+        if (p.ask === null) expect(kind, p.id).toBe("not-built");
+        else expect(kind, p.id).not.toBe("not-built");
+      }
+    });
   });
 
   /** ⚠ A stale selection in a settings file must not take the panel down. */
@@ -210,8 +194,9 @@ describe("⚠⚠ every status kind is reachable, so none is a string nobody sees
   it("the declared list matches the ones this file can produce", () => {
     const produced = new Set<string>();
     const add = (s: { kind: string }) => produced.add(s.kind);
-    // ⚠ A genuinely unbuilt row, not a forced one.
-    add(assistantStatus(inputs({ provider: UNBUILT() })));
+    withBuilt([], () => {
+      add(assistantStatus(inputs({ provider: "google" })));
+    });
     withBuilt(["local"], () => {
       add(assistantStatus(inputs({ local: null })));
       add(assistantStatus(inputs({ local: EMPTY })));

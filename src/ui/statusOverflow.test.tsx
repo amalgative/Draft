@@ -89,8 +89,8 @@ describe("⛔ the status bar at 900 px", () => {
     const bar = mount();
     const shown = chips(bar);
     expect(shown.length).toBeGreaterThan(0);
-    expect(shown.length, "some went behind the »").toBeLessThan(9);
-    expect(shown).toEqual(["SNAP", "GRID", "AXES", "ISO", "ORTHO", "POLAR", "OSNAP", "DYNUCS", "LWT"].slice(0, shown.length));
+    expect(shown.length, "some went behind the »").toBeLessThan(11);
+    expect(shown).toEqual(["SNAP", "GRID", "AXES", "ISO", "ORTHO", "POLAR", "OSNAP", "OTRACK", "DYNUCS", "DYN", "LWT"].slice(0, shown.length));
     expect(bar.querySelector("[data-sb-more]")).toBeTruthy();
     const kids = [...bar.children];
     expect(kids[kids.length - 1]!.classList.contains("sb-gear"), "the gear ends the bar").toBe(true);
@@ -98,7 +98,7 @@ describe("⛔ the status bar at 900 px", () => {
 
   it("⛔ the » lists the hidden ones as On / Off rows, and a row flips its toggle through the command", () => {
     const bar = mount();
-    const hidden = ["SNAP", "GRID", "AXES", "ISO", "ORTHO", "POLAR", "OSNAP", "DYNUCS", "LWT"].slice(chips(bar).length);
+    const hidden = ["SNAP", "GRID", "AXES", "ISO", "ORTHO", "POLAR", "OSNAP", "OTRACK", "DYNUCS", "DYN", "LWT"].slice(chips(bar).length);
     act(() => bar.querySelector<HTMLElement>("[data-sb-more]")!.click());
     const rows = [...document.querySelectorAll<HTMLElement>(".context-menu .context-menu-choices")];
     expect(rows.map((r) => r.querySelector(".context-menu-choices-label")!.textContent)).toEqual(hidden);

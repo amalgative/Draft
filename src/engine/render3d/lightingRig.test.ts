@@ -1,7 +1,9 @@
 import { afterEach, describe, expect, it } from "vitest";
 import {
   applyLightingPreset,
+  clipPlaneVector,
   getLightingState,
+  iblPaletteForPreset,
   LIGHTING_PRESETS,
   parseLightingPreset,
   resetLightingStateForTests,
@@ -96,5 +98,33 @@ describe("lightingRig", () => {
     expect(next.sunAzimuth).toBe(330);
     expect(next.sunElevation).toBe(90);
     expect(next.exposure).toBe(3);
+  });
+
+  it("computes clipPlaneVector for X/Y/Z and flipped orientation, and preserves projection/clip across presets", () => {
+    expect(clipPlaneVector({ enabled: false, axis: "z", offset: 5, flipped: false })).toBeNull();
+    expect(clipPlaneVector({ enabled: true, axis: "x", offset: 12, flipped: false })).toEqual({
+      normal: [-1, 0, 0],
+      constant: 12,
+    });
+    expect(clipPlaneVector({ enabled: true, axis: "y", offset: 4, flipped: true })).toEqual({
+      normal: [0, 1, 0],
+      constant: -4,
+    });
+    expect(clipPlaneVector({ enabled: true, axis: "z", offset: 8, flipped: false })).toEqual({
+      normal: [0, 0, -1],
+      constant: 8,
+    });
+
+    updateLightingState({
+      projection: "perspective",
+      fov: 60,
+      clipPlane: { enabled: true, axis: "y", offset: 3, flipped: false },
+    });
+    const switched = applyLightingPreset("daylight");
+    expect(switched.iblEnabled).toBe(true);
+    expect(switched.projection).toBe("perspective");
+    expect(switched.fov).toBe(60);
+    expect(switched.clipPlane).toEqual({ enabled: true, axis: "y", offset: 3, flipped: false });
+    expect(iblPaletteForPreset("night").keyPanel).not.toBe(iblPaletteForPreset("warm").keyPanel);
   });
 });

@@ -18,7 +18,14 @@ import {
   readBrowserBytes,
   readBrowserText,
 } from "./browserFiles";
-import { isLiveHandle, nativeFilesAvailable, pickSaveHandle, writeHandleBytes } from "./browserHandles";
+import {
+  isLiveHandle,
+  nativeFilesAvailable,
+  pickSaveHandle,
+  pickSaveHandleFormats,
+  writeHandleBytes,
+} from "./browserHandles";
+import { isBrowserDirPath, isDirInBrowser, listDirInBrowser } from "./browserDirs";
 import {
   browserAmdrAppendVersions,
   browserAmdrDeliver,
@@ -333,7 +340,7 @@ export async function setSpellChecking(
  * ruling, not an oversight to design around.**
  */
 export async function listDir(path: string): Promise<DirEntry[]> {
-  if (!hasTauri()) return [];
+  if (!hasTauri()) return isBrowserDirPath(path) ? await listDirInBrowser(path) : [];
   return await invoke<DirEntry[]>("list_dir", { path });
 }
 
@@ -484,7 +491,7 @@ export async function createFile(path: string): Promise<void> {
 }
 
 export async function isDir(path: string): Promise<boolean> {
-  if (!hasTauri()) return false;
+  if (!hasTauri()) return isBrowserDirPath(path) ? await isDirInBrowser(path) : false;
   return await invoke<boolean>("is_dir", { path });
 }
 
@@ -713,13 +720,15 @@ export async function pickSaveFormats(
 ): Promise<string | null> {
   if (!hasTauri()) {
     /**
-     * ⚠ SAVE AS answers a fresh token for a real `.amdr` (W2 — it answered the
-     * localStorage slot); EXPORT downloads its DEFAULT row under the drawing's
-     * name. ⚠ **The format choice is lost in a browser** —
-     * there is no dialog to offer the dropdown in — so a drafter wanting a
-     * different format types its command (`DWGOUT`, `STLOUT`…), which is §11.1's
-     * route anyway.
+     * ⚠ SAVE AS answers a fresh token for a real `.amdr`. When the browser
+     * supports Chromium's native save picker and more than one format is
+     * offered (`EXPORT`), pass every format row through `showSaveFilePicker`
+     * so the drafter chooses the format directly; otherwise fall back to
+     * `browserSaveTarget` (Firefox/Safari downloads).
      */
+    if (nativeFilesAvailable() && formats.length > 1) {
+      return await pickSaveHandleFormats(defaultName, formats);
+    }
     const extension = /\.([a-z0-9]+)$/i.exec(defaultName)?.[1]?.toLowerCase() || "amdr";
     const label = formats.find((f) => f.extensions.includes(extension))?.label ?? extension.toUpperCase();
     return await browserSaveTarget(defaultName, label, extension);

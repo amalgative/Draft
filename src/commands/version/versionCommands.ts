@@ -239,3 +239,22 @@ export const vrestoreCommand: CommandDef = {
     ctx.echo(t("version.echo.restored", { name: mark.name }));
   },
 };
+
+export const vcompactCommand: CommandDef = {
+  id: "version.compact",
+  title: "Compact History",
+  aliases: ["vcompact", "compacthistory"],
+
+  async run(ctx) {
+    const res = ctx.versions.compactSnapshots(2);
+    if (res.snapshotsRemoved > 0) {
+      ctx.echo(
+        tPlural("version.echo.compacted", res.snapshotsRemoved, {
+          kept: tPlural("count.snapshots", res.snapshotsKept),
+        }),
+      );
+    } else {
+      ctx.echo(tPlural("version.echo.alreadyCompact", res.snapshotsKept));
+    }
+  },
+};

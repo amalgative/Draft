@@ -5,8 +5,11 @@ import { useEffect, useRef, useState } from "react";
 import { Select } from "./common/Select";
 import {
   AmbientLight,
+  BackSide,
+  BoxGeometry,
   BufferAttribute,
   BufferGeometry,
+  type Camera,
   Color,
   DirectionalLight,
   DoubleSide,
@@ -20,9 +23,13 @@ import {
   MeshLambertMaterial,
   MeshStandardMaterial,
   OrthographicCamera,
+  PerspectiveCamera,
+  Plane,
+  PMREMGenerator,
   Scene,
   Vector3,
   WebGLRenderer,
+  type WebGLRenderTarget,
 } from "three";
 import { buildWireframe, silhouetteOf, type Bounds3, type Point3, type Wireframe } from "../engine/render3d/wireframe";
 /**
@@ -35,7 +42,13 @@ import { LineSegments2 } from "three/examples/jsm/lines/LineSegments2.js";
 import { LineSegmentsGeometry } from "three/examples/jsm/lines/LineSegmentsGeometry.js";
 import { LineMaterial } from "three/examples/jsm/lines/LineMaterial.js";
 import { groupByWidth } from "../engine/render3d/wireWidthGroups";
-import { getLightingState, sunDirectionFromAngles } from "../engine/render3d/lightingRig";
+import {
+  clipPlaneVector,
+  getLightingState,
+  iblPaletteForPreset,
+  sunDirectionFromAngles,
+  type LightingRigState,
+} from "../engine/render3d/lightingRig";
 import type { Entity } from "../engine/scene/entity";
 import type { SelectionWindow } from "../engine/scene/selectionWindow";
 import { placeEntities } from "../commands/draw3d/alignCommands";
@@ -86,6 +99,8 @@ import { gripUnder, paintSolidGrips, selectedSolidGrips } from "./solidGripOverl
 import { CONSTRAINT, solidGripCommand } from "../commands/draw3d/solidGripCommand";
 import { cvGripUnder, paintSurfaceCvGrips, selectedSurfaceCvGrips } from "./surfaceCvGripOverlay";
 import { surfaceCvGripCommand } from "../commands/draw3d/surfaceCvGripCommand";
+import { paintSubdCageGrips, selectedSubdCageGrips, subdGripUnder } from "./subdCageGripOverlay";
+import { subdVertexGripCommand } from "../commands/draw3d/subdVertexGripCommand";
 import {
   armHandle,
   constrainPoint,
@@ -463,6 +478,14 @@ export function View3D({
     const scene = new Scene();
     scene.background = new Color(BACKGROUND);
     const camera = new OrthographicCamera();
+    const perspCamera = new PerspectiveCamera(45, 1, 0.1, 100000);
+    const activeCamera = (): Camera =>
+      getLightingState().projection === "perspective" ? perspCamera : camera;
+    const sectionPlane = new Plane(new Vector3(0, 0, -1), 0);
+    let activeClipPlanes: Plane[] = [];
+    let pmrem: PMREMGenerator | null = null;
+    let envRt: WebGLRenderTarget | null = null;
+    let envPreset: string | null = null;
     /**
      * §16.7's edges, as one batch per SCREEN WIDTH.
      *
@@ -507,6 +530,7 @@ export function View3D({
             worldUnits: false,
             linewidth: g.widthPx,
           });
+          mat.clippingPlanes = activeClipPlanes;
           /*
            * ⚠⚠ **NO `mat.resolution.set(...)` HERE, AND THAT IS MEASURED.**
            *
@@ -643,29 +667,51 @@ export function View3D({
       metalness: 0.15,
     });
 
-    const applyLightingRig = () => {
-      const rig = getLightingState();
-      ambient.intensity = rig.ambientIntensity;
-      hemisphere.color.setHex(rig.hemisphereSky);
-      hemisphere.groundColor.setHex(rig.hemisphereGround);
-      hemisphere.intensity = rig.hemisphereIntensity;
-      headlight.color.setHex(rig.keyColor);
-      headlight.intensity = rig.keyIntensity;
-      headlight.castShadow = rig.shadowsEnabled;
-      fillLight.color.setHex(rig.fillColor);
-      fillLight.intensity = rig.fillIntensity;
-      solidPbr.roughness = rig.defaultRoughness;
-      solidPbr.metalness = rig.defaultMetalness;
-      surfacePbr.roughness = rig.defaultRoughness;
-      surfacePbr.metalness = rig.defaultMetalness;
-      if (renderer.shadowMap) {
-        renderer.shadowMap.enabled = rig.shadowsEnabled;
+    const syncIbl = (rig: LightingRigState) => {
+      if (!rig.pbrEnabled || !rig.iblEnabled) {
+        scene.environment = null;
+        solidPbr.envMapIntensity = 0;
+        surfacePbr.envMapIntensity = 0;
+        return;
       }
-      if ("toneMappingExposure" in renderer) {
-        (renderer as unknown as { toneMappingExposure: number }).toneMappingExposure = rig.exposure;
+      if (envPreset !== rig.preset) {
+        envRt?.dispose();
+        envRt = null;
+        try {
+          pmrem ??= new PMREMGenerator(renderer);
+          const pal = iblPaletteForPreset(rig.preset);
+          const envScene = new Scene();
+          const roomGeo = new BoxGeometry(10, 10, 10);
+          const roomMat = new MeshBasicMaterial({ color: pal.wall, side: BackSide });
+          const ceilingMat = new MeshBasicMaterial({ color: pal.ceiling, side: BackSide });
+          const floorMat = new MeshBasicMaterial({ color: pal.floor, side: BackSide });
+          const room = new Mesh(roomGeo, [roomMat, roomMat, ceilingMat, floorMat, roomMat, roomMat]);
+          const panelGeo = new BoxGeometry(3.5, 0.2, 3.5);
+          const keyMat = new MeshBasicMaterial({ color: pal.keyPanel });
+          const fillMat = new MeshBasicMaterial({ color: pal.fillPanel });
+          const keyPanel = new Mesh(panelGeo, keyMat);
+          keyPanel.position.set(2.5, 3.8, 2);
+          const fillPanel = new Mesh(panelGeo, fillMat);
+          fillPanel.position.set(-2.5, 2.5, -2.5);
+          envScene.add(room, keyPanel, fillPanel);
+          envRt = pmrem.fromScene(envScene, 0.04);
+          roomGeo.dispose();
+          roomMat.dispose();
+          ceilingMat.dispose();
+          floorMat.dispose();
+          panelGeo.dispose();
+          keyMat.dispose();
+          fillMat.dispose();
+          envPreset = rig.preset;
+        } catch {
+          envRt = null;
+        }
       }
+      scene.environment = envRt?.texture ?? null;
+      solidPbr.envMapIntensity = rig.iblIntensity;
+      surfacePbr.envMapIntensity = rig.iblIntensity;
     };
-    applyLightingRig();
+
     /**
      * Hidden-line removal. The faces are painted in the BACKGROUND colour, so
      * they are never seen; all they do is write depth, and edges behind them
@@ -692,6 +738,45 @@ export function View3D({
       opacity: 0.28,
       depthWrite: false,
     });
+
+    const applyLightingRig = () => {
+      const rig = getLightingState();
+      ambient.intensity = rig.ambientIntensity;
+      hemisphere.color.setHex(rig.hemisphereSky);
+      hemisphere.groundColor.setHex(rig.hemisphereGround);
+      hemisphere.intensity = rig.hemisphereIntensity;
+      headlight.color.setHex(rig.keyColor);
+      headlight.intensity = rig.keyIntensity;
+      headlight.castShadow = rig.shadowsEnabled;
+      fillLight.color.setHex(rig.fillColor);
+      fillLight.intensity = rig.fillIntensity;
+      solidPbr.roughness = rig.defaultRoughness;
+      solidPbr.metalness = rig.defaultMetalness;
+      surfacePbr.roughness = rig.defaultRoughness;
+      surfacePbr.metalness = rig.defaultMetalness;
+      if (renderer.shadowMap) {
+        renderer.shadowMap.enabled = rig.shadowsEnabled;
+      }
+      if ("toneMappingExposure" in renderer) {
+        (renderer as unknown as { toneMappingExposure: number }).toneMappingExposure = rig.exposure;
+      }
+      syncIbl(rig);
+      const cv = clipPlaneVector(rig.clipPlane);
+      renderer.localClippingEnabled = cv !== null;
+      if (cv) sectionPlane.setComponents(cv.normal[0], cv.normal[1], cv.normal[2], cv.constant);
+      activeClipPlanes = cv ? [sectionPlane] : [];
+      for (const m of [solidShade, solidPbr, surfaceShade, surfacePbr, xray, occlude]) {
+        m.clippingPlanes = activeClipPlanes;
+        m.needsUpdate = true;
+      }
+      for (const m of edges) {
+        m.material.clippingPlanes = activeClipPlanes;
+      }
+      for (const m of silhouettes) {
+        m.material.clippingPlanes = activeClipPlanes;
+      }
+    };
+    applyLightingRig();
 
     let solidMesh: Mesh | null = null;
     let surfaceMesh: Mesh | null = null;
@@ -913,7 +998,23 @@ export function View3D({
         fillLight.target.updateMatrixWorld();
       }
       refreshSilhouettes();
-      renderer.render(scene, camera);
+      if (rig.projection === "perspective") {
+        const aspect = h > 0 ? w / h : 1;
+        perspCamera.fov = rig.fov;
+        perspCamera.aspect = aspect;
+        const dist = Math.max(orbit.halfHeight / Math.tan((rig.fov * Math.PI) / 360), 1e-3);
+        const dir = camera.position.clone().sub(orbit.target);
+        if (dir.lengthSq() > 0) dir.normalize();
+        else dir.set(0, 0, 1);
+        perspCamera.position.copy(orbit.target).addScaledVector(dir, dist);
+        perspCamera.up.copy(camera.up);
+        perspCamera.near = Math.max(dist * 0.002, 1e-3);
+        perspCamera.far = Math.max(dist * 50, 10000);
+        perspCamera.lookAt(orbit.target);
+        perspCamera.updateMatrixWorld();
+        perspCamera.updateProjectionMatrix();
+      }
+      renderer.render(scene, activeCamera());
       // The chrome follows the camera: a solid's grips (§6.11) sit on its faces.
       redrawChrome();
     };
@@ -1299,7 +1400,7 @@ export function View3D({
 
     const projector = (): Projector => {
       const { w, h } = size();
-      return paneProjector(camera, w, h);
+      return paneProjector(activeCamera(), w, h);
     };
 
     /**
@@ -1309,7 +1410,7 @@ export function View3D({
      */
     const rayAt = (at: Point) => {
       const { w, h } = size();
-      return paneRay(camera, w, h, at);
+      return paneRay(activeCamera(), w, h, at);
     };
 
     const paneXY = (e: PointerEvent): Point => {
@@ -1676,6 +1777,14 @@ export function View3D({
         gripColors().grip,
         cssVar("--text-dim", "#9aa0ab"),
       );
+      paintSubdCageGrips(
+        ctx,
+        selectedSubdCageGrips(drawing, session.isBusy),
+        projector(),
+        gripColors().grip,
+        cssVar("--text-dim", "#9aa0ab"),
+        cssVar("--accent", "#a78bfa"),
+      );
       if (track) {
         // Drawn UNDER the marker, as the 2D pane does, so a snap glyph is never
         // obscured by the line that led to it. The direction is the axis's
@@ -1817,6 +1926,20 @@ export function View3D({
                 cvHit.grip.vIndex,
               ),
             )
+            .catch((err: unknown) => reportError(err));
+          return;
+        }
+        const subdHit = subdGripUnder(
+          selectedSubdCageGrips(drawing, false).grips,
+          projector(),
+          at,
+          PICKBOX_PX + 2,
+        );
+        if (subdHit) {
+          e.preventDefault();
+          solidGripFrom = at;
+          session
+            .run(subdVertexGripCommand(subdHit.surfaceId, subdHit.grip.vertexIndex))
             .catch((err: unknown) => reportError(err));
           return;
         }
@@ -2692,6 +2815,8 @@ export function View3D({
       surfacePbr.dispose();
       occlude.dispose();
       xray.dispose();
+      envRt?.dispose();
+      pmrem?.dispose();
       renderer.dispose();
       renderer.domElement.remove();
       overlay.remove();

@@ -195,6 +195,7 @@ async function takeClipboard(
       dimStyles: ctx.drawing.dimStyles(),
       plotStyleTables: ctx.drawing.plotStyleTables(),
       blocks: ctx.drawing.blocks(),
+      materials: ctx.drawing.materials(),
     },
     content,
   );
@@ -202,6 +203,9 @@ async function takeClipboard(
   // Definitions BEFORE entities, as `mergeImport` orders it and for the same
   // reason: an entity naming one must find it, and §3.10's pass runs the moment
   // the entities are added.
+  if (tables.materials.merged.length > ctx.drawing.materials().length) {
+    ctx.drawing.setMaterials(tables.materials.merged);
+  }
   for (const l of tables.layers.merged) if (!ctx.drawing.layer(l.id)) ctx.drawing.addLayer(l);
   for (const st of tables.textStyles.merged) ctx.drawing.addTextStyle(st);
   for (const st of tables.dimStyles.merged) ctx.drawing.addDimStyle(st);

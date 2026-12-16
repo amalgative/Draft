@@ -40,6 +40,8 @@ describe("Shift inside TRIM", () => {
     const { drawing, session } = harness();
     const running = session.run(trimCommand);
     await settle();
+    session.submitText("");
+    await settle();
     session.pointerPick(pt(8, 0), "l", true);
     await settle();
     session.cancel();
@@ -56,6 +58,8 @@ describe("Shift inside TRIM", () => {
     drawing.add(makeLine("cut", pt(5, -5), pt(5, 5), "0"));
     const running = session.run(trimCommand);
     await settle();
+    session.submitText("");
+    await settle();
     session.pointerPick(pt(8, 0), "l", false);
     await settle();
     session.cancel();
@@ -68,6 +72,8 @@ describe("Shift inside TRIM", () => {
     const { drawing, session } = harness();
     drawing.add(makeLine("cut", pt(5, -5), pt(5, 5), "0"));
     const running = session.run(trimCommand);
+    await settle();
+    session.submitText("");
     await settle();
     session.submitText("8,0");
     await settle();

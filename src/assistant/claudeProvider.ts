@@ -1,3 +1,4 @@
+import { hasTauri } from "../ipc/commands";
 import { askCloud, type CloudSpec } from "./cloudAsk";
 import type { AskResult } from "./askRefusal";
 import type { FetchLike } from "./localRunner";
@@ -156,6 +157,7 @@ export const CLAUDE_SPEC: CloudSpec = {
     "content-type": "application/json",
     "x-api-key": key,
     "anthropic-version": CLAUDE_API_VERSION,
+    ...(hasTauri() ? {} : { "anthropic-dangerous-direct-browser-access": "true" }),
   }),
   /**
    * ⚠⚠ **THE SMALLEST BODY THE DOCUMENTED SHAPE ALLOWS, DELIBERATELY.** The

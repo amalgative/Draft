@@ -474,6 +474,7 @@ export function populated(): Drawing {
   // ⚠ The last model-space plot window — non-round and off the origin, for
   // the same reason as the view above.
   d.lastPlotWindow = { minX: -3.5, minY: 1.25, maxX: 40.75, maxY: 22.5 };
+  d.setAiCloudConsent(true);
   d.setConstraints([
     {
       id: "gc1",

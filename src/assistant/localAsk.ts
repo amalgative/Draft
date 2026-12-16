@@ -46,8 +46,8 @@ export function commandCatalogue(): string {
 }
 
 /** ⚠ ASCII and terse: it is read by a model, not by a person. */
-export function systemPrompt(): string {
-  return [
+export function systemPrompt(drawingContext?: string): string {
+  const base = [
     "You drive a CAD program by naming its commands.",
     "Answer ONLY with JSON: {\"commands\":[{\"id\":\"...\",\"answers\":[\"...\"]}],\"note\":\"...\"}",
     "Each answer is one reply to one prompt, in order, as the user would type it.",
@@ -55,12 +55,18 @@ export function systemPrompt(): string {
     "Use only these commands:",
     commandCatalogue(),
   ].join("\n");
+  return drawingContext ? `${base}\n\n[Drawing context]\n${drawingContext}` : base;
 }
 
 /** The body for whichever wire this runner speaks. */
-export function chatBody(runner: LocalRunner, model: string, question: string): unknown {
+export function chatBody(
+  runner: LocalRunner,
+  model: string,
+  question: string,
+  drawingContext?: string,
+): unknown {
   const messages = [
-    { role: "system", content: systemPrompt() },
+    { role: "system", content: systemPrompt(drawingContext) },
     { role: "user", content: question },
   ];
   return runner.endpoint.dialect === "ollama"
@@ -115,6 +121,7 @@ export async function askLocal(
   question: string,
   doFetch: FetchLike,
   timeoutMs = ASK_TIMEOUT_MS,
+  drawingContext?: string,
 ): Promise<AskResult> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
@@ -123,7 +130,7 @@ export async function askLocal(
       signal: controller.signal,
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify(chatBody(runner, model, question)),
+      body: JSON.stringify(chatBody(runner, model, question, drawingContext)),
     });
     if (!res.ok) return { ok: false, refusal: "unreachable", detail: null };
     const content = contentIn(await res.json());

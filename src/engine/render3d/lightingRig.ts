@@ -2,11 +2,32 @@ import { bus } from "../../ipc/bus";
 import type { Material as DrawingMaterial } from "../scene/material";
 
 export type LightingPresetId = "draft" | "studio" | "daylight" | "warm" | "night";
+export type ProjectionMode = "orthographic" | "perspective";
+export type ClipAxis = "x" | "y" | "z";
+
+export interface ClipPlaneState {
+  readonly enabled: boolean;
+  readonly axis: ClipAxis;
+  readonly offset: number;
+  readonly flipped: boolean;
+}
+
+export const DEFAULT_CLIP_PLANE: ClipPlaneState = {
+  enabled: false,
+  axis: "z",
+  offset: 0,
+  flipped: false,
+};
 
 export interface LightingRigState {
   readonly preset: LightingPresetId;
   readonly pbrEnabled: boolean;
   readonly shadowsEnabled: boolean;
+  readonly iblEnabled: boolean;
+  readonly iblIntensity: number;
+  readonly projection: ProjectionMode;
+  readonly fov: number;
+  readonly clipPlane: ClipPlaneState;
   readonly sunAzimuth: number;
   readonly sunElevation: number;
   readonly exposure: number;
@@ -27,6 +48,11 @@ export const LIGHTING_PRESETS: Record<LightingPresetId, LightingRigState> = {
     preset: "draft",
     pbrEnabled: false,
     shadowsEnabled: false,
+    iblEnabled: false,
+    iblIntensity: 0,
+    projection: "orthographic",
+    fov: 45,
+    clipPlane: { ...DEFAULT_CLIP_PLANE },
     sunAzimuth: 135,
     sunElevation: 45,
     exposure: 1.0,
@@ -45,6 +71,11 @@ export const LIGHTING_PRESETS: Record<LightingPresetId, LightingRigState> = {
     preset: "studio",
     pbrEnabled: true,
     shadowsEnabled: true,
+    iblEnabled: true,
+    iblIntensity: 0.85,
+    projection: "orthographic",
+    fov: 45,
+    clipPlane: { ...DEFAULT_CLIP_PLANE },
     sunAzimuth: 120,
     sunElevation: 50,
     exposure: 1.05,
@@ -63,6 +94,11 @@ export const LIGHTING_PRESETS: Record<LightingPresetId, LightingRigState> = {
     preset: "daylight",
     pbrEnabled: true,
     shadowsEnabled: true,
+    iblEnabled: true,
+    iblIntensity: 0.95,
+    projection: "orthographic",
+    fov: 45,
+    clipPlane: { ...DEFAULT_CLIP_PLANE },
     sunAzimuth: 135,
     sunElevation: 48,
     exposure: 1.1,
@@ -81,6 +117,11 @@ export const LIGHTING_PRESETS: Record<LightingPresetId, LightingRigState> = {
     preset: "warm",
     pbrEnabled: true,
     shadowsEnabled: true,
+    iblEnabled: true,
+    iblIntensity: 0.8,
+    projection: "orthographic",
+    fov: 45,
+    clipPlane: { ...DEFAULT_CLIP_PLANE },
     sunAzimuth: 155,
     sunElevation: 38,
     exposure: 1.0,
@@ -99,6 +140,11 @@ export const LIGHTING_PRESETS: Record<LightingPresetId, LightingRigState> = {
     preset: "night",
     pbrEnabled: true,
     shadowsEnabled: true,
+    iblEnabled: true,
+    iblIntensity: 0.55,
+    projection: "orthographic",
+    fov: 45,
+    clipPlane: { ...DEFAULT_CLIP_PLANE },
     sunAzimuth: 225,
     sunElevation: 32,
     exposure: 0.9,
@@ -123,7 +169,44 @@ export const LIGHTING_PRESET_IDS: readonly LightingPresetId[] = [
   "night",
 ];
 
-let currentState: LightingRigState = { ...LIGHTING_PRESETS.draft };
+let currentState: LightingRigState = {
+  ...LIGHTING_PRESETS.draft,
+  clipPlane: { ...DEFAULT_CLIP_PLANE },
+};
+
+/** Compute the Three.js clipping plane `(normal, constant)` for `n·p + c >= 0`, or null when disabled. */
+export function clipPlaneVector(
+  clip: ClipPlaneState,
+): { normal: [number, number, number]; constant: number } | null {
+  if (!clip.enabled) return null;
+  const sign = clip.flipped ? 1 : -1;
+  const offset = Number.isFinite(clip.offset) ? clip.offset : 0;
+  const normal: [number, number, number] =
+    clip.axis === "x" ? [sign, 0, 0] : clip.axis === "y" ? [0, sign, 0] : [0, 0, sign];
+  return { normal, constant: -sign * offset };
+}
+
+/** Palette colors for procedural studio IBL light-box panels per preset. */
+export function iblPaletteForPreset(preset: LightingPresetId): {
+  ceiling: number;
+  wall: number;
+  floor: number;
+  keyPanel: number;
+  fillPanel: number;
+} {
+  switch (preset) {
+    case "daylight":
+      return { ceiling: 0xdbeafe, wall: 0x93c5fd, floor: 0x44403c, keyPanel: 0xfff7ed, fillPanel: 0xbfdbfe };
+    case "warm":
+      return { ceiling: 0xfef3c7, wall: 0xfde68a, floor: 0x44403c, keyPanel: 0xffedd5, fillPanel: 0x93c5fd };
+    case "night":
+      return { ceiling: 0x1e293b, wall: 0x0f172a, floor: 0x090d16, keyPanel: 0xbfdbfe, fillPanel: 0x4f46e5 };
+    case "studio":
+    case "draft":
+    default:
+      return { ceiling: 0xf8fafc, wall: 0xe2e8f0, floor: 0x334155, keyPanel: 0xffffff, fillPanel: 0xcbd5e1 };
+  }
+}
 
 /** Convert azimuth/elevation (degrees) into a unit light direction vector in Z-up space. */
 export function sunDirectionFromAngles(
@@ -179,15 +262,27 @@ export function getLightingState(): LightingRigState {
 }
 
 export function applyLightingPreset(preset: LightingPresetId): LightingRigState {
-  currentState = { ...LIGHTING_PRESETS[preset] };
+  currentState = {
+    ...LIGHTING_PRESETS[preset],
+    projection: currentState.projection,
+    fov: currentState.fov,
+    clipPlane: { ...currentState.clipPlane },
+  };
   bus.emit("view3d:lighting", currentState);
   return currentState;
 }
 
-export function updateLightingState(patch: Partial<LightingRigState>): LightingRigState {
+export function updateLightingState(
+  patch: Partial<Omit<LightingRigState, "clipPlane">> & { clipPlane?: Partial<ClipPlaneState> },
+): LightingRigState {
   currentState = {
     ...currentState,
     ...patch,
+    iblIntensity: Math.max(0, Math.min(2, patch.iblIntensity ?? currentState.iblIntensity)),
+    fov: Math.max(15, Math.min(90, patch.fov ?? currentState.fov)),
+    clipPlane: patch.clipPlane
+      ? { ...currentState.clipPlane, ...patch.clipPlane }
+      : { ...currentState.clipPlane },
     sunAzimuth: ((patch.sunAzimuth ?? currentState.sunAzimuth) % 360 + 360) % 360,
     sunElevation: Math.max(5, Math.min(90, patch.sunElevation ?? currentState.sunElevation)),
     exposure: Math.max(0.2, Math.min(3.0, patch.exposure ?? currentState.exposure)),
@@ -197,5 +292,5 @@ export function updateLightingState(patch: Partial<LightingRigState>): LightingR
 }
 
 export function resetLightingStateForTests(): void {
-  currentState = { ...LIGHTING_PRESETS.draft };
+  currentState = { ...LIGHTING_PRESETS.draft, clipPlane: { ...DEFAULT_CLIP_PLANE } };
 }

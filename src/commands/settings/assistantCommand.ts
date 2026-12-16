@@ -4,7 +4,9 @@ import { hasKey } from "../../assistant/keyStore";
 import { askIoFor } from "../../assistant/askIo";
 import { detectLocalRunner, type LocalDetection } from "../../assistant/localRunner";
 import { bus } from "../../ipc/bus";
-import { assistantStatus, defaultProvider, type AssistantStatus } from "../../assistant/panelState";
+import { assistantStatus, type AssistantStatus } from "../../assistant/panelState";
+import { getChosenProvider } from "../../assistant/providerChoice";
+import { summarizeDrawingContext } from "../../assistant/drawingContext";
 import { recordQuestion } from "../../assistant/askThread";
 import type { CommandDef } from "../types";
 
@@ -65,14 +67,9 @@ const browserFetch = (url: string, init?: { signal?: AbortSignal }) =>
 /** What the command reports, separated from HOW it is reported. ⚠ Testable without a session. */
 export async function assistantReport(
   provider: ProviderId,
-  /**
-   * ⚠ Unused TODAY and kept deliberately: §7.3's consent is a field in the
-   * `.amdr`, so the moment it lands this is the drawing whose field is read.
-   * **Dropping the parameter would make its return a signature change rather
-   * than a body change**, and the call sites would have to be found again.
-   */
   _drawingId: string,
   detect: () => Promise<LocalDetection> = () => detectLocalRunner(browserFetch),
+  drawingConsented = false,
 ): Promise<AssistantStatus> {
   const p = providerById(provider);
   /**
@@ -85,19 +82,7 @@ export async function assistantReport(
     provider,
     local,
     hasKey: hasKey(provider),
-    /**
-     * ⚠⚠ **ALWAYS FALSE, BECAUSE THE ASSISTANT'S CONSENT IS NOT BUILT.**
-     * §7.3 puts it INSIDE the `.amdr` — the confidentiality belongs to the
-     * drawing rather than to the machine — which is a different store from
-     * the bridge's per-connection one and from the plugins' per-hash one.
-     *
-     * ⚠ **Reading the bridge's store here would be a plausible lie**: it would
-     * answer for a *connection*, and a drafter who approved an AI client would
-     * silently have approved the assistant too. **`not-built` short-circuits
-     * before this can matter, so today it is unreachable rather than wrong —
-     * and it becomes right the day the field lands.**
-     */
-    drawingConsented: false,
+    drawingConsented,
   });
 }
 
@@ -128,71 +113,38 @@ export const assistantCommand: CommandDef = {
      * Anything naming its provider differs and is not collapsed.
      */
     const said = new Set<string>();
+    const consented = ctx.drawing.aiCloudConsent;
     for (const p of ASSISTANT_PROVIDERS) {
-      const s = await assistantReport(p.id, ctx.drawing.id);
-      /**
-       * ⚠⚠ **De-duplicated on the STATUS, not on the rendered sentence** — and
-       * that is better as well as necessary. Two statuses render the same
-       * sentence only when they are the same fact (`needs-consent` carries no
-       * fields, so all three cloud rows produce it identically), and **keying on
-       * the fact survives a translation where two sentences happened to
-       * coincide.**
-       *
-       * ⚠ It is also what lets the echo call the `…Message` helper directly:
-       * `echoInventory` reads a call's first token, so `ctx.echo(line, …)` — a
-       * plain variable — keeps this file on the unkeyed list however keyed the
-       * string is. **The documented escape is the helper AT the call site**, and
-       * holding the sentence in a variable to de-duplicate it defeated it.
-       */
+      const s = await assistantReport(p.id, ctx.drawing.id, undefined, consented);
       const fact = JSON.stringify(s);
       if (said.has(fact)) continue;
       said.add(fact);
       ctx.echo(statusMessage(s), echoKindOf(s));
     }
 
-    /**
-     * ⚠ The default provider, and only if it is READY. Every other state has
-     * just been echoed with what to do about it — **asking a question of a
-     * provider that cannot answer would put a second, vaguer refusal on top of
-     * a specific one.**
-     */
-    const chosen = defaultProvider();
-    const local = await detectLocalRunner(browserFetch);
-    const status = await assistantReport(chosen, ctx.drawing.id, async () => local);
+    const chosen = getChosenProvider();
+    const chosenDef = providerById(chosen);
+    const local = chosenDef && !chosenDef.leavesTheMachine
+      ? await detectLocalRunner(browserFetch)
+      : null;
+    const status = await assistantReport(chosen, ctx.drawing.id, async () => local, consented);
     if (status.kind !== "ready") return;
 
     const asked = await ctx.getString({ prompt: t("assistant.prompt.question"), defaultValue: "" });
     if (asked.kind !== "string" || !asked.value.trim()) return;
-    /**
-     * ⚠ Into the panel's conversation, HERE rather than at each door: typed at
-     * this prompt, typed after a backtick, or typed into the panel, every
-     * question that is actually asked passes this line (`askThread.ts`).
-     */
     recordQuestion(ctx.drawing, asked.value.trim(), true);
 
     ctx.echo(t("assistant.echo.asking", { provider: chosen }));
-    const provider = providerById(chosen);
-    // ⚠ `isBuilt` already held for `ready`, so this is a type narrowing rather
-    // than a second check — but an unbuilt row reaching here would be a silent
-    // no-op, and silence is the one answer this command must not give.
-    if (!provider?.ask) return;
+    if (!chosenDef?.ask) return;
 
-    /**
-     * ⛔⛔ **THIS CALL USED TO WRITE `key: null` UNCONDITIONALLY**, and it was
-     * the only place in the app that built an `AskIo`. `AIKEY` stored a key,
-     * `hasKey` reported it, the panel said so — **and the value reached no
-     * request.** *A producer is not a consumer.* It was invisible because no row
-     * that wanted a key was built; the day one was, it would have failed as
-     * `bad-key` against a key the drafter had entered correctly.
-     *
-     * ⚠ The fix is `askIoFor`, which reads the store on the far side of
-     * `keyStore.test.ts`'s gate — this file must not import `keyFor`, and it
-     * does not. **There is no `key:` in this file at all now**, which is what
-     * `assistant.test.ts` asserts rather than asserting the call is right.
-     */
-    const answer = await provider.ask(
+    const answer = await chosenDef.ask(
       asked.value.trim(),
-      askIoFor(chosen, { runner: local, model: status.model, fetch: browserFetch }),
+      askIoFor(chosen, {
+        runner: local,
+        model: status.model,
+        fetch: browserFetch,
+        drawingContext: summarizeDrawingContext(ctx.drawing),
+      }),
     );
     if (!answer.ok) {
       ctx.echo(t("assistant.refuse.ask", { provider: chosen, reason: answer.refusal }), "error");

@@ -577,7 +577,9 @@ export function StatusBar({
     chip("ORTHO", d.ortho, t("status.ortho.hint"), () => flipToggle("settings.ortho")),
     chip("POLAR", d.polar, t("status.polar.hint"), () => flipToggle("settings.polar")),
     chip("OSNAP", d.osnap, t("status.osnap.hint"), () => flipToggle("settings.osnap")),
+    chip("OTRACK", d.otrack, t("status.otrack.hint"), () => flipToggle("settings.otrack")),
     chip("DYNUCS", d.dynamicUcs, t("status.dynucs.hint"), () => flipToggle("settings.dynucs")),
+    chip("DYN", d.dynamicInput, t("status.dyninput.hint"), () => flipToggle("settings.dyninput")),
     chip("LWT", d.showLineweights, t("status.lwt.hint"), () => flipToggle("settings.lineweightdisplay")),
     ...(panes > 0
       ? [

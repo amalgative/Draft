@@ -665,6 +665,7 @@
    "maxX": 40.75,
    "maxY": 22.5
   },
+  "aiCloudConsent": true,
   "ucs": {
    "current": {
     "name": "Site",

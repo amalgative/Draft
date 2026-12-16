@@ -128,6 +128,7 @@ const CARRIED = [
    * nothing in a drawing whose file holds one.
    */
   "lastPlotWindowValue",
+  "aiCloudConsentValue",
 ] as const;
 
 /**

@@ -1,5 +1,7 @@
 import { t, tPlural } from "../../i18n/t";
 import { useSettingsStore } from "../../state/settingsStore";
+import { hasTauri } from "../../ipc/commands";
+import { nativeDirsAvailable, pickBrowserDirectory } from "../../ipc/browserDirs";
 import { MAX_PLUGIN_BYTES, type PluginCandidate, type RefusalReason } from "../../plugins/pluginFolder";
 import { readPluginFolder, type FolderProblem } from "../../plugins/pluginHost";
 import type { CommandDef } from "../types";
@@ -102,17 +104,25 @@ export const pluginsCommand: CommandDef = {
 
   async run(ctx) {
     const current = useSettingsStore.getState().drafting.pluginFolder;
+    const canBrowse = !hasTauri() && nativeDirsAvailable();
     const res = await ctx.getString({
       prompt: t("plugins.prompt.folder", { current: current || t("plugins.prompt.off") }),
       // ⚠ `Off` is the only way to clear it: `submitText` trims first, so a
       // blank answer and a bare Enter both take `defaultValue` and re-set the
       // folder already there. `mcpBridgeCommand` needed the same keyword.
-      keywords: ["Off"],
+      keywords: canBrowse ? ["Browse", "Off"] : ["Off"],
       defaultValue: current,
     });
     if (res.kind === "cancelled") return;
-    const folder =
-      res.kind === "keyword" ? (res.keyword === "Off" ? "" : res.keyword.trim()) : res.value.trim();
+    let folder = "";
+    if (res.kind === "keyword" && res.keyword === "Browse") {
+      const picked = await pickBrowserDirectory();
+      if (!picked) return;
+      folder = picked;
+    } else {
+      folder =
+        res.kind === "keyword" ? (res.keyword === "Off" ? "" : res.keyword.trim()) : res.value.trim();
+    }
     useSettingsStore.getState().setDrafting({ pluginFolder: folder });
 
     const reading = await readPluginFolder(folder);

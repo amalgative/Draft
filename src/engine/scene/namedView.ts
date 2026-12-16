@@ -157,6 +157,7 @@ const clone = (v: NamedView): NamedView => ({
   ...v,
   target: { ...v.target },
   ucs: { ...v.ucs, origin: { ...v.ucs.origin } },
+  ...(v.clipPlane ? { clipPlane: { ...v.clipPlane } } : {}),
 });
 
 /** What a view restores to when a file predates one of its fields. */

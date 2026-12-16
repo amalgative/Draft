@@ -59,6 +59,46 @@ describe("LIGHTING command", () => {
     expect(getLightingState().preset).toBe("draft");
     expect(getLightingState().pbrEnabled).toBe(false);
 
+    session.submitText("Projection");
+    await settle();
+    session.submitText("Perspective");
+    await settle();
+    expect(getLightingState().projection).toBe("perspective");
+
+    session.submitText("Projection");
+    await settle();
+    session.submitText("Fov");
+    await settle();
+    session.submitText("55");
+    await settle();
+    expect(getLightingState().fov).toBe(55);
+
+    session.submitText("Clip");
+    await settle();
+    session.submitText("Y");
+    await settle();
+    session.submitText("Clip");
+    await settle();
+    session.submitText("Offset");
+    await settle();
+    session.submitText("12.5");
+    await settle();
+    session.submitText("Clip");
+    await settle();
+    session.submitText("Flip");
+    await settle();
+    expect(getLightingState().clipPlane).toEqual({
+      enabled: true,
+      axis: "y",
+      offset: 12.5,
+      flipped: true,
+    });
+
+    session.submitText("Reset");
+    await settle();
+    expect(getLightingState().projection).toBe("orthographic");
+    expect(getLightingState().clipPlane.enabled).toBe(false);
+
     session.cancel();
     await running;
   });

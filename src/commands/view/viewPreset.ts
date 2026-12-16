@@ -12,6 +12,7 @@ import { viewNameProblem, type NamedView } from "../../engine/scene/namedView";
 import { MODEL_SPACE } from "../../engine/scene/layout";
 import { useSettingsStore } from "../../state/settingsStore";
 import { applyVisualStyle } from "./visualStyleCommands";
+import { getLightingState, updateLightingState } from "../../engine/render3d/lightingRig";
 import { paneStyle, styleRefusedFor2d, styleTarget } from "../../engine/render3d/paneStyle";
 import { fmtLen } from "../format";
 import type { CommandContext, CommandDef } from "../types";
@@ -98,6 +99,7 @@ async function save(ctx: CommandContext): Promise<void> {
   });
   if (name.kind !== "string") return;
 
+  const rig = getLightingState();
   const view: NamedView = {
     // ⚠ THIS drawing's pane: the active pane may be one in another tab, and
     // this record is saved in this drawing's file (`currentView.ts`).
@@ -110,6 +112,8 @@ async function save(ctx: CommandContext): Promise<void> {
     visualStyle: activePaneStyle(ctx.drawing.id, useSettingsStore.getState().drafting.visualStyle),
     ucs: ctx.drawing.ucs.current,
     space: ctx.drawing.activeSpace,
+    ...(rig.projection === "perspective" ? { projection: rig.projection, fov: rig.fov } : {}),
+    ...(rig.clipPlane.enabled ? { clipPlane: { ...rig.clipPlane } } : {}),
   };
   const overwriting = ctx.drawing.views.get(view.name) !== null;
   ctx.drawing.views.save(view);
@@ -154,7 +158,18 @@ export function restoreNamedView(
   // ⚠ NOT while the 2D pane has the border (decided 2026-10-06): the view is
   // restored INTO the 2D pane, which has no style, and the last 3D pane is not
   // the one being restored — so the style is skipped, as VS refuses there.
-  if (!styleRefusedFor2d(drawing.id)) applyVisualStyle(picked.visualStyle, styleTarget(drawing.id));
+  if (!styleRefusedFor2d(drawing.id)) {
+    applyVisualStyle(picked.visualStyle, styleTarget(drawing.id));
+    if (picked.projection !== undefined || picked.clipPlane !== undefined) {
+      updateLightingState({
+        projection: picked.projection ?? "orthographic",
+        ...(picked.fov !== undefined ? { fov: picked.fov } : {}),
+        clipPlane: picked.clipPlane
+          ? { ...picked.clipPlane }
+          : { enabled: false, axis: "z", offset: 0, flipped: false },
+      });
+    }
+  }
   bus.emit("view:restore", picked);
   // The 2D pane is a fixed top view (§3.1, §16.1), so a view saved looking from
   // anywhere else restores its window there and NOT its direction. Said out

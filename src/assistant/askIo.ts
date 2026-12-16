@@ -30,6 +30,7 @@ export interface AskEnvironment {
   readonly runner: LocalRunner | null;
   readonly model: string | null;
   readonly fetch: FetchLike;
+  readonly drawingContext?: string;
 }
 
 /**
@@ -54,5 +55,6 @@ export function askIoFor(provider: ProviderId, env: AskEnvironment): AskIo {
     model: env.model,
     key: p?.needsKey ? keyFor(provider) : null,
     fetch: env.fetch,
+    ...(env.drawingContext !== undefined ? { drawingContext: env.drawingContext } : {}),
   };
 }

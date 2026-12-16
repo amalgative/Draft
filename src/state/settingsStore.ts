@@ -123,6 +123,10 @@ export interface DraftingSettings {
   polar: boolean;
   /** Object snap master toggle (F3). */
   osnap: boolean;
+  /** Object Snap Tracking on/off (F11). */
+  otrack: boolean;
+  /** Dynamic Input cursor HUD on/off (F12). */
+  dynamicInput: boolean;
   /**
    * §16.3's Dynamic UCS, on F6 — the conventional `UCSDETECT`.
    *
@@ -960,6 +964,8 @@ export const useSettingsStore = create<SettingsStore>((set) => ({
     dynamicUcs: true,
     polar: false,
     osnap: true,
+    otrack: true,
+    dynamicInput: true,
     polarIncrement: 15,
     polarThreshold: 5,
     snaps: { ...DEFAULT_SNAPS },

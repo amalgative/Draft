@@ -1502,6 +1502,8 @@ const DocumentDto = z.object({
     })
     .optional()
     .catch(undefined),
+  /** Per-drawing consent allowing cloud AI assistant requests (`plan.md` §7.3). */
+  aiCloudConsent: z.boolean().optional().catch(undefined),
   /**
    * The last WINDOW plotted from model space, in MODEL units (decided
    * 2026-10-06: "Last window" is saved in the drawing) — `Drawing.lastPlotWindow`.
@@ -1864,6 +1866,7 @@ export function serialize(
     ...(drawing.savedView ? { savedView: drawing.savedView } : {}),
     // ⚠ Only when there IS one — see the schema. The getter already copies.
     ...(drawing.lastPlotWindow ? { lastPlotWindow: drawing.lastPlotWindow } : {}),
+    ...(drawing.aiCloudConsent ? { aiCloudConsent: true } : {}),
     ucs: drawing.ucs.snapshot(),
     views: drawing.views.snapshot(),
     /**
@@ -3053,6 +3056,7 @@ export function deserialize(
   if (dto.savedView) drawing.savedView = dto.savedView;
   // The last model-space plot window. Absent means none, which "Last" says.
   if (dto.lastPlotWindow) drawing.lastPlotWindow = dto.lastPlotWindow;
+  if (dto.aiCloudConsent === true) drawing.setAiCloudConsent(true);
   if (dto.ucs) {
     const named = kept(dto.ucs.named);
     dropped.namedUcs = named.dropped;

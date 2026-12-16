@@ -292,6 +292,6 @@ describe("the shipped defaults", () => {
     // the same. The command it routes to, `settings.dynucs`, carries `UCSDETECT` as
     // an alias for the same familiarity reason.
     const fkeys = DEFAULT_KEYBINDINGS.filter((b) => /^f\d+$/.test(b.key)).map((b) => b.key);
-    expect(fkeys.sort()).toEqual(["f10", "f3", "f5", "f6", "f7", "f8", "f9"]);
+    expect(fkeys.sort()).toEqual(["f10", "f11", "f12", "f3", "f5", "f6", "f7", "f8", "f9"]);
   });
 });
