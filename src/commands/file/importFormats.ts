@@ -2,7 +2,7 @@ import { unitAmount, unitName, unitScaleFactor, type BaseUnit } from "../../engi
 import { useSettingsStore } from "../../state/settingsStore";
 import type { StringKey } from "../../i18n/catalog";
 import { t, tPlural } from "../../i18n/t";
-import type { MeshBodies, MeshLoss } from "../../io/meshImport";
+import { meshEntitiesFor, readObj, readStl, type MeshBodies, type MeshLoss } from "../../io/meshImport";
 import type { AiRefusal } from "../../io/aiImport";
 import { loadKernel } from "../../engine/scene/boolean";
 import { makeLayer } from "../../engine/scene/layer";
@@ -481,7 +481,7 @@ export const IMPORT_FORMATS: readonly ImportFormat[] = [
   },
   {
     label: "IFC",
-    extensions: ["ifc"],
+    extensions: ["ifc", "ifczip"],
     /**
      * ⚠⚠ **THE PART-21 READER IS STEP'S, AND SO IS THE REFUSAL MAP.** An IFC
      * file is ISO 10303-21, so `readIfcBodies` parses it with the kernel's
@@ -490,22 +490,10 @@ export const IMPORT_FORMATS: readonly ImportFormat[] = [
      * map being written: two maps over one parser's keys would drift, and the
      * day the kernel renames one only half of Draft would notice.
      *
-     * ⚠ **Measured on the 19 IFC files on this machine: three of the four
-     * refusal keys a real IFC corpus fires were UNMAPPED** —
-     * `stepMissingSection`, `stepDuplicateInstance` and
-     * `stepUnexpectedCharacter` all fell through to `stepUnmapped`. They are
-     * mapped now. The STEP corpus never malformed that way, so the gap was
-     * invisible until a second format came through the same parser.
-     *
-     * ⛔ **`.ifczip` is NOT here.** It is a zipped IFC and Draft has no
-     * unzipping seam on this path; routing it here would refuse it with a
-     * sentence about part-21 syntax for a file that is a ZIP container. It
-     * keeps the identify-only answer it already had.
+     * **`.ifczip` archives** are unpacked via `extractIfcFromZip` (checking ZIP
+     * magic bytes as well as extension) before entering `readIfcBodies`.
      */
     async importFrom(ctx, path) {
-      const text = await readOr(ctx, path);
-      if (text === null) return false;
-
       const drawingUnit = useSettingsStore.getState().units.baseUnit;
       /**
        * ⚠ How many millimetres ONE DRAWING UNIT is. `unitScaleFactor` answers
@@ -515,7 +503,43 @@ export const IMPORT_FORMATS: readonly ImportFormat[] = [
        * declared no size for its units.
        */
       const perMm = unitScaleFactor("millimeters", drawingUnit);
-      const { ifcBaseUnit, readIfcBodies } = await import("../../io/ifcImport");
+      const { extractIfcFromZip, ifcBaseUnit, readIfcBodies } = await import("../../io/ifcImport");
+      let text: string;
+      const readZipPayload = async (): Promise<string | null> => {
+        let bytes: Uint8Array;
+        try {
+          bytes = await readFileBytes(path);
+        } catch (err) {
+          ctx.echo(couldNotReadMessage(path, err), "error");
+          return null;
+        }
+        const extracted = await extractIfcFromZip(bytes);
+        if (!extracted.ok) {
+          if (extracted.refusal === "noIfcEntry") {
+            ctx.echo(stepRefusal("stepMissingSection", path), "error");
+          } else {
+            ctx.echo(t("fileImport.refuse.dwfCorruptZip", { file: path }), "error");
+          }
+          return null;
+        }
+        return extracted.text;
+      };
+      if (path.toLowerCase().endsWith(".ifczip")) {
+        const extracted = await readZipPayload();
+        if (extracted === null) return false;
+        text = extracted;
+      } else {
+        const raw = await readOr(ctx, path);
+        if (raw === null) return false;
+        if (raw.startsWith("PK\x03\x04") || raw.startsWith("PK\x05\x06")) {
+          const extracted = await readZipPayload();
+          if (extracted === null) return false;
+          text = extracted;
+        } else {
+          text = raw;
+        }
+      }
+
       const read = readIfcBodies(
         text,
         () => ctx.nextId(),
@@ -527,9 +551,9 @@ export const IMPORT_FORMATS: readonly ImportFormat[] = [
         ctx.echo(stepRefusal(read.refusal, path), "error");
         return false;
       }
-      const { entities, report, metadata } = read.value;
+      const { entities, report, metadata, entityIdsByStepId } = read.value;
       const { setDrawingIfcMetadata } = await import("../../state/ifcStore");
-      setDrawingIfcMetadata(ctx.drawing.id, path, metadata);
+      setDrawingIfcMetadata(ctx.drawing.id, path, metadata, entityIdsByStepId);
 
       // The unit receipt, on the STEP row's rule: always, and at `info`.
       const fileUnit = ifcBaseUnit(report.lengthUnit);
@@ -881,7 +905,6 @@ export const IMPORT_FORMATS: readonly ImportFormat[] = [
         return false;
       }
 
-      const { meshEntitiesFor, readStl } = await import("../../io/meshImport");
       const read = readStl(bytes);
       if (!read.ok) {
         if (read.refusal.kind === "stlShortOfCount") {
@@ -911,7 +934,6 @@ export const IMPORT_FORMATS: readonly ImportFormat[] = [
     async importFrom(ctx, path) {
       const text = await readOr(ctx, path);
       if (text === null) return false;
-      const { meshEntitiesFor, readObj } = await import("../../io/meshImport");
       const read = readObj(text);
       if (!read.ok) {
         ctx.echo(t("fileImport.refuse.notObj", { file: path }), "error");
@@ -931,10 +953,7 @@ export const IMPORT_FORMATS: readonly ImportFormat[] = [
         ctx.echo(couldNotReadMessage(path, err), "error");
         return false;
       }
-      const [{ readPly }, { meshEntitiesFor }] = await Promise.all([
-        import("../../io/plyImport"),
-        import("../../io/meshImport"),
-      ]);
+      const { readPly } = await import("../../io/plyImport");
       const read = readPly(bytes);
       if (!read.ok) {
         ctx.echo(
@@ -962,10 +981,7 @@ export const IMPORT_FORMATS: readonly ImportFormat[] = [
         ctx.echo(couldNotReadMessage(path, err), "error");
         return false;
       }
-      const [{ readGltf }, { meshEntitiesFor }] = await Promise.all([
-        import("../../io/gltfImport"),
-        import("../../io/meshImport"),
-      ]);
+      const { readGltf } = await import("../../io/gltfImport");
       const read = readGltf(bytes);
       if (!read.ok) {
         ctx.echo(
@@ -1075,10 +1091,7 @@ export const IMPORT_FORMATS: readonly ImportFormat[] = [
         ctx.echo(couldNotReadMessage(path, err), "error");
         return false;
       }
-      const [{ read3mf }, { meshEntitiesFor }] = await Promise.all([
-        import("../../io/threeMfIo"),
-        import("../../io/meshImport"),
-      ]);
+      const { read3mf } = await import("../../io/threeMfIo");
       const read = await read3mf(bytes);
       if (!read.ok) {
         const key: StringKey =

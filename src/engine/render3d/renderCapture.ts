@@ -1,9 +1,15 @@
 import type { LightingPresetId } from "./lightingRig";
+import type { CameraBookmark } from "./cameraBookmarks";
+
+export type RenderStyle3D = "pbr" | "clay" | "technical";
 
 export interface RenderCaptureOptions {
   readonly lightingPreset?: LightingPresetId;
   readonly transparentBackground?: boolean;
+  readonly renderStyle?: RenderStyle3D;
   readonly bookmarkName?: string;
+  readonly cameraBookmark?: CameraBookmark;
+  readonly azimuthDeltaDeg?: number;
 }
 
 export type Render3DCaptureFn = (

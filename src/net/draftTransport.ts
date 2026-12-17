@@ -82,6 +82,10 @@ export interface DraftTransportOptions {
   onRefused?(reason: string, branch?: string): void;
   /** Anything worth telling the drafter, already worded. */
   onNotice?(text: string): void;
+  /** Fired on live (post-catch-up) remote deltas applied from another client. */
+  onRemotePush?(info: { branch: string; count: number; room: string }): void;
+  /** Fired when a peer announces a new branch after initial room catch-up. */
+  onRemoteBranch?(info: { branch: string; from: string; author: string }): void;
 }
 
 export class DraftTransport {
@@ -583,6 +587,7 @@ export class DraftTransport {
     }
 
     if (msg.t === "draftBranches") {
+      const suppressCatchup = this.catchingUp.has(DRAFT_TRUNK);
       for (const b of msg.branches) {
         const rec = branchFromWire(b);
         // ⚠ The trunk is not adopted — every drawing already has one, and a record
@@ -615,6 +620,9 @@ export class DraftTransport {
          */
         if (this.versions.adoptBranch(rec)) {
           this.pull(rec.name);
+          if (!suppressCatchup) {
+            this.opts.onRemoteBranch?.({ branch: rec.name, from: rec.from, author: rec.author });
+          }
           continue;
         }
         const own = this.versions.branches().find((b) => b.name === rec.name);
@@ -760,7 +768,11 @@ export class DraftTransport {
     // ⚠ The hold lifts whether or not there was anything to catch up ON. A branch
     // nobody else has touched answers with an empty frame, and a client that waited
     // for entries before publishing would never publish at all.
-    if (this.catchingUp.delete(msg.branch)) this.flush();
+    const wasCatchingUp = this.catchingUp.delete(msg.branch);
+    if (applied && theirs.length > 0 && !wasCatchingUp) {
+      this.opts.onRemotePush?.({ branch: msg.branch, count: theirs.length, room: this.room });
+    }
+    if (wasCatchingUp) this.flush();
   }
 
 }

@@ -1,5 +1,5 @@
 import { CATALOG, type StringKey } from "./catalog";
-import { languageDef, type LanguageTag } from "./locales";
+import { DEFAULT_LANGUAGE, loadedOverlay, type LanguageTag } from "./localeMeta";
 
 /**
  * Getting the catalogue OUT to a translator and back again (spec.md §11.1).
@@ -163,7 +163,10 @@ export function parseCsv(text: string): string[][] {
  * would throw away the only draft there is.
  */
 export function exportRows(tag: LanguageTag): ExchangeRow[] {
-  const overlay = languageDef(tag).overlay as Record<string, string | undefined>;
+  const overlay = (tag === DEFAULT_LANGUAGE ? {} : loadedOverlay(tag)) as Record<
+    string,
+    string | undefined
+  >;
   return (Object.keys(CATALOG) as StringKey[]).sort().map((key) => ({
     key,
     english: CATALOG[key],

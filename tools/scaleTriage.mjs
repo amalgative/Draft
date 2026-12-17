@@ -165,6 +165,7 @@ const ADJUDICATED = {
    * unit and stated tolerance and floors both at `BREP_TOLERANCE_FLOOR`.
    */
   brep3dm: ["far", "brepToleranceOf floors tessellation and onSurface at BREP_TOLERANCE_FLOOR = 1e-7 in the file's units; onset 4.5e8"],
+  minClearance_pocket: ["relative", "ringClearsHoles compares ring-to-island spacing against cutter clearance (toolDia * 0.55), which scales with the pocket tool geometry rather than a fixed tolerance"],
 };
 
 /**
@@ -301,6 +302,12 @@ export const PREMISES = [
     snippet: "this.effective *= 2;",
     why: "structural: a sampling stride that DOUBLES adaptively, which is what makes it a stride rather than a same-point test.",
   },
+  {
+    of: "minClearance_pocket",
+    file: "src/engine/cam/pocketToolpath.ts",
+    snippet: "if (dist(hv, ringPts[i]!) < minClearance * 0.85) return false;",
+    why: "structural: minClearance is the caller-supplied cutter radius clearance (toolDia * 0.55), so it scales with the cutter rather than being a flat point-coincidence tolerance.",
+  },
 ];
 
 /** Adjudications whose premise no longer reads as it did. Empty is the good case. */
@@ -373,7 +380,8 @@ export const classify = (rows) => {
     (r.rhs === "eps" && r.file.endsWith("engine/cam/kerf.ts") ? ADJUDICATED.eps_kerf : null) ??
     (r.rhs === "joinTol" && r.file.endsWith("engine/cam/kerf.ts") ? ADJUDICATED.joinTol_kerf : null) ??
     (r.rhs === "sp.reach" && r.file.endsWith("scene/regionSelfIntersect.ts") ? ADJUDICATED.reach_selfIntersect : null) ??
-    ((r.rhs === "tess" || r.rhs === "onSurface") && r.file.endsWith("io/threeDmBrep.ts") ? ADJUDICATED.brep3dm : null);
+    ((r.rhs === "tess" || r.rhs === "onSurface") && r.file.endsWith("io/threeDmBrep.ts") ? ADJUDICATED.brep3dm : null) ??
+    (r.rhs === "minClearance" && r.file.endsWith("engine/cam/pocketToolpath.ts") ? ADJUDICATED.minClearance_pocket : null);
   return {
     band: rows.filter((r) => r.onset !== null && r.onset < 1e8),
     far: rows.filter((r) => (r.onset !== null && r.onset >= 1e8) || judged(r)?.[0] === "far"),

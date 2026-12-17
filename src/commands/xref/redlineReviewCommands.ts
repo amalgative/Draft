@@ -4,6 +4,7 @@ import { unitsOf } from "../../state/documents";
 import { pickFileToRead, readFileBytes } from "../../ipc/commands";
 import { rememberFile } from "../../ipc/browserFiles";
 import { wsToHttpBase, getStoredServerSession } from "../../net/serverAuth";
+import { recordSuiteActivity } from "../../net/suiteActivity";
 import {
   fetchHuddleDocumentPdf,
   fetchPlanroomFilePdf,
@@ -169,6 +170,12 @@ export const pullRedlineCommand: CommandDef = {
       fade: Math.min(DEFAULT_UNDERLAY_FADE, REDLINE_REVIEW_FADE),
     };
     ctx.commit([entity as Entity], "PULLREDLINE");
+    recordSuiteActivity({
+      kind: "redline.pull",
+      heading: `PULLREDLINE:${code}`,
+      detail: downloadedName,
+      targetRef: code,
+    });
     ctx.echo(t("pullRedline.echo.attached", { file: downloadedName, page, layer: REDLINE_REVIEW_LAYER }));
   },
 };
@@ -273,6 +280,11 @@ export const importMarkupsCommand: CommandDef = {
     }
 
     ctx.commit(imported.entities, "IMPORTMARKUPS");
+    recordSuiteActivity({
+      kind: "redline.markup",
+      heading: "IMPORTMARKUPS",
+      detail: `${imported.entities.length}:${REDLINE_MARKUPS_LAYER}`,
+    });
     ctx.echo(
       tPlural("importMarkups.echo.imported", imported.entities.length, {
         count: imported.entities.length,

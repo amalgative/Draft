@@ -63,6 +63,16 @@ const FIVE: readonly LanguageTag[] = [
   "ja-JP",
   "zh-CN",
   "ko-KR",
+  "ar-SA",
+  "zh-TW",
+  "pl-PL",
+  "sv-SE",
+  "nb-NO",
+  "da-DK",
+  "tr-TR",
+  "vi-VN",
+  "hi-IN",
+  "he-IL",
 ];
 const previews = (): LanguageDef[] => LANGUAGES.filter(isPreview);
 const drafting = () => useSettingsStore.getState().drafting;

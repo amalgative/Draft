@@ -7390,3 +7390,64 @@ legend > .menu-chord {
   background: var(--accent);
   color: var(--accent-fg);
 }
+
+/* Logical RTL layout overrides when active language declares dir="rtl". */
+:root[dir="rtl"] .menubar-actions {
+  padding-left: 0;
+  margin-left: 0;
+  border-left: 0;
+  padding-inline-start: 10px;
+  margin-inline-start: 6px;
+  border-inline-start: 1px solid var(--border);
+}
+
+:root[dir="rtl"] .frow .snap-diagram {
+  margin-left: 0;
+  margin-right: 0;
+  margin-inline-start: auto;
+  margin-inline-end: 4px;
+}
+
+:root[dir="rtl"] .propbar .propbar-override {
+  box-shadow: inset calc(-3px * var(--ui-scale)) 0 0 var(--accent, #a78bfa);
+}
+
+:root[dir="rtl"] .modal-head,
+:root[dir="rtl"] .frow {
+  direction: rtl;
+}
+
+:root[data-script="arabic"] {
+  --font-sans: "Noto Sans Arabic", "Segoe UI", Tahoma, system-ui, sans-serif;
+}
+
+:root[data-script="hebrew"] {
+  --font-sans: "Noto Sans Hebrew", "Segoe UI", Arial, system-ui, sans-serif;
+}
+
+:root[data-script="devanagari"] {
+  --font-sans: "Noto Sans Devanagari", "Nirmala UI", "Kohinoor Devanagari", system-ui, sans-serif;
+}
+
+:root[dir="rtl"] .ribbon,
+:root[dir="rtl"] .cmdline,
+:root[dir="rtl"] .statusbar,
+:root[dir="rtl"] .tabbar-v,
+:root[dir="rtl"] .panel-head,
+:root[dir="rtl"] .modal-foot {
+  direction: rtl;
+}
+
+:root[dir="rtl"] .panel-head {
+  text-align: start;
+}
+
+:root[dir="rtl"] [data-start-language-bar],
+:root[dir="rtl"] .modal-body.settings-body,
+:root[dir="rtl"] .uisel {
+  direction: rtl;
+}
+
+:root[dir="rtl"] .uisel-label {
+  text-align: start;
+}

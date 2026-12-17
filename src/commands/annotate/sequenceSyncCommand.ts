@@ -4,12 +4,16 @@ import { historyFor } from "../../engine/commands/historyFor";
 import { columnCount, REMEASURE, rowCount } from "../../engine/scene/tableEntity";
 import { evaluateTableCell } from "../../engine/scene/tableFormulas";
 import type { TableEntity } from "../../engine/scene/entity";
+import type { Drawing } from "../../engine/scene/drawing";
+import { currentValues } from "../../engine/system/systemParameters";
 import { getStoredServerSession, wsToHttpBase } from "../../net/serverAuth";
+import { recordSuiteActivity } from "../../net/suiteActivity";
 import {
   extractParameterPairs,
   readSequenceSheet,
   tableRowsToSequenceWrites,
   writeSequenceCells,
+  type SequenceSheetSnapshot,
 } from "../../net/sequenceClient";
 import { flexTo } from "../system/flexCommands";
 import { makeTable } from "../draw/tableCommands";
@@ -18,12 +22,115 @@ import type { CommandContext, CommandDef } from "../types";
 
 const FALLBACK_SERVER = "http://localhost:8080";
 
-function resolveSyncMode(raw: string): "pushTable" | "pullTable" | "pullParams" | null {
+function resolveSyncMode(raw: string): "pushTable" | "pullTable" | "pullParams" | "preview" | null {
   const s = raw.trim().toLowerCase().replace(/[^a-z]/g, "");
   if (s === "pushtable" || s === "push") return "pushTable";
   if (s === "pulltable" || s === "table") return "pullTable";
   if (s === "pullparams" || s === "params") return "pullParams";
+  if (s === "preview" || s === "diff" || s === "dryrun") return "preview";
   return null;
+}
+
+export interface SequenceParamDiffLine {
+  readonly name: string;
+  readonly current: string;
+  readonly next: string;
+}
+
+export interface SequenceParamDiffResult {
+  readonly unmatched: number;
+  readonly changed: number;
+  readonly unchanged: number;
+  readonly lines: readonly SequenceParamDiffLine[];
+}
+
+/** Pure non-mutating diff between incoming Sequence parameter pairs and `drawing.system`. */
+export function diffSequenceParams(
+  drawing: Drawing,
+  pairs: readonly { readonly name: string; readonly value: number }[],
+): SequenceParamDiffResult {
+  const sys = drawing.system;
+  if (!sys) {
+    return { unmatched: pairs.length, changed: 0, unchanged: 0, lines: [] };
+  }
+  const vals = currentValues(sys);
+  let unmatched = 0;
+  let changed = 0;
+  let unchanged = 0;
+  const lines: SequenceParamDiffLine[] = [];
+
+  for (const pair of pairs) {
+    const match = sys.parameters.find(
+      (p) =>
+        p.id.toLowerCase() === pair.name.toLowerCase() ||
+        p.name.toLowerCase() === pair.name.toLowerCase(),
+    );
+    if (!match) {
+      unmatched++;
+      continue;
+    }
+    const curRaw = vals[match.id];
+    const curNum = typeof curRaw === "number" ? curRaw : Number(curRaw);
+    const same = Number.isFinite(curNum) ? Math.abs(curNum - pair.value) <= 1e-6 : String(curRaw) === String(pair.value);
+    if (same) {
+      unchanged++;
+    } else {
+      changed++;
+      lines.push({
+        name: match.name || match.id,
+        current: String(curRaw ?? ""),
+        next: String(pair.value),
+      });
+    }
+  }
+  return { unmatched, changed, unchanged, lines };
+}
+
+export interface SequenceTableDiffResult {
+  readonly addedRows: number;
+  readonly changedCells: number;
+  readonly unchangedCells: number;
+}
+
+/** Pure non-mutating diff between a drawing table (or null) and an incoming Sequence snapshot. */
+export function diffSequenceTable(
+  table: TableEntity | null,
+  snapshot: SequenceSheetSnapshot,
+): SequenceTableDiffResult {
+  const incoming = snapshot.grid;
+  if (!table) {
+    let totalCells = 0;
+    for (const r of incoming) totalCells += r.length;
+    return {
+      addedRows: incoming.length,
+      changedCells: totalCells,
+      unchangedCells: 0,
+    };
+  }
+  const local = evaluatedTableGrid(table);
+  const maxRows = Math.max(local.length, incoming.length);
+  let addedRows = 0;
+  let changedCells = 0;
+  let unchangedCells = 0;
+
+  for (let r = 0; r < maxRows; r++) {
+    const lr = local[r];
+    const ir = incoming[r];
+    if (!lr && ir) {
+      addedRows++;
+      changedCells += ir.length;
+      continue;
+    }
+    if (!ir) continue;
+    const cols = Math.max(lr?.length ?? 0, ir.length);
+    for (let c = 0; c < cols; c++) {
+      const a = (lr?.[c] ?? "").trim();
+      const b = (ir[c] ?? "").trim();
+      if (a === b) unchangedCells++;
+      else changedCells++;
+    }
+  }
+  return { addedRows, changedCells, unchangedCells };
 }
 
 /** Evaluated 2D string matrix of an existing `TableEntity` (resolving `=` formulas). */
@@ -54,7 +161,7 @@ export const sequenceSyncCommand: CommandDef = {
   async run(ctx: CommandContext) {
     const modeRes = await ctx.getString({
       prompt: t("seqSync.prompt.mode"),
-      keywords: ["PushTable", "PullTable", "PullParams"],
+      keywords: ["PushTable", "PullTable", "PullParams", "Preview"],
       defaultValue: "PushTable",
     });
     if (modeRes.kind === "cancelled") return;
@@ -112,6 +219,12 @@ export const sequenceSyncCommand: CommandDef = {
           linkedSequenceRoomId: roomId,
           linkedSequenceSheetId: sheetId,
         });
+        recordSuiteActivity({
+          kind: "sequence.sync",
+          heading: `SEQSYNC:${sheetId}`,
+          detail: `${res.written}`,
+          targetRef: roomId,
+        });
         ctx.echo(
           tPlural("seqSync.echo.pushed", res.written, {
             count: res.written,
@@ -122,6 +235,56 @@ export const sequenceSyncCommand: CommandDef = {
       }
 
       const snap = await readSequenceSheet(serverUrl, token, { roomId, sheetId });
+
+      if (mode === "preview") {
+        const linkedTable =
+          [...ctx.drawing.all()].find(
+            (e): e is TableEntity => e.type === "table" && e.dataLink?.kind === "sequence" && e.dataLink.sheetId === sheetId,
+          ) ??
+          [...ctx.drawing.selected]
+            .map((id) => ctx.drawing.get(id))
+            .find((e): e is TableEntity => e?.type === "table") ??
+          null;
+        const paramPairs = ctx.drawing.system ? extractParameterPairs(snap) : [];
+        const hasAny = Boolean(linkedTable || ctx.drawing.system || snap.grid.length > 0);
+        if (!hasAny) {
+          ctx.echo(t("seqSync.preview.noTableOrSystem"));
+          return;
+        }
+        if (linkedTable || snap.grid.length > 0) {
+          const td = diffSequenceTable(linkedTable, snap);
+          ctx.echo(
+            t("seqSync.preview.tableHeader", {
+              sheetId,
+              added: String(td.addedRows),
+              changed: String(td.changedCells),
+              unchanged: String(td.unchangedCells),
+            }),
+          );
+        }
+        if (ctx.drawing.system && paramPairs.length > 0) {
+          const pd = diffSequenceParams(ctx.drawing, paramPairs);
+          ctx.echo(
+            t("seqSync.preview.paramHeader", {
+              sheetId,
+              added: String(pd.unmatched),
+              changed: String(pd.changed),
+              unchanged: String(pd.unchanged),
+            }),
+          );
+          for (const line of pd.lines.slice(0, 8)) {
+            ctx.echo(
+              t("seqSync.preview.paramLine", {
+                name: line.name,
+                current: line.current,
+                next: line.next,
+              }),
+            );
+          }
+        }
+        return;
+      }
+
       useSettingsStore.getState().setDrafting({
         linkedSequenceRoomId: roomId,
         linkedSequenceSheetId: sheetId,
@@ -146,6 +309,12 @@ export const sequenceSyncCommand: CommandDef = {
           const res = flexTo(ctx.drawing, history, match.id, pair.value);
           if (res.ok && res.moved.length > 0) updated++;
         }
+        recordSuiteActivity({
+          kind: "sequence.sync",
+          heading: `SEQSYNC:${sheetId}`,
+          detail: `${updated}`,
+          targetRef: roomId,
+        });
         ctx.echo(tPlural("seqSync.echo.paramsPulled", updated, { count: updated, sheetId }));
         return;
       }
@@ -179,6 +348,12 @@ export const sequenceSyncCommand: CommandDef = {
         ...REMEASURE,
       };
       ctx.commit([entity], "SEQSYNC");
+      recordSuiteActivity({
+        kind: "sequence.sync",
+        heading: `SEQSYNC:${sheetId}`,
+        detail: `${rows}x${cols}`,
+        targetRef: roomId,
+      });
       ctx.echo(t("seqSync.echo.tablePulled", { sheetId, rows, cols }));
     } catch (err) {
       ctx.refuse(t("seqSync.refuse.failed", { error: errorText(err) }));

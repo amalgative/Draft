@@ -18,6 +18,7 @@ import {
   ServerHttpError,
   wsToHttpBase,
 } from "../../net/serverAuth";
+import { recordSuiteActivity } from "../../net/suiteActivity";
 import { resolveConflicts } from "./resolveConflicts";
 import { signInInteractive } from "./serverAuthCommand";
 import { parseAuthorTag } from "../../engine/scene/entity";
@@ -301,6 +302,24 @@ export function startShare(
           "error",
         ),
       onNotice: (text) => ctx.echo(text),
+      onRemotePush: ({ branch, count, room: r }) => {
+        recordSuiteActivity({
+          kind: "collab.push",
+          heading: t("suiteActivity.collab.pushHeading", { branch }),
+          detail: tPlural("suiteActivity.collab.pushDetail", count, { branch, room: r }),
+          targetRef: branch,
+          coalesceKey: `push:${r}:${branch}`,
+        });
+      },
+      onRemoteBranch: ({ branch, from, author }) => {
+        recordSuiteActivity({
+          kind: "collab.branch",
+          heading: t("suiteActivity.collab.branchHeading", { branch }),
+          detail: t("suiteActivity.collab.branchDetail", { branch, from, author: author || t("suiteActivity.collab.peerFallback") }),
+          targetRef: branch,
+          coalesceKey: `branch:${room}:${branch}`,
+        });
+      },
     },
     // ⚠ The room is part of the shared mark's key, so this drawing remembers what it
     // has told THIS room across a save and a reopen — and knows it has told a
@@ -324,6 +343,14 @@ export function startShare(
     onPresence: (members) => {
       presence.applyBroadcast(members);
       notifyPresenceListeners();
+    },
+    onMention: ({ from, text, room: r }) => {
+      recordSuiteActivity({
+        kind: "collab.mention",
+        heading: t("suiteActivity.collab.mentionHeading", { from }),
+        detail: text.length > 140 ? `${text.slice(0, 137)}...` : text,
+        targetRef: r,
+      });
     },
     /**
      * ⚠⚠ **The wording lives HERE, and used to live in `src/net/`.** That

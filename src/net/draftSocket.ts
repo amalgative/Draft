@@ -61,6 +61,7 @@ export interface DraftSocketOptions {
   displayName?: string;
   color?: string;
   onPresence?(members: readonly PeerMember[]): void;
+  onMention?(ev: { from: string; text: string; room: string }): void;
   /**
    * WHAT HAPPENED, not what to say about it.
    *
@@ -239,7 +240,18 @@ export function openDraftSocket(
        * against a server too old to carry one. A drafter seeing nothing would believe
        * their work was shared.
        */
-      const o = parsed as { t?: unknown; code?: unknown; message?: unknown; fatal?: unknown; members?: unknown };
+      const o = parsed as {
+        t?: unknown;
+        code?: unknown;
+        message?: unknown;
+        fatal?: unknown;
+        members?: unknown;
+        from?: unknown;
+        author?: unknown;
+        clientId?: unknown;
+        text?: unknown;
+        mentions?: unknown;
+      };
       if (o?.t === "error") {
         opts.onStatus({ kind: "refused", code: String(o.code), message: String(o.message) });
         if (o.fatal === true) {
@@ -256,6 +268,32 @@ export function openDraftSocket(
       }
       if (o?.t === "presence") {
         opts.onPresence?.(parsePresenceMembers(o.members));
+        return;
+      }
+      if (o?.t === "mention" || o?.t === "chat") {
+        const senderClientId = typeof o.clientId === "string" ? o.clientId : "";
+        if (senderClientId !== opts.clientId) {
+          const rawText = typeof o.text === "string" ? o.text : typeof o.message === "string" ? o.message : "";
+          const mentionList = Array.isArray(o.mentions)
+            ? o.mentions.filter((m): m is string => typeof m === "string").map((m) => m.toLowerCase())
+            : [];
+          const myHandles = [opts.displayName, opts.identity, opts.clientId]
+            .filter((s): s is string => typeof s === "string" && s.trim().length > 0)
+            .map((s) => s.trim().toLowerCase());
+          const lowerText = rawText.toLowerCase();
+          const mentionedSelf =
+            o.t === "mention" ||
+            myHandles.some((h) => mentionList.includes(h) || lowerText.includes(`@${h}`));
+          if (mentionedSelf && rawText.trim()) {
+            const from =
+              typeof o.from === "string" && o.from.trim()
+                ? o.from.trim()
+                : typeof o.author === "string" && o.author.trim()
+                  ? o.author.trim()
+                  : senderClientId || opts.room;
+            opts.onMention?.({ from, text: rawText.trim(), room: opts.room });
+          }
+        }
         return;
       }
       opts.onMessage(parsed);

@@ -15,6 +15,29 @@ import { meshFaces, type MeshCache } from "../engine/scene/solid";
 import { planOfBody } from "../engine/scene/boolean";
 import { checkMeshWatertight } from "../engine/scene/meshBevel";
 import { extractIfcMetadata, type IfcMetadata } from "./ifcMetadata";
+import { readZipEntries } from "./zipRead";
+
+const utf8Decode = new TextDecoder("utf-8", { fatal: false });
+
+export type IfcZipExtractResult =
+  | { readonly ok: true; readonly text: string; readonly entryName: string }
+  | { readonly ok: false; readonly refusal: "notZip" | "noIfcEntry" | "corrupt" };
+
+/** Extract and UTF-8 decode the first `.ifc` entry inside a `.ifczip` archive. */
+export async function extractIfcFromZip(bytes: Uint8Array): Promise<IfcZipExtractResult> {
+  const zip = await readZipEntries(bytes);
+  if (!zip.ok) {
+    return { ok: false, refusal: zip.refusal === "notZip" ? "notZip" : "corrupt" };
+  }
+  for (const [name, entryBytes] of zip.entries) {
+    const low = name.toLowerCase();
+    if (low.startsWith("__macosx/")) continue;
+    if (low.endsWith(".ifc")) {
+      return { ok: true, text: utf8Decode.decode(entryBytes), entryName: name };
+    }
+  }
+  return { ok: false, refusal: "noIfcEntry" };
+}
 
 /**
  * IFC files become the PLAN a drafter can draw over.
@@ -165,6 +188,7 @@ export interface IfcBodies {
   readonly entities: readonly Entity[];
   readonly report: IfcReport;
   readonly metadata: IfcMetadata;
+  readonly entityIdsByStepId: ReadonlyMap<number, readonly string[]>;
 }
 
 /** A 2D placement: a rotation and a translation, composed down a placement chain. */
@@ -1564,6 +1588,7 @@ export function readIfcBodies(
       ? unit.millimetres / mmPerDrawingUnit
       : 1;
   const entities: Entity[] = [];
+  const entityIdsByStepId = new Map<number, string[]>();
   const notRead = new Map<string, number>();
   let products = 0;
   let productsPlaced = 0;
@@ -1807,12 +1832,16 @@ export function readIfcBodies(
       push2DCurves(curves);
     };
 
+    const startIdx = entities.length;
     for (const rep of listOf(r.params(representation)[2])) {
       const repId = refOf(rep);
       if (r.nameOf(r.at(repId)) !== "IFCSHAPEREPRESENTATION") continue;
       for (const item of listOf(r.params(repId)[3])) {
         processItem(refOf(item), placement2D, placement3D, 0);
       }
+    }
+    if (entities.length > startIdx) {
+      entityIdsByStepId.set(inst.id, entities.slice(startIdx).map((ent) => ent.id));
     }
     if (placedHere) productsPlaced++;
   }
@@ -1833,6 +1862,7 @@ export function readIfcBodies(
     value: {
       entities,
       metadata,
+      entityIdsByStepId,
       report: {
         schema,
         lengthUnit: unit,

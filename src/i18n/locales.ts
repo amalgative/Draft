@@ -8,6 +8,16 @@ import { OVERLAY as PT_BR_OVERLAY } from "./overlays/pt-BR";
 import { OVERLAY as JA_JP_OVERLAY } from "./overlays/ja-JP";
 import { OVERLAY as ZH_CN_OVERLAY } from "./overlays/zh-CN";
 import { OVERLAY as KO_KR_OVERLAY } from "./overlays/ko-KR";
+import { OVERLAY as AR_SA_OVERLAY } from "./overlays/ar-SA";
+import { OVERLAY as ZH_TW_OVERLAY } from "./overlays/zh-TW";
+import { OVERLAY as PL_PL_OVERLAY } from "./overlays/pl-PL";
+import { OVERLAY as SV_SE_OVERLAY } from "./overlays/sv-SE";
+import { OVERLAY as NB_NO_OVERLAY } from "./overlays/nb-NO";
+import { OVERLAY as DA_DK_OVERLAY } from "./overlays/da-DK";
+import { OVERLAY as TR_TR_OVERLAY } from "./overlays/tr-TR";
+import { OVERLAY as VI_VN_OVERLAY } from "./overlays/vi-VN";
+import { OVERLAY as HI_IN_OVERLAY } from "./overlays/hi-IN";
+import { OVERLAY as HE_IL_OVERLAY } from "./overlays/he-IL";
 import {
   AWAITING_NATIVE_REVIEW,
   DEFAULT_LANGUAGE,
@@ -57,6 +67,16 @@ const OVERLAY_BY_TAG: Readonly<Record<LanguageTag, LanguageOverlay>> = {
   "ja-JP": JA_JP_OVERLAY,
   "zh-CN": ZH_CN_OVERLAY,
   "ko-KR": KO_KR_OVERLAY,
+  "ar-SA": AR_SA_OVERLAY,
+  "zh-TW": ZH_TW_OVERLAY,
+  "pl-PL": PL_PL_OVERLAY,
+  "sv-SE": SV_SE_OVERLAY,
+  "nb-NO": NB_NO_OVERLAY,
+  "da-DK": DA_DK_OVERLAY,
+  "tr-TR": TR_TR_OVERLAY,
+  "vi-VN": VI_VN_OVERLAY,
+  "hi-IN": HI_IN_OVERLAY,
+  "he-IL": HE_IL_OVERLAY,
 };
 
 for (const meta of LANGUAGE_METAS) {

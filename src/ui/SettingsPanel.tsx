@@ -16,6 +16,8 @@ import {
 } from "./settings/settingsSchema";
 import { SnapDiagram } from "./settings/SnapDiagram";
 import { CustomPaperSizesEditor } from "./settings/CustomPaperSizesEditor";
+import { LanguagePackManager } from "./settings/LanguagePackManager";
+import { CamToolsEditor } from "./settings/CamToolsEditor";
 import { t, tPlural } from "../i18n/t";
 import { useLanguage } from "../i18n/useLanguage";
 import { registry } from "../commands/registry";
@@ -29,6 +31,8 @@ function SubSurface({ surface }: { surface: string | undefined }) {
   if (surface === "license") return <LicensePanel host={draftHost} />;
   if (surface === "updates") return <UpdatesSettings downloadUrl={draftHost.downloadUrl} />;
   if (surface === "paperSizes") return <CustomPaperSizesEditor />;
+  if (surface === "languagePacks") return <LanguagePackManager />;
+  if (surface === "camTools") return <CamToolsEditor />;
   return null;
 }
 
@@ -549,10 +553,10 @@ export function SettingsPanel({
                     phase 8), so a link written inside it would be Draft's
                     address travelling into two other applications.
                   */}
-                  <SubSurface surface={subDef.surface} />
                   {subDef.rows.map((r) => (
                     <Row key={r.key} row={r} />
                   ))}
+                  <SubSurface surface={subDef.surface} />
                   {(subDef.actions ?? []).map((a) => (
                     <Action key={a.command} action={a} session={session} onClose={onClose} />
                   ))}

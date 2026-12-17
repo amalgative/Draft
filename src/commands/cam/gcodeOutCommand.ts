@@ -1,4 +1,5 @@
 import { writeProfileGcode } from "../../engine/cam/gcodeExport";
+import { getPostProcessor } from "../../engine/cam/postProcessors";
 import { checkProfiles } from "../../engine/cam/profileCheck";
 import { defaultHealTolerance, planProfileExport } from "../../engine/cam/profileExport";
 import type { Entity } from "../../engine/scene/entity";
@@ -82,11 +83,14 @@ export const gcodeOutCommand: CommandDef = {
     });
     if (tabsRes.kind !== "value") return;
 
-    const path = await pickSaveAs(`${exportBaseName(ctx.drawing)}.nc`, t("fileDialog.format.camGcode"), "nc");
+    const post = useSettingsStore.getState().drafting.camPost;
+    const ext = getPostProcessor(post).defaultExtension;
+    const path = await pickSaveAs(`${exportBaseName(ctx.drawing)}.${ext}`, t("fileDialog.format.camGcode"), ext);
     if (!path) return;
 
     const res = writeProfileGcode(plan, {
       unit,
+      post,
       cutDepth: depthRes.value,
       stepDown: stepRes.value,
       feedRate: feedRes.value,

@@ -165,4 +165,8 @@ export const OVERLAY: Partial<Record<StringKey, string>> = {
     "gcode.echo.unitAssumed": "Drawing is unitless — G-code written in millimetres (G21).",
     "interface.defaultUnitSystem.hint": "Auto uses Architectural inches for US English and Metric millimetres for every other language.",
     "firstBoot.unitsResolved.metric": "New drawings start in Metric (Decimal, millimetres).",
+    "dwgExport.degraded.dimensionExploded.one":
+      "{count} dimension (arc length, jogged radius, centre mark, or centre line) was exported as lines, arcs, and text",
+    "dwgExport.degraded.dimensionExploded.other":
+      "{count} dimensions (arc lengths, jogged radii, centre marks, or centre lines) were exported as lines, arcs, and text",
   };

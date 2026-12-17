@@ -6,7 +6,28 @@ import { defaultNewFileOptions } from "../../commands/file/newFileOptions";
 describe("unitSystem — Metric default outside en-US", () => {
   it("resolves en-US to imperial and non-en-US locales to metric under auto", () => {
     expect(resolveUnitSystem("en-US", "auto")).toBe("imperial");
-    for (const tag of ["en-GB", "fr-FR", "de-DE", "es-ES", "it-IT", "nl-NL", "pt-BR", "ja-JP", "zh-CN", "ko-KR"]) {
+    for (const tag of [
+      "en-GB",
+      "fr-FR",
+      "de-DE",
+      "es-ES",
+      "it-IT",
+      "nl-NL",
+      "pt-BR",
+      "ja-JP",
+      "zh-CN",
+      "zh-TW",
+      "ko-KR",
+      "ar-SA",
+      "pl-PL",
+      "sv-SE",
+      "nb-NO",
+      "da-DK",
+      "tr-TR",
+      "vi-VN",
+      "hi-IN",
+      "he-IL",
+    ]) {
       expect(resolveUnitSystem(tag, "auto"), tag).toBe("metric");
       expect(defaultDrawingUnitsFor(tag, "auto"), tag).toEqual({
         lengthType: "decimal",

@@ -2,6 +2,7 @@ import { t, tPlural } from "../../i18n/t";
 import { useSettingsStore } from "../../state/settingsStore";
 import { exportBaseName } from "../../state/documents";
 import { getStoredServerSession, wsToHttpBase } from "../../net/serverAuth";
+import { recordSuiteActivity } from "../../net/suiteActivity";
 import {
   buildRedlineHandoffUrls,
   createPlanroomShare,
@@ -93,6 +94,12 @@ export async function executeRedlinePublish(
       code,
       ...(items[0] ? { fileId: items[0].fileId } : {}),
     });
+    recordSuiteActivity({
+      kind: "redline.publish",
+      heading: `PUBLISHREDLINE:${code}`,
+      detail: items.map((i) => i.name).join(", ") || `${pdfs.length}`,
+      targetRef: code,
+    });
     return {
       destination: "huddle",
       serverUrl,
@@ -133,6 +140,12 @@ export async function executeRedlinePublish(
     kind: "planroom",
     code,
     ...(items[0] ? { fileId: items[0].fileId } : {}),
+  });
+  recordSuiteActivity({
+    kind: "redline.publish",
+    heading: `PUBLISHREDLINE:${code}`,
+    detail: items.map((i) => `${i.name}@v${i.version}`).join(", ") || `${pdfs.length}`,
+    targetRef: code,
   });
   return {
     destination: "planroom",

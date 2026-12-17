@@ -144,6 +144,7 @@ import { isFullEllipse } from "../engine/geometry/ellipse";
 import { resolvePattern } from "../engine/hatch/resolve";
 import { patternLinesToDxf } from "./dxfHatchPattern";
 import {
+  DWG_EXPLODED_DIM_TYPES,
   DWG_SOLID_TOLERANCE,
   DWG_WRITTEN_TYPES,
   dwgHatchPaths,
@@ -208,6 +209,7 @@ import type { Drawing } from "../engine/scene/drawing";
 import { groupNames } from "../engine/scene/group";
 import { resolveDimStyle, type DimStyle } from "../engine/scene/dimStyle";
 import { blockScale } from "../engine/scene/block";
+import { tableGridEntities, tableParts } from "../engine/scene/tableGeometry";
 import { attributeValueOf, blockRefBounds, refMatrix, transformEntityParts } from "../engine/scene/blockGeometry";
 import { componentContents } from "../engine/scene/component";
 import { componentRecords } from "../engine/export/componentRecords";
@@ -2376,6 +2378,90 @@ export function exportDwg(drawing: Drawing, options: DwgExportOptions = {}): Dwg
    *   `dimensionAnnotative`.
    */
   const emitDimension = (space: Space, e: DimensionEntityFields & Entity, layerHandle: number): boolean => {
+    if (DWG_EXPLODED_DIM_TYPES.has(e.dimType)) {
+      const picture = dimensionPicture(e, {
+        dimStyle: (id) => drawing.dimStyle(id),
+        formatMeasurement: drawing.formatMeasurement,
+      });
+      if (!picture) {
+        note(result.skipped, "dimensionEmpty");
+        return false;
+      }
+      const style = picture.style;
+      const lineColor = style.lineColor;
+      const textColor = style.textColor;
+      const lineweight = style.lineweight === null ? e.lineweight : style.lineweight;
+      for (const part of picture.parts) {
+        if (part.kind === "line") {
+          emitLine(space, part.a, part.b, layerHandle, {
+            ...e,
+            ...(lineColor !== null ? { color: lineColor } : {}),
+            lineweight,
+          });
+        } else if (part.kind === "arc") {
+          emitArc(
+            space,
+            part.arc.center,
+            part.arc.radius,
+            dwgArcAngle(part.arc.startAngle),
+            dwgArcAngle(part.arc.endAngle),
+            layerHandle,
+            {
+              ...e,
+              ...(lineColor !== null ? { color: lineColor } : {}),
+              lineweight,
+            },
+          );
+        } else if (part.kind === "solid") {
+          const handle = allocate();
+          const ownSolid = {
+            ...e,
+            ...(lineColor !== null ? { color: lineColor } : {}),
+            lineweight,
+          };
+          const common = commonOf(DWG_TYPE_SOLID, handle, ownSolid, space);
+          put(space, {
+            handle,
+            bytes: dwgAssembleEntity(
+              DWG_TYPE_SOLID,
+              (w, preamble) =>
+                writeDwgSolid(
+                  w,
+                  { ...common, preamble },
+                  {
+                    thickness: 0,
+                    elevation: 0,
+                    corners: part.corners.map((c) => [c.x, c.y] as [number, number]),
+                    extrusion: FLAT,
+                  },
+                  true,
+                  true,
+                ),
+              [],
+              entityHandles(space, handle, layerHandle),
+            ),
+          });
+          for (const c of part.corners) space.grow(c.x, c.y);
+        } else if (part.kind === "text") {
+          emitText(
+            space,
+            {
+              ...part.text,
+              type: "text",
+              id: e.id,
+              layerId: e.layerId,
+              color: textColor ?? e.color,
+              lineweight: "ByLayer",
+              linetype: "ByLayer",
+              styleId: style.textStyleId,
+            },
+            layerHandle,
+          );
+        }
+      }
+      note(result.approximated, e.dimType === "leader" ? "dimensionLeader" : "dimensionExploded");
+      return picture.parts.length > 0;
+    }
     if (dwgDimensionType(e.dimType) === null) {
       note(result.skipped, "dimensionKind");
       return false;
@@ -2948,6 +3034,21 @@ export function exportDwg(drawing: Drawing, options: DwgExportOptions = {}): Dwg
       case "dimension":
         if (emitDimension(space, e, layerHandle)) space.written++;
         break;
+      case "table": {
+        const parts = tableParts(e, drawing.tableStyle(e.styleId), (id) => drawing.textStyle(id));
+        const gridLines = tableGridEntities(e, parts.lines);
+        for (const line of gridLines) {
+          emitLine(space, line.a, line.b, layerHandle, line);
+        }
+        for (const txt of parts.texts) {
+          emitText(space, txt, layerHandle);
+        }
+        if (gridLines.length > 0 || parts.texts.length > 0) {
+          space.written++;
+          note(result.approximated, "tableExploded");
+        }
+        break;
+      }
       case "solid":
         if (emitSolid(space, e, layerHandle)) space.written++;
         break;
@@ -4898,6 +4999,9 @@ export function dwgExportDegraded(result: DwgExportResult): string[] {
     ["dimensionBackground", "dwgExport.degraded.dimensionBackground"],
     ["dimensionAnnotative", "dwgExport.degraded.dimensionAnnotative"],
     ["dimensionOrdinateSign", "dwgExport.degraded.dimensionOrdinateSign"],
+    ["dimensionLeader", "dwgExport.degraded.dimensionLeader"],
+    ["dimensionExploded", "dwgExport.degraded.dimensionExploded"],
+    ["tableExploded", "dwgExport.degraded.tableExploded"],
     ["dimStyleTextDirection", "dwgExport.degraded.dimStyleTextDirection"],
     ["dimStyleSubStyles", "dwgExport.degraded.dimStyleSubStyles"],
     ["dimStyleLineweight", "dwgExport.degraded.dimStyleLineweight"],

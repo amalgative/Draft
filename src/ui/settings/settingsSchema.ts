@@ -58,6 +58,7 @@ import {
 } from "../../engine/geometry/sketchTrail";
 import type { StringKey } from "../../i18n/catalog";
 import { AUTOSAVE_MAX_MINUTES, AUTOSAVE_MIN_MINUTES } from "../../recovery/autosave";
+import { GCODE_POST_IDS, POST_PROCESSORS } from "../../engine/cam/postProcessors";
 
 export type SettingControl =
   | { readonly kind: "toggle" }
@@ -281,7 +282,7 @@ export interface SettingSub {
    * what was accepted and when, and how long this build has left. Every row in
    * this file names a command that changes a value; none of that does.
    */
-  readonly surface?: "license" | "updates" | "paperSizes";
+  readonly surface?: "license" | "updates" | "paperSizes" | "languagePacks" | "camTools";
   /**
    * ⛔ **The ONE width every field of this sub is drawn at** — number, text and
    * dropdown alike (`.settings-w-m`/`-l`/`-xl` on the section, 160, 220 and
@@ -679,12 +680,42 @@ export const SETTINGS_TREE: readonly SettingGroup[] = [
             "settings.dxfVersion.r2000",
             "settings.dxfVersion.r12",
           ]) },
-          { key: "camKerf", label: "CAM kerf allowance", hint: "Default cutting kerf compensation width used when exporting profiles.", labelKey: "drawing.camKerf.label", hintKey: "drawing.camKerf.hint", command: "PROFILEOUT", control: num(0, 100, 0.01) },
         ],
         actions: [
           { label: "Drawing elevation…", hint: "Set default Z elevation for new 2D objects in this drawing.", command: "ELEV", labelKey: "settings.action.elev.label", hintKey: "settings.action.elev.hint" },
           { label: "Grid limits…", hint: "Set lower-left and upper-right drawing boundary limits.", command: "LIMITS", labelKey: "settings.action.limits.label", hintKey: "settings.action.limits.hint" },
           { label: "Reload settings file…", hint: "Reload settings.json from disk and merge changes now.", command: "SETTINGSRELOAD", labelKey: "settings.action.settingsreload.label", hintKey: "settings.action.settingsreload.hint" },
+        ],
+      },
+      {
+        sub: "CAM",
+        subKey: "settings.sub.cam",
+        surface: "camTools",
+        fieldWidth: "m",
+        rows: [
+          {
+            key: "camPost",
+            label: "G-code post-processor",
+            hint: "Controller dialect (GRBL, LinuxCNC, Mach3, FANUC ISO, or Laser/Plasma) used by CAM G-code exports.",
+            labelKey: "drawing.camPost.label",
+            hintKey: "drawing.camPost.hint",
+            command: "CAMPOST",
+            control: {
+              kind: "choice",
+              options: GCODE_POST_IDS,
+              labels: GCODE_POST_IDS.map((id) => POST_PROCESSORS[id].name),
+            },
+          },
+          { key: "camKerf", label: "CAM kerf allowance", hint: "Default cutting kerf compensation width used when exporting profiles.", labelKey: "drawing.camKerf.label", hintKey: "drawing.camKerf.hint", command: "PROFILEOUT", control: num(0, 100, 0.01) },
+        ],
+        actions: [
+          {
+            label: "CAM tool library (command line)…",
+            hint: "List, add, remove, or reset reusable cutter presets via CAMTOOL.",
+            command: "CAMTOOL",
+            labelKey: "settings.action.camtool.label",
+            hintKey: "settings.action.camtool.hint",
+          },
         ],
       },
       {
@@ -705,6 +736,7 @@ export const SETTINGS_TREE: readonly SettingGroup[] = [
       {
         sub: "Language",
         subKey: "settings.sub.language",
+        surface: "languagePacks",
         fieldWidth: "xl",
         rows: [
           {

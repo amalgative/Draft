@@ -408,4 +408,35 @@ describe("⚠⚠ the reconnection loop — what crosses to the transport", () =>
     expect(status[0]).toEqual({ kind: "connected", room: "doc:p/d" });
     sock.close();
   });
+
+  it("emits onMention for @mention and mention frames from peers, ignoring self", () => {
+    const mentions: Array<{ from: string; text: string; room: string }> = [];
+    const sock = openDraftSocket({
+      url: "ws://local",
+      room: "doc:p/d",
+      clientId: "c1",
+      displayName: "Ada",
+      onStatus: () => {},
+      onMessage: () => {},
+      onOpen: () => {},
+      onClose: () => {},
+      onMention: (ev) => mentions.push(ev),
+    });
+    const ws = last();
+    ws.fire("open", {});
+    ws.fire("message", {
+      data: JSON.stringify({ t: "chat", clientId: "c1", from: "Ada", text: "Hi @Ada" }),
+    });
+    ws.fire("message", {
+      data: JSON.stringify({ t: "chat", clientId: "c2", from: "Grace", text: "Please check @Ada door tags" }),
+    });
+    ws.fire("message", {
+      data: JSON.stringify({ t: "mention", clientId: "c3", from: "Linus", text: "Sheet A-101 updated" }),
+    });
+    expect(mentions).toEqual([
+      { from: "Grace", text: "Please check @Ada door tags", room: "doc:p/d" },
+      { from: "Linus", text: "Sheet A-101 updated", room: "doc:p/d" },
+    ]);
+    sock.close();
+  });
 });

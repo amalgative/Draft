@@ -57,4 +57,48 @@ describe("ifcBrowserCommand", () => {
     expect(joined).toContain("Pset_WallCommon.FireRating = 1HR");
     expect(joined).toContain("#100 [IFCWALL] Core Wall @ Floor 2");
   });
+
+  it("supports Select, Isolate, and Reset against mapped IFC drawing entities", async () => {
+    const parsed = parseStepFile(IFC_SAMPLE);
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) return;
+    const meta = extractIfcMetadata(parsed.value, "IFC4");
+    const drawing = new Drawing("d3", "BIMModel");
+    drawing.add({
+      id: "wall-1",
+      type: "line",
+      layerId: "0",
+      a: { x: 0, y: 0 },
+      b: { x: 100, y: 0 },
+      color: "ByLayer",
+      lineweight: "ByLayer",
+      linetype: "ByLayer",
+    });
+    drawing.add({
+      id: "slab-1",
+      type: "line",
+      layerId: "0",
+      a: { x: 0, y: 0 },
+      b: { x: 0, y: 100 },
+      color: "ByLayer",
+      lineweight: "ByLayer",
+      linetype: "ByLayer",
+    });
+    const entityIdsByStepId = new Map<number, readonly string[]>([
+      [100, ["wall-1"]],
+      [999, ["slab-1"]],
+    ]);
+    const inputs = ["Select", "Floor 2", "Isolate", "IFCWALL", "Reset", "Done"];
+    let idx = 0;
+    const ctx = {
+      drawing,
+      echo: () => {},
+      getString: async () => ({ kind: "string", value: inputs[idx++] ?? "Done" }),
+    } as unknown as CommandContext;
+
+    await runIfcBrowser(ctx, () => ({ file: "/tmp/bldg.ifc", metadata: meta, entityIdsByStepId }));
+    expect(drawing.get("wall-1")?.hidden).toBeUndefined();
+    expect(drawing.get("slab-1")?.hidden).toBeUndefined();
+    expect([...drawing.selected]).toEqual(["wall-1"]);
+  });
 });

@@ -1,6 +1,6 @@
 import { t, tPlural } from "../../i18n/t";
 import { exportRows, toCsv } from "../../i18n/exchange";
-import { effectiveLanguage, languageMeta } from "../../i18n/localeMeta";
+import { effectiveLanguage, ensureLanguageLoaded, languageMeta } from "../../i18n/localeMeta";
 import {
   clearCustomOverlay,
   customOverlaySummary,
@@ -44,6 +44,7 @@ export const langPackCommand: CommandDef = {
     if (res.keyword === "Export") {
       const path = await pickSaveAs(`draft-i18n-${tag}.csv`, "CSV", "csv");
       if (!path) return;
+      await ensureLanguageLoaded(tag);
       const rows = exportRows(tag);
       await writeTextFile(path, toCsv(rows));
       ctx.echo(t("langPack.echo.exported", { language: label, count: String(rows.length), path }));

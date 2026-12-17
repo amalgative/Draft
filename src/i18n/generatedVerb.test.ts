@@ -96,7 +96,7 @@ describe("⚠⚠ every generated-refusal verb has both forms, in every language"
     expect(missing, `${tag} has no wording for these`).toEqual([]);
   });
 
-const INVARIANT_PLURAL_LANGUAGES = new Set<LanguageTag>(["ja-JP", "zh-CN", "ko-KR"]);
+const INVARIANT_PLURAL_LANGUAGES = new Set<LanguageTag>(["ja-JP", "zh-CN", "zh-TW", "ko-KR"]);
 
   /**
    * ⚠⚠ **The two forms must DIFFER.** A translator filling both slots with the

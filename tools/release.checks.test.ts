@@ -1113,6 +1113,35 @@ describe("⛔⛔ a real cut runs the whole local gate and trusts only its own ve
     }
   });
 
+  it("restores generated src/version.ts written by Step 10 build so gate-verdict still carries forward", () => {
+    const root = appRoot("0.5.0", { real: true, gate: { write: true, exit: 0 } });
+    try {
+      mkdirSync(join(root, "src"), { recursive: true });
+      writeFileSync(join(root, "src", "version.ts"), 'export const VERSION = "pre-build";\n');
+      const pkg = JSON.parse(readFileSync(join(root, "package.json"), "utf8"));
+      pkg.scripts.build =
+        "node -e \"require('fs').writeFileSync('src/version.ts', 'export const VERSION = \\\"built\\\";\\n')\"";
+      writeFileSync(join(root, "package.json"), `${JSON.stringify(pkg, null, 2)}\n`);
+      mkdirSync(join(root, "tools"), { recursive: true });
+      writeFileSync(join(root, "tools", "notices.mjs"), 'console.log("notices: in sync");\n');
+      writeFileSync(join(root, "tools", "bundle-audit.mjs"), 'console.log("bundle clean");\n');
+      git(root, "add", "-A");
+      git(root, "commit", "-q", "-m", "stub step 10 with version.ts rewrite");
+
+      const baseCommit = head(root);
+      const { code, out } = release(root, "patch");
+      expect(code, out).toBe(0);
+      const releaseCommit = head(root);
+      expect(clean(root)).toBe(true);
+      const carried = JSON.parse(readFileSync(join(root, "gate-verdict.json"), "utf8"));
+      expect(carried.commit).toBe(releaseCommit);
+      expect(carried.carriedFrom).toBe(baseCommit);
+      expect(verdictRefusal(carried, { head: releaseCommit })).toBeNull();
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
   it("⛔ a gate that writes NO verdict is refused, even when it exits 0", () => {
     const root = appRoot("0.5.0", { real: true, gate: { write: false, exit: 0 } });
     try {

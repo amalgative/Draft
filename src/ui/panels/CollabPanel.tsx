@@ -24,7 +24,16 @@ import {
 import { currentPeers, currentShare, onPresenceChange, onShareChange } from "../../commands/version/shareCommands";
 import { PeerRosterSection } from "./collab/PeerRosterSection";
 import { ServerCloudCard } from "./collab/ServerCloudCard";
+import { SuiteActivitySection } from "./collab/SuiteActivitySection";
 import { buildRedlineHandoffUrls } from "../../net/redlineClient";
+import { extractParameterPairs, readSequenceSheet } from "../../net/sequenceClient";
+import {
+  diffSequenceParams,
+  diffSequenceTable,
+  type SequenceParamDiffResult,
+  type SequenceTableDiffResult,
+} from "../../commands/annotate/sequenceSyncCommand";
+import type { TableEntity } from "../../engine/scene/entity";
 import {
   currentDraftSpace,
   leaveActiveDraftSpace,
@@ -101,6 +110,13 @@ export function CollabPanel({
   const [sessions, setSessions] = useState<readonly ServerAuthActiveSession[] | null>(null);
   const [statusError, setStatusError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [seqPreviewBusy, setSeqPreviewBusy] = useState(false);
+  const [seqPreviewError, setSeqPreviewError] = useState<string | null>(null);
+  const [seqPreview, setSeqPreview] = useState<{
+    sheetTitle: string;
+    tableDiff: SequenceTableDiffResult;
+    paramDiff: SequenceParamDiffResult;
+  } | null>(null);
 
   const activeServer = wsToHttpBase(collabServerUrl.trim() || FALLBACK_SERVER_URL);
   const storedSession = getStoredServerSession(activeServer);
@@ -217,6 +233,32 @@ export function CollabPanel({
       setStatusError(t("collabPanel.error", { detail: errorText(err) }));
     } finally {
       setBusy(false);
+    }
+  };
+
+  const previewSequenceSync = async () => {
+    const roomId = seqRoomDraft.trim();
+    if (!roomId || !storedSession) return;
+    setSeqPreviewBusy(true);
+    setSeqPreviewError(null);
+    try {
+      const snap = await readSequenceSheet(activeServer, storedSession.token, {
+        roomId,
+        sheetId: seqSheetDraft.trim(),
+      });
+      const firstTable = ([...drawing.all()].find((e) => e.type === "table") as TableEntity | undefined) ?? null;
+      const tableDiff = diffSequenceTable(firstTable, snap);
+      const paramDiff = diffSequenceParams(drawing, extractParameterPairs(snap));
+      setSeqPreview({
+        sheetTitle: snap.title || snap.sheetId,
+        tableDiff,
+        paramDiff,
+      });
+    } catch (err) {
+      setSeqPreview(null);
+      setSeqPreviewError(t("collabPanel.error", { detail: errorText(err) }));
+    } finally {
+      setSeqPreviewBusy(false);
     }
   };
 
@@ -561,6 +603,14 @@ export function CollabPanel({
           <button type="button" className="btn" onClick={() => runRegistered(session, "annotate.seqsync")}>
             {t("collabPanel.button.seqSync")}
           </button>
+          <button
+            type="button"
+            className="btn"
+            disabled={!seqRoomDraft.trim() || !storedSession || seqPreviewBusy}
+            onClick={() => void previewSequenceSync().catch(() => {})}
+          >
+            {seqPreviewBusy ? t("collabPanel.seqPreview.loading") : t("collabPanel.seqPreview.button")}
+          </button>
           {prCodeDraft.trim() && (
             <button
               type="button"
@@ -577,6 +627,59 @@ export function CollabPanel({
             </button>
           )}
         </div>
+        {seqPreviewError && (
+          <div style={{ fontSize: 11, color: "var(--danger)" }}>{seqPreviewError}</div>
+        )}
+        {seqPreview && (
+          <div
+            style={{
+              padding: "6px 8px",
+              borderRadius: 4,
+              border: "1px solid var(--border)",
+              background: "var(--bg-elev)",
+              display: "flex",
+              flexDirection: "column",
+              gap: 3,
+              fontSize: 11,
+            }}
+          >
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 6 }}>
+              <span style={{ fontWeight: 600, color: "var(--text)" }}>
+                {t("collabPanel.seqPreview.heading", { sheet: seqPreview.sheetTitle })}
+              </span>
+              <button type="button" className="btn btn-sm" onClick={() => setSeqPreview(null)}>
+                {t("collabPanel.seqPreview.dismiss")}
+              </button>
+            </div>
+            <div style={{ color: "var(--text-dim)" }}>
+              {t("collabPanel.seqPreview.tableSummary", {
+                addedRows: seqPreview.tableDiff.addedRows,
+                changedCells: seqPreview.tableDiff.changedCells,
+                unchangedCells: seqPreview.tableDiff.unchangedCells,
+              })}
+            </div>
+            <div style={{ color: "var(--text-dim)" }}>
+              {t("collabPanel.seqPreview.paramSummary", {
+                changed: seqPreview.paramDiff.changed,
+                unchanged: seqPreview.paramDiff.unchanged,
+                unmatched: seqPreview.paramDiff.unmatched,
+              })}
+            </div>
+            {seqPreview.paramDiff.lines.slice(0, 5).map((line) => (
+              <div key={line.name} style={{ color: "var(--accent)", fontVariantNumeric: "tabular-nums" }}>
+                {t("collabPanel.seqPreview.paramLine", {
+                  name: line.name,
+                  current: line.current,
+                  next: line.next,
+                })}
+              </div>
+            ))}
+          </div>
+        )}
+      </SectionBox>
+
+      <SectionBox title={t("collabPanel.section.suiteActivity")}>
+        <SuiteActivitySection />
       </SectionBox>
 
       <SectionBox title={t("collabPanel.section.peers", { count: peers.length })}>

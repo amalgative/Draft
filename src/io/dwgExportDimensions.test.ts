@@ -553,19 +553,27 @@ describe("⛔⛔ what is not written is counted, and each count is a sentence", 
       ...extra,
     }) as unknown as Entity;
 
-  it("⛔ every kind no DIMENSION record holds is skipped as dimensionKind, and linear is written", () => {
-    // ⚠ Until 2026-10-02 this listed aligned, angular, radial, diameter and
-    // ordinate too; those are written now — `dwgExportDimensionKinds.test.ts`.
+  it("exports arc length, jogged radius, center mark, and center line as exploded geometry and linear natively", () => {
     const d = createDrawing();
     d.add(base({ id: "a" }));
-    for (const kind of ["arclength", "jogged", "leader", "centermark", "centerline"] as const) {
-      d.add(base({ id: kind, dimType: kind, vertex: { x: 0, y: 0 } }));
+    for (const kind of ["arclength", "jogged", "centermark", "centerline"] as const) {
+      d.add(
+        base({
+          id: kind,
+          dimType: kind,
+          origin1: { x: 10, y: 0 },
+          origin2: { x: 0, y: 10 },
+          linePoint: { x: 8, y: 8 },
+          vertex: { x: 0, y: 0 },
+        }),
+      );
     }
     const out = exportDwg(d, { now: WHEN });
-    expect(out.skipped.get("dimensionKind")).toBe(5);
-    expect(out.entities).toBe(1);
+    expect(out.skipped.get("dimensionKind")).toBeUndefined();
+    expect(out.approximated.get("dimensionExploded")).toBe(4);
+    expect(out.entities).toBe(5);
     const lines = dwgExportDegraded(out);
-    expect(lines.some((l) => /^5 dimensions were not written to the DWG/.test(l)), lines.join("\n")).toBe(true);
+    expect(lines.some((l) => /^4 dimensions .* exported as lines, arcs, and text/.test(l)), lines.join("\n")).toBe(true);
   });
 
   it("⚠ a linear dimension between one point and itself is still WRITTEN — its axis is its direction", () => {
@@ -769,6 +777,7 @@ describe("⛔ the unsupported sentence names what the writer writes — from the
       ellipse: { center: { x: 0, y: 0 }, major: { x: 2, y: 0 }, ratio: 0.5 },
       spline: { points: [{ x: 0, y: 0 }, { x: 1, y: 1 }, { x: 2, y: 0 }], closed: false },
       dimension: makeDimensionFields("linear", { x: 0, y: 0 }, { x: 4, y: 0 }, { x: 2, y: 2 }, { axis: "horizontal", measurement: 4 }),
+      table: { at: { x: 0, y: 0 }, rotation: 0, styleId: "Standard", colWidths: [20], rowHeights: [8], cells: [["A"]] },
       solid: { at: { x: 0, y: 0 }, rotation: 0, primitive: { kind: "box", length: 2, width: 1, height: 1 } },
     };
     for (const type of DWG_WRITTEN_TYPES) {

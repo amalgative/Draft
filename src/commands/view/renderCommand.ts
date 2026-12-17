@@ -3,8 +3,10 @@ import {
   hasActiveRender3DCapture,
   type RenderCaptureOptions,
 } from "../../engine/render3d/renderCapture";
+import { listCameraBookmarks } from "../../engine/render3d/cameraBookmarks";
 import { parseLightingPreset } from "../../engine/render3d/lightingRig";
-import { t } from "../../i18n/t";
+import { safeFileName } from "../../io/publishList";
+import { t, tPlural } from "../../i18n/t";
 import { pickSaveFormats, writeFileBytes } from "../../ipc/commands";
 import { exportBaseName } from "../../state/documents";
 import type { CommandDef } from "../types";
@@ -16,7 +18,19 @@ const RESOLUTIONS: Record<string, readonly [number, number]> = {
   "4K": [3840, 2160],
 };
 
-const STYLE_KEYWORDS = ["Current", "Studio", "Daylight", "Warm", "Night", "Transparent"] as const;
+const SINGLE_STYLE_KEYWORDS = ["Current", "Studio", "Daylight", "Warm", "Night", "Clay", "Technical", "Transparent"] as const;
+const STYLE_KEYWORDS = [...SINGLE_STYLE_KEYWORDS, "Batch", "Turntable"] as const;
+const TURNTABLE_ANGLES = [0, 45, 90, 135, 180, 225, 270, 315] as const;
+
+function parseStyleOptions(styleWord: string): RenderCaptureOptions | undefined {
+  const s = styleWord.trim().toLowerCase();
+  if (!s || s === "c" || s === "cu" || s === "current") return undefined;
+  if (s === "cl" || s === "clay") return { renderStyle: "clay" };
+  if (s === "te" || s === "tech" || s === "technical") return { renderStyle: "technical" };
+  if (s === "t" || s === "tr" || s === "transparent") return { transparentBackground: true };
+  const preset = parseLightingPreset(styleWord);
+  return preset ? { lightingPreset: preset } : undefined;
+}
 
 function matchResolution(raw: string): readonly [number, number] | null {
   const norm = raw.trim().toLowerCase();
@@ -28,7 +42,8 @@ function matchResolution(raw: string): readonly [number, number] | null {
 
 /**
  * RENDER — capture the active 3D viewport at a high-resolution preset (HD / FullHD / QHD / 4K)
- * with optional lighting preset or transparent background override, exported to PNG.
+ * with optional lighting preset, Clay/Technical matte style, transparent background, or Batch
+ * bookmark rendering, exported to PNG.
  */
 export const renderCommand: CommandDef = {
   id: "view.render",
@@ -64,16 +79,110 @@ export const renderCommand: CommandDef = {
     });
     if (styleAns.kind === "cancelled") return;
     const styleWord = (styleAns.kind === "keyword" ? styleAns.keyword : styleAns.value).trim();
-    const styleNorm = styleWord.toLowerCase();
+    const styleLower = styleWord.toLowerCase();
+    const isBatch = styleLower === "batch" || styleLower === "b";
+    const isTurntable =
+      styleLower === "turntable" || styleLower === "turn" || styleLower === "tt";
+
     let captureOpts: RenderCaptureOptions | undefined;
-    if (styleNorm && !styleNorm.startsWith("c")) {
-      if (styleNorm.startsWith("t")) {
-        captureOpts = { transparentBackground: true };
-      } else {
-        const preset = parseLightingPreset(styleWord);
-        if (preset) captureOpts = { lightingPreset: preset };
+    if (isTurntable) {
+      const turnStyleAns = await ctx.getString({
+        prompt: t("view.render.prompt.style"),
+        keywords: [...SINGLE_STYLE_KEYWORDS],
+        defaultValue: "Current",
+      });
+      if (turnStyleAns.kind === "cancelled") return;
+      const turnStyleWord = (turnStyleAns.kind === "keyword" ? turnStyleAns.keyword : turnStyleAns.value).trim();
+      captureOpts = parseStyleOptions(turnStyleWord);
+
+      const [width, height] = dims;
+      const baseName = exportBaseName(ctx.drawing);
+      const targetPath = await pickSaveFormats(
+        `${baseName}.png`,
+        [{ label: "PNG", extensions: ["png"] }],
+        t("cmd.view.render.title"),
+      );
+      if (!targetPath) return;
+
+      const stem = targetPath.replace(/\.png$/i, "");
+      let saved = 0;
+      for (const deg of TURNTABLE_ANGLES) {
+        const png = await captureActive3DRender(width, height, {
+          ...(captureOpts ?? {}),
+          azimuthDeltaDeg: deg,
+        });
+        if (png && png.byteLength > 0) {
+          await writeFileBytes(`${stem}-${String(deg).padStart(3, "0")}deg.png`, png);
+          saved++;
+        }
       }
+      if (saved === 0) {
+        ctx.echo(t("view.render.echo.failed"), "error");
+        return;
+      }
+      ctx.echo(
+        tPlural("view.render.echo.batchSaved", saved, {
+          width: String(width),
+          height: String(height),
+        }),
+        "info",
+      );
+      return;
     }
+
+    if (isBatch) {
+      const bookmarks = listCameraBookmarks(ctx.drawing.id);
+      if (bookmarks.length === 0) {
+        ctx.echo(t("view.render.echo.noBookmarks"), "info");
+        return;
+      }
+      const batchStyleAns = await ctx.getString({
+        prompt: t("view.render.prompt.style"),
+        keywords: [...SINGLE_STYLE_KEYWORDS],
+        defaultValue: "Current",
+      });
+      if (batchStyleAns.kind === "cancelled") return;
+      const batchStyleWord = (batchStyleAns.kind === "keyword" ? batchStyleAns.keyword : batchStyleAns.value).trim();
+      captureOpts = parseStyleOptions(batchStyleWord);
+
+      const [width, height] = dims;
+      const baseName = exportBaseName(ctx.drawing);
+      const targetPath = await pickSaveFormats(
+        `${baseName}.png`,
+        [{ label: "PNG", extensions: ["png"] }],
+        t("cmd.view.render.title"),
+      );
+      if (!targetPath) return;
+
+      const stem = targetPath.replace(/\.png$/i, "");
+      let saved = 0;
+      for (const bm of bookmarks) {
+        const png = await captureActive3DRender(width, height, {
+          ...(captureOpts ?? {}),
+          bookmarkName: bm.name,
+          cameraBookmark: bm,
+        });
+        if (png && png.byteLength > 0) {
+          const safeBm = safeFileName(bm.name, "view");
+          await writeFileBytes(`${stem}-${safeBm}.png`, png);
+          saved++;
+        }
+      }
+      if (saved === 0) {
+        ctx.echo(t("view.render.echo.failed"), "error");
+        return;
+      }
+      ctx.echo(
+        tPlural("view.render.echo.batchSaved", saved, {
+          width: String(width),
+          height: String(height),
+        }),
+        "info",
+      );
+      return;
+    }
+
+    captureOpts = parseStyleOptions(styleWord);
 
     const [width, height] = dims;
     const baseName = exportBaseName(ctx.drawing);

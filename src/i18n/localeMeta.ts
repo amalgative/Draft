@@ -14,7 +14,17 @@ export type LanguageTag =
   | "pt-BR"
   | "ja-JP"
   | "zh-CN"
-  | "ko-KR";
+  | "zh-TW"
+  | "ko-KR"
+  | "ar-SA"
+  | "pl-PL"
+  | "sv-SE"
+  | "nb-NO"
+  | "da-DK"
+  | "tr-TR"
+  | "vi-VN"
+  | "hi-IN"
+  | "he-IL";
 
 export type PluralCategory = "zero" | "one" | "two" | "few" | "many" | "other";
 
@@ -25,7 +35,7 @@ export interface LanguageMeta {
   /** Writing direction of the UI chrome; defaults to `"ltr"` when omitted. */
   readonly dir?: "ltr" | "rtl";
   /** Dominant script family for font/IME tuning. */
-  readonly script?: "latin" | "cjk" | "hangul" | "cyrillic" | "arabic";
+  readonly script?: "latin" | "cjk" | "hangul" | "cyrillic" | "arabic" | "devanagari" | "hebrew";
   /**
    * Whether a drafter may CHOOSE it.
    *
@@ -154,6 +164,74 @@ export const LANGUAGE_METAS: readonly LanguageMeta[] = [
     previewLabelTemplate: "{language} (미리보기)",
     plural: () => "other",
   },
+  {
+    tag: "ar-SA",
+    endonym: "العربية",
+    dir: "rtl",
+    script: "arabic",
+    previewBecause: MACHINE_DRAFTED_PREVIEW,
+    previewLabelTemplate: "{language} (معاينة)",
+    plural: (n) => (n === 1 ? "one" : "other"),
+  },
+  {
+    tag: "zh-TW",
+    endonym: "繁體中文",
+    script: "cjk",
+    previewBecause: MACHINE_DRAFTED_PREVIEW,
+    previewLabelTemplate: "{language}（預覽版）",
+    plural: () => "other",
+  },
+  {
+    tag: "pl-PL",
+    endonym: "Polski",
+    previewBecause: MACHINE_DRAFTED_PREVIEW,
+    previewLabelTemplate: "{language} (podgląd)",
+  },
+  {
+    tag: "sv-SE",
+    endonym: "Svenska",
+    previewBecause: MACHINE_DRAFTED_PREVIEW,
+    previewLabelTemplate: "{language} (förhandsversion)",
+  },
+  {
+    tag: "nb-NO",
+    endonym: "Norsk (Bokmål)",
+    previewBecause: MACHINE_DRAFTED_PREVIEW,
+    previewLabelTemplate: "{language} (forhåndsvisning)",
+  },
+  {
+    tag: "da-DK",
+    endonym: "Dansk",
+    previewBecause: MACHINE_DRAFTED_PREVIEW,
+    previewLabelTemplate: "{language} (forhåndsvisning)",
+  },
+  {
+    tag: "tr-TR",
+    endonym: "Türkçe",
+    previewBecause: MACHINE_DRAFTED_PREVIEW,
+    previewLabelTemplate: "{language} (önizleme)",
+  },
+  {
+    tag: "vi-VN",
+    endonym: "Tiếng Việt",
+    previewBecause: MACHINE_DRAFTED_PREVIEW,
+    previewLabelTemplate: "{language} (bản xem trước)",
+  },
+  {
+    tag: "hi-IN",
+    endonym: "हिन्दी",
+    script: "devanagari",
+    previewBecause: MACHINE_DRAFTED_PREVIEW,
+    previewLabelTemplate: "{language} (पूर्वावलोकन)",
+  },
+  {
+    tag: "he-IL",
+    endonym: "עברית",
+    dir: "rtl",
+    script: "hebrew",
+    previewBecause: MACHINE_DRAFTED_PREVIEW,
+    previewLabelTemplate: "{language} (תצוגה מקדימה)",
+  },
 ];
 
 export const OFFERED_LANGUAGES: readonly LanguageMeta[] = LANGUAGE_METAS.filter(
@@ -271,6 +349,26 @@ function importOverlay(tag: LanguageTag): Promise<{ readonly OVERLAY: LanguageOv
       return import("./overlays/zh-CN");
     case "ko-KR":
       return import("./overlays/ko-KR");
+    case "ar-SA":
+      return import("./overlays/ar-SA");
+    case "zh-TW":
+      return import("./overlays/zh-TW");
+    case "pl-PL":
+      return import("./overlays/pl-PL");
+    case "sv-SE":
+      return import("./overlays/sv-SE");
+    case "nb-NO":
+      return import("./overlays/nb-NO");
+    case "da-DK":
+      return import("./overlays/da-DK");
+    case "tr-TR":
+      return import("./overlays/tr-TR");
+    case "vi-VN":
+      return import("./overlays/vi-VN");
+    case "hi-IN":
+      return import("./overlays/hi-IN");
+    case "he-IL":
+      return import("./overlays/he-IL");
   }
 }
 

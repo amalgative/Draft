@@ -3,7 +3,7 @@ import { readTextFile } from "../../ipc/commands";
 import { t } from "../../i18n/t";
 import { replayInFlight } from "../replayState";
 import { errorText } from "../errorText";
-import type { PublishList } from "../../io/publishList";
+import { readPublishList, type PublishList } from "../../io/publishList";
 import type { PublishIo, PublishResult } from "./publish";
 import type { CommandDef, CommandContext } from "../types";
 
@@ -65,7 +65,6 @@ export async function openPublishListFile(
     return { refusal: t("publish.refuse.cannotReadList", { path, error: errorText(err) }) };
   }
   try {
-    const { readPublishList } = await import("../../io/publishList");
     return { list: readPublishList(text, path) };
   } catch (err) {
     return { refusal: errorText(err) };

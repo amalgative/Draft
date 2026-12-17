@@ -12,7 +12,7 @@ import { PANEL_PATHS } from "./icons";
  * data-driven surface has — the ribbon reads `categories.ts` and `groups.ts` and
  * has nothing else to look an icon up by.
  *
- * **A missing icon is not an error.** 432 commands and no drawing tool needs a
+ * **A missing icon is not an error.** 437 commands and no drawing tool needs a
  * glyph for VIEWTRANS; a command with no icon shows its label alone, and the
  * ribbon lays out fine either way. *(⚠ This said **128** until 2026-08-30 —
  * `registry.all().length`, and it had doubled underneath the sentence.)* That is deliberate: the alternative is a
@@ -696,6 +696,30 @@ export const COMMAND_ICONS: Record<string, ReactNode> = {
     <>
       <rect x="4" y="6" width="16" height="12" rx="1.5" {...REF} />
       <path d="M8 10h6M8 14h8M17 7v5l-2-1.5M17 12l2-1.5" {...S} />
+    </>
+  ),
+  // Concentric pocket clearing rings inside a closed boundary.
+  "cam.pocketout": (
+    <>
+      <rect x="3.5" y="4.5" width="17" height="15" rx="2" {...REF} />
+      <rect x="6.5" y="7.5" width="11" height="9" rx="1.2" {...S} />
+      <rect x="9.5" y="10.2" width="5" height="3.6" rx="0.6" {...S} />
+    </>
+  ),
+  // Toolpath preview with dashed rapids and lead-in entry dot.
+  "cam.preview": (
+    <>
+      <rect x="4" y="5" width="16" height="14" rx="1.5" {...S} />
+      <path d="M7 9l4 6 6-8" {...REF} strokeDasharray="2 2" />
+      {dot(7, 9)}
+    </>
+  ),
+  // Drill hole centers with peck reticle and crosshair: CAM drill G-code export.
+  "cam.drillout": (
+    <>
+      <circle cx="9" cy="10" r="3.5" {...S} />
+      <circle cx="16.5" cy="15.5" r="2.5" {...REF} />
+      <path d="M9 4.5v11M3.5 10h11M9 10l7.5 5.5" {...S} />
     </>
   ),
   // A sheet with packed rectangles inside it: 2D nesting.

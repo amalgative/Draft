@@ -3,7 +3,8 @@ import { Drawing } from "../scene/drawing";
 import { makeCircle, makeLine } from "../scene/entity";
 import { pt } from "../geometry/vec";
 import { planProfileExport } from "./profileExport";
-import { writeProfileGcode } from "./gcodeExport";
+import { writePocketGcode, writeProfileGcode } from "./gcodeExport";
+import { generatePocketToolpath } from "./pocketToolpath";
 
 describe("writeProfileGcode", () => {
   it("writes deterministic multi-pass CNC G-code with G21/G20, G2/G3 arcs, and holding tabs", () => {
@@ -72,5 +73,36 @@ describe("writeProfileGcode", () => {
     });
     expect(unitlessRes.gcode).toContain("G21 ");
     expect(unitlessRes.unitAssumed).toBe(true);
+  });
+
+  it("writes deterministic multi-pass pocket clearing G-code with G2/G3 arcs and zero holding tabs", () => {
+    const d = new Drawing("pk", "CircularPocket");
+    const l0 = d.activeLayer;
+    d.add(makeCircle("c1", pt(30, 30), 18, l0));
+
+    const plan = planProfileExport([...d.all()], {
+      block: (id) => d.block(id),
+      arrayItems: (e) => d.arrayItems(e),
+    });
+    const pocket = generatePocketToolpath(plan, {
+      toolDiameter: 4,
+      stepover: 0.5,
+      direction: "inside-out",
+    });
+    expect(pocket.ringCount).toBeGreaterThan(2);
+
+    const out = writePocketGcode(pocket, {
+      unit: "millimeters",
+      cutDepth: 4,
+      stepDown: 2,
+      feedRate: 600,
+    });
+    expect(out.passCount).toBe(2);
+    expect(out.tabCount).toBe(0);
+    expect(out.gcode).toContain("Pocket Clearing");
+    expect(out.gcode).toContain("G21 G90 G17");
+    expect(out.gcode).toContain("G1 Z-2");
+    expect(out.gcode).toContain("G1 Z-4");
+    expect(out.gcode).toMatch(/G2 |G3 /);
   });
 });

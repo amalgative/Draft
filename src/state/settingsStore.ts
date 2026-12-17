@@ -6,6 +6,8 @@ import { create } from "zustand";
 import type { Isoplane } from "../engine/snap/isometric";
 import { DEFAULT_PRECISION, DEFAULT_UNITS, type PrecisionDefaults, type UnitSettings } from "../engine/units/units";
 import type { UnitSystemPref } from "../engine/units/unitSystem";
+import type { GcodePostId } from "../engine/cam/postProcessors";
+import { DEFAULT_CAM_TOOLS, type CamToolPreset } from "../engine/cam/toolLibrary";
 import type { ThemeColors, ThemePreset } from "../theme/themes";
 import { DEFAULT_SNAPS, type SnapSettings } from "../engine/snap/snap";
 import {
@@ -968,6 +970,10 @@ export interface DraftingSettings {
   autoUpdateAssocViews: boolean;
   /** User-defined custom paper stocks offered alongside built-in PAPER_SIZES. */
   customPaperSizes: CustomPaperSize[];
+  /** Active CNC/laser G-code post-processor preset (`grbl` default). */
+  camPost: GcodePostId;
+  /** Reusable CNC/laser cutter tool presets shared across CAM commands. */
+  camTools: CamToolPreset[];
 }
 
 /** §10.5's three positions. */
@@ -1176,6 +1182,8 @@ export const useSettingsStore = create<SettingsStore>((set) => ({
     defaultUnitSystem: "auto",
     autoUpdateAssocViews: true,
     customPaperSizes: [],
+    camPost: "grbl",
+    camTools: DEFAULT_CAM_TOOLS.map((t) => ({ ...t })),
   },
   units: { ...DEFAULT_UNITS },
   setTheme: (t) => set((s) => ({ theme: { ...s.theme, ...t } })),

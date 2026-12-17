@@ -23,6 +23,15 @@ import { dwgPolyfaceOf } from "./dwgPolyface";
  */
 export const DWG_SOLID_TOLERANCE = 0.01;
 
+/** Dimension kinds without a native R2018 DIMENSION record written as exploded lines, arcs, and text. */
+export const DWG_EXPLODED_DIM_TYPES: ReadonlySet<string> = new Set([
+  "leader",
+  "arclength",
+  "jogged",
+  "centermark",
+  "centerline",
+]);
+
 /**
  * §20.4.40's two tolerances, as every real control-point spline stores them:
  * knot 1e-9 and control 1e-10, **11,863 of 11,863** across four drawings in
@@ -224,6 +233,7 @@ export const DWG_WRITTEN_TYPES: readonly EntityType[] = [
   "spline",
   "hatch",
   "dimension",
+  "table",
   // ⚠ Since 2026-10-02, as a polyface mesh — see `emitSolid`.
   "solid",
 ];
@@ -274,7 +284,12 @@ export function hasDwgContent(drawing: Drawing): boolean {
      * (`dimensionEmpty`) — `emitDimension`'s two tests, asked the same way.
      */
     if (e.type === "dimension") {
-      if (dwgDimensionType(e.dimType) === null || dwgDimensionRecord(e) === null) continue;
+      if (
+        !DWG_EXPLODED_DIM_TYPES.has(e.dimType) &&
+        (dwgDimensionType(e.dimType) === null || dwgDimensionRecord(e) === null)
+      ) {
+        continue;
+      }
       const picture = dimensionPicture(e, {
         dimStyle: (id) => drawing.dimStyle(id),
         formatMeasurement: drawing.formatMeasurement,

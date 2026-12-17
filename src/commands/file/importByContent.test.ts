@@ -138,7 +138,6 @@ describe("⛔ IMPORT can reach a format by its CONTENT", () => {
      * reading one.
      */
     expect(importExtensionFor("ifc")).toBe("ifc");
-    // ⛔ And its zipped sibling still does not, because nothing here unzips.
-    expect(importExtensionFor("ifczip")).toBeNull();
+    expect(importExtensionFor("ifczip")).toBe("ifczip");
   });
 });

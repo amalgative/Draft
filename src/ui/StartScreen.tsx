@@ -11,6 +11,15 @@ import { indicatorLabel, type UpdateState } from "../updater/core/policy";
 import { updaterText } from "../updater/updaterText";
 import { t } from "../i18n/t";
 import { useLanguage } from "../i18n/useLanguage";
+import {
+  OFFERED_LANGUAGES,
+  effectiveLanguage,
+  ensureLanguageLoaded,
+} from "../i18n/localeMeta";
+import { useSettingsStore } from "../state/settingsStore";
+import { syncDefaultDrawingUnits } from "../state/documents";
+import { languageLabel } from "./languageLabel";
+import { Select } from "./common/Select";
 
 /**
  * What the window shows with no drawing open (decided 2026-09-02: *there should
@@ -43,6 +52,7 @@ import { useLanguage } from "../i18n/useLanguage";
  */
 export function StartScreen() {
   useLanguage();
+  const language = useSettingsStore((s) => s.drafting.language);
   const [recent, setRecent] = useState<readonly string[]>([]);
   useEffect(() => {
     const refresh = () => void loadRecent().then(setRecent).catch(() => {});
@@ -88,7 +98,7 @@ export function StartScreen() {
   const button = {
     display: "block",
     width: "100%",
-    textAlign: "left",
+    textAlign: "start",
     font: "13px system-ui, sans-serif",
     padding: "9px 14px",
     marginBottom: 6,
@@ -116,6 +126,7 @@ export function StartScreen() {
   return (
     <div
       style={{
+        position: "relative",
         height: "100%",
         display: "flex",
         alignItems: "center",
@@ -197,7 +208,7 @@ export function StartScreen() {
                   <span
                     style={{
                       color: "var(--text-dim, #9aa0a6)",
-                      marginLeft: "0.8em",
+                      marginInlineStart: "0.8em",
                       font: "11px system-ui, sans-serif",
                     }}
                   >
@@ -208,6 +219,31 @@ export function StartScreen() {
             ))}
           </>
         )}
+      </div>
+      <div
+        data-start-language-bar
+        style={{
+          position: "absolute",
+          top: 14,
+          insetInlineEnd: 18,
+          display: "flex",
+          alignItems: "center",
+          gap: 8,
+          fontSize: 12,
+        }}
+      >
+        <span style={{ color: "var(--text-dim, #9aa0a6)" }}>{t("settings.language.label")}</span>
+        <Select
+          ariaLabel={t("settings.language.label")}
+          value={effectiveLanguage(language)}
+          options={OFFERED_LANGUAGES.map((l) => ({ value: l.tag, label: languageLabel(l) }))}
+          onChange={(raw) => {
+            const next = effectiveLanguage(raw);
+            void ensureLanguageLoaded(next).catch(() => {});
+            useSettingsStore.getState().setDrafting({ language: next });
+            syncDefaultDrawingUnits();
+          }}
+        />
       </div>
     </div>
   );

@@ -41,6 +41,7 @@ import { constraintBase } from "./constraintBase";
 import { drawExtensionLead, drawSnapMarker, drawTrackingVector } from "../engine/render/snapMarker";
 import { drawDynamicInputHud, formatDynamicInputHud } from "../engine/render/dynamicInputHud";
 import { drawConstraints } from "../engine/render/constraintRenderer";
+import { drawCamPreview, getCamPreview, subscribeCamPreview } from "../engine/cam/camPreviewStore";
 import { drawPaperSpaceIcon, drawUcsIcon } from "../engine/render/ucsIcon";
 import { constrain, type ConstraintSettings } from "../engine/snap/constrain";
 import { acquire, type Acquisition } from "../engine/snap/extension";
@@ -699,6 +700,8 @@ export function DrawingView({
          * lead-line, or the ghost, drawing in the old colour — visible only
          * while an extension snap is live, which is the hardest case to notice.
          */
+        const camPreview = getCamPreview();
+        if (camPreview) drawCamPreview(ctx, cam, camPreview);
         const snapColor =
           useSettingsStore.getState().drafting.snapMarkerColor || cssVar("--snap-marker", "#ffd24a");
         session.paintGhost(ctx, cam, {
@@ -2545,6 +2548,7 @@ export function DrawingView({
     // Grips come and go with the COMMAND (`GripState.hidden`), and starting one
     // changes no geometry, so nothing else would repaint them.
     const offState = bus.on("session:state", scheduleOverlay);
+    const offCamPreview = subscribeCamPreview(scheduleOverlay);
 
     return () => {
       ro.disconnect();
@@ -2553,6 +2557,7 @@ export function DrawingView({
       offDrawing();
       offUnderlay();
       offState();
+      offCamPreview();
       if (staticFrame) cancelAnimationFrame(staticFrame);
       if (overlayFrame) cancelAnimationFrame(overlayFrame);
       host.removeEventListener("wheel", onWheel);

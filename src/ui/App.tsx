@@ -1439,6 +1439,7 @@ function Workspace({
     const meta = languageMeta(tag);
     document.documentElement.lang = tag;
     document.documentElement.dir = meta.dir ?? "ltr";
+    document.documentElement.dataset.script = meta.script ?? "latin";
   }, [language]);
   useEffect(() => {
     applySavedCustomOverlays();

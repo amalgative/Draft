@@ -56,4 +56,39 @@ describe("nestParts2d (CAM 2D sheet nesting)", () => {
     expect(tall.width).toBe(80);
     expect(tall.height).toBe(20);
   });
+
+  it("packs mixed aspect-ratio parts tightly across multi-heuristic selection without overlaps", () => {
+    const parts: NestPart[] = [
+      { id: "strip1", width: 88, height: 18, minX: 0, minY: 0 },
+      { id: "strip2", width: 18, height: 70, minX: 0, minY: 0 },
+      { id: "plate1", width: 45, height: 35, minX: 0, minY: 0 },
+      { id: "plate2", width: 40, height: 32, minX: 0, minY: 0 },
+      { id: "small1", width: 20, height: 18, minX: 0, minY: 0 },
+      { id: "small2", width: 18, height: 18, minX: 0, minY: 0 },
+    ];
+    const res = nestParts2d(parts, {
+      sheetWidth: 120,
+      sheetHeight: 100,
+      spacing: 4,
+      margin: 5,
+      allowRotate90: true,
+    });
+    expect(res.unplaced).toEqual([]);
+    expect(res.sheetCount).toBe(1);
+    expect(res.utilization).toBeCloseTo(53.19, 1);
+
+    for (let i = 0; i < res.placements.length; i++) {
+      const a = res.placements[i]!;
+      expect(a.x).toBeGreaterThanOrEqual(5 - 1e-6);
+      expect(a.y).toBeGreaterThanOrEqual(5 - 1e-6);
+      expect(a.x + a.width).toBeLessThanOrEqual(115 + 1e-6);
+      expect(a.y + a.height).toBeLessThanOrEqual(95 + 1e-6);
+      for (let j = i + 1; j < res.placements.length; j++) {
+        const b = res.placements[j]!;
+        const gapX = Math.max(b.x - (a.x + a.width), a.x - (b.x + b.width));
+        const gapY = Math.max(b.y - (a.y + a.height), a.y - (b.y + b.height));
+        expect(Math.max(gapX, gapY)).toBeGreaterThanOrEqual(4 - 1e-6);
+      }
+    }
+  });
 });

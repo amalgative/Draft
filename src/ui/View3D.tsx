@@ -49,6 +49,7 @@ import {
   LIGHTING_PRESET_IDS,
   lightingPresetLabel,
   sunDirectionFromAngles,
+  updateLightingState,
   type LightingPresetId,
 } from "../engine/render3d/lightingRig";
 import { createLightingController } from "./view3d/setupLighting";
@@ -1385,6 +1386,43 @@ export function View3D({
             }
           },
           applyLighting: applyLightingRig,
+          applyBookmark: (bm) => {
+            const prevOrbit = {
+              azimuth: orbit.azimuth,
+              elevation: orbit.elevation,
+              roll: orbit.roll,
+              halfHeight: orbit.halfHeight,
+              tx: orbit.target.x,
+              ty: orbit.target.y,
+              tz: orbit.target.z,
+            };
+            const prevLig = getLightingState();
+            const prevProj = prevLig.projection;
+            const prevFov = prevLig.fov;
+            orbit.azimuth = bm.orbit.azimuth;
+            orbit.elevation = bm.orbit.elevation;
+            orbit.roll = bm.orbit.roll;
+            orbit.halfHeight = bm.orbit.halfHeight;
+            orbit.target.set(bm.orbit.target.x, bm.orbit.target.y, bm.orbit.target.z);
+            updateLightingState({ projection: bm.projection, fov: bm.fov });
+            applyLightingRig();
+            return () => {
+              orbit.azimuth = prevOrbit.azimuth;
+              orbit.elevation = prevOrbit.elevation;
+              orbit.roll = prevOrbit.roll;
+              orbit.halfHeight = prevOrbit.halfHeight;
+              orbit.target.set(prevOrbit.tx, prevOrbit.ty, prevOrbit.tz);
+              updateLightingState({ projection: prevProj, fov: prevFov });
+              applyLightingRig();
+            };
+          },
+          applyAzimuthDelta: (deg) => {
+            const prevAzimuth = orbit.azimuth;
+            orbit.azimuth = prevAzimuth + (deg * Math.PI) / 180;
+            return () => {
+              orbit.azimuth = prevAzimuth;
+            };
+          },
           redraw: draw,
           isDisposed: () => disposed,
         },

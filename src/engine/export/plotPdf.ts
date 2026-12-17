@@ -1,4 +1,3 @@
-import fontkit from "@pdf-lib/fontkit";
 import {
   PDFDocument,
   StandardFonts,
@@ -1433,6 +1432,14 @@ interface FacesUsed {
   readonly restricted: Set<string>;
 }
 
+type RegisterFontkitArg = Parameters<PDFDocument["registerFontkit"]>[0];
+let fontkitPromise: Promise<RegisterFontkitArg> | null = null;
+function loadFontkit(): Promise<RegisterFontkitArg> {
+  return (fontkitPromise ??= import("@pdf-lib/fontkit").then(
+    (m) => ((m as { default?: RegisterFontkitArg }).default ?? (m as unknown as RegisterFontkitArg)),
+  ));
+}
+
 export async function plotLayoutsToPdf(
   drawing: Drawing,
   sheets: readonly { layout: Layout; options?: PlotOptions }[],
@@ -1445,7 +1452,7 @@ export async function plotLayoutsToPdf(
    * fourteen for every style on every sheet while looking like it had tried.
    * Registered once per document, here, because this is where documents are made.
    */
-  doc.registerFontkit(fontkit);
+  doc.registerFontkit(await loadFontkit());
   const faces = new Map<StandardFonts, PDFFont>();
   const real = new Map<string, PDFFont>();
   const substitutedFaces = new Map<string, readonly [string, string]>();

@@ -432,14 +432,19 @@ describe("⛔⛔ what is still not written is counted, and each count is a sente
       ...over,
     }) as unknown as Entity;
 
-  it("⛔ arc length, jogged radius, leader, center mark and center line — dimensionKind, five", () => {
+  it("exports arc length, jogged radius, center mark, and center line as exploded lines, arcs, and text", () => {
     const d = createDrawing();
-    for (const kind of ["arclength", "jogged", "leader", "centermark", "centerline"] as const) d.add(fields(kind, { textOverride: "N" }));
+    for (const kind of ["arclength", "jogged", "centermark", "centerline"] as const) d.add(fields(kind, { textOverride: "N" }));
     const out = exportDwg(d, { now: DWG_DIMENSION_SAMPLE_WHEN });
-    expect([out.entities, out.skipped.get("dimensionKind")]).toEqual([0, 5]);
+    expect(out.entities).toBe(4);
+    expect(out.skipped.get("dimensionKind")).toBeUndefined();
+    expect(out.approximated.get("dimensionExploded")).toBe(4);
     expect(dimensionsOf(objectsOf(out.bytes!))).toEqual([]);
+    const parsed = importDwg(out.bytes!, () => d.nextId());
+    expect(parsed).not.toBeNull();
+    expect(parsed!.entities.length).toBeGreaterThan(0);
     const lines = dwgExportDegraded(out);
-    expect(lines.some((l) => /^5 dimensions were not written to the DWG .* arc lengths, jogged radii, leaders/.test(l)), lines.join("\n")).toBe(true);
+    expect(lines.some((l) => /^4 dimensions .* exported as lines, arcs, and text/.test(l)), lines.join("\n")).toBe(true);
   });
 
   it("⛔ a dimension Draft draws nothing for is dimensionEmpty, not written, and not content", () => {
@@ -466,7 +471,7 @@ describe("⛔⛔ what is still not written is counted, and each count is a sente
     }
     const arc = createDrawing();
     arc.add(fields("arclength"));
-    expect(hasDwgContent(arc)).toBe(false);
+    expect(hasDwgContent(arc)).toBe(true);
   });
 
   it("⛔ only a NEGATIVE ordinate is counted — zero and positive are not", () => {

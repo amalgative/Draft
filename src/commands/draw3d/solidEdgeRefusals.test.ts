@@ -200,7 +200,9 @@ describe("⚠⚠ a refusal names the kind of solid in the drafter's words, in ev
     for (const term of TERMS) {
       const noun = solidKindName(term);
       expect(noun).not.toMatch(/^solid\.kind\.|[a-z][A-Z]/);
-      expect(noun.length).toBeGreaterThan(2);
+      expect(noun.trim().length).toBeGreaterThanOrEqual(
+        tag === "ja-JP" || tag === "zh-CN" || tag === "zh-TW" || tag === "ko-KR" ? 1 : 3,
+      );
     }
   });
 });

@@ -18,6 +18,59 @@ Versions are `X.Y.Z` with a channel suffix: **B**eta, **RC**, **R**elease.
 
 ---
 
+## 0.9.7 — 2026-12-17
+### Added
+
+- **Full 21-Locale Expansion & Boot-Up Start Screen Language Picker:**
+  - Added 9 lazy-loaded preview locales (`zh-TW` Traditional Chinese, `pl-PL` Polish, `sv-SE` Swedish, `nb-NO` Norwegian Bokmål, `da-DK` Danish, `tr-TR` Turkish, `vi-VN` Vietnamese, `hi-IN` Hindi with Devanagari font stack, and `he-IL` Hebrew with RTL layout mirroring and Hebrew font stack), bringing Draft to 21 locales and full 20-language parity across all 7,553 UI keys.
+  - Added a top-right language picker directly on the boot-up **Start Screen**, updating active UI language and automatic metric/imperial drawing defaults immediately on selection.
+- **Compressed BIM (`.ifczip`) Import:**
+  - Added ZIP decompression support for `.ifczip` archives (matching ZIP magic bytes and extracting the contained `.ifc` payload cleanly into `readIfcBodies` and `IFCBROWSER`).
+- **360° Turntable Rendering (`RENDER Turntable`):**
+  - Added a `Turntable` mode to `RENDER` that captures 8 evenly spaced 45° frames (`000deg`–`315deg`) around the active 3D view at the selected resolution and style preset.
+
+### Changed
+
+- **DWG 2018 Dimension Coverage & RTL Layout Polish:**
+  - `EXPORT DWG` now writes arc length, jogged radius, center mark, and center line dimensions as exploded lines, arcs, and text (reported cleanly via `dimensionExploded`) instead of skipping them.
+  - Polished RTL CSS direction and alignment rules for `[data-start-language-bar]`, `.modal-body.settings-body`, and `.uisel` selects under Arabic (`ar-SA`) and Hebrew (`he-IL`).
+
+### Fixed
+
+### Removed
+
+---
+
+## 0.9.6 — 2026-12-16
+### Added
+
+- **Arabic RTL & 100% Asian Language Coverage (`ar-SA`, `ja-JP`, `zh-CN`, `ko-KR`):**
+  - Completed 100% translation coverage across Japanese (`ja-JP`), Simplified Chinese (`zh-CN`), Korean (`ko-KR`), and right-to-left Arabic (`ar-SA`, `dir="rtl"`, `data-script="arabic"` with Noto Sans Arabic typography and RTL ribbon, command line, status bar, panel header, and modal rules).
+  - Added an inline **Language Pack Manager** inside **Settings ▸ Interface ▸ Language** to inspect built-in key coverage, export CSV templates, and import or clear custom translation packs.
+- **2.5D CAM Post-Processors, Tool Library, Pocket Clearing & Drilling:**
+  - Added concentric 2.5D pocket clearing G-code export (`POCKETOUT` / `POCKET`) with island hole clearance checks and arc bulge preservation, plus canvas CAM toolpath preview (`CAMPREVIEW` / `TOOLPATHPREVIEW` for `Profile`, `Pocket`, and `Drill` paths).
+  - Added spot and peck drilling G-code export (`DRILLOUT` / `DRILL` / `PECKDRILL`) with canned `G81`/`G83` cycles and expanded peck plunge loops.
+  - Added five controller post-processor presets (`GRBL`, `LinuxCNC`, `Mach3`, `FANUC ISO`, `Laser/Plasma`) and a reusable cutter library in **Settings ▸ Drawing ▸ CAM** (`CAMPOST`, `CAMTOOL`), alongside 8-heuristic MaxRects `NEST2D`.
+- **Live Collaboration Suite Activity & `SEQSYNC Preview`:**
+  - Added a persistent **Suite activity** feed in the **Collaboration** panel recording Redline publishes/pulls/markups, Sequence syncs, live peer pushes/branches, and `@mention` notifications with 30 s coalescing and catch-up replay suppression.
+  - Added non-mutating `SEQSYNC Preview` dry-run diffs and an inline **Preview Sync** card in the **Collaboration** panel.
+- **BIM, DWG & 3D Rendering Upgrades:**
+  - Added `Select`, `Isolate`, and `Reset` modes to `IFCBROWSER` mapped to imported IFC entities.
+  - Added exploded table (grid lines and text) and leader annotation export to DWG output.
+  - Added matte `Clay`, flat `Technical`, and multi-view `Batch` camera bookmark PNG rendering modes to `RENDER`.
+
+### Changed
+
+- Split all 10 translation overlays and `@pdf-lib/fontkit` into lazy async Vite chunks, cutting the initial web JS bundle size while preserving full offline font embedding and translation support.
+
+### Fixed
+
+- Fixed release packaging to restore generated version metadata cleanly after production builds and removed mixed static/dynamic module import warnings on `publishList` and `meshImport`.
+
+### Removed
+
+---
+
 ## 0.9.5 — 2026-12-16
 ### Added
 

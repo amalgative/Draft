@@ -105,7 +105,8 @@ export function importExtensionFor(format: FormatId): string | null {
      * `PK`. It keeps the identify-only answer it has always had.
      */
     case "ifc":
-      return "ifc";
+    case "ifczip":
+      return format;
     /**
      * ⚠⚠ **BOTH STL ENCODINGS GO TO THE SAME ROW.** The STL row reads BYTES and
      * decides the encoding itself — so there is nothing to route around, and
@@ -131,7 +132,6 @@ export function importExtensionFor(format: FormatId): string | null {
     case "rvt":
     case "rfa":
     case "skp":
-    case "ifczip":
     case "pdf":
     case "amdr":
     case "amsys":

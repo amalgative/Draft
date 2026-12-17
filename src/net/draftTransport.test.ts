@@ -1285,4 +1285,38 @@ describe("a branch adopted from the room brings its work with it", () => {
     });
     expect(sent, "pulled a stranger's branch over the drafter's own").toEqual([]);
   });
+
+  it("emits onRemotePush and onRemoteBranch only after initial catch-up replay", () => {
+    const versions = new VersionLog();
+    const pushes: Array<{ branch: string; count: number; room: string }> = [];
+    const branches: Array<{ branch: string; from: string; author: string }> = [];
+    const t = new DraftTransport(
+      versions,
+      {
+        onIncoming: () => true,
+        onRemotePush: (info) => pushes.push(info),
+        onRemoteBranch: (info) => branches.push(info),
+      },
+      "room-1",
+    );
+    t.connect("me", () => {});
+
+    // While trunk is still catching up, initial branch roster + catch-up log do not fire live events.
+    t.receive({
+      t: "draftBranches",
+      branches: [{ name: "existing", from: TRUNK, forkSeq: 0, createdAt: 0, author: "sam" }],
+    });
+    t.receive(logFrame(TRUNK, "them", [step("catchup-1", 1)]));
+    expect(pushes).toEqual([]);
+    expect(branches).toEqual([]);
+
+    // Post-catch-up frames fire live activity callbacks.
+    t.receive({
+      t: "draftBranches",
+      branches: [{ name: "feature", from: TRUNK, forkSeq: 1, createdAt: 2, author: "sam" }],
+    });
+    t.receive(logFrame(TRUNK, "them", [step("live-1", 2), step("live-2", 3)]));
+    expect(branches).toEqual([{ branch: "feature", from: TRUNK, author: "sam" }]);
+    expect(pushes).toEqual([{ branch: TRUNK, count: 2, room: "room-1" }]);
+  });
 });

@@ -865,6 +865,15 @@ if (NO_BUILD) {
     console.error((e.stdout || e.stderr || "").toString());
     fail("the bundle audit failed", "The tag is cut but nothing is published. Fix, then `git tag -d` and re-run.");
   }
+  if (!DRY && gateVerdict) {
+    // Step 10's `npm run build` runs `version-sync.mjs`, which rewrites `src/version.ts`
+    // with the newly-created release commit hash. Restore that generated file so
+    // `gate-verdict.json` carries forward cleanly to the tagged commit.
+    const residual = changedNow();
+    if (residual.length === 1 && residual[0] === "src/version.ts") {
+      run("git", ["checkout", "--", "src/version.ts"], { quiet: true });
+    }
+  }
   if (!DRY && gateVerdict && changedNow().length === 0) {
     const releaseHead = run("git", ["rev-parse", "HEAD"], { quiet: true }).trim();
     writeFileSync(
