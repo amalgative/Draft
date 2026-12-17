@@ -606,6 +606,7 @@ step(7, "the local gate, on the commit being cut");
  * is a release script that gets overridden at 6pm on a Friday.
  */
 const VERDICT = "gate-verdict.json";
+let gateVerdict = null;
 /**
  * ⚠ Tracked files the gate itself rewrites — measured on a clean tree, 2026-10-06:
  * the build's `version-sync` stamps `src/version.ts` with the commit and date,
@@ -654,6 +655,7 @@ if (DRY && !GATE_ON_DRY) {
     `  gate: ok and COMPLETE at ${head.slice(0, 8)} — ${verdict.passed} passed` +
       `${verdict.rustPassed ? `, rust ${verdict.rustPassed}` : ""}`,
   );
+  gateVerdict = verdict;
 }
 
 if (DRY) {
@@ -862,6 +864,25 @@ if (NO_BUILD) {
     // at which a bundle carrying something it should not can still be stopped.
     console.error((e.stdout || e.stderr || "").toString());
     fail("the bundle audit failed", "The tag is cut but nothing is published. Fix, then `git tag -d` and re-run.");
+  }
+  if (!DRY && gateVerdict && changedNow().length === 0) {
+    const releaseHead = run("git", ["rev-parse", "HEAD"], { quiet: true }).trim();
+    writeFileSync(
+      VERDICT,
+      `${JSON.stringify(
+        {
+          ...gateVerdict,
+          commit: releaseHead,
+          dirty: false,
+          dirtyPaths: [],
+          carriedFrom: head,
+          carriedAt: new Date().toISOString(),
+        },
+        null,
+        2,
+      )}\n`,
+    );
+    console.log(`  ${VERDICT}: carried to ${releaseHead.slice(0, 8)} (built, notices clean, bundle clean)`);
   }
 }
 

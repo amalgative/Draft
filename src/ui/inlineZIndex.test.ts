@@ -113,10 +113,11 @@ const REGISTER: Record<string, string> = {
   // above them (fix/068-drive-findings), and 330/394/509 -> 337/401/516 for the
   // log scroll following what is SHOWN (fix/082), and 337/401/516 -> 373/437/552
   // for the suggestions DERIVED at render and `enterChoice` above them
-  // (fix/089), and 552 -> 564 for multi-line wrapped prompt row above it; the values are unchanged.
-  "ui/CommandLine.tsx:373": "100",
-  "ui/CommandLine.tsx:437": "100",
-  "ui/CommandLine.tsx:564": "100",
+  // (fix/089), 552 -> 564 for multi-line wrapped prompt row above it, and +3
+  // lines for IME composition guards in CommandLine.tsx; values are unchanged.
+  "ui/CommandLine.tsx:376": "100",
+  "ui/CommandLine.tsx:440": "100",
+  "ui/CommandLine.tsx:567": "100",
   // The 3D corner widget, layered against the canvases it sits on: the toggle
   // button (6) above the panel (5) so a panel can never cover its own switch,
   // and the RESIZE HANDLE at 6 for the same reason as the button — it sits over

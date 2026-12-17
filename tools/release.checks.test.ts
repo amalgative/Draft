@@ -3,7 +3,7 @@ import { chmodSync, existsSync, mkdtempSync, mkdirSync, writeFileSync, readFileS
 import { execFileSync } from "node:child_process";
 import { delimiter, join, resolve } from "node:path";
 import { tmpdir } from "node:os";
-import { REQUIRED_STEPS } from "./gateVerdict.mjs";
+import { REQUIRED_STEPS, verdictRefusal } from "./gateVerdict.mjs";
 
 /**
  * `tools/release.mjs`'s CHECKS — the part its own header calls the product.
@@ -1071,6 +1071,43 @@ describe("⛔⛔ a real cut runs the whole local gate and trusts only its own ve
       expect(existsSync(join(root, "gate-ran.marker")), "the release never ran the gate").toBe(true);
       expect(out).toContain("gate: ok and COMPLETE");
       expect(git(root, "tag", "-l").trim()).toBe("v0.5.1-beta");
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it("carries gate-verdict.json forward onto the bumped release commit after step 10 succeeds", () => {
+    const root = appRoot("0.5.0", {
+      real: true,
+      surfaceBefore: '{ "commands": ["a"] }\n',
+      gate: { rewrite: { path: "surface.json", body: '{ "commands": ["a"] }\n' } },
+    });
+    try {
+      const preCommit = head(root);
+      const pkg = JSON.parse(readFileSync(join(root, "package.json"), "utf8"));
+      pkg.scripts.build = "node -e \"console.log('built')\"";
+      writeFileSync(join(root, "package.json"), `${JSON.stringify(pkg, null, 2)}\n`);
+      mkdirSync(join(root, "tools"), { recursive: true });
+      writeFileSync(join(root, "tools", "notices.mjs"), 'console.log("notices: in sync");\n');
+      writeFileSync(join(root, "tools", "bundle-audit.mjs"), 'console.log("bundle clean");\n');
+      git(root, "add", "-A");
+      git(root, "commit", "-q", "-m", "stub step 10");
+
+      const baseCommit = head(root);
+      expect(baseCommit).not.toBe(preCommit);
+      const { code, out } = release(root, "patch");
+      expect(code, out).toBe(0);
+      const releaseCommit = head(root);
+      expect(releaseCommit).not.toBe(baseCommit);
+      expect(clean(root)).toBe(true);
+
+      const carried = JSON.parse(readFileSync(join(root, "gate-verdict.json"), "utf8"));
+      expect(carried.commit).toBe(releaseCommit);
+      expect(carried.carriedFrom).toBe(baseCommit);
+      expect(carried.dirty).toBe(false);
+      expect(carried.dirtyPaths).toEqual([]);
+      expect(verdictRefusal(carried, { head: releaseCommit })).toBeNull();
+      expect(out).toContain(`gate-verdict.json: carried to ${releaseCommit.slice(0, 8)}`);
     } finally {
       rmSync(root, { recursive: true, force: true });
     }

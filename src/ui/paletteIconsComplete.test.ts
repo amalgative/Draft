@@ -131,6 +131,6 @@ describe("§11.8's palette", () => {
     // drafting toggle in the same family as ORTHO and OSNAP — none of which
     // carry a palette glyph either, because the palette is for drawing tools and
     // these live on the status bar.
-    }).toEqual({ settings: 82, help: 10 }); // fix/125 + 0.9.4 GRIPSTYLE + GRIPWIDTH + MATERIALSFOLDER + CONSTRAINTBAR
+    }).toEqual({ settings: 85, help: 10 }); // fix/125 + 0.9.4 + 0.9.5 LANGPACK/UNITSYSTEM/SETUP
   });
 });

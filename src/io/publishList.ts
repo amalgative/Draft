@@ -94,6 +94,7 @@ export interface PublishRedlineTarget {
   readonly createShare?: boolean;
   readonly fileName?: string;
   readonly mode?: "combined" | "per-sheet";
+  readonly redlineRevision?: number;
 }
 
 export interface PublishList {
@@ -226,6 +227,7 @@ const RedlineTargetRow = z.object({
   createShare: z.boolean().optional().catch(undefined),
   fileName: z.string().min(1).optional().catch(undefined),
   mode: z.enum(["combined", "per-sheet"]).optional().catch(undefined),
+  redlineRevision: z.number().int().min(1).optional().catch(undefined),
 });
 
 const ListRow = z.object({

@@ -1,6 +1,7 @@
 import { t } from "../../i18n/t";
 import type { CommandDef } from "../types";
 import { useSettingsStore } from "../../state/settingsStore";
+import { syncDefaultDrawingUnits } from "../../state/documents";
 import { OFFERED_LANGUAGES, ensureLanguageLoaded, languageMeta } from "../../i18n/localeMeta";
 import { languageLabel } from "../../ui/languageLabel";
 
@@ -61,6 +62,7 @@ export const languageCommand: CommandDef = {
     if (!chosen) return;
     await ensureLanguageLoaded(chosen.tag);
     store.setDrafting({ language: chosen.tag });
+    syncDefaultDrawingUnits();
     ctx.echo(t("language.echo.set", { language: languageLabel(chosen) }));
   },
 };

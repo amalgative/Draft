@@ -21,6 +21,8 @@ import { useLanguage } from "../i18n/useLanguage";
 import { registry } from "../commands/registry";
 import { bus } from "../ipc/bus";
 import { hasTauri } from "../ipc/commands";
+import { syncDefaultDrawingUnits } from "../state/documents";
+import { effectiveLanguage, ensureLanguageLoaded } from "../i18n/localeMeta";
 import type { CommandSession } from "../commands/session";
 
 function SubSurface({ surface }: { surface: string | undefined }) {
@@ -122,7 +124,15 @@ function Row({ row }: { row: SettingRow }) {
     // ⚠ The same `write` for both, because a dotted key means the same thing in
     // either slice — one path syntax rather than a second one per store.
     if (inUnits) setUnits(write(units, row.key, v) as Partial<typeof units>);
-    else setDrafting(write(drafting, row.key, v));
+    else {
+      setDrafting(write(drafting, row.key, v));
+      if (row.key === "language") {
+        void ensureLanguageLoaded(effectiveLanguage(String(v))).catch(() => {});
+        syncDefaultDrawingUnits();
+      } else if (row.key === "defaultUnitSystem") {
+        syncDefaultDrawingUnits();
+      }
+    }
     bus.emit("theme:changed", undefined);
   };
 

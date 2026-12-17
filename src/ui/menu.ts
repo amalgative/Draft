@@ -65,6 +65,7 @@ export interface MenuItem {
    * echoes it back as `toolbar:<id>`.
    */
   readonly toolbar?: ToolbarId;
+  readonly chromeToggle?: "showRibbon";
 }
 
 export interface Menu {
@@ -340,6 +341,11 @@ function authoredMenus(): Menu[] {
             labelKey: `toolbar.name.${id}` as StringKey,
           })),
         },
+        {
+          chromeToggle: "showRibbon",
+          label: "Ribbon",
+          labelKey: "interface.showRibbon.label",
+        },
         ...VISIBLE_PANELS.filter((p) => !WINDOW_NOT_PANEL.has(p.id)).map((p, idx) => ({
           ...item(`panel.${p.id}`, panelLabelCanonical(p), idx === 0, panelLabelKey(p.id) as StringKey),
           ...(isPanelBadged(p) ? { preview: true } : {}),
@@ -470,7 +476,7 @@ function liveItems(items: readonly MenuItem[]): MenuItem[] {
   return items
     .map((i) => (i.children ? { ...i, children: liveItems(i.children) } : i))
     .filter((i) => {
-      if (i.header || i.toolbar) return true;
+      if (i.header || i.toolbar || i.chromeToggle) return true;
       if (i.children) return i.children.some((c) => !c.header);
       return i.command !== undefined && registry.get(i.command) !== undefined;
     });
@@ -515,8 +521,8 @@ export function aliasOf(i: MenuItem): string {
  * type: the whole point of a two-letter alias is that it is what the hand
  * learns.
  *
- * **192 of the 331 commands this menu names have one**, out of 223 in the whole
- * registry of 428 — the shorthands re-measured 2026-12-16, across all commands
+ * **193 of the 332 commands this menu names have one**, out of 224 in the whole
+ * registry of 432 — the shorthands re-measured 2026-12-16, across all commands
  * below, with `shorthandAlias(def, registry.aliasOverrides()) !== ""`.
  *
  * ⚠ 2026-12-14 (Track 2): `SURFREBUILD` (`srebuild`), `SURFEXTRACTISO` (`sextractiso`),

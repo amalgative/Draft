@@ -96,6 +96,8 @@ describe("⚠⚠ every generated-refusal verb has both forms, in every language"
     expect(missing, `${tag} has no wording for these`).toEqual([]);
   });
 
+const INVARIANT_PLURAL_LANGUAGES = new Set<LanguageTag>(["ja-JP", "zh-CN", "ko-KR"]);
+
   /**
    * ⚠⚠ **The two forms must DIFFER.** A translator filling both slots with the
    * same words satisfies every check above while losing the distinction the
@@ -103,10 +105,12 @@ describe("⚠⚠ every generated-refusal verb has both forms, in every language"
    * *"editing them"*, which is the whole point of the key being plural at all.
    *
    * ⚠ Asserted per language, because a language whose grammar genuinely does
-   * not distinguish them would need an exemption written here rather than a
-   * silent pass. None of the three shipped languages is that language.
+   * not distinguish them (CLDR `other`-only CJK/Hangul languages) needs an
+   * explicit exemption written here rather than a silent pass.
    */
-  it.each(LANGUAGES.map((l) => l.tag as LanguageTag))("%s distinguishes one from many", (tag) => {
+  it.each(
+    LANGUAGES.map((l) => l.tag as LanguageTag).filter((tag) => !INVARIANT_PLURAL_LANGUAGES.has(tag)),
+  )("%s distinguishes one from many", (tag) => {
     setLanguageSource(() => tag);
     const same = VERBS.filter(
       (verb) => tPlural(`generated.verb.${verb}`, 1) === tPlural(`generated.verb.${verb}`, 2),

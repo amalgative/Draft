@@ -50,6 +50,7 @@ import {
 import type { SnapKind } from "../../engine/snap/snap";
 import { SNAP_CATALOG, SNAP_ENGINE_ORDER } from "../../engine/snap/snapCatalog";
 import { OFFERED_LANGUAGES } from "../../i18n/localeMeta";
+import { UNIT_SYSTEM_PREFS } from "../../engine/units/unitSystem";
 import { languageLabel } from "../languageLabel";
 import {
   MAX_SKETCH_VERTICES_SETTING,
@@ -702,6 +703,55 @@ export const SETTINGS_TREE: readonly SettingGroup[] = [
     groupKey: "settings.group.interface",
     subs: [
       {
+        sub: "Language",
+        subKey: "settings.sub.language",
+        fieldWidth: "xl",
+        rows: [
+          {
+            key: "language",
+            label: "Language",
+            hint: "The language the app speaks. Commands you type stay English in every language. Non-US languages default new drawings to Metric.",
+            labelKey: "settings.language.label",
+            hintKey: "settings.language.hint",
+            command: "LANGUAGE",
+            control: {
+              kind: "choice",
+              options: OFFERED_LANGUAGES.map((l) => l.tag),
+              labels: OFFERED_LANGUAGES.map((l) => languageLabel(l)),
+            },
+          },
+          {
+            key: "defaultUnitSystem",
+            label: "Default drawing units",
+            hint: "Auto uses Architectural inches for US English and Metric millimeters for every other language.",
+            labelKey: "interface.defaultUnitSystem.label",
+            hintKey: "interface.defaultUnitSystem.hint",
+            command: "UNITSYSTEM",
+            control: choiceKeyed(UNIT_SYSTEM_PREFS, [
+              "settings.unitSystem.auto",
+              "settings.unitSystem.imperial",
+              "settings.unitSystem.metric",
+            ]),
+          },
+        ],
+        actions: [
+          {
+            label: "Language packs…",
+            hint: "Export a CSV template, load a community or custom CSV/JSON translation pack, or revert to built-in strings.",
+            command: "LANGPACK",
+            labelKey: "settings.action.langpack.label",
+            hintKey: "settings.action.langpack.hint",
+          },
+          {
+            label: "First-run setup…",
+            hint: "Open the first-boot welcome picker to configure language, units, theme, and command surface defaults.",
+            command: "SETUP",
+            labelKey: "settings.action.setup.label",
+            hintKey: "settings.action.setup.hint",
+          },
+        ],
+      },
+      {
         // ⛔ fix/125: the drafter's theme — the owner's four. The engine had three
         //   palettes and no door at all; `THEME` is the typed one.
         sub: "Theme",
@@ -724,36 +774,11 @@ export const SETTINGS_TREE: readonly SettingGroup[] = [
         // hide, so that is what it is called.
         sub: "Show & hide",
         subKey: "settings.sub.showAndHide",
-        fieldWidth: "xl",
+        fieldWidth: "m",
         note: "The same five the status bar's gear offers — this is the other door to them.",
         noteKey: "settings.note.showAndHide",
         rows: [
-          /**
-           * ⚠ FIRST in Interface, because it changes what every other row on
-           * this page says. A drafter who has just switched language and then
-           * scrolls looking for the control they were about to use should find
-           * it already renamed.
-           */
-          {
-            key: "language",
-            label: "Language",
-            hint: "The language the app speaks. ⚠ Commands you TYPE stay English in every language.",
-            labelKey: "settings.language.label",
-            hintKey: "settings.language.hint",
-            command: "LANGUAGE",
-            control: {
-              kind: "choice",
-              options: OFFERED_LANGUAGES.map((l) => l.tag),
-              // ⚠ The ENDONYM — a language's name in its own language. Someone
-              // looking for their language cannot find it under a name written
-              // in one they do not read. ⚠⚠ Through `languageLabel`, which adds
-              // a PREVIEW's mark in that language's own words — still the same
-              // text in every UI language, so still safe to freeze here.
-              labels: OFFERED_LANGUAGES.map((l) => languageLabel(l)),
-            },
-          },
           { key: "showMenuBar", label: "Menu bar", hint: "The complete surface — everything Draft can do, with each command's alias beside it. On by default.", labelKey: "interface.showMenuBar.label", hintKey: "interface.showMenuBar.hint", command: "MENUBAR", control: toggle },
-          { key: "showRibbon", label: "Ribbon", hint: "The default command surface, and on by default. Right-click a button to hide just that one.", labelKey: "interface.showRibbon.label", hintKey: "interface.showRibbon.hint", command: "RIBBON", control: toggle },
           { key: "showToolbars", label: "Toolbars", hint: "Off by default — the ribbon already shows these, with tabs to organize them.", labelKey: "interface.showToolbars.label", hintKey: "interface.showToolbars.hint", command: "TOOLBAR", control: toggle },
           // ⛔ fix/112: the five toolbars, one per ribbon tab — each a toggle (never a
           //   checkbox) and an edge. `TOOLBAR <name>` is the typed door to each.
@@ -827,6 +852,7 @@ export const SETTINGS_TREE: readonly SettingGroup[] = [
         sub: "Ribbon",
         subKey: "settings.sub.ribbon",
         rows: [
+          { key: "showRibbon", label: "Ribbon", hint: "The default command surface, and on by default. Right-click a button to hide just that one.", labelKey: "interface.showRibbon.label", hintKey: "interface.showRibbon.hint", command: "RIBBON", control: toggle },
           { key: "ribbonDock", label: "Dock", hint: "The side docks are for a wide screen with a tall drawing.", labelKey: "interface.ribbonDock.label", hintKey: "interface.ribbonDock.hint", command: "RIBBONDOCK", control: segmentedKeyed(RIBBON_DOCKS, [
             "interface.dock.top",
             "interface.dock.bottom",

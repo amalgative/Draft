@@ -12,7 +12,7 @@ import { PANEL_PATHS } from "./icons";
  * data-driven surface has — the ribbon reads `categories.ts` and `groups.ts` and
  * has nothing else to look an icon up by.
  *
- * **A missing icon is not an error.** 428 commands and no drawing tool needs a
+ * **A missing icon is not an error.** 432 commands and no drawing tool needs a
  * glyph for VIEWTRANS; a command with no icon shows its label alone, and the
  * ribbon lays out fine either way. *(⚠ This said **128** until 2026-08-30 —
  * `registry.all().length`, and it had doubled underneath the sentence.)* That is deliberate: the alternative is a
@@ -689,6 +689,13 @@ export const COMMAND_ICONS: Record<string, ReactNode> = {
       <path d="M4 5v14h9" {...S} />
       <circle cx="9.5" cy="11" r="2.5" {...REF} />
       <path d="M14 19c1.5-4 4-5.5 7-5.5m-2.5-2.5L21 13.5 18.5 16" {...S} strokeWidth={1.4} />
+    </>
+  ),
+  // Toolpath passes + step-down Z: 2.5D CNC G-code export.
+  "cam.gcodeout": (
+    <>
+      <rect x="4" y="6" width="16" height="12" rx="1.5" {...REF} />
+      <path d="M8 10h6M8 14h8M17 7v5l-2-1.5M17 12l2-1.5" {...S} />
     </>
   ),
   // A sheet with packed rectangles inside it: 2D nesting.

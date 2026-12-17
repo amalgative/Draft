@@ -120,8 +120,10 @@ export interface SkpInfo {
    * a fact, and it carries no evidence that the file is an SKP model or that it is
    * from before 2013. Both of those are read into it by the note, not by this.
    */
-  container: "native" | "cfb";
-  /** Streams, when the model is CFB-wrapped. Empty otherwise. */
+  container: "native" | "cfb" | "zip";
+  /** SKP 2021+ ZIP header version text inside `{...}` when `container === "zip"`. */
+  zipHeaderVersion?: string;
+  /** Streams, when the model is CFB-wrapped or ZIP-wrapped. Empty otherwise. */
   entries: CfbEntry[];
   notes: string[];
 }
@@ -142,6 +144,88 @@ export function isSkpFailure(v: SkpInfo | SkpFailure): v is SkpFailure {
  * opened a file from that release and read the numbers off it.
  */
 const PRODUCTS: Record<string, string> = {};
+const SKP_2021_ZIP_HEAD = new Uint8Array([0xff, 0xfe, 0xff, 0x0e]);
+const ZIP_LFH_SIG = 0x04034b50;
+const ZIP_CD_SIG = 0x02014b50;
+const ZIP_EOCD_SIG = 0x06054b50;
+const utf8Decoder = new TextDecoder("utf-8", { fatal: false });
+
+function readZipDirectorySync(bytes: Uint8Array): { entries: CfbEntry[]; headerVersion: string | null } | null {
+  // Look for SKP 2021+ header prefix FF FE FF 0E followed by UTF-16LE text and ZIP PK\x03\x04.
+  const hasPrefix =
+    bytes.length >= 4 &&
+    bytes[0] === SKP_2021_ZIP_HEAD[0] &&
+    bytes[1] === SKP_2021_ZIP_HEAD[1] &&
+    bytes[2] === SKP_2021_ZIP_HEAD[2] &&
+    bytes[3] === SKP_2021_ZIP_HEAD[3];
+  const pkAt = indexOfBytes(bytes, [0x50, 0x4b, 0x03, 0x04], 512);
+  if (!hasPrefix && pkAt !== 0) return null;
+  if (pkAt < 0) return null;
+
+  let headerVersion: string | null = null;
+  if (hasPrefix && pkAt > 4) {
+    let text = "";
+    for (let i = 4; i + 1 < pkAt; i += 2) {
+      const code = bytes[i]! | (bytes[i + 1]! << 8);
+      if (code === 0) break;
+      text += String.fromCharCode(code);
+    }
+    const clean = text.replace(/^\{|\}$/g, "").trim();
+    if (clean) headerVersion = clean;
+  }
+
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const entries: CfbEntry[] = [];
+  // Try EOCD + Central Directory first.
+  const minPos = Math.max(0, bytes.length - 65557);
+  let eocd = -1;
+  for (let i = bytes.length - 22; i >= minPos; i--) {
+    if (view.getUint32(i, true) === ZIP_EOCD_SIG) {
+      eocd = i;
+      break;
+    }
+  }
+  if (eocd >= 0) {
+    const cdOffset = view.getUint32(eocd + 16, true) + pkAt;
+    const rawCdOffset = view.getUint32(eocd + 16, true);
+    let cursor = rawCdOffset < bytes.length && view.getUint32(rawCdOffset, true) === ZIP_CD_SIG ? rawCdOffset : cdOffset;
+    const count = view.getUint16(eocd + 10, true);
+    for (let k = 0; k < count && cursor + 46 <= bytes.length; k++) {
+      if (view.getUint32(cursor, true) !== ZIP_CD_SIG) break;
+      const nameLen = view.getUint16(cursor + 28, true);
+      const extraLen = view.getUint16(cursor + 30, true);
+      const commentLen = view.getUint16(cursor + 32, true);
+      const uncompSize = view.getUint32(cursor + 24, true);
+      if (cursor + 46 + nameLen > bytes.length) break;
+      const path = utf8Decoder.decode(bytes.subarray(cursor + 46, cursor + 46 + nameLen));
+      const leaf = path.replace(/\/$/, "").split("/").pop() || path;
+      entries.push({
+        name: leaf,
+        path,
+        type: path.endsWith("/") ? "storage" : "stream",
+        size: uncompSize,
+      });
+      cursor += 46 + nameLen + extraLen + commentLen;
+    }
+  }
+  // Fallback: walk Local File Headers from pkAt if CD was truncated or relative-offset shifted.
+  if (entries.length === 0 && pkAt + 30 <= bytes.length && view.getUint32(pkAt, true) === ZIP_LFH_SIG) {
+    const nameLen = view.getUint16(pkAt + 26, true);
+    const compSize = view.getUint32(pkAt + 18, true);
+    const uncompSize = view.getUint32(pkAt + 22, true);
+    if (pkAt + 30 + nameLen <= bytes.length) {
+      const path = utf8Decoder.decode(bytes.subarray(pkAt + 30, pkAt + 30 + nameLen));
+      const leaf = path.replace(/\/$/, "").split("/").pop() || path;
+      entries.push({
+        name: leaf,
+        path,
+        type: path.endsWith("/") ? "storage" : "stream",
+        size: uncompSize || compSize,
+      });
+    }
+  }
+  return { entries, headerVersion };
+}
 
 export function readSkp(bytes: Uint8Array): SkpInfo | SkpFailure {
   /*
@@ -174,6 +258,23 @@ export function readSkp(bytes: Uint8Array): SkpInfo | SkpFailure {
       t("convert.skp.cfbWrapped"),
     ];
     return { version: null, product: null, container: "cfb", entries: cfb.entries, notes };
+  }
+
+  const zip = readZipDirectorySync(bytes);
+  if (zip) {
+    return {
+      version: null,
+      product: null,
+      container: "zip",
+      ...(zip.headerVersion ? { zipHeaderVersion: zip.headerVersion } : {}),
+      entries: zip.entries,
+      notes: [
+        t("convert.skp.zipWrapped", {
+          version: zip.headerVersion ?? "2021+",
+          entries: String(zip.entries.length),
+        }),
+      ],
+    };
   }
 
   const at = indexOfBytes(bytes, SKP_SIGNATURE, SIGNATURE_SEARCH_LIMIT);

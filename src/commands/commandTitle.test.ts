@@ -14,7 +14,7 @@ afterEach(resetLanguageSource);
 /**
  * ⚠⚠ **THE RATCHET, BY PREFIX rather than by id.**
  *
- * There are 428 command titles and they land in slices. A LIST of migrated ids
+ * There are 432 command titles and they land in slices. A LIST of migrated ids
  * would grow by twenty every slice, and this repository has already written down
  * what happens to a list like that: *"a list that grows once per slice is a list
  * that will be forgotten"* — it was the orphan-key guard's exception list, and
@@ -60,7 +60,7 @@ describe("⚠ command TITLES resolve through the catalogue", () => {
   /**
    * ⚠⚠ **TOTAL now, and it SUPERSEDES the prefix list above.**
    *
-   * Every one of the 428 commands is keyed: the migration COMPLETED 2026-08-21
+   * Every one of the 432 commands is keyed: the migration COMPLETED 2026-08-21
    * and every command added since has carried a key from its first commit. So the
    * honest check is "all of them" rather than "the ones whose prefix is listed".
    *

@@ -38,7 +38,7 @@ import { exportBaseName } from "../../state/documents";
 /** Per list; past it the rest are counted. S1's figure, for S1's reason. */
 const CAP = 10;
 
-const lookupsOf = (d: Drawing) => ({
+export const lookupsOf = (d: Drawing) => ({
   block: (id: string) => d.block(id),
   arrayItems: (e: Parameters<Drawing["arrayItems"]>[0]) => d.arrayItems(e),
 });
@@ -109,7 +109,7 @@ async function runProfileExport(ctx: CommandContext, format: ProfileFormat): Pro
   useSettingsStore.getState().setDrafting({ camKerf: kerf });
 
   const plan = planProfileExport(entities, lookupsOf(ctx.drawing), tolerance, kerf);
-  if (refused(ctx, plan)) return;
+  if (refusedProfileExportPlan(ctx, plan)) return;
   const row = format === "svg" ? PROFILE_SVG_ROW : PROFILE_EXPORT_ROW;
   const path = await pickSaveAs(`${exportBaseName(ctx.drawing)}.${row.extension}`, row.label(), row.extension);
   if (!path) return;
@@ -132,7 +132,7 @@ export const PROFILE_EXPORT_ROW = {
     const { entities, hidden } = cuttableContents(ctx.drawing);
     const { planProfileExport } = await import("../../engine/cam/profileExport");
     const plan = planProfileExport(entities, lookupsOf(ctx.drawing), undefined, storedKerf());
-    if (refused(ctx, plan)) return false;
+    if (refusedProfileExportPlan(ctx, plan)) return false;
     return writeProfiles(ctx, path, plan, hidden);
   },
 };
@@ -150,7 +150,7 @@ export const PROFILE_SVG_ROW = {
     const { entities, hidden } = cuttableContents(ctx.drawing);
     const { planProfileExport } = await import("../../engine/cam/profileExport");
     const plan = planProfileExport(entities, lookupsOf(ctx.drawing), undefined, storedKerf());
-    if (refused(ctx, plan)) return false;
+    if (refusedProfileExportPlan(ctx, plan)) return false;
     return writeProfiles(ctx, path, plan, hidden, "svg");
   },
 };
@@ -159,7 +159,7 @@ export const PROFILE_SVG_ROW = {
  * The kerf in settings, or 0 — a settings file is hand-editable, and a negative
  * or non-numeric kerf there must not reach the offset.
  */
-function storedKerf(): number {
+export function storedKerf(): number {
   const k = useSettingsStore.getState().drafting.camKerf;
   return typeof k === "number" && Number.isFinite(k) && k > 0 ? k : 0;
 }
@@ -188,7 +188,7 @@ export function cuttableContents(d: Drawing): { entities: Entity[]; hidden: numb
 }
 
 /** Echo the refusals and record one, or return false when there are none. */
-function refused(ctx: CommandContext, plan: ProfileExportPlan): boolean {
+export function refusedProfileExportPlan(ctx: CommandContext, plan: ProfileExportPlan): boolean {
   if (!plan.refusals.length) return false;
   if (plan.refusals.some((r) => r.kind === "nothingToCut")) {
     ctx.refuse(t("profileCheck.echo.nothingToCut"));

@@ -38,8 +38,12 @@ import { saveCommand } from "../commands/file/fileCommands";
 import { hasTauri, allowNextClose, takeLaunchFiles } from "../ipc/commands";
 import { listen } from "@tauri-apps/api/event";
 import { useLanguage } from "../i18n/useLanguage";
+import { languageMeta } from "../i18n/localeMeta";
+import { applySavedCustomOverlays } from "../i18n/customOverlay";
+import { isImeComposing } from "./ime";
 import { draftHost } from "../licensing/draftHost";
 import { NewFileDialog } from "./NewFileDialog";
+import { FirstBootDialog } from "./FirstBootDialog";
 import { DesignCenterDialog } from "./DesignCenterDialog";
 import { usePlotPreview } from "./plotPreviewState";
 import { useModelPlot } from "./modelPlotState";
@@ -503,6 +507,7 @@ function Workspace({
    */
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if (isImeComposing(e)) return;
       const mod = e.metaKey || e.ctrlKey;
       if (e.key === "Escape") {
         // ⚠ **NOT unconditionally.** `CommandLine` has its own Escape handler,
@@ -1429,6 +1434,15 @@ function Workspace({
    * drafter's file on screen.
    */
   const language = useLanguage();
+  useEffect(() => {
+    const tag = useSettingsStore.getState().drafting.language;
+    const meta = languageMeta(tag);
+    document.documentElement.lang = tag;
+    document.documentElement.dir = meta.dir ?? "ltr";
+  }, [language]);
+  useEffect(() => {
+    applySavedCustomOverlays();
+  }, []);
   useEffect(() => {
     if (!dockApi) return;
     const retitle = () => {
@@ -2697,6 +2711,7 @@ export default function App() {
           is accepted. Mounting a second one here would replace that listener
           (`serveFileDialog` keeps ONE) and unmount it with the app. */}
       <NewFileDialog />
+      <FirstBootDialog />
       <DesignCenterDialog />
       {/* §11.1's settings notices -- outside Workspace, so no dock layout can
           unmount the only thing that can say a recovery happened. */}

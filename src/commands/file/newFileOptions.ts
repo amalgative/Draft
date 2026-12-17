@@ -9,6 +9,7 @@ import {
   type LengthType,
   type UnitSettings,
 } from "../../engine/units/units";
+import { defaultDrawingUnitsFor, type UnitSystemPref } from "../../engine/units/unitSystem";
 import { isAuthorTag } from "../../engine/scene/entity";
 
 /**
@@ -44,11 +45,15 @@ export const DEFAULT_BRANCH = "main";
  * "architectural"`, `baseUnit: DEFAULT_UNITS.baseUnit`), while `DEFAULT_UNITS`
  * remains the engine's decimal fallback for serialization/DWG/headless contexts.
  */
-export function defaultNewFileOptions(): NewFileOptions {
+export function defaultNewFileOptions(
+  language = "en-US",
+  unitSystem: UnitSystemPref = "auto",
+): NewFileOptions {
+  const defaults = defaultDrawingUnitsFor(language, unitSystem);
   return {
     templatePath: null,
-    lengthType: "architectural",
-    baseUnit: DEFAULT_UNITS.baseUnit,
+    lengthType: defaults.lengthType,
+    baseUnit: defaults.baseUnit,
     authorTag: "",
     branchName: "",
     firstVersion: "",

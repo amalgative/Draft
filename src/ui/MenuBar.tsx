@@ -102,6 +102,11 @@ export function MenuBar({
       setToolbarShown(id, !toolbarVisible(useSettingsStore.getState().drafting, id));
       return;
     }
+    if (commandId === "chrome:showRibbon") {
+      const st = useSettingsStore.getState();
+      st.setDrafting({ showRibbon: !st.drafting.showRibbon });
+      return;
+    }
     const def = registry.get(commandId);
     // Cannot be null in practice — `menuBar()` drops unregistered ids — but the
     // menu must not be the thing that throws if it ever is.
@@ -139,6 +144,7 @@ export function MenuBar({
   const run = (i: MenuItem) => {
     setOpen(null);
     if (i.toolbar) runById(`toolbar:${i.toolbar}`);
+    else if (i.chromeToggle) runById(`chrome:${i.chromeToggle}`);
     else if (i.command) runById(i.command);
   };
 
@@ -258,6 +264,7 @@ function MenuRow({
      */
     const why = item.command ? unavailable(item.command) : null;
     if (item.toolbar) return <ToolbarRow item={item} run={run} />;
+    if (item.chromeToggle) return <ChromeToggleRow item={item} run={run} />;
     return (
       <button
         type="button"
@@ -332,6 +339,25 @@ function ToolbarRow({ item, run }: { item: MenuItem; run: (i: MenuItem) => void 
       aria-checked={on}
       className="menu-item"
       data-toolbar={item.toolbar}
+      onClick={() => run(item)}
+    >
+      <span className="menu-check">{on ? "✓" : ""}</span>
+      <span className="menu-label">{labelOf(item)}</span>
+      <span className="menu-shortcut" />
+    </button>
+  );
+}
+
+function ChromeToggleRow({ item, run }: { item: MenuItem; run: (i: MenuItem) => void }) {
+  const key = item.chromeToggle!;
+  const on = useSettingsStore((st) => st.drafting[key]);
+  return (
+    <button
+      type="button"
+      role="menuitemcheckbox"
+      aria-checked={on}
+      className="menu-item"
+      data-chrome-toggle={key}
       onClick={() => run(item)}
     >
       <span className="menu-check">{on ? "✓" : ""}</span>

@@ -5,6 +5,7 @@ import type { BlockLibrary } from "../engine/scene/blockLibrary";
 import { create } from "zustand";
 import type { Isoplane } from "../engine/snap/isometric";
 import { DEFAULT_PRECISION, DEFAULT_UNITS, type PrecisionDefaults, type UnitSettings } from "../engine/units/units";
+import type { UnitSystemPref } from "../engine/units/unitSystem";
 import type { ThemeColors, ThemePreset } from "../theme/themes";
 import { DEFAULT_SNAPS, type SnapSettings } from "../engine/snap/snap";
 import {
@@ -961,6 +962,8 @@ export interface DraftingSettings {
   showConstraintBadges: boolean;
   /** Default 3D PBR lighting & IBL environment preset. */
   lightingPreset: LightingPresetId;
+  /** Default drawing unit system: auto (Metric outside en-US), imperial, or metric. */
+  defaultUnitSystem: UnitSystemPref;
   /** Automatically refresh associative base/section/detail views when 3D solids change. */
   autoUpdateAssocViews: boolean;
   /** User-defined custom paper stocks offered alongside built-in PAPER_SIZES. */
@@ -1170,6 +1173,7 @@ export const useSettingsStore = create<SettingsStore>((set) => ({
     linkedSequenceSheetId: "",
     showConstraintBadges: true,
     lightingPreset: "draft",
+    defaultUnitSystem: "auto",
     autoUpdateAssocViews: true,
     customPaperSizes: [],
   },

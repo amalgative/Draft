@@ -182,6 +182,18 @@ export function serialiseMenus(
         });
         continue;
       }
+      if (it.chromeToggle) {
+        const on = useSettingsStore.getState().drafting[it.chromeToggle];
+        out.push({
+          id: `chrome:${it.chromeToggle}`,
+          label: escapeMnemonic(`${on ? "✓ " : ""}${labelOf(it)}`),
+          accelerator: undefined,
+          enabled: true,
+          separatorBefore: !!it.separatorBefore,
+          children: [],
+        });
+        continue;
+      }
       const kids = it.children ? walk(it.children) : [];
       const why = it.command ? unavailable(it.command) : null;
       out.push({

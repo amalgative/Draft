@@ -162,4 +162,7 @@ export const OVERLAY: Partial<Record<StringKey, string>> = {
     "gradient.validate.color": "Enter a #rrggbb hex colour or standard colour name (red, green, blue, yellow, cyan, magenta, white, black, gray).",
     "drawing.dxfVersion.hint": "Release written by EXPORT DXF. R2000 preserves true colours, lineweights and modern entities; R12 maximises legacy compatibility.",
     "interface.ribbonMinimized.label": "Minimise ribbon to tabs",
+    "gcode.echo.unitAssumed": "Drawing is unitless — G-code written in millimetres (G21).",
+    "interface.defaultUnitSystem.hint": "Auto uses Architectural inches for US English and Metric millimetres for every other language.",
+    "firstBoot.unitsResolved.metric": "New drawings start in Metric (Decimal, millimetres).",
   };

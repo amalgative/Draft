@@ -15,6 +15,7 @@ import {
   marksIn,
   outRefusal,
   parseArgs,
+  overridesOf,
   patternMatches,
   readMarks,
   scanTree,
@@ -637,5 +638,10 @@ describe("end to end — the real script against a fixture repository", () => {
 
     const bad = parseArgs([sha, "--author-name", 'bad"quote']);
     expect(bad.problems.some((p) => p.includes("unsupported shell characters"))).toBe(true);
+
+    const skipped = parseArgs([sha, "--skip-vitest"]);
+    expect(skipped.problems).toEqual([]);
+    expect(skipped.skipVitest).toBe(true);
+    expect(overridesOf(skipped)).toEqual([]);
   });
 });

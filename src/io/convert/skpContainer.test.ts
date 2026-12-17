@@ -261,4 +261,34 @@ describe("✅ the stream inventory is real", () => {
     expect(got.version).toBeNull();
     expect(got.product).toBeNull();
   });
+
+  test("identifies SKP 2021+ FF FE FF 0E + ZIP container with honest entry count", () => {
+    // Minimal header: FF FE FF 0E + "{21.0}" UTF-16LE + valid ZIP LFH + CD + EOCD
+    const prefix = new Uint8Array([0xff, 0xfe, 0xff, 0x0e]);
+    const verText = "{21.0}";
+    const verBytes = new Uint8Array(verText.length * 2);
+    for (let i = 0; i < verText.length; i++) verBytes[i * 2] = verText.charCodeAt(i);
+    const name = ascii("documentProperties.xml");
+    const lfh = new Uint8Array(30 + name.length);
+    const lv = new DataView(lfh.buffer);
+    lv.setUint32(0, 0x04034b50, true);
+    lv.setUint16(26, name.length, true);
+    lfh.set(name, 30);
+    const eocd = new Uint8Array(22);
+    const ev = new DataView(eocd.buffer);
+    ev.setUint32(0, 0x06054b50, true);
+    ev.setUint32(16, 0xffffffff, true); // forces LFH fallback cleanly
+    const buf = new Uint8Array(prefix.length + verBytes.length + lfh.length + eocd.length);
+    buf.set(prefix, 0);
+    buf.set(verBytes, prefix.length);
+    buf.set(lfh, prefix.length + verBytes.length);
+    buf.set(eocd, prefix.length + verBytes.length + lfh.length);
+
+    const got = readSkp(buf);
+    if (isSkpFailure(got)) throw new Error("expected zip container info");
+    expect(got.container).toBe("zip");
+    expect(got.zipHeaderVersion).toBe("21.0");
+    expect(got.entries.map((e) => e.path)).toEqual(["documentProperties.xml"]);
+    expect(got.version).toBeNull();
+  });
 });

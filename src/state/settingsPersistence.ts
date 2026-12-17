@@ -10,6 +10,7 @@ import {
 import { migrateEdgeLines, migrateToolbarIconSize } from "../ui/toolbarIds";
 import { useSettingsStore, type DraftingSettings } from "./settingsStore";
 import { bus } from "../ipc/bus";
+import { hasCompletedFirstBoot, openFirstBoot } from "./firstBoot";
 import {
   deepDiff,
   deepMerge,
@@ -359,11 +360,15 @@ export function drainSettingsNotices(): SettingsNotice[] {
 
 export async function reloadSettingsFiles(
   defaults: DraftingSettings,
+  opts: { readonly initial?: boolean } = {},
 ): Promise<"applied" | "unchanged"> {
   const [settingsText, bindingsText] = await Promise.all([
     settingsLoad().catch(() => null),
     keybindingsLoad().catch(() => null),
   ]);
+  if (opts.initial && settingsText === null && !hasCompletedFirstBoot()) {
+    openFirstBoot();
+  }
   if (
     lastWritten &&
     (settingsText ?? "") === lastWritten.settings &&
@@ -483,7 +488,7 @@ export async function flushSettings(): Promise<void> {
 
 export async function startSettingsPersistence(): Promise<() => void> {
   try {
-    await reloadSettingsFiles(SHIPPED);
+    await reloadSettingsFiles(SHIPPED, { initial: true });
   } catch {
     // A corrupt or unreadable file must not stop the app starting. The defaults
     // are already in the store, so there is nothing to repair — and a drafter

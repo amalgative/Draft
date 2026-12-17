@@ -9,7 +9,7 @@
  * checks it. The first push happens at the 0.6.6 cut, with the owner's approval, by
  * hand; this tool only PRINTS those commands.
  *
- *     node tools/publicSnapshot.mjs <sha> [--out DIR] [--checks-only]
+ *     node tools/publicSnapshot.mjs <sha> [--out DIR] [--checks-only] [--skip-vitest]
  *                                         [--allow-ungated] [--allow-pending]
  *                                         [--allow-private-address] [--allow-dirty PATH]...
  *                                         [--author-name NAME] [--author-email EMAIL]
@@ -90,6 +90,7 @@ export function parseArgs(argv, env = process.env) {
     out: `${(env.HOME ?? "").replace(/\/+$/, "")}/.cache/amdr-tmp/snapshot/out`,
     verdict: null,
     checksOnly: false,
+    skipVitest: false,
     allowUngated: false,
     allowPending: false,
     allowPrivateAddress: false,
@@ -114,6 +115,7 @@ export function parseArgs(argv, env = process.env) {
     else if (a === "--author-name") o.authorName = value(i++, a) ?? "";
     else if (a === "--author-email") o.authorEmail = value(i++, a) ?? "";
     else if (a === "--checks-only") o.checksOnly = true;
+    else if (a === "--skip-vitest") o.skipVitest = true;
     else if (a === "--allow-ungated") o.allowUngated = true;
     else if (a === "--allow-pending") o.allowPending = true;
     else if (a === "--allow-private-address") o.allowPrivateAddress = true;
@@ -703,9 +705,12 @@ export function main(argv, env = process.env) {
     const steps = [
       ["npm ci", "npm", ["ci"]],
       ["tsc", "npx", ["tsc", "--noEmit", "-p", "."]],
-      ["vitest", "npx", ["vitest", "run", "--reporter=default", "--reporter=json", `--outputFile.json=${runJson}`]],
+      ...(o.skipVitest
+        ? []
+        : [["vitest", "npx", ["vitest", "run", "--reporter=default", "--reporter=json", `--outputFile.json=${runJson}`]]]),
       ["build", "npm", ["run", "build"]],
     ];
+    if (o.skipVitest) summary.steps.vitest = "skipped";
     for (const [name, cmd, args] of steps) {
       say(`▶ ${name}`);
       const r = run(cmd, args, { cwd: work, env: stepEnv });
@@ -725,7 +730,7 @@ export function main(argv, env = process.env) {
 
   say();
   for (const l of summaryText(summary)) say(l);
-  const failedSteps = Object.entries(summary.steps).filter(([, v]) => v !== "ok");
+  const failedSteps = Object.entries(summary.steps).filter(([, v]) => v !== "ok" && v !== "skipped");
   if (failedSteps.length) return fail(`step(s) failed: ${failedSteps.map(([k, v]) => `${k} (${v})`).join(", ")} — logs in ${o.out}`);
   say();
   if (overrides.length) say("⛔ REHEARSAL: the commands below are for reference; this snapshot may NOT be pushed.");

@@ -1,5 +1,6 @@
 import { t } from "../i18n/t";
 import { useLanguage } from "../i18n/useLanguage";
+import { isImeComposing } from "./ime";
 import type { StringKey } from "../i18n/catalog";
 import { useEffect, useRef, useState } from "react";
 import { Select } from "./common/Select";
@@ -2999,6 +3000,7 @@ export function View3D({
      * command line for nothing.
      */
     const onKey = (ev: KeyboardEvent) => {
+      if (isImeComposing(ev)) return;
       // ⚠ Not while a command runs: there Space is Enter (§4.2), and the gizmo it
       // would cycle is not shown (`gizmoAnchor`).
       if (ev.key !== " " || !drawing.selected.size || session.isBusy) return;

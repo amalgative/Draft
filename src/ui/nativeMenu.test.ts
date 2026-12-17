@@ -147,7 +147,13 @@ describe("⛔⛔ the REAL menu tree — this is the one definition, serialised",
       .filter((i) => i.id !== "")
       .map((i) => i.id)
       // ⚠ fix/112: `toolbar:<id>` is Window ▸ Toolbars' toggle, which `MenuBar.runById` flips.
-      .filter((id) => !registry.get(id) && !TOOLBAR_IDS.some((tb) => id === `toolbar:${tb}`));
+      // `chrome:showRibbon` is Window ▸ Ribbon's toggle, which `MenuBar.runById` flips too.
+      .filter(
+        (id) =>
+          !registry.get(id) &&
+          !TOOLBAR_IDS.some((tb) => id === `toolbar:${tb}`) &&
+          id !== "chrome:showRibbon",
+      );
     expect(orphans, "these ids would echo back and run nothing").toEqual([]);
   });
 

@@ -292,6 +292,7 @@ import {
 import { ifcBrowserCommand } from "./inquiry/ifcBrowserCommand";
 import { profileCheckCommand } from "./cam/profileCheckCommand";
 import { profileOutCommand, profileSvgCommand } from "./cam/profileOutCommand";
+import { gcodeOutCommand } from "./cam/gcodeOutCommand";
 import { nest2dCommand } from "./cam/nest2dCommand";
 import { textOutlineCommand } from "./cam/textOutlineCommand";
 import {
@@ -381,6 +382,9 @@ import { aiAccessCommand } from "./settings/aiAccessCommand";
 import { aiKeyCommand } from "./settings/aiKeyCommand";
 import { assistantCommand } from "./settings/assistantCommand";
 import { languageCommand } from "./settings/languageCommand";
+import { langPackCommand } from "./settings/langPackCommand";
+import { unitSystemCommand } from "./settings/unitSystemCommand";
+import { setupCommand } from "./settings/setupCommand";
 import {
   centerLineCommand,
   centerMarkCommand,
@@ -604,6 +608,7 @@ registry.register(ifcBrowserCommand);
 registry.register(profileCheckCommand);
 registry.register(profileOutCommand);
 registry.register(profileSvgCommand);
+registry.register(gcodeOutCommand);
 registry.register(nest2dCommand);
 registry.register(textOutlineCommand);
 registry.register(filterCommand);
@@ -814,6 +819,9 @@ registry.register(gripSizeCommand);
 registry.register(gripStyleCommand);
 registry.register(gripWidthCommand);
 registry.register(languageCommand);
+registry.register(langPackCommand);
+registry.register(unitSystemCommand);
+registry.register(setupCommand);
 registry.register(polarAngCommand);
 // §11.4's panels, from the inventory rather than one line each — a hand-written
 // list beside a table is how a panel ends up in one and not the other.

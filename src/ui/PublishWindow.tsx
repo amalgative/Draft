@@ -454,13 +454,16 @@ export function PublishWindow({
         });
       }
       const share = outcome.items.find((i) => i.shareUrl)?.shareUrl;
+      const nextRev = (redlineTarget.redlineRevision ?? 0) + 1;
+      setRedlineTarget({ redlineRevision: nextRev });
       const summary = tPlural("publishRedline.echo.published", outcome.items.length, {
         target:
           outcome.destination === "planroom"
             ? `${code}${redlineTarget.folder ? `/${redlineTarget.folder}` : ""}`
             : code,
       });
-      setRedlineStatus(summary);
+      const revNote = t("publishRedline.ui.revision", { rev: String(nextRev) });
+      setRedlineStatus([summary, `(${revNote})`].join(" "));
       setRedlineUrl(share ?? outcome.desktopUrl);
       bus.emit("cli:output", { text: summary, kind: "info" });
     } catch (err) {
@@ -837,6 +840,11 @@ export function PublishWindow({
                     onChange={(v) => setRedlineTarget({ createShare: v })}
                   />
                   <span style={{ color: "var(--text-dim)", fontSize: 11 }}>{t("publishRedline.ui.shareHint")}</span>
+                  {redlineTarget.redlineRevision ? (
+                    <span style={{ color: "var(--accent)", fontSize: 11, fontWeight: 600 }}>
+                      {t("publishRedline.ui.revision", { rev: String(redlineTarget.redlineRevision) })}
+                    </span>
+                  ) : null}
                 </div>
               </>
             )}

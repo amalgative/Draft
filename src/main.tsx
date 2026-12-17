@@ -5,6 +5,7 @@ import { BootErrorBoundary, renderBootError } from "./ui/BootErrorBoundary";
 import { hasTauri } from "./ipc/commands";
 import { primeLicenseHost } from "./licensing/draftHost";
 import { startSettingsPersistence } from "./state/settingsPersistence";
+import { syncDefaultDrawingUnits } from "./state/documents";
 import { startPluginConsent } from "./plugins/pluginConsentStore";
 import { startKeyStore } from "./assistant/keyStore";
 import { initUnderlayHost } from "./io/underlayHost";
@@ -135,13 +136,14 @@ void Promise.all([
   primeLicenseHost(),
   primeInstallSource(),
 ])
-  .then(() =>
-    ensureLanguageLoaded(effectiveLanguage(useSettingsStore.getState().drafting.language)).catch(
+  .then(() => {
+    syncDefaultDrawingUnits(true);
+    return ensureLanguageLoaded(effectiveLanguage(useSettingsStore.getState().drafting.language)).catch(
       (err: unknown) => {
         console.error("Failed to load initial language overlay:", err);
       },
-    ),
-  )
+    );
+  })
   .then(() => {
   /**
    * ⚠⚠ A PREVIEW language says so when it is CHOSEN (decided 2026-10-02).

@@ -18,6 +18,31 @@ Versions are `X.Y.Z` with a channel suffix: **B**eta, **RC**, **R**elease.
 
 ---
 
+## 0.9.5 — 2026-12-16
+### Added
+
+- **Language expansion, First-Boot Setup Picker & Metric defaults (`SETUP`, `UNITSYSTEM`, `LANGPACK`):**
+  - Added a dedicated **Settings ▸ Interface ▸ Language** section hosting the **Language** picker, **Default drawing units** (`Auto` / `Imperial` / `Metric`), **Language packs…**, and **First-run setup…**.
+  - Added a clean-profile **First-Boot Setup Picker** (`SETUP` / `FIRSTBOOT`) for initial language, unit system, theme, command surface, and 3D projection arrangement.
+  - Choosing any language other than US English (`en-US`) while **Default drawing units** is set to `Auto` now defaults new blank drawings to **Metric** (`Decimal`, millimeters) and `First-angle` 3D projection, while US English keeps **Imperial** (`Architectural`, inches).
+  - Added preview localizations and terminology glossaries for Japanese (`ja-JP`), Simplified Chinese (`zh-CN`), and Korean (`ko-KR`) with CJK/Hangul UI font fallbacks, CLDR plural rules, document `lang`/`dir` attributes, and IME composition guards across command line, canvas, and 3D view.
+  - Added custom CSV/JSON translation overlay export, import, and reset (`LANGPACK`).
+- **Ribbon visibility toggle:**
+  - Added ribbon show/hide controls across **Settings ▸ Interface ▸ Ribbon**, **Window ▸ Ribbon** (web and native macOS menu), and ribbon right-click **Hide ribbon**.
+- **2D CAM G-code export, holding tabs & Suite polish (`GCODEOUT`):**
+  - Added 2.5D CNC G-code export (`GCODEOUT` / `GCODE` / `CNCOUT`) supporting multi-pass Z step-downs, exact `G2`/`G3` circular arcs, holding tabs (`applyHoldingTabs`), and ramped lead-ins.
+  - Added synchronous 2021+ `.skp` (`FF FE FF 0E` + ZIP container) header detection, persistent Redline publish revision counters (`redlineRevision`), and a live Suite Sync status strip in the **Collaboration** panel.
+
+### Changed
+
+### Fixed
+
+- Fixed remaining English prose leaks across the French (`fr-FR`), German (`de-DE`), Spanish (`es-ES`), Italian (`it-IT`), Dutch (`nl-NL`), and Brazilian Portuguese (`pt-BR`) UI strings.
+
+### Removed
+
+---
+
 ## 0.9.4 — 2026-12-16
 ### Added
 

@@ -11,12 +11,21 @@ export type LanguageTag =
   | "es-ES"
   | "it-IT"
   | "nl-NL"
-  | "pt-BR";
+  | "pt-BR"
+  | "ja-JP"
+  | "zh-CN"
+  | "ko-KR";
+
+export type PluralCategory = "zero" | "one" | "two" | "few" | "many" | "other";
 
 export type LanguageOverlay = Partial<Record<StringKey, string>>;
 
 export interface LanguageMeta {
   readonly tag: LanguageTag;
+  /** Writing direction of the UI chrome; defaults to `"ltr"` when omitted. */
+  readonly dir?: "ltr" | "rtl";
+  /** Dominant script family for font/IME tuning. */
+  readonly script?: "latin" | "cjk" | "hangul" | "cyrillic" | "arabic";
   /**
    * Whether a drafter may CHOOSE it.
    *
@@ -52,7 +61,7 @@ export interface LanguageMeta {
    * French: *"0 pixel"*, singular. Absent means the English rule, which is right
    * for the canonical and for `en-GB`.
    */
-  readonly plural?: (n: number) => "one" | "other";
+  readonly plural?: (n: number) => PluralCategory;
   /**
    * Lightweight copy of `overlay["language.label.preview"]` so `languageLabel()`
    * can show preview marks synchronously in the chooser before a language overlay
@@ -120,6 +129,30 @@ export const LANGUAGE_METAS: readonly LanguageMeta[] = [
     // ⚠ Zero is SINGULAR in Brazilian Portuguese, as in French. Delete this line
     // for pt-PT, where it is plural as in English.
     plural: (n) => (n === 0 || n === 1 ? "one" : "other"),
+  },
+  {
+    tag: "ja-JP",
+    endonym: "日本語",
+    script: "cjk",
+    previewBecause: MACHINE_DRAFTED_PREVIEW,
+    previewLabelTemplate: "{language}（プレビュー）",
+    plural: () => "other",
+  },
+  {
+    tag: "zh-CN",
+    endonym: "简体中文",
+    script: "cjk",
+    previewBecause: MACHINE_DRAFTED_PREVIEW,
+    previewLabelTemplate: "{language}（预览版）",
+    plural: () => "other",
+  },
+  {
+    tag: "ko-KR",
+    endonym: "한국어",
+    script: "hangul",
+    previewBecause: MACHINE_DRAFTED_PREVIEW,
+    previewLabelTemplate: "{language} (미리보기)",
+    plural: () => "other",
   },
 ];
 
@@ -232,6 +265,12 @@ function importOverlay(tag: LanguageTag): Promise<{ readonly OVERLAY: LanguageOv
       return import("./overlays/nl-NL");
     case "pt-BR":
       return import("./overlays/pt-BR");
+    case "ja-JP":
+      return import("./overlays/ja-JP");
+    case "zh-CN":
+      return import("./overlays/zh-CN");
+    case "ko-KR":
+      return import("./overlays/ko-KR");
   }
 }
 

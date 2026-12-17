@@ -528,6 +528,26 @@ export function CollabPanel({
             onBlur={() => useSettingsStore.getState().setDrafting({ linkedSequenceSheetId: seqSheetDraft.trim() })}
           />
         </div>
+        <div
+          style={{
+            fontSize: 11,
+            color: prCodeDraft.trim() || seqRoomDraft.trim() ? "var(--accent)" : "var(--text-dim)",
+            background: "rgba(255,255,255,0.03)",
+            padding: "4px 6px",
+            borderRadius: 4,
+          }}
+        >
+          {prCodeDraft.trim() || seqRoomDraft.trim()
+            ? t("collabPanel.sync.linked", {
+                target: [
+                  prCodeDraft.trim() ? `Redline:${prCodeDraft.trim()}` : "",
+                  seqRoomDraft.trim() ? `Sequence:${seqRoomDraft.trim()}` : "",
+                ]
+                  .filter(Boolean)
+                  .join(" · "),
+              })
+            : t("collabPanel.sync.unlinked")}
+        </div>
         <div style={{ display: "flex", flexWrap: "wrap", gap: 4 }}>
           <button type="button" className="btn btn-primary" onClick={() => runRegistered(session, "layout.publishRedline")}>
             {t("collabPanel.button.publishRedline")}

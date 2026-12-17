@@ -4,6 +4,7 @@ import { useModalFocus } from "./common/modalFocus";
 import { Select } from "./common/Select";
 import { serveNewFile } from "./newFileRequest";
 import { requestFilePath } from "./common/fileDialogRequest";
+import { useSettingsStore } from "../state/settingsStore";
 import {
   defaultNewFileOptions,
   describeNewFile,
@@ -28,7 +29,10 @@ import { resolveTemplatesFolder } from "../commands/file/ensureShippedTemplates"
  */
 export function NewFileDialog() {
   const [open, setOpen] = useState(false);
-  const [options, setOptions] = useState<NewFileOptions>(defaultNewFileOptions());
+  const [options, setOptions] = useState<NewFileOptions>(() => {
+    const d = useSettingsStore.getState().drafting;
+    return defaultNewFileOptions(d.language, d.defaultUnitSystem);
+  });
   const resolveRef = useRef<((o: NewFileOptions | null) => void) | null>(null);
 
   useEffect(
@@ -37,7 +41,8 @@ export function NewFileDialog() {
         resolveRef.current = resolve;
         // ⚠ Reset every time. A dialog that remembered last time's author tag
         // and branch would apply them to a drawing nobody meant them for.
-        setOptions(defaultNewFileOptions());
+        const d = useSettingsStore.getState().drafting;
+        setOptions(defaultNewFileOptions(d.language, d.defaultUnitSystem));
         setOpen(true);
       }),
     [],

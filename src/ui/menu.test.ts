@@ -44,6 +44,10 @@ describe("every menu item is a command id (spec.md §11.5)", () => {
           expect((TOOLBAR_IDS as readonly string[]).includes(i.toolbar), `${m.title} → ${i.toolbar}`).toBe(true);
           continue;
         }
+        if (i.chromeToggle) {
+          expect(i.chromeToggle).toBe("showRibbon");
+          continue;
+        }
         expect(i.command, `${m.title} has a leaf with no command`).toBeDefined();
         expect(registry.get(i.command!), `${m.title} → ${i.command}`).toBeDefined();
       }
@@ -66,7 +70,7 @@ describe("every menu item is a command id (spec.md §11.5)", () => {
         expect(labelOf(i).trim().length).toBeGreaterThan(0);
         // ⚠ fix/112: a toolbar's toggle has no alias — `TOOLBAR <name>` is its
         //   typed door, and the row says the toolbar's name.
-        if (i.toolbar) continue;
+        if (i.toolbar || i.chromeToggle) continue;
         // The alias is what a drafter types, and §11.5 says an in-window menu is
         // rendered rather than native precisely so it can show it.
         expect(aliasOf(i).trim().length).toBeGreaterThan(0);

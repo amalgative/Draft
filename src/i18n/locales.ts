@@ -5,6 +5,9 @@ import { OVERLAY as ES_ES_OVERLAY } from "./overlays/es-ES";
 import { OVERLAY as IT_IT_OVERLAY } from "./overlays/it-IT";
 import { OVERLAY as NL_NL_OVERLAY } from "./overlays/nl-NL";
 import { OVERLAY as PT_BR_OVERLAY } from "./overlays/pt-BR";
+import { OVERLAY as JA_JP_OVERLAY } from "./overlays/ja-JP";
+import { OVERLAY as ZH_CN_OVERLAY } from "./overlays/zh-CN";
+import { OVERLAY as KO_KR_OVERLAY } from "./overlays/ko-KR";
 import {
   AWAITING_NATIVE_REVIEW,
   DEFAULT_LANGUAGE,
@@ -51,6 +54,9 @@ const OVERLAY_BY_TAG: Readonly<Record<LanguageTag, LanguageOverlay>> = {
   "it-IT": IT_IT_OVERLAY,
   "nl-NL": NL_NL_OVERLAY,
   "pt-BR": PT_BR_OVERLAY,
+  "ja-JP": JA_JP_OVERLAY,
+  "zh-CN": ZH_CN_OVERLAY,
+  "ko-KR": KO_KR_OVERLAY,
 };
 
 for (const meta of LANGUAGE_METAS) {

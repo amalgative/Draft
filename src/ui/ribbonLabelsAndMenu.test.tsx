@@ -9,7 +9,10 @@ import { CommandSession } from "../commands/session";
 import { useSettingsStore } from "../state/settingsStore";
 import { t } from "../i18n/t";
 import { Ribbon } from "./Ribbon";
+import { MenuBar } from "./MenuBar";
 import { menuBar } from "./menu";
+import { serialiseMenus } from "./nativeMenu";
+import { SETTINGS_TREE } from "./settings/settingsSchema";
 import { toolbarCommands } from "./toolbarModel";
 
 if (typeof (globalThis as { ResizeObserver?: unknown }).ResizeObserver === "undefined") {
@@ -30,6 +33,7 @@ afterEach(() => {
   host?.remove();
   host = null;
   useSettingsStore.getState().setDrafting({
+    showRibbon: initial.showRibbon,
     ribbonDock: initial.ribbonDock,
     ribbonIconSize: initial.ribbonIconSize,
     ribbonMinimized: initial.ribbonMinimized,
@@ -56,12 +60,66 @@ function mountRibbon() {
 }
 
 describe("Menus, Toolbars placement, Surfaces grouping & Ribbon labels toggle", () => {
-  it("puts Toolbars at the top of the Window dropdown with separator before the first panel", () => {
+  it("puts Toolbars and Ribbon at the top of the Window dropdown with separator before the first panel", () => {
     const win = menuBar().find((m) => m.title === "Window")!;
     expect(win.items[0]?.label).toBe("Toolbars");
     expect(win.items[0]?.children?.length).toBeGreaterThan(0);
-    expect(win.items[1]?.command?.startsWith("panel.")).toBe(true);
-    expect(win.items[1]?.separatorBefore).toBe(true);
+    expect(win.items[1]?.chromeToggle).toBe("showRibbon");
+    expect(win.items[1]?.label).toBe("Ribbon");
+    expect(win.items[2]?.command?.startsWith("panel.")).toBe(true);
+    expect(win.items[2]?.separatorBefore).toBe(true);
+  });
+
+  it("places showRibbon in Settings > Interface > Ribbon and removes it from Show & hide", () => {
+    const iface = SETTINGS_TREE.find((g) => g.group === "Interface")!;
+    const showHide = iface.subs.find((s) => s.sub === "Show & hide")!;
+    const ribbonSub = iface.subs.find((s) => s.sub === "Ribbon")!;
+    expect(showHide.rows.some((r) => r.key === "showRibbon")).toBe(false);
+    expect(ribbonSub.rows[0]?.key).toBe("showRibbon");
+  });
+
+  it("toggles showRibbon from Window > Ribbon in MenuBar and serialiseMenus", () => {
+    const d = new Drawing("d", "Test");
+    const session = new CommandSession(d, { onRepaint: () => {}, onPromptChange: () => {}, onEcho: () => {} });
+    host = document.createElement("div");
+    document.body.appendChild(host);
+    root = createRoot(host);
+    act(() => {
+      root!.render(<MenuBar session={session} />);
+    });
+
+    const winTitle = [...host.querySelectorAll<HTMLButtonElement>(".menu-title")].find((b) => b.textContent === "Window")!;
+    act(() => winTitle.click());
+    const row = host.querySelector<HTMLButtonElement>('[data-chrome-toggle="showRibbon"]')!;
+    expect(row.getAttribute("aria-checked")).toBe("true");
+    expect(serialiseMenus(menuBar(), () => null).find((m) => m.label === "Window")!.items[1]).toMatchObject({
+      id: "chrome:showRibbon",
+      label: "✓ Ribbon",
+    });
+
+    act(() => row.click());
+    expect(useSettingsStore.getState().drafting.showRibbon).toBe(false);
+    expect(serialiseMenus(menuBar(), () => null).find((m) => m.label === "Window")!.items[1]).toMatchObject({
+      id: "chrome:showRibbon",
+      label: "Ribbon",
+    });
+  });
+
+  it("hides the ribbon from the ribbon context menu", () => {
+    const el = mountRibbon();
+    act(() => {
+      el.querySelector(".ribbon-tabs")!.dispatchEvent(
+        new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 20, clientY: 20 }),
+      );
+    });
+    const hideBtn = [...document.querySelectorAll<HTMLElement>('.context-menu [role="menuitem"]')].find(
+      (b) => b.textContent === t("ribbon.menu.hide"),
+    )!;
+    expect(hideBtn, "Hide ribbon item missing from ribbon context menu").toBeDefined();
+    act(() => {
+      hideBtn.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true, cancelable: true }));
+    });
+    expect(useSettingsStore.getState().drafting.showRibbon).toBe(false);
   });
 
   it("exposes NURBS surface commands in Surfaces menu and Surfaces toolbar, plus Constraints in Modify toolbar", () => {

@@ -197,10 +197,15 @@ export function tPlural(base: string, count: number, params?: Params): string {
   const tag = read();
   const def = languageMeta(tag);
   const category = def.plural ? def.plural(count) : count === 1 ? "one" : "other";
+  const overlay = loadedOverlay(tag) as Partial<Record<string, string>>;
+  const catSlot = `${base}.${category}`;
+  if (overlay[catSlot] !== undefined) {
+    return fill(overlay[catSlot]!, { ...params, count });
+  }
   // ⚠ A category the catalogue has no slot for degrades to `other`, then `one`.
   // Wrong grammar is a translation bug somebody can read and report; a throw is
   // a dead command line. `pluralCoverage.test.ts` stops it silently persisting.
-  const key = ([`${base}.${category}`, `${base}.other`, `${base}.one`] as StringKey[]).find(
+  const key = ([catSlot, `${base}.other`, `${base}.one`] as StringKey[]).find(
     (k) => CATALOG[k] !== undefined,
   ) as StringKey;
   return t(key ?? (`${base}.other` as StringKey), { ...params, count });

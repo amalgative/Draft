@@ -621,6 +621,10 @@ export function Ribbon({ session }: { session: CommandSession }) {
       label: t(collapsed ? "ribbon.aria.expand" : "ribbon.aria.collapse"),
       onClick: () => setDrafting({ ribbonMinimized: !collapsed }),
     },
+    {
+      label: t("ribbon.menu.hide"),
+      onClick: () => setDrafting({ showRibbon: false }),
+    },
     // ~~fix/112: which of the five toolbars are on, on every bar's menu.~~
     // ⛔ fix/123 (2026-10-31), the owner: "right clicking on non toolbar items
     //   shouldn't bring up toolbar items … like right clicking on ribbon should

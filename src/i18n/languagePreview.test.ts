@@ -54,7 +54,16 @@ import { languageCommand } from "../commands/settings/languageCommand";
  *    key renders ENGLISH — not the key, not nothing — and the report lists it.
  */
 
-const FIVE: readonly LanguageTag[] = ["de-DE", "es-ES", "it-IT", "nl-NL", "pt-BR"];
+const FIVE: readonly LanguageTag[] = [
+  "de-DE",
+  "es-ES",
+  "it-IT",
+  "nl-NL",
+  "pt-BR",
+  "ja-JP",
+  "zh-CN",
+  "ko-KR",
+];
 const previews = (): LanguageDef[] => LANGUAGES.filter(isPreview);
 const drafting = () => useSettingsStore.getState().drafting;
 const setLanguage = (language: LanguageTag) => useSettingsStore.getState().setDrafting({ language });

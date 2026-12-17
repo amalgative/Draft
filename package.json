@@ -1,7 +1,7 @@
 {
   "name": "amalgative-draft",
   "private": true,
-  "version": "0.9.4",
+  "version": "0.9.5",
   "license": "Apache-2.0",
   "type": "module",
   "scripts": {
@@ -11,6 +11,7 @@
     "tauri": "tauri",
     "tauri:build": "node tools/tauri-build.mjs",
     "test": "node tools/version-sync.mjs --check && tsc --noEmit && vitest run",
+    "test:preflight": "node tools/version-sync.mjs --check && tsc --noEmit",
     "test:watch": "vitest",
     "audit": "node tools/bundle-audit.mjs",
     "i18n:report": "node --import tsx tools/i18n.mjs report",

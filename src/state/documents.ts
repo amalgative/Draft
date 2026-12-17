@@ -2,6 +2,7 @@ import { forgetHistory } from "../engine/commands/historyFor";
 import type { Drawing } from "../engine/scene/drawing";
 import type { CommandSession } from "../commands/session";
 import type { UnitSettings } from "../engine/units/units";
+import { unitSettingsForLanguage } from "../engine/units/unitSystem";
 import { t } from "../i18n/t";
 import { useSettingsStore } from "./settingsStore";
 
@@ -452,4 +453,27 @@ export function resetDocuments(): void {
   // next one binding to a drawing built by a shell that no longer exists.
   shell = null;
   notify();
+}
+
+/**
+ * Sync the active unit settings to match the configured language & unit-system
+ * preference (`en-US` → Architectural inches, any other language → Metric
+ * Decimal millimeters when `defaultUnitSystem === "auto"`). Skips when an open
+ * user drawing already contains geometry unless `force` is true.
+ */
+export function syncDefaultDrawingUnits(force = false): boolean {
+  const active = activeDocument();
+  if (!force && active && !isShellDrawing(active.drawing) && !active.drawing.all().next().done) {
+    return false;
+  }
+  const st = useSettingsStore.getState();
+  const precision = {
+    millimeters: st.drafting.precisionMillimeters,
+    centimeters: st.drafting.precisionCentimeters,
+    meters: st.drafting.precisionMeters,
+    inchFraction: st.drafting.precisionInchFraction,
+    inchDecimals: st.drafting.precisionInchDecimals,
+  };
+  st.setUnits(unitSettingsForLanguage(st.units, st.drafting.language, st.drafting.defaultUnitSystem, precision));
+  return true;
 }

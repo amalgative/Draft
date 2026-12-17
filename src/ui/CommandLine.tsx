@@ -8,6 +8,7 @@ import { canonicalAlias, shorthandAlias } from "../commands/aliases";
 import { useSettingsStore } from "../state/settingsStore";
 import { tokenize, TOKEN_VAR } from "./commandTokens";
 import { clampLines, growsUp, shownCommandLines } from "./commandLineSize";
+import { isImeComposing } from "./ime";
 
 /**
  * The command line's own type scale (spec.md §10.5).
@@ -179,6 +180,7 @@ export function CommandLine({
    */
   const [focused, setFocused] = useState(false);
   const [hovered, setHovered] = useState(false);
+  const composingRef = useRef(false);
   const opacity = !floating || focused || hovered ? 1 : fadeTo;
 
   /**
@@ -284,6 +286,7 @@ export function CommandLine({
   };
 
   const onKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (isImeComposing(e, composingRef.current)) return;
     // Space commits like Enter, except while a command is asking for free text.
     // ⚠ The rule is in `spaceCommits` and reads the PROMPT'S KIND — the old one
     // guessed from the text and could never fire; see that file for what it cost.
@@ -603,6 +606,12 @@ export function CommandLine({
             value={text}
             onChange={(e) => setText(e.target.value)}
             onKeyDown={onKeyDown}
+            onCompositionStart={() => {
+              composingRef.current = true;
+            }}
+            onCompositionEnd={() => {
+              composingRef.current = false;
+            }}
             onFocus={() => setFocused(true)}
             onBlur={() => setFocused(false)}
             spellCheck={false}
