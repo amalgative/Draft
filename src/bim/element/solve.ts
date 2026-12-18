@@ -85,7 +85,7 @@ import {
   floorLayers,
   normalisedBoundary,
 } from "./floor";
-import { resolveRooms, roomLabel, roomPoint } from "./room";
+import { resolveRoom, resolveRooms, roomLabel, roomPoint, type RoomGeometry } from "./room";
 import { resolveStairs, solveStair } from "./stair";
 import { RAMP_RULES, resolveRamps, solveRamp } from "./ramp";
 import { curtainType, solveCurtainWall } from "./curtainWall";
@@ -911,7 +911,8 @@ function emitStair(model: ElementModel, element: Element): EmitResult {
   }
   const solved = solveStair(model, element);
   if ("refusal" in solved) return { entities: [], refusal: solved.refusal };
-  const { treadCount, treadDepth, width } = solved.solution;
+  const { riserHeight, treadCount, treadDepth, width } = solved.solution;
+  const baseZ = model.level(element.level)?.elevation ?? 0;
 
   const dx = loc.end.x - loc.start.x;
   const dy = loc.end.y - loc.start.y;
@@ -919,6 +920,7 @@ function emitStair(model: ElementModel, element: Element): EmitResult {
   if (len < 1e-9) return { entities: [], refusal: `Stair ${element.id} has zero length` };
   const d = { x: dx / len, y: dy / len };
   const n = { x: -d.y, y: d.x };
+  const bearing = Math.atan2(dy, dx);
   const half = width / 2;
   const at = (along: number, across: number) => ({
     x: loc.start.x + d.x * along + n.x * across,
@@ -942,6 +944,34 @@ function emitStair(model: ElementModel, element: Element): EmitResult {
   // Nosings — one line per tread, the riser positions in plan.
   for (let i = 1; i <= treadCount; i++) {
     entities.push(line(`${element.id}:t${i}`, at(i * treadDepth, half), at(i * treadDepth, -half)));
+  }
+  // 3D stepped tread solids so staircases extrude visibly between levels in 3D and sections.
+  const treadLoop: Point[] = [
+    { x: 0, y: 0 },
+    { x: treadDepth, y: 0 },
+    { x: treadDepth, y: width },
+    { x: 0, y: width },
+  ];
+  if (riserHeight > 0 && treadDepth > 0 && width > 0) {
+    for (let i = 0; i < treadCount; i++) {
+      const treadElev = baseZ + i * riserHeight;
+      const solid: SolidEntity = {
+        id: `${element.id}:tread3d-${i}`,
+        type: "solid",
+        layerId: EMIT_LAYER,
+        ...DEFAULT_APPEARANCE,
+        at: at(i * treadDepth, -half),
+        rotation: bearing,
+        primitive: {
+          kind: "extrusion",
+          profileId: key,
+          loop: treadLoop,
+          height: riserHeight,
+        },
+        generatedBy: key,
+      };
+      entities.push(treadElev !== 0 ? { ...solid, elevation: treadElev } : solid);
+    }
   }
   // §7.1's up arrow: the walking line with a head at the top.
   entities.push(line(`${element.id}:up`, at(0, 0), at(run, 0)));
@@ -1243,7 +1273,7 @@ function emitRamp(model: ElementModel, element: Element): EmitResult {
   }
   const solved = solveRamp(model, element);
   if ("refusal" in solved) return { entities: [], refusal: solved.refusal };
-  const { going, width } = solved.solution;
+  const { rise, going, width } = solved.solution;
 
   const dx = loc.end.x - loc.start.x;
   const dy = loc.end.y - loc.start.y;
@@ -1251,6 +1281,7 @@ function emitRamp(model: ElementModel, element: Element): EmitResult {
   if (len < 1e-9) return { entities: [], refusal: `Ramp ${element.id} has zero length` };
   const d = { x: dx / len, y: dy / len };
   const n = { x: -d.y, y: d.x };
+  const bearing = Math.atan2(dy, dx);
   const half = width / 2;
   const at = (along: number, across: number): Point => ({
     x: loc.start.x + d.x * along + n.x * across,
@@ -1270,6 +1301,44 @@ function emitRamp(model: ElementModel, element: Element): EmitResult {
     line(`${element.id}:t0`, at(0, half), at(0, -half)),
     line(`${element.id}:t1`, at(going, half), at(going, -half)),
   ];
+  // 3D sloped ramp slab whose top surface runs from baseZ at foot to baseZ + rise at top.
+  const thickness =
+    typeof element.parameters["thickness"] === "number" &&
+    Number.isFinite(element.parameters["thickness"]) &&
+    element.parameters["thickness"] > 0
+      ? element.parameters["thickness"]
+      : 150;
+  const slopeLen = Math.hypot(going, rise);
+  if (slopeLen > 0 && width > 0 && thickness > 0) {
+    const rake = Math.atan2(rise, going);
+    const baseZ = model.level(element.level)?.elevation ?? 0;
+    const rampElev = baseZ - thickness * Math.cos(rake);
+    const solid: SolidEntity = {
+      id: `${element.id}:ramp3d`,
+      type: "solid",
+      layerId: EMIT_LAYER,
+      ...DEFAULT_APPEARANCE,
+      at: {
+        x: loc.start.x + d.x * thickness * Math.sin(rake),
+        y: loc.start.y + d.y * thickness * Math.sin(rake),
+      },
+      rotation: bearing,
+      tilt: tiltAbout({ x: n.x, y: n.y, z: 0 }, -rake),
+      primitive: {
+        kind: "extrusion",
+        profileId: key,
+        loop: [
+          { x: 0, y: -half },
+          { x: slopeLen, y: -half },
+          { x: slopeLen, y: half },
+          { x: 0, y: half },
+        ],
+        height: thickness,
+      },
+      generatedBy: key,
+    };
+    entities.push(rampElev !== 0 ? { ...solid, elevation: rampElev } : solid);
+  }
   // §7.1's up arrow, unchanged: the walking line with a head at the top.
   entities.push(line(`${element.id}:up`, at(0, 0), at(going, 0)));
   const head = Math.min(going * 0.1, half) * 0.6;
@@ -1764,6 +1833,60 @@ export function emit(model: ElementModel, element: Element): EmitResult {
   };
 }
 
+function loopCentroid(loop: readonly Point[]): Point | null {
+  if (loop.length < 3) return null;
+  let twiceArea = 0;
+  let cx = 0;
+  let cy = 0;
+  for (let i = 0; i < loop.length; i++) {
+    const a = loop[i];
+    const b = loop[(i + 1) % loop.length];
+    const cross = a.x * b.y - b.x * a.y;
+    twiceArea += cross;
+    cx += (a.x + b.x) * cross;
+    cy += (a.y + b.y) * cross;
+  }
+  if (Math.abs(twiceArea) > 1e-6) {
+    return { x: cx / (3 * twiceArea), y: cy / (3 * twiceArea) };
+  }
+  let sx = 0;
+  let sy = 0;
+  for (const p of loop) {
+    sx += p.x;
+    sy += p.y;
+  }
+  return { x: sx / loop.length, y: sy / loop.length };
+}
+
+function emitRoom(
+  model: ElementModel,
+  element: Element,
+  resolvedOpt?: RoomGeometry,
+  textHeight = 250,
+): EmitResult {
+  const resolved = resolvedOpt ?? resolveRoom(model, element);
+  const anchor = (resolved.loop ? loopCentroid(resolved.loop) : null) ?? roomPoint(element);
+  if (!anchor) return { entities: [], refusal: null };
+  const key = graphKey("element", element.id);
+  const areaText =
+    resolved.loop && resolved.area !== null
+      ? `(${(resolved.area / 1e6).toFixed(1)} m²)`
+      : "(not enclosed)";
+  const tagText = [roomLabel(element), areaText].join(" ");
+  return {
+    entities: [
+      {
+        ...makeText(`${element.id}:tag`, anchor, tagText, textHeight, EMIT_LAYER, {
+          hAlign: "center",
+          vAlign: "middle",
+        }),
+        generatedBy: key,
+      } as Entity,
+    ],
+    refusal: null,
+  };
+}
+
 function emitRaw(model: ElementModel, element: Element): EmitResult {
   switch (element.category) {
     case "wall":
@@ -1794,6 +1917,8 @@ function emitRaw(model: ElementModel, element: Element): EmitResult {
       return emitBrace(model, element);
     case "foundation":
       return emitFoundation(model, element);
+    case "room":
+      return emitRoom(model, element);
     default:
       // ⚠ Not a failure and not reported: most categories are simply not built yet, and
       // an issue per unbuilt category would fill §0.6's panel with the roadmap.
@@ -2096,46 +2221,18 @@ export function regenerate(model: ElementModel, view?: RegenView): RegenResult {
   // section or an elevation, which are views (Phase 3). A grid is a plan object.
   for (const grid of model.grids()) entities.push(...emitGrid(grid, view));
 
-  // Everything that is not a wall.
+  // Everything that is not a wall or room (rooms use resolved geometry + view scale below).
   for (const element of model.elements()) {
-    if (element.category === "wall") continue;
+    if (element.category === "wall" || element.category === "room") continue;
     const result = emit(model, element);
     entities.push(...result.entities);
     if (result.refusal) reports.push({ elementId: element.id, reason: result.refusal });
   }
-  // §9.1's room labels. ⚠ **Sized in PAPER units, so nothing without a view** — exactly the
-  // rule §2.2's grid bubble follows, and for the same reason: no view means no sheet, and a
-  // label sized in model units would be unreadable at 1:200 and absurd at 1:20.
-  //
-  // ⚠ **The label is DERIVED and drawn here rather than being a §13 annotation.** A room's name
-  // and area are facts about the room, not marks somebody made in one view — B8's split. A
-  // drafter who wants a room tag in one view only gets §13.3's tag, which reads these same
-  // parameters.
-  if (view?.scale) {
-    for (const room of model.elementsOfCategory("room")) {
-      const at = roomPoint(room);
-      const resolved = rooms.byId.get(room.id);
-      if (!at || !resolved) continue;
-      const key = graphKey("element", room.id);
-      const height = paperToModel(2.5, { scale: view.scale });
-      entities.push({
-        ...makeText(`${room.id}:name`, at, roomLabel(room), height, EMIT_LAYER),
-        generatedBy: key,
-      } as Entity);
-      entities.push({
-        ...makeText(
-          `${room.id}:area`,
-          { x: at.x, y: at.y - height * 1.6 },
-          // ⚠ **Says "not enclosed" rather than showing nothing or a zero.** §9.1's whole
-          // warning is about confident wrong numbers; a blank looks like a room nobody has
-          // measured yet, and 0 m² is a measurement.
-          resolved.area === null ? "not enclosed" : `${(resolved.area / 1e6).toFixed(1)} m²`,
-          height,
-          EMIT_LAYER,
-        ),
-        generatedBy: key,
-      } as Entity);
-    }
+  const roomTextHeight = view?.scale ? paperToModel(2.5, { scale: view.scale }) : 250;
+  for (const room of model.elementsOfCategory("room")) {
+    const res = emitRoom(model, room, rooms.byId.get(room.id), roomTextHeight);
+    entities.push(...res.entities);
+    if (res.refusal) reports.push({ elementId: room.id, reason: res.refusal });
   }
 
   // ⚠ **Visibility is applied LAST, to the finished drawing.** Everything above solved on the

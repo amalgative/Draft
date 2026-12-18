@@ -10,6 +10,8 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { Drawing } from "../../engine/scene/drawing";
 import { historyFor } from "../../engine/commands/historyFor";
 import { ElementModel } from "../element/model";
+import { assignSpecToType } from "../element/specLink";
+import { createStarterSpecDocument } from "../io/csiStarter";
 import { IdMinter } from "../element/ids";
 import { syncEmitted, resetSyncBaseline } from "../element/sync";
 import { ModelDocumentSchema, fromDocument, toDocument, totalDrops } from "../io/ambd";
@@ -391,5 +393,25 @@ describe("⚠⚠ PHASE 3's GATE — an issuable sheet, at scale, dimensioned and
     const sheet = makeSheet("s1", "A-101", "Plan");
     expect(Object.keys(sheet)).not.toContain("clouds");
     expect(model.annotations().every((a) => a.kind !== "keynote" as string)).toBe(true);
+  });
+
+  it("emits a callout box, leader shoulder, and arrowhead lines for offset keynote tags", () => {
+    model.setSpec(createStarterSpecDocument("Keynote Test", "KN-01"));
+    assignSpecToType(model, wallType, "spec:04-20-00");
+    const wall = addWall({ x: 0, y: 0 }, { x: 4000, y: 0 });
+    model.addAnnotation({
+      kind: "tag",
+      id: "kn-1",
+      viewId: view.id,
+      elementId: wall.id,
+      parameter: "keynote",
+      offsetMm: { x: 25, y: 25 },
+    });
+    const emitted = annotateView(model, view).entities;
+    expect(emitted.some((e) => e.id === "kn-1:tag" && e.type === "text")).toBe(true);
+    expect(emitted.some((e) => e.id === "kn-1:box" && e.type === "polyline")).toBe(true);
+    expect(emitted.some((e) => e.id === "kn-1:ldr0" && e.type === "line")).toBe(true);
+    expect(emitted.some((e) => e.id === "kn-1:arr0" && e.type === "line")).toBe(true);
+    expect(emitted.some((e) => e.id === "kn-1:arr1" && e.type === "line")).toBe(true);
   });
 });

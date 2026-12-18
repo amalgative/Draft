@@ -10,6 +10,7 @@ import {
   isModeCompatible,
   workspaceModes,
 } from "../../engine/workspaceModes";
+import { useSettingsStore } from "../../state/settingsStore";
 
 /**
  * WORKMODE — switch the active Blender-style workflow mode (Drafting,
@@ -36,6 +37,15 @@ export const workspaceModeCommand: CommandDef = {
 
     const raw = (res.kind === "keyword" ? res.keyword : res.value).trim().toLowerCase();
     if (!raw) return;
+
+    if (raw === "autoviewport") {
+      const next = !useSettingsStore.getState().drafting.workspaceAutoViewport;
+      useSettingsStore.getState().setDrafting({ workspaceAutoViewport: next });
+      ctx.echo(
+        t("workmode.echo.changed", { name: t("interface.workspaceAutoViewport.label") }),
+      );
+      return;
+    }
 
     const target = workspaceModes().find(
       (m) =>

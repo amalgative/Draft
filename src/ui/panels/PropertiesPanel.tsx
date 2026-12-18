@@ -1,6 +1,9 @@
-import { lazy, Suspense, useEffect, useMemo, useState } from "react";
+import { lazy, Suspense, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { historyFor } from "../../engine/commands/historyFor";
-import { documentKindOf } from "../../state/documents";
+import { activeWorkspaceMode, documentKindOf, subscribeWorkspaceMode } from "../../state/documents";
+import { workspaceMode } from "../../engine/workspaceModes";
+import { MODEL_SPACE } from "../../engine/scene/layout";
+import type { StringKey } from "../../i18n/catalog";
 import { ModifyEntitiesCommand } from "../../engine/commands/entityCommands";
 import type { Drawing } from "../../engine/scene/drawing";
 import type { DimensionEntity } from "../../engine/scene/entity";
@@ -86,13 +89,48 @@ export function PropertiesPanel({
     [language],
   );
 
+  const modeId = useSyncExternalStore(
+    subscribeWorkspaceMode,
+    activeWorkspaceMode,
+    activeWorkspaceMode,
+  );
+  const units = useSettingsStore((s) => s.units);
+
   const selected = [...drawing.selected]
     .map((id) => drawing.get(id))
     .filter((e): e is Entity => e !== undefined);
 
   if (!selected.length) {
+    const modeDef = workspaceMode(modeId);
+    const activeLayer = drawing.layer(drawing.activeLayer);
+    const activeLayout =
+      drawing.activeSpace === MODEL_SPACE
+        ? null
+        : drawing.layouts().find((l) => l.id === drawing.activeSpace);
+    const spaceLabel = activeLayout ? activeLayout.name : t("propPanel.overview.modelSpace");
+    const entityCount = [...drawing.all()].length;
     return (
-      <div style={empty}>{t("propPanel.empty")}</div>
+      <div style={{ display: "flex", flexDirection: "column" }} data-testid="properties-overview">
+        <div style={groupName}>{t("propPanel.overview.heading")}</div>
+        <Row label={t("propPanel.overview.workspace")}>
+          <span>{t(modeDef.labelKey as StringKey)}</span>
+        </Row>
+        <Row label={t("propPanel.overview.space")}>
+          <span>{spaceLabel}</span>
+        </Row>
+        <Row label={t("propPanel.layer")}>
+          <span>{activeLayer?.name ?? drawing.activeLayer}</span>
+        </Row>
+        <Row label={t("propPanel.overview.units")}>
+          <span>
+            {units.baseUnit} ({units.lengthType})
+          </span>
+        </Row>
+        <Row label={t("propPanel.overview.objects")}>
+          <span>{entityCount}</span>
+        </Row>
+        <div style={empty}>{t("propPanel.empty")}</div>
+      </div>
     );
   }
 

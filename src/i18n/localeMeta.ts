@@ -1,5 +1,3 @@
-import type { StringKey } from "./catalog";
-
 /** ⚠ The tag is what is STORED, so it must not change once a build has shipped. */
 export type LanguageTag =
   | "en-US"
@@ -28,7 +26,7 @@ export type LanguageTag =
 
 export type PluralCategory = "zero" | "one" | "two" | "few" | "many" | "other";
 
-export type LanguageOverlay = Partial<Record<StringKey, string>>;
+export type LanguageOverlay = Readonly<Record<string, string | undefined>>;
 
 export interface LanguageMeta {
   readonly tag: LanguageTag;

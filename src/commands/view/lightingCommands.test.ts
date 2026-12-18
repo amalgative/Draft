@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { CommandSession } from "../session";
 import { Drawing } from "../../engine/scene/drawing";
 import { getLightingState, resetLightingStateForTests } from "../../engine/render3d/lightingRig";
+import { useSettingsStore } from "../../state/settingsStore";
 import { lightingCommand } from "./lightingCommands";
 
 function harness() {
@@ -32,6 +33,7 @@ describe("LIGHTING command", () => {
     session.submitText("Studio");
     await settle();
     expect(getLightingState().preset).toBe("studio");
+    expect(useSettingsStore.getState().drafting.lightingPreset).toBe("studio");
     expect(getLightingState().pbrEnabled).toBe(true);
     expect(getLightingState().shadowsEnabled).toBe(true);
 
@@ -57,6 +59,7 @@ describe("LIGHTING command", () => {
     session.submitText("Reset");
     await settle();
     expect(getLightingState().preset).toBe("draft");
+    expect(useSettingsStore.getState().drafting.lightingPreset).toBe("draft");
     expect(getLightingState().pbrEnabled).toBe(false);
 
     session.submitText("Projection");

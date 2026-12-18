@@ -15,6 +15,7 @@ import {
   updateLightingState,
   type LightingRigState,
 } from "../../engine/render3d/lightingRig";
+import { useSettingsStore } from "../../state/settingsStore";
 import type { CommandContext, CommandDef } from "../types";
 
 const PRESET_KEYWORDS = Object.keys(LIGHTING_PRESETS).map(
@@ -107,6 +108,7 @@ export const lightingCommand: CommandDef = {
             break;
           }
           const next = applyLightingPreset(preset);
+          useSettingsStore.getState().setDrafting({ lightingPreset: next.preset });
           echoLightingStatus(ctx, next);
           break;
         }
@@ -129,6 +131,9 @@ export const lightingCommand: CommandDef = {
             sunAzimuth: azRes.value,
             sunElevation: elRes.value,
           });
+          if (next.preset !== cur.preset) {
+            useSettingsStore.getState().setDrafting({ lightingPreset: next.preset });
+          }
           echoLightingStatus(ctx, next);
           break;
         }
@@ -239,6 +244,9 @@ export const lightingCommand: CommandDef = {
           const next = enabling && cur.preset === "draft"
             ? applyLightingPreset("studio")
             : updateLightingState({ pbrEnabled: enabling });
+          if (next.preset !== cur.preset) {
+            useSettingsStore.getState().setDrafting({ lightingPreset: next.preset });
+          }
           echoLightingStatus(ctx, next);
           break;
         }
@@ -320,6 +328,7 @@ export const lightingCommand: CommandDef = {
         }
         case "Reset": {
           applyLightingPreset("draft");
+          useSettingsStore.getState().setDrafting({ lightingPreset: "draft" });
           const next = updateLightingState({
             projection: "orthographic",
             fov: 45,

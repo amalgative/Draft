@@ -181,6 +181,45 @@ function smoothNoise(x: number, y: number): number {
   return a * (1 - u) * (1 - v) + b * u * (1 - v) + c * (1 - u) * v + d * u * v;
 }
 
+function wrapInt(n: number, period: number): number {
+  const m = n % period;
+  return m < 0 ? m + period : m;
+}
+
+function periodicNoise(nx: number, ny: number, px: number, py: number): number {
+  const sx = nx * px;
+  const sy = ny * py;
+  const ix = Math.floor(sx);
+  const iy = Math.floor(sy);
+  const fx = sx - ix;
+  const fy = sy - iy;
+  const u = fx * fx * (3 - 2 * fx);
+  const v = fy * fy * (3 - 2 * fy);
+  const x0 = wrapInt(ix, px);
+  const x1 = wrapInt(ix + 1, px);
+  const y0 = wrapInt(iy, py);
+  const y1 = wrapInt(iy + 1, py);
+  const a = hash2d(x0, y0);
+  const b = hash2d(x1, y0);
+  const c = hash2d(x0, y1);
+  const d = hash2d(x1, y1);
+  return a * (1 - u) * (1 - v) + b * u * (1 - v) + c * (1 - u) * v + d * u * v;
+}
+
+function periodicFbm(nx: number, ny: number, px: number, py: number, octaves = 3): number {
+  let sum = 0;
+  let amp = 0.5;
+  let norm = 0;
+  let freq = 1;
+  for (let o = 0; o < octaves; o++) {
+    sum += amp * periodicNoise(nx, ny, px * freq, py * freq);
+    norm += amp;
+    amp *= 0.5;
+    freq *= 2;
+  }
+  return sum / norm;
+}
+
 const clampByte = (v: number): number => (v < 0 ? 0 : v > 255 ? 255 : Math.round(v));
 
 /** Generate seamless tileable RGBA diffuse, bump, and roughness maps for built-in procedural textures. */
@@ -204,67 +243,99 @@ export function generateProceduralTextureData(
       let rough = 128;
 
       if (kind === "wood") {
-        const warp = smoothNoise(nx * 6, ny * 6) * 1.4;
-        const ring = Math.sin((ny * 18 + warp) * Math.PI * 2) * 0.5 + 0.5;
-        const streak = smoothNoise(nx * 24, ny * 4);
-        const shade = ring * 0.72 + streak * 0.28;
-        r = 128 + shade * 68;
-        g = 82 + shade * 48;
-        b = 42 + shade * 28;
-        h = 90 + shade * 110;
-        rough = 105 + (1 - shade) * 70;
+        // Architectural quarter-sawn oak planks with subtle board joints and organic grain
+        const planks = 4;
+        const plankIdx = Math.floor(ny * planks);
+        const plankY = (ny * planks) % 1;
+        const seam = plankY < 0.025;
+        const warp = periodicFbm(nx, ny + plankIdx * 0.23, 2, 12, 3) * 0.9;
+        const ring = Math.sin((ny * planks * 4 + warp) * Math.PI * 2) * 0.5 + 0.5;
+        const fiber = periodicFbm(nx + plankIdx * 0.17, ny, 24, 6, 2);
+        const plankTone = (hash2d(plankIdx, 7) - 0.5) * 0.14;
+        const shade = Math.max(0, Math.min(1, ring * 0.45 + fiber * 0.55 + plankTone));
+        if (seam) {
+          r = 92;
+          g = 62;
+          b = 36;
+          h = 58;
+          rough = 190;
+        } else {
+          r = 152 + shade * 54;
+          g = 108 + shade * 42;
+          b = 64 + shade * 28;
+          h = 108 + shade * 78;
+          rough = 92 + (1 - shade) * 58;
+        }
       } else if (kind === "concrete") {
-        const n1 = smoothNoise(nx * 8, ny * 8);
-        const n2 = smoothNoise(nx * 24, ny * 24);
-        const n3 = hash2d(x, y);
-        const shade = n1 * 0.5 + n2 * 0.32 + n3 * 0.18;
-        const c = 125 + shade * 70;
-        r = c;
-        g = c + 2;
-        b = c + 4;
-        h = 70 + shade * 140;
-        rough = 195 + (1 - shade) * 50;
+        // Honed architectural precast panels with subtle form joints & fine aggregate
+        const panelSeam = ((nx * 2) % 1) < 0.015 || ((ny * 2) % 1) < 0.015;
+        const shade =
+          periodicFbm(nx, ny, 4, 4, 3) * 0.68 +
+          periodicNoise(nx, ny, 20, 20) * 0.24 +
+          hash2d(x, y) * 0.08;
+        if (panelSeam) {
+          r = 132;
+          g = 134;
+          b = 136;
+          h = 62;
+          rough = 228;
+        } else {
+          const c = 152 + shade * 46;
+          r = c;
+          g = c + 1;
+          b = c + 2;
+          h = 92 + shade * 96;
+          rough = 188 + (1 - shade) * 44;
+        }
       } else if (kind === "brick") {
-        const rows = 4;
-        const cols = 2;
+        // Crisp 8-row x 4-col running bond masonry with tight recessed mortar joints
+        const rows = 8;
+        const cols = 4;
         const row = Math.floor(ny * rows);
         const rowY = (ny * rows) % 1;
         const shift = (row % 2) * 0.5;
-        const colX = (nx * cols + shift) % 1;
-        const mortar = rowY < 0.12 || colX < 0.07;
-        const jitter = smoothNoise(nx * 16, ny * 16) * 28;
+        const colCoord = (nx * cols + shift) % cols;
+        const colIdx = Math.floor(colCoord);
+        const colX = colCoord % 1;
+        const mortar = rowY < 0.09 || colX < 0.045;
+        const grain = periodicFbm(nx, ny, 16, 16, 2) * 20;
         if (mortar) {
-          r = 195 + jitter * 0.4;
-          g = 190 + jitter * 0.4;
-          b = 180 + jitter * 0.4;
-          h = 55;
-          rough = 235;
+          r = 204 + grain * 0.25;
+          g = 200 + grain * 0.25;
+          b = 192 + grain * 0.25;
+          h = 60;
+          rough = 232;
         } else {
-          const brickTint = hash2d(row, Math.floor((nx * cols + shift) % cols)) * 22;
-          r = 152 + brickTint + jitter * 0.5;
-          g = 68 + brickTint * 0.4 + jitter * 0.3;
-          b = 52 + jitter * 0.2;
-          h = 195 + jitter;
-          rough = 175 + jitter * 0.8;
+          const tone = hash2d(row, colIdx);
+          r = 148 + tone * 26 + grain * 0.45;
+          g = 76 + tone * 14 + grain * 0.28;
+          b = 58 + tone * 10 + grain * 0.2;
+          h = 188 + grain * 0.7;
+          rough = 172 + grain * 0.6;
         }
       } else if (kind === "brushed") {
-        const streak = smoothNoise(nx * 3.5, ny * 96);
-        const fine = hash2d(Math.floor(x / 6), y) * 0.25;
-        const shade = streak * 0.75 + fine;
-        const c = 155 + shade * 75;
+        const streak = periodicFbm(nx, ny, 2, 48, 3);
+        const fine = periodicNoise(nx, ny, 4, 96) * 0.22;
+        const shade = streak * 0.78 + fine;
+        const c = 170 + shade * 58;
         r = c;
         g = c + 4;
-        b = c + 10;
-        h = 100 + shade * 95;
-        rough = 65 + shade * 55;
+        b = c + 9;
+        h = 108 + shade * 78;
+        rough = 58 + shade * 46;
       } else if (kind === "marble") {
-        const turb = smoothNoise(nx * 5, ny * 5) * 1.2 + smoothNoise(nx * 12, ny * 12) * 0.45;
-        const vein = Math.pow(Math.abs(Math.sin((nx * 2 + ny * 1.5 + turb) * Math.PI * 2)), 0.35);
-        r = 148 + vein * 94;
-        g = 146 + vein * 92;
-        b = 142 + vein * 90;
-        h = 110 + vein * 50;
-        rough = 42 + (1 - vein) * 85;
+        // Honed Carrara marble: pale alabaster body with crisp thin mineral veins
+        const warp =
+          periodicFbm(nx, ny, 3, 3, 3) * 0.85 + periodicNoise(nx + 0.3, ny + 0.7, 9, 9) * 0.25;
+        const band = Math.abs(Math.sin((nx * 2 + ny * 1 + warp) * Math.PI * 2));
+        const vein = Math.pow(band, 0.22);
+        const crisp = Math.pow(Math.abs(Math.sin((nx * 3 - ny * 2 + warp * 1.4) * Math.PI * 2)), 0.16);
+        const stone = vein * 0.65 + crisp * 0.35;
+        r = 188 + stone * 58;
+        g = 187 + stone * 57;
+        b = 183 + stone * 56;
+        h = 122 + stone * 34;
+        rough = 36 + (1 - stone) * 65;
       } else if (kind === "tile") {
         const grid = 4;
         const gx = (nx * grid) % 1;
@@ -414,15 +485,15 @@ export function makePresetMaterial(preset: MaterialPresetName, id: string): Mate
 
   switch (preset) {
     case "OakWood":
-      return base("OakWood", color(0.72, 0.52, 0.34), 0.0, 0.55, {
+      return base("OakWood", color(0.68, 0.49, 0.31), 0.0, 0.55, {
         textures: makePresetTextures("wood"),
       });
     case "Concrete":
-      return base("Concrete", color(0.66, 0.67, 0.68), 0.0, 0.88, {
+      return base("Concrete", color(0.68, 0.69, 0.7), 0.0, 0.85, {
         textures: makePresetTextures("concrete"),
       });
     case "Brick":
-      return base("Brick", color(0.78, 0.45, 0.38), 0.0, 0.82, {
+      return base("Brick", color(0.72, 0.4, 0.33), 0.0, 0.8, {
         textures: makePresetTextures("brick"),
       });
     case "BrushedSteel":
@@ -432,13 +503,13 @@ export function makePresetMaterial(preset: MaterialPresetName, id: string): Mate
     case "Copper":
       return base("Copper", color(0.88, 0.54, 0.38), 0.95, 0.22);
     case "Glass":
-      return base("Glass", color(0.76, 0.9, 0.96), 0.05, 0.06, { opacity: 0.32 });
+      return base("Glass", color(0.78, 0.91, 0.96), 0.05, 0.06, { opacity: 0.28 });
     case "Checker":
       return base("Checker", color(0.9, 0.9, 0.9), 0.05, 0.5, {
         textures: makePresetTextures("checker", false),
       });
     case "Marble":
-      return base("Marble", color(0.92, 0.91, 0.89), 0.0, 0.22, {
+      return base("Marble", color(0.94, 0.93, 0.91), 0.0, 0.2, {
         textures: makePresetTextures("marble"),
       });
     case "CeramicTile":

@@ -54,10 +54,8 @@ function runRegistered(session: CommandSession, commandId: string): void {
 
 function SectionBox({ title, children }: { title: string; children: ReactNode }) {
   return (
-    <div style={{ padding: "8px 10px", borderBottom: "1px solid var(--border)", display: "flex", flexDirection: "column", gap: 6 }}>
-      <div style={{ fontSize: 11, fontWeight: 600, color: "var(--text-dim)", textTransform: "uppercase", letterSpacing: "0.04em" }}>
-        {title}
-      </div>
+    <div className="collab-section">
+      <div className="collab-section-title">{title}</div>
       {children}
     </div>
   );
@@ -263,7 +261,7 @@ export function CollabPanel({
   };
 
   return (
-    <div className="views-panel" onContextMenu={menu.open} style={{ overflowY: "auto" }}>
+    <div className="views-panel collab-panel" onContextMenu={menu.open} style={{ overflowY: "auto" }}>
       <PanelMenu
         anchor={menu.anchor}
         onClose={menu.close}
@@ -277,12 +275,12 @@ export function CollabPanel({
       )}
 
       <SectionBox title={t("collabPanel.section.account")}>
-        <label style={{ display: "flex", flexDirection: "column", gap: 3, fontSize: 12 }}>
+        <label style={{ display: "flex", flexDirection: "column", gap: 3, fontSize: 11 }}>
           <span style={{ color: "var(--text-dim)" }}>{t("collabPanel.label.serverUrl")}</span>
-          <div style={{ display: "flex", gap: 4 }}>
+          <div className="collab-field-row">
             <input
               type="text"
-              className="field"
+              className="field collab-input"
               value={serverDraft}
               placeholder={FALLBACK_SERVER_URL}
               onChange={(e) => setServerDraft(e.target.value)}
@@ -290,20 +288,24 @@ export function CollabPanel({
               onKeyDown={(e) => {
                 if (e.key === "Enter") saveServerUrl();
               }}
-              style={{ flex: 1, minWidth: 0 }}
             />
-            <button type="button" className="btn" onClick={saveServerUrl}>
+            <button
+              type="button"
+              className="collab-btn"
+              title={t("collabPanel.button.save")}
+              onClick={saveServerUrl}
+            >
               {t("collabPanel.button.save")}
             </button>
           </div>
         </label>
 
-        <label style={{ display: "flex", flexDirection: "column", gap: 3, fontSize: 12 }}>
+        <label style={{ display: "flex", flexDirection: "column", gap: 3, fontSize: 11 }}>
           <span style={{ color: "var(--text-dim)" }}>{t("collabPanel.label.displayName")}</span>
-          <div style={{ display: "flex", gap: 4 }}>
+          <div className="collab-field-row">
             <input
               type="text"
-              className="field"
+              className="field collab-input"
               value={nameDraft}
               placeholder={t("collabPanel.placeholder.displayName")}
               onChange={(e) => setNameDraft(e.target.value)}
@@ -311,15 +313,19 @@ export function CollabPanel({
               onKeyDown={(e) => {
                 if (e.key === "Enter") saveDisplayName();
               }}
-              style={{ flex: 1, minWidth: 0 }}
             />
-            <button type="button" className="btn" onClick={saveDisplayName}>
+            <button
+              type="button"
+              className="collab-btn"
+              title={t("collabPanel.button.save")}
+              onClick={saveDisplayName}
+            >
               {t("collabPanel.button.save")}
             </button>
           </div>
         </label>
 
-        <div style={{ fontSize: 12 }}>
+        <div style={{ fontSize: 11, color: storedSession ? "var(--text)" : "var(--text-dim)" }}>
           {storedSession
             ? t("collabPanel.status.signedIn", {
                 identity: storedSession.identity,
@@ -328,52 +334,58 @@ export function CollabPanel({
             : t("collabPanel.status.signedOut")}
         </div>
 
-        <div style={{ display: "flex", flexWrap: "wrap", gap: 4 }}>
+        <div className="collab-actions collab-actions--2">
           <button
             type="button"
-            className="btn btn-primary"
+            className="collab-btn collab-btn--primary"
             disabled={busy}
+            title={t("collabPanel.button.serverAuth")}
             onClick={() => runRegistered(session, "version.auth")}
           >
             {t("collabPanel.button.serverAuth")}
           </button>
           <button
             type="button"
-            className="btn"
+            className="collab-btn"
             disabled={busy}
+            title={t("collabPanel.button.browserSignIn")}
             onClick={() => void openBrowserLogin().catch((err) => session.echo(t("collabPanel.error", { detail: errorText(err) }), "error"))}
           >
             {t("collabPanel.button.browserSignIn")}
           </button>
-          {storedSession && (
-            <>
-              <button
-                type="button"
-                className="btn"
-                disabled={busy}
-                onClick={() => void loadSessions().catch((err) => session.echo(t("collabPanel.error", { detail: errorText(err) }), "error"))}
-              >
-                {t("collabPanel.button.sessions")}
-              </button>
-              <button
-                type="button"
-                className="btn"
-                disabled={busy}
-                onClick={() => void signOutOthers().catch((err) => session.echo(t("collabPanel.error", { detail: errorText(err) }), "error"))}
-              >
-                {t("collabPanel.button.signOutOthers")}
-              </button>
-              <button
-                type="button"
-                className="btn"
-                disabled={busy}
-                onClick={() => void signOut().catch((err) => session.echo(t("collabPanel.error", { detail: errorText(err) }), "error"))}
-              >
-                {t("collabPanel.button.signOut")}
-              </button>
-            </>
-          )}
         </div>
+
+        {storedSession && (
+          <div className="collab-actions collab-actions--3">
+            <button
+              type="button"
+              className="collab-btn"
+              disabled={busy}
+              title={t("collabPanel.button.sessions")}
+              onClick={() => void loadSessions().catch((err) => session.echo(t("collabPanel.error", { detail: errorText(err) }), "error"))}
+            >
+              {t("collabPanel.button.sessions")}
+            </button>
+            <button
+              type="button"
+              className="collab-btn"
+              disabled={busy}
+              title={t("collabPanel.button.signOutOthers")}
+              onClick={() => void signOutOthers().catch((err) => session.echo(t("collabPanel.error", { detail: errorText(err) }), "error"))}
+            >
+              {t("collabPanel.button.signOutOthers")}
+            </button>
+            <button
+              type="button"
+              className="collab-btn collab-btn--danger"
+              disabled={busy}
+              title={t("collabPanel.button.signOut")}
+              onClick={() => void signOut().catch((err) => session.echo(t("collabPanel.error", { detail: errorText(err) }), "error"))}
+            >
+              {t("collabPanel.button.signOut")}
+            </button>
+          </div>
+        )}
 
         {sessions && sessions.length > 0 && (
           <ul className="palette-list" style={{ marginTop: 4 }}>
@@ -397,7 +409,7 @@ export function CollabPanel({
       </SectionBox>
 
       <SectionBox title={t("collabPanel.section.liveShare")}>
-        <div style={{ fontSize: 12 }}>
+        <div style={{ fontSize: 11, color: share ? "var(--text)" : "var(--text-dim)" }}>
           {share
             ? t("collabPanel.status.sharing", {
                 room: share.room,
@@ -406,11 +418,12 @@ export function CollabPanel({
               })
             : t("collabPanel.status.notSharing")}
         </div>
-        <div style={{ display: "flex", flexWrap: "wrap", gap: 4 }}>
+        <div className="collab-actions collab-actions--2">
           {!share ? (
             <button
               type="button"
-              className="btn btn-primary"
+              className="collab-btn collab-btn--primary"
+              title={t("collabPanel.button.share")}
               onClick={() => runRegistered(session, "version.share")}
             >
               {t("collabPanel.button.share")}
@@ -418,7 +431,8 @@ export function CollabPanel({
           ) : (
             <button
               type="button"
-              className="btn"
+              className="collab-btn collab-btn--danger"
+              title={t("collabPanel.button.unshare")}
               onClick={() => runRegistered(session, "version.unshare")}
             >
               {t("collabPanel.button.unshare")}
@@ -426,7 +440,8 @@ export function CollabPanel({
           )}
           <button
             type="button"
-            className="btn"
+            className="collab-btn"
+            title={t("collabPanel.button.compact")}
             onClick={() => runRegistered(session, "version.compact")}
           >
             {t("collabPanel.button.compact")}
@@ -437,13 +452,14 @@ export function CollabPanel({
       <SectionBox title={t("collabPanel.section.spaces")}>
         {!space ? (
           <>
-            <div style={{ fontSize: 12, color: "var(--text-dim)" }}>
+            <div style={{ fontSize: 11, color: "var(--text-dim)" }}>
               {t("collabPanel.status.noSpace")}
             </div>
-            <div style={{ display: "flex", flexWrap: "wrap", gap: 4 }}>
+            <div className="collab-actions collab-actions--1">
               <button
                 type="button"
-                className="btn btn-primary"
+                className="collab-btn collab-btn--primary"
+                title={t("collabPanel.button.manageSpace")}
                 onClick={() => runRegistered(session, "version.draftspace")}
               >
                 {t("collabPanel.button.manageSpace")}
@@ -452,7 +468,7 @@ export function CollabPanel({
           </>
         ) : (
           <>
-            <div style={{ fontSize: 12, fontWeight: 500 }}>
+            <div style={{ fontSize: 11, fontWeight: 500 }}>
               {t("collabPanel.status.spaceActive", {
                 title: space.title,
                 role: space.role,
@@ -464,25 +480,28 @@ export function CollabPanel({
                 {t("collabPanel.status.spaceCode", { code: space.code })}
               </div>
             )}
-            <div style={{ display: "flex", flexWrap: "wrap", gap: 4 }}>
+            <div className="collab-actions collab-actions--3">
               <button
                 type="button"
-                className="btn"
-                disabled={busy}
-                onClick={() => void refreshSpaceNow().catch((err) => session.echo(t("collabPanel.error", { detail: errorText(err) }), "error"))}
-              >
-                {t("collabPanel.button.refresh")}
-              </button>
-              <button
-                type="button"
-                className="btn btn-primary"
+                className="collab-btn collab-btn--primary"
+                title={t("collabPanel.button.manageSpace")}
                 onClick={() => runRegistered(session, "version.draftspace")}
               >
                 {t("collabPanel.button.manageSpace")}
               </button>
               <button
                 type="button"
-                className="btn"
+                className="collab-btn"
+                disabled={busy}
+                title={t("collabPanel.button.refresh")}
+                onClick={() => void refreshSpaceNow().catch((err) => session.echo(t("collabPanel.error", { detail: errorText(err) }), "error"))}
+              >
+                {t("collabPanel.button.refresh")}
+              </button>
+              <button
+                type="button"
+                className="collab-btn collab-btn--danger"
+                title={t("collabPanel.button.leaveSpace")}
                 onClick={() => {
                   leaveActiveDraftSpace();
                   session.echo(t("draftSpace.echo.left"));
@@ -506,8 +525,9 @@ export function CollabPanel({
                     </span>
                     <button
                       type="button"
-                      className="btn"
+                      className="collab-btn collab-btn--inline"
                       disabled={busy || !!share}
+                      title={t("collabPanel.button.openRoom")}
                       onClick={() => void joinSpaceDrawing(d.drawingId).catch((err) => session.echo(t("collabPanel.error", { detail: errorText(err) }), "error"))}
                     >
                       {t("collabPanel.button.openRoom")}
@@ -536,10 +556,11 @@ export function CollabPanel({
       </SectionBox>
 
       <SectionBox title={t("collabPanel.section.linkedSuite")}>
-        <div style={{ display: "grid", gridTemplateColumns: "82px 1fr", gap: "4px 6px", alignItems: "center", fontSize: 11 }}>
+        <div className="collab-kv-grid">
           <span style={{ color: "var(--text-dim)" }}>{t("collabPanel.label.planroomCode")}</span>
           <input
             type="text"
+            className="collab-input"
             value={prCodeDraft}
             placeholder={t("collabPanel.placeholder.planroomCode")}
             onChange={(e) => setPrCodeDraft(e.target.value)}
@@ -548,6 +569,7 @@ export function CollabPanel({
           <span style={{ color: "var(--text-dim)" }}>{t("collabPanel.label.planroomFolder")}</span>
           <input
             type="text"
+            className="collab-input"
             value={prFolderDraft}
             placeholder={t("publishRedline.ui.folderPlaceholder")}
             onChange={(e) => setPrFolderDraft(e.target.value)}
@@ -556,6 +578,7 @@ export function CollabPanel({
           <span style={{ color: "var(--text-dim)" }}>{t("collabPanel.label.sequenceRoom")}</span>
           <input
             type="text"
+            className="collab-input"
             value={seqRoomDraft}
             placeholder={t("collabPanel.placeholder.sequenceRoom")}
             onChange={(e) => setSeqRoomDraft(e.target.value)}
@@ -564,6 +587,7 @@ export function CollabPanel({
           <span style={{ color: "var(--text-dim)" }}>{t("collabPanel.label.sequenceSheet")}</span>
           <input
             type="text"
+            className="collab-input"
             value={seqSheetDraft}
             placeholder={t("collabPanel.placeholder.sequenceSheet")}
             onChange={(e) => setSeqSheetDraft(e.target.value)}
@@ -571,12 +595,9 @@ export function CollabPanel({
           />
         </div>
         <div
+          className="collab-status-bar"
           style={{
-            fontSize: 11,
             color: prCodeDraft.trim() || seqRoomDraft.trim() ? "var(--accent)" : "var(--text-dim)",
-            background: "rgba(255,255,255,0.03)",
-            padding: "4px 6px",
-            borderRadius: 4,
           }}
         >
           {prCodeDraft.trim() || seqRoomDraft.trim()
@@ -590,23 +611,45 @@ export function CollabPanel({
               })
             : t("collabPanel.sync.unlinked")}
         </div>
-        <div style={{ display: "flex", flexWrap: "wrap", gap: 4 }}>
-          <button type="button" className="btn btn-primary" onClick={() => runRegistered(session, "layout.publishRedline")}>
+        <div className="collab-actions collab-actions--2">
+          <button
+            type="button"
+            className="collab-btn collab-btn--primary"
+            title={t("collabPanel.button.publishRedline")}
+            onClick={() => runRegistered(session, "layout.publishRedline")}
+          >
             {t("collabPanel.button.publishRedline")}
           </button>
-          <button type="button" className="btn" onClick={() => runRegistered(session, "underlay.pullRedline")}>
+          <button
+            type="button"
+            className="collab-btn"
+            title={t("collabPanel.button.pullRedline")}
+            onClick={() => runRegistered(session, "underlay.pullRedline")}
+          >
             {t("collabPanel.button.pullRedline")}
           </button>
-          <button type="button" className="btn" onClick={() => runRegistered(session, "underlay.importMarkups")}>
+          <button
+            type="button"
+            className="collab-btn"
+            title={t("collabPanel.button.importMarkups")}
+            onClick={() => runRegistered(session, "underlay.importMarkups")}
+          >
             {t("collabPanel.button.importMarkups")}
           </button>
-          <button type="button" className="btn" onClick={() => runRegistered(session, "annotate.seqsync")}>
+          <button
+            type="button"
+            className="collab-btn"
+            title={t("collabPanel.button.seqSync")}
+            onClick={() => runRegistered(session, "annotate.seqsync")}
+          >
             {t("collabPanel.button.seqSync")}
           </button>
           <button
             type="button"
-            className="btn"
+            className="collab-btn"
             disabled={!seqRoomDraft.trim() || !storedSession || seqPreviewBusy}
+            style={!prCodeDraft.trim() ? { gridColumn: "1 / -1" } : undefined}
+            title={seqPreviewBusy ? t("collabPanel.seqPreview.loading") : t("collabPanel.seqPreview.button")}
             onClick={() => void previewSequenceSync().catch(() => {})}
           >
             {seqPreviewBusy ? t("collabPanel.seqPreview.loading") : t("collabPanel.seqPreview.button")}
@@ -614,7 +657,8 @@ export function CollabPanel({
           {prCodeDraft.trim() && (
             <button
               type="button"
-              className="btn"
+              className="collab-btn"
+              title={t("collabPanel.button.openRedline")}
               onClick={() => {
                 const { desktopUrl } = buildRedlineHandoffUrls(activeServer, {
                   kind: "planroom",
@@ -647,7 +691,12 @@ export function CollabPanel({
               <span style={{ fontWeight: 600, color: "var(--text)" }}>
                 {t("collabPanel.seqPreview.heading", { sheet: seqPreview.sheetTitle })}
               </span>
-              <button type="button" className="btn btn-sm" onClick={() => setSeqPreview(null)}>
+              <button
+                type="button"
+                className="collab-btn collab-btn--inline"
+                title={t("collabPanel.seqPreview.dismiss")}
+                onClick={() => setSeqPreview(null)}
+              >
                 {t("collabPanel.seqPreview.dismiss")}
               </button>
             </div>
@@ -691,7 +740,7 @@ export function CollabPanel({
       </SectionBox>
 
       <SectionBox title={t("collabPanel.section.preferences")}>
-        <label style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 12 }}>
+        <label style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 11 }}>
           <input
             type="checkbox"
             checked={collabAutoCheckpoint}
@@ -701,7 +750,7 @@ export function CollabPanel({
           />
           <span>{t("settings.collabAutoCheckpoint.label")}</span>
         </label>
-        <label style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 12 }}>
+        <label style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 11 }}>
           <input
             type="checkbox"
             checked={collabShowCursors}
@@ -711,10 +760,11 @@ export function CollabPanel({
           />
           <span>{t("settings.collabShowCursors.label")}</span>
         </label>
-        <div>
+        <div className="collab-actions collab-actions--1">
           <button
             type="button"
-            className="btn"
+            className="collab-btn"
+            title={t("collabPanel.button.openSettings")}
             onClick={() => bus.emit("settings:open", { group: "Collaboration" })}
           >
             {t("collabPanel.button.openSettings")}

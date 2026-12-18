@@ -12,7 +12,10 @@ import {
 } from "../../state/documents";
 import { CamPanel } from "./CamPanel";
 import { RenderPanel } from "./RenderPanel";
+import { PropertiesPanel } from "./PropertiesPanel";
 import { ActivityBar } from "./ActivityBar";
+import { clearCamSetup, getCamSetup } from "../../state/camSetupStore";
+import { clearCameraBookmarks } from "../../engine/render3d/cameraBookmarks";
 
 function renderIntoDom(element: React.ReactElement): { host: HTMLDivElement; root: Root } {
   const host = document.createElement("div");
@@ -72,5 +75,78 @@ describe("Workspace-specific panels & filtered ActivityBar", () => {
     cleanups.push(() => act(() => r2.root.unmount()));
     expect(r2.host.querySelector('button[aria-label="CAM"]')).not.toBeNull();
     expect(r2.host.querySelector('button[aria-label="Materials"]')).not.toBeNull();
+  });
+
+  it("RenderPanel renders sun/shadows/ground/clip controls and saves/deletes camera bookmarks", () => {
+    const drawing = new Drawing("ws-render-doc", "RenderDoc");
+    cleanups.push(() => clearCameraBookmarks(drawing.id));
+    const { host, root } = renderIntoDom(<RenderPanel drawing={drawing} />);
+    cleanups.push(() => act(() => root.unmount()));
+
+    expect(host.textContent).toContain("Sun & Shadows");
+    expect(host.textContent).toContain("Ground Shadow Catcher");
+    expect(host.textContent).toContain("Camera & Section Clip");
+
+    const input = host.querySelector('input[placeholder="View bookmark name…"]') as HTMLInputElement;
+    expect(input).not.toBeNull();
+    act(() => {
+      const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
+      setter.call(input, "Hero Angle");
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+      input.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    const saveBtn = [...host.querySelectorAll("button")].find((b) => b.textContent === "Save")!;
+    expect(saveBtn).toBeDefined();
+    act(() => saveBtn.click());
+    expect(host.textContent).toContain("Hero Angle");
+
+    const delBtn = host.querySelector('button[aria-label="Delete"]') as HTMLButtonElement;
+    expect(delBtn).not.toBeNull();
+    act(() => delBtn.click());
+    expect(host.textContent).not.toContain("Hero Angle");
+  });
+
+  it("CamPanel manages persistent stock, active cutter, and operations stack per drawing", () => {
+    const drawing = new Drawing("ws-cam-doc", "CamDoc");
+    cleanups.push(() => clearCamSetup(drawing));
+    const { host, root } = renderIntoDom(<CamPanel drawing={drawing} />);
+    cleanups.push(() => act(() => root.unmount()));
+
+    expect(host.textContent).toContain("Stock Setup");
+    expect(host.textContent).toContain("Operations Stack");
+
+    const addPocket = [...host.querySelectorAll("button")].find((b) =>
+      b.textContent?.includes("Pocket"),
+    )!;
+    expect(addPocket).toBeDefined();
+    act(() => addPocket.click());
+    expect(getCamSetup(drawing).operations.some((op) => op.kind === "pocket")).toBe(true);
+
+    const removeBtns = host.querySelectorAll('button[aria-label="Remove operation"]');
+    expect(removeBtns.length).toBeGreaterThan(0);
+    const countBefore = getCamSetup(drawing).operations.length;
+    act(() => (removeBtns[0] as HTMLButtonElement).click());
+    expect(getCamSetup(drawing).operations.length).toBe(countBefore - 1);
+  });
+
+  it("PropertiesPanel shows Drawing Overview when nothing is selected", () => {
+    const drawing = new Drawing("ws-prop-doc", "PropDoc");
+    const session = new CommandSession(drawing, {
+      onRepaint: () => {},
+      onPromptChange: () => {},
+      onEcho: () => {},
+    });
+    addDocument({ drawing, session });
+    setActiveWorkspaceMode("modeling3d");
+
+    const { host, root } = renderIntoDom(<PropertiesPanel drawing={drawing} session={session} />);
+    cleanups.push(() => act(() => root.unmount()));
+
+    const overview = host.querySelector('[data-testid="properties-overview"]');
+    expect(overview).not.toBeNull();
+    expect(overview!.textContent).toContain("Drawing Overview");
+    expect(overview!.textContent).toContain("3D & Parametric");
+    expect(overview!.textContent).toContain("Model");
+    expect(overview!.textContent).toContain("Objects");
   });
 });

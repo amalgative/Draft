@@ -30,6 +30,7 @@ export interface LightingRigState {
   readonly iblEnabled: boolean;
   readonly iblIntensity: number;
   readonly environmentBackground: boolean;
+  readonly groundPlane: boolean;
   readonly projection: ProjectionMode;
   readonly fov: number;
   readonly clipPlane: ClipPlaneState;
@@ -59,6 +60,7 @@ export const LIGHTING_PRESETS: Record<LightingPresetId, LightingRigState> = {
     iblEnabled: false,
     iblIntensity: 0,
     environmentBackground: false,
+    groundPlane: false,
     projection: "orthographic",
     fov: 45,
     clipPlane: { ...DEFAULT_CLIP_PLANE },
@@ -86,6 +88,7 @@ export const LIGHTING_PRESETS: Record<LightingPresetId, LightingRigState> = {
     iblEnabled: true,
     iblIntensity: 0.85,
     environmentBackground: false,
+    groundPlane: true,
     projection: "orthographic",
     fov: 45,
     clipPlane: { ...DEFAULT_CLIP_PLANE },
@@ -113,6 +116,7 @@ export const LIGHTING_PRESETS: Record<LightingPresetId, LightingRigState> = {
     iblEnabled: true,
     iblIntensity: 0.95,
     environmentBackground: false,
+    groundPlane: true,
     projection: "orthographic",
     fov: 45,
     clipPlane: { ...DEFAULT_CLIP_PLANE },
@@ -140,6 +144,7 @@ export const LIGHTING_PRESETS: Record<LightingPresetId, LightingRigState> = {
     iblEnabled: true,
     iblIntensity: 0.8,
     environmentBackground: false,
+    groundPlane: true,
     projection: "orthographic",
     fov: 45,
     clipPlane: { ...DEFAULT_CLIP_PLANE },
@@ -167,6 +172,7 @@ export const LIGHTING_PRESETS: Record<LightingPresetId, LightingRigState> = {
     iblEnabled: true,
     iblIntensity: 0.55,
     environmentBackground: false,
+    groundPlane: true,
     projection: "orthographic",
     fov: 45,
     clipPlane: { ...DEFAULT_CLIP_PLANE },
@@ -194,6 +200,7 @@ export const LIGHTING_PRESETS: Record<LightingPresetId, LightingRigState> = {
     iblEnabled: true,
     iblIntensity: 0.92,
     environmentBackground: false,
+    groundPlane: true,
     projection: "orthographic",
     fov: 45,
     clipPlane: { ...DEFAULT_CLIP_PLANE },
@@ -221,6 +228,7 @@ export const LIGHTING_PRESETS: Record<LightingPresetId, LightingRigState> = {
     iblEnabled: true,
     iblIntensity: 1.25,
     environmentBackground: false,
+    groundPlane: true,
     projection: "orthographic",
     fov: 45,
     clipPlane: { ...DEFAULT_CLIP_PLANE },
@@ -279,7 +287,7 @@ export function iblPaletteForPreset(preset: LightingPresetId): {
 } {
   switch (preset) {
     case "daylight":
-      return { ceiling: 0xdbeafe, wall: 0x93c5fd, floor: 0x44403c, keyPanel: 0xfff7ed, fillPanel: 0xbfdbfe, rimPanel: 0xe0f2fe, horizon: 0xbfe0ff };
+      return { ceiling: 0xd8ecff, wall: 0xaecdf5, floor: 0x3b424c, keyPanel: 0xfff8ef, fillPanel: 0xcbe3ff, rimPanel: 0xe6f2ff, horizon: 0xd4e6fa };
     case "warm":
       return { ceiling: 0xfef3c7, wall: 0xfde68a, floor: 0x44403c, keyPanel: 0xffedd5, fillPanel: 0x93c5fd, rimPanel: 0xfdba74, horizon: 0xfde68a };
     case "night":
@@ -287,11 +295,11 @@ export function iblPaletteForPreset(preset: LightingPresetId): {
     case "overcast":
       return { ceiling: 0xf1f5f9, wall: 0xcbd5e1, floor: 0x475569, keyPanel: 0xf8fafc, fillPanel: 0xdbeafe, rimPanel: 0xe2e8f0, horizon: 0xcbd5e1 };
     case "showroom":
-      return { ceiling: 0x18181b, wall: 0x27272a, floor: 0x09090b, keyPanel: 0xffffff, fillPanel: 0x93c5fd, rimPanel: 0xfef08a, horizon: 0x52525b };
+      return { ceiling: 0x262933, wall: 0x1e212a, floor: 0x13161d, keyPanel: 0xffffff, fillPanel: 0xa5b4fc, rimPanel: 0xfef3c7, horizon: 0x353a47 };
     case "studio":
     case "draft":
     default:
-      return { ceiling: 0xf8fafc, wall: 0xe2e8f0, floor: 0x334155, keyPanel: 0xffffff, fillPanel: 0xcbd5e1, rimPanel: 0xf1f5f9, horizon: 0xdbe4ee };
+      return { ceiling: 0xeff3f8, wall: 0xcbd5e1, floor: 0x334155, keyPanel: 0xffffff, fillPanel: 0xdbeafe, rimPanel: 0xf8fafc, horizon: 0xd8e2ee };
   }
 }
 
@@ -366,6 +374,18 @@ export function resolveEntityPbrParams(
   };
 }
 
+const lightingListeners = new Set<(state: LightingRigState) => void>();
+
+export function subscribeLightingState(fn: (state: LightingRigState) => void): () => void {
+  lightingListeners.add(fn);
+  return () => lightingListeners.delete(fn);
+}
+
+function emitLightingState(): void {
+  bus.emit("view3d:lighting", currentState);
+  for (const fn of lightingListeners) fn(currentState);
+}
+
 export function getLightingState(): LightingRigState {
   return currentState;
 }
@@ -377,7 +397,7 @@ export function applyLightingPreset(preset: LightingPresetId): LightingRigState 
     fov: currentState.fov,
     clipPlane: { ...currentState.clipPlane },
   };
-  bus.emit("view3d:lighting", currentState);
+  emitLightingState();
   return currentState;
 }
 
@@ -397,10 +417,11 @@ export function updateLightingState(
     sunElevation: Math.max(5, Math.min(90, patch.sunElevation ?? currentState.sunElevation)),
     exposure: Math.max(0.2, Math.min(3.0, patch.exposure ?? currentState.exposure)),
   };
-  bus.emit("view3d:lighting", currentState);
+  emitLightingState();
   return currentState;
 }
 
 export function resetLightingStateForTests(): void {
   currentState = { ...LIGHTING_PRESETS.draft, clipPlane: { ...DEFAULT_CLIP_PLANE } };
+  for (const fn of lightingListeners) fn(currentState);
 }

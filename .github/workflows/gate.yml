@@ -126,6 +126,8 @@ jobs:
         run: node tools/ciChecks.mjs kernel-installed
 
       - name: npm run gate
+        env:
+          NODE_OPTIONS: --max-old-space-size=6144
         run: npm run gate
 
       - name: The gate's verdict

@@ -294,6 +294,13 @@ body {
   cursor: default;
 }
 
+.btn.btn-sm {
+  height: 22px;
+  padding: 0 8px;
+  font-size: 11px;
+  font-weight: 500;
+}
+
 .toolgroup {
   display: flex;
   gap: 4px;
@@ -7557,4 +7564,141 @@ legend > .menu-chord {
   font-size: 11.5px;
   line-height: 1.35;
   color: var(--text-dim, #9aa0a6);
+}
+
+/* ── Collaboration panel (aligned compact grids & restrained actions) ─────── */
+.collab-panel {
+  padding: 0;
+  gap: 0;
+}
+
+.collab-section {
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.collab-section-title {
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--text-dim);
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+
+.collab-field-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 52px;
+  gap: 4px;
+  align-items: stretch;
+}
+
+.collab-kv-grid {
+  display: grid;
+  grid-template-columns: 74px minmax(0, 1fr);
+  gap: 4px 6px;
+  align-items: center;
+  font-size: 11px;
+}
+
+.collab-input {
+  height: 24px;
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  font-size: 11px;
+  padding: 0 6px;
+  border-radius: 4px;
+}
+
+.collab-actions {
+  display: grid;
+  gap: 4px;
+}
+
+.collab-actions--1 {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.collab-actions--2 {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.collab-actions--3 {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.collab-btn {
+  height: 24px;
+  padding: 0 8px;
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-width: 0;
+  width: 100%;
+  background: var(--bg-elev);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  cursor: pointer;
+  transition: border-color 120ms ease, background 120ms ease, color 120ms ease;
+}
+
+.collab-btn:hover:not(:disabled) {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 10%, var(--bg-elev));
+}
+
+.collab-btn:focus-visible {
+  outline: 1px solid var(--accent);
+  outline-offset: -1px;
+}
+
+.collab-btn:disabled {
+  opacity: 0.48;
+  cursor: default;
+}
+
+.collab-btn--primary {
+  background: color-mix(in srgb, var(--accent) 22%, var(--bg-elev));
+  border-color: color-mix(in srgb, var(--accent) 75%, var(--border));
+  color: var(--text);
+  font-weight: 600;
+}
+
+.collab-btn--primary:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--accent) 34%, var(--bg-elev));
+  border-color: var(--accent);
+}
+
+.collab-btn--danger:hover:not(:disabled) {
+  border-color: var(--danger);
+  color: var(--danger);
+  background: color-mix(in srgb, var(--danger) 10%, var(--bg-elev));
+}
+
+.collab-btn--inline {
+  width: auto;
+  flex: none;
+  height: 22px;
+  padding: 0 7px;
+  font-size: 10.5px;
+}
+
+.collab-status-bar {
+  font-size: 11px;
+  padding: 4px 6px;
+  border-radius: 4px;
+  border: 1px solid var(--border);
+  background: var(--bg-elev);
 }

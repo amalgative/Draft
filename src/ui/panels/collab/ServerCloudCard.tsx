@@ -61,7 +61,13 @@ export function ServerCloudCard({ serverUrl }: { serverUrl: string }) {
                 ? t("collabPanel.server.unreachable")
                 : t("collabPanel.server.checking")}
         </span>
-        <button type="button" className="btn" disabled={checking} onClick={() => void probe().catch(() => {})}>
+        <button
+          type="button"
+          className="collab-btn collab-btn--inline"
+          disabled={checking}
+          title={t("collabPanel.button.checkServer")}
+          onClick={() => void probe().catch(() => {})}
+        >
           {t("collabPanel.button.checkServer")}
         </button>
       </div>

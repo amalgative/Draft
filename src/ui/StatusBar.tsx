@@ -1,7 +1,13 @@
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { ContextMenu, type ContextMenuItem } from "./common/ContextMenu";
 import { useAppStore } from "../state/appStore";
 import { useSettingsStore } from "../state/settingsStore";
+import { activeWorkspaceMode, subscribeWorkspaceMode } from "../state/documents";
+import { getCamSetup, subscribeCamSetup } from "../state/camSetupStore";
+import { workspaceMode } from "../engine/workspaceModes";
+import { POST_PROCESSORS } from "../engine/cam/postProcessors";
+import { getLightingState, lightingPresetLabel, subscribeLightingState, type LightingRigState } from "../engine/render3d/lightingRig";
+import { MODEL_SPACE } from "../engine/scene/layout";
 import { formatLength } from "../engine/units/units";
 import type { Drawing } from "../engine/scene/drawing";
 import { isWorldUcs, planToPlane, toUcs, WORLD_UCS } from "../engine/scene/ucs";
@@ -43,7 +49,67 @@ import { useUpdaterStore } from "../state/updaterStore";
 import { indicatorLabel, prominence } from "../updater/core/policy";
 import { updaterText } from "../updater/updaterText";
 import { commandTitle } from "../commands/commandTitle";
-import { t } from "../i18n/t";
+import type { StringKey } from "../i18n/catalog";
+import { t, tPlural } from "../i18n/t";
+
+function WorkspaceContextChip({ drawing }: { drawing: Drawing }) {
+  const modeId = useSyncExternalStore(
+    subscribeWorkspaceMode,
+    activeWorkspaceMode,
+    activeWorkspaceMode,
+  );
+  const camPost = useSettingsStore((s) => s.drafting.camPost);
+  const camTools = useSettingsStore((s) => s.drafting.camTools);
+  const camSetup = useSyncExternalStore(
+    subscribeCamSetup,
+    () => getCamSetup(drawing),
+    () => getCamSetup(drawing),
+  );
+  const [rig, setRig] = useState<LightingRigState>(() => getLightingState());
+  useEffect(() => subscribeLightingState(setRig), []);
+
+  if (modeId === "drafting") return null;
+
+  let text = "";
+  if (modeId === "cam") {
+    const postName = POST_PROCESSORS[camPost].name;
+    const tool = camTools.find((tl) => tl.id === camSetup.activeToolId) ?? camTools[0];
+    text = tool ? `${postName} · ${tool.name}` : postName;
+  } else if (modeId === "render") {
+    const proj = t(
+      rig.projection === "perspective" ? "status.workspace.persp" : "status.workspace.ortho",
+    );
+    text = `${lightingPresetLabel(rig.preset)} · ${proj}`;
+  } else if (modeId === "sheets") {
+    const layout =
+      drawing.activeSpace !== MODEL_SPACE
+        ? drawing.layouts().find((l) => l.id === drawing.activeSpace)
+        : drawing.layouts()[0];
+    text = layout ? `${layout.name} (${layout.paper.width}×${layout.paper.height})` : t("workspace.mode.sheets.short");
+  } else {
+    const def = workspaceMode(modeId);
+    const count = [...drawing.all()].length;
+    text = `${t(def.shortLabelKey as StringKey)} · ${tPlural("status.workspace.objects", count, {
+      count: String(count),
+    })}`;
+  }
+
+  return (
+    <span
+      data-sb-workspace-chip={modeId}
+      style={{
+        padding: "1px 7px",
+        borderRadius: 3,
+        border: "1px solid var(--border)",
+        color: "var(--text-dim)",
+        fontSize: 11,
+        whiteSpace: "nowrap",
+      }}
+    >
+      {text}
+    </span>
+  );
+}
 
 /**
  * The CAD status bar (spec.md §2, §11): coordinate readout on the left, drafting
@@ -935,6 +1001,7 @@ export function StatusBar({
         change a mode", and an update notice reading as a ninth would invite
         exactly the click §5 spends its whole table avoiding.
       */}
+      <WorkspaceContextChip drawing={drawing} />
       <AiBridgeChip drawing={drawing} />
       <UpdateIndicator />
       {/* fix/124: the free middle — the activity bar's row when it sits at the Bottom. */}

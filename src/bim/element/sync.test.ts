@@ -14,9 +14,11 @@ import { historyFor } from "../../engine/commands/historyFor";
 import { dist } from "../../engine/geometry/vec";
 import { detach } from "../../engine/scene/generated";
 import { syncEmitted } from "./sync";
+import { BIM_4D_MATERIAL_IDS, BIM_MATERIAL_IDS } from "./materials";
 import { regenerate } from "./solve";
 import { junctionKey } from "./join/junctions";
 import { fromDocument, toDocument, totalDrops } from "../io/ambd";
+import { setScheduleStatusDocument } from "../state/bimDocumentStore";
 import { ElementModel } from "./model";
 import { IdMinter } from "./ids";
 import type { Element } from "./element";
@@ -305,5 +307,57 @@ describe("⚠ §4.3's join overrides are AUTHORED and persist", () => {
     wall("w3", P(5000, 0), P(5000, 2000));
     const keys = regenerate(model).junctions.map(junctionKey);
     expect(new Set(keys).size).toBe(keys.length);
+  });
+});
+
+describe("4D schedule status tinting on 3D BIM solids", () => {
+  it("applies 4D status PBR materials when scheduleStatus is loaded and restores base materials on clear", () => {
+    model.addPhase({ id: "p-found", name: "Substructure", order: 1 });
+    model.addPhase({ id: "p-super", name: "Superstructure", order: 2 });
+    const w1 = wall("w1", P(0, 0), P(4000, 0));
+    w1.parameters = { phaseCreated: "p-found" };
+    const w2 = wall("w2", P(0, 2000), P(4000, 2000));
+    w2.parameters = { phaseCreated: "p-super" };
+
+    setScheduleStatusDocument(drawing, {
+      schemaVersion: 1,
+      project: { name: "Phase 4D", number: "4D-1" },
+      dataDate: "2026-05-15",
+      entries: [
+        {
+          kind: "phase",
+          key: "Substructure",
+          start: "2026-05-01",
+          finish: "2026-05-10",
+          actualStart: "2026-05-01",
+          actualFinish: "2026-05-10",
+          percentComplete: 100,
+          status: "complete",
+        },
+        {
+          kind: "phase",
+          key: "Superstructure",
+          start: "2026-05-11",
+          finish: "2026-05-30",
+          actualStart: "2026-05-11",
+          actualFinish: null,
+          percentComplete: 35,
+          status: "inProgress",
+        },
+      ],
+    });
+    syncEmitted(drawing, model, "Apply 4D");
+
+    const s1 = drawing.get("w1:solid");
+    const s2 = drawing.get("w2:solid");
+    expect(s1?.material).toBe(BIM_4D_MATERIAL_IDS.complete);
+    expect(s2?.material).toBe(BIM_4D_MATERIAL_IDS.inProgress);
+    expect(drawing.material(BIM_4D_MATERIAL_IDS.complete)).toBeDefined();
+    expect(drawing.material(BIM_4D_MATERIAL_IDS.inProgress)).toBeDefined();
+
+    setScheduleStatusDocument(drawing, null);
+    syncEmitted(drawing, model, "Clear 4D");
+    expect(drawing.get("w1:solid")?.material).toBe(BIM_MATERIAL_IDS.wallGypsum);
+    expect(drawing.get("w2:solid")?.material).toBe(BIM_MATERIAL_IDS.wallGypsum);
   });
 });

@@ -394,6 +394,22 @@ export async function initNewBimDocument(drawing: Drawing): Promise<void> {
   drawing.markSaved();
 }
 
+export async function initSampleBimDocument(drawing: Drawing): Promise<void> {
+  await loadBimWorkspace();
+  const [{ populateSampleBimModel }, { emitKeynoteLegendEntities }] = await Promise.all([
+    import("./io/sampleBim"),
+    import("./element/specLink"),
+  ]);
+  const model = newBimModel();
+  populateSampleBimModel(model);
+  setBimState(drawing, model);
+  syncEmitted(drawing, model, "Sample BIM");
+  const { entities } = emitKeynoteLegendEntities(model, { x: 16200, y: 10200 }, 50);
+  for (const ent of entities) drawing.add(ent);
+  historyFor(drawing).clear();
+  drawing.markSaved();
+}
+
 export interface SerializedBimPayload extends ModelDocumentDto {
   authoredEntities?: Entity[];
 }

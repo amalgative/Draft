@@ -26,7 +26,7 @@ import type { Command } from "../../engine/commands/history";
 import { historyFor } from "../../engine/commands/historyFor";
 import type { Drawing } from "../../engine/scene/drawing";
 import type { Entity } from "../../engine/scene/entity";
-import { regenerate } from "./solve";
+import { elementOfEmitted, regenerate } from "./solve";
 import { applyViewGraphics, resolveView, type ResolvedGraphics } from "../views/query";
 import { resolveScheduleColouring } from "../views/scheduleColour";
 import {
@@ -37,7 +37,8 @@ import {
 import { viewRefusal } from "../views/view";
 import { annotateView } from "../views/annotate";
 import { projectBimSectionOrElevation } from "../views/sectionView";
-import { ensureBimMaterialsOnDrawing } from "./materials";
+import { ensureBimMaterialsOnDrawing, scheduleStatusMaterialId } from "./materials";
+import { NOT_IN_DOCUMENT, type ColourStatus } from "../io/scheduleStatus";
 import { setIssues } from "./issues";
 import { GRAPH_NS } from "./ids";
 import type { Issue } from "./issue";
@@ -92,7 +93,7 @@ function scheduleGraphics(
   state: BimDocumentState,
   model: ElementModel,
   viewGraphics: Map<string, ResolvedGraphics> | null,
-): Map<string, ResolvedGraphics> | null {
+): { graphics: Map<string, ResolvedGraphics>; statuses: Map<string, ColourStatus> } | null {
   const document = state.scheduleStatus;
   if (!document) return null;
   const colouring = resolveScheduleColouring(model, document, {
@@ -108,7 +109,7 @@ function scheduleGraphics(
   // halftone and transparency survive underneath it. Overwriting the whole entry would make
   // enabling the colouring silently reset four other properties the view deliberately set.
   for (const [id, g] of colouring.graphics) merged.set(id, { ...merged.get(id), ...g });
-  return merged;
+  return { graphics: merged, statuses: colouring.statuses };
 }
 
 export function syncEmitted(
@@ -169,14 +170,25 @@ export function syncEmitted(
         new Set(contents!.elements.map((e) => e.id)),
       )
     : regen.entities;
-  const graphics = scheduleGraphics(state, model, contents?.graphics ?? null);
-  const after = isProjected2d
+  const sched = scheduleGraphics(state, model, contents?.graphics ?? null);
+  const rawAfter = isProjected2d
     ? baseEntities
     : contents && !contents.refusal
-      ? applyViewGraphics(baseEntities, graphics ?? contents.graphics)
-      : graphics
-        ? applyViewGraphics(baseEntities, graphics)
+      ? applyViewGraphics(baseEntities, sched?.graphics ?? contents.graphics)
+      : sched
+        ? applyViewGraphics(baseEntities, sched.graphics)
         : baseEntities;
+  const after =
+    !isProjected2d && sched && sched.statuses.size > 0
+      ? rawAfter.map((ent) => {
+          if (ent.type !== "solid") return ent;
+          const owner = elementOfEmitted(ent);
+          const status = owner ? sched.statuses.get(owner) : undefined;
+          if (!status || (status === NOT_IN_DOCUMENT && !state.colourUnknown)) return ent;
+          const matId = scheduleStatusMaterialId(status);
+          return matId ? ({ ...ent, material: matId } as Entity) : ent;
+        })
+      : rawAfter;
 
   // §13's annotation, emitted under the ACTIVE VIEW ONLY (B8). A dimension in a plan does not
   // appear in the 3D view — that is not a filter, it is what "view-owned" means.

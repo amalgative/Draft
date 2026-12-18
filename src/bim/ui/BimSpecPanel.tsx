@@ -1,10 +1,17 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { t } from "../../i18n/t";
+import { failureText } from "../../failureText";
 import { useLanguage } from "../../i18n/useLanguage";
 import type { Drawing } from "../../engine/scene/drawing";
+import { Select } from "../../ui/common/Select";
 import { elementOfEmitted } from "../element/solve";
 import { syncEmitted } from "../element/sync";
-import { assignSpecToType, auditModelSpecs } from "../element/specLink";
+import {
+  assignSpecToType,
+  auditModelSpecs,
+  emitKeynoteLegendEntities,
+  KEYNOTE_LEGEND_GENERATED_BY,
+} from "../element/specLink";
 import {
   AMSPEC_FORMAT,
   AMSPEC_SCHEMA_VERSION,
@@ -14,6 +21,7 @@ import {
   type SpecAuthoringMode,
 } from "../io/amspec";
 import { createStarterSpecDocument } from "../io/csiStarter";
+import { buildRecordHandoffZip, reconcileIncomingRecordSpec } from "../io/recordHandoff";
 import { registry } from "../../commands/registryCore";
 import {
   getBimState,
@@ -35,6 +43,8 @@ export function BimSpecPanel({
   const [filter, setFilter] = useState("");
   const [showExcluded, setShowExcluded] = useState(true);
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [handoffNotice, setHandoffNotice] = useState<{ kind: "ok" | "err"; message: string } | null>(null);
+  const reconcileInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => subscribeBimState(drawing, () => bump((n) => n + 1)), [drawing]);
 
@@ -42,6 +52,63 @@ export function BimSpecPanel({
   if (!state) return null;
 
   const spec = state.model.spec();
+
+  const handleDownloadHandoff = () => {
+    const zip = buildRecordHandoffZip(state.model, spec);
+    const slug = (state.model.project.name || "project")
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/(^-|-$)/g, "") || "project";
+    const fileName = `${slug}-record-handoff.zip`;
+    if (typeof URL !== "undefined" && typeof URL.createObjectURL === "function") {
+      const blob = new Blob([zip as unknown as BlobPart], { type: "application/zip" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = fileName;
+      a.click();
+      URL.revokeObjectURL(url);
+    }
+    setHandoffNotice({
+      kind: "ok",
+      message: t("bim.spec.ui.handoffDone", { fileName }),
+    });
+  };
+
+  const handleReconcileFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    try {
+      const text = await file.text();
+      const usedSpecIds = new Set(
+        auditModelSpecs(state.model).manifest.assigned.map((a) => a.specItemId),
+      );
+      const res = reconcileIncomingRecordSpec(spec, text, usedSpecIds);
+      if (res.error || !res.merged || !res.summary) {
+        setHandoffNotice({ kind: "err", message: res.error ?? t("bim.spec.refuse.invalidFormat") });
+        return;
+      }
+      state.model.setSpec(res.merged);
+      setBimSpecAudit(drawing, auditModelSpecs(state.model).findings);
+      notifyBimState(drawing);
+      syncEmitted(drawing, state.model, "Reconcile Spec");
+      setHandoffNotice({
+        kind: "ok",
+        message: t("bim.spec.ui.reconcileDone", {
+          added: String(res.summary.added),
+          updated: String(res.summary.updated),
+          superseded: String(res.summary.superseded),
+          preserved: String(res.summary.preserved),
+        }),
+      });
+    } catch (err) {
+      setHandoffNotice({
+        kind: "err",
+        message: failureText(err),
+      });
+    }
+  };
   const items = spec?.items ?? [];
   const q = filter.trim().toLowerCase();
   const visible = items.filter((item) => {
@@ -131,6 +198,25 @@ export function BimSpecPanel({
     }
   };
 
+  const handlePlaceLegend = () => {
+    const stale = [...drawing.all()]
+      .filter((e) => e.generatedBy === KEYNOTE_LEGEND_GENERATED_BY)
+      .map((e) => e.id);
+    if (stale.length > 0) drawing.remove(stale);
+
+    const activeView = state.model.activeView();
+    const { entities, itemCount } = emitKeynoteLegendEntities(
+      state.model,
+      { x: 16200, y: 10200 },
+      activeView?.scale ?? 50,
+    );
+    for (const ent of entities) drawing.add(ent);
+    setHandoffNotice({
+      kind: "ok",
+      message: t("bim.spec.ui.legendPlaced", { count: String(itemCount) }),
+    });
+  };
+
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 6, padding: 8, fontSize: 11.5 }}>
       <div style={{ display: "flex", gap: 4, flexWrap: "wrap" }}>
@@ -149,7 +235,39 @@ export function BimSpecPanel({
         <button type="button" style={btnStyle} onClick={() => runViaSession("bim.specPdf")}>
           {t("bim.spec.ui.pdfBtn")}
         </button>
+        <button type="button" style={btnStyle} onClick={handlePlaceLegend}>
+          {t("bim.spec.ui.placeLegend")}
+        </button>
+        <button type="button" style={btnStyle} onClick={handleDownloadHandoff}>
+          {t("bim.spec.ui.handoffZip")}
+        </button>
+        <button type="button" style={btnStyle} onClick={() => reconcileInputRef.current?.click()}>
+          {t("bim.spec.ui.reconcileBtn")}
+        </button>
+        <input
+          ref={reconcileInputRef}
+          type="file"
+          accept=".amspec,.json"
+          aria-label={t("bim.spec.ui.reconcileBtn")}
+          onChange={handleReconcileFile}
+          style={{ display: "none" }}
+        />
       </div>
+
+      {handoffNotice && (
+        <div
+          style={{
+            padding: "4px 6px",
+            borderRadius: 3,
+            border: `1px solid ${handoffNotice.kind === "err" ? "var(--danger)" : "var(--border)"}`,
+            background: "var(--bg)",
+            color: handoffNotice.kind === "err" ? "var(--danger)" : "var(--text-dim)",
+            fontSize: 10.5,
+          }}
+        >
+          {handoffNotice.message}
+        </div>
+      )}
 
       {!spec ? (
         <div style={{ color: "var(--text-dim)", padding: "6px 2px" }}>
@@ -247,41 +365,45 @@ export function BimSpecPanel({
                 style={inputStyle}
               />
               <div style={{ display: "flex", gap: 4 }}>
-                <select
-                  value={activeItem.status}
-                  aria-label={t("bim.spec.field.status")}
-                  onChange={(e) =>
-                    updateItem({ ...activeItem, status: e.target.value as SpecItemStatus })
-                  }
-                  style={{ ...inputStyle, flex: 1 }}
-                >
-                  <option value="active">{t("bim.spec.status.active")}</option>
-                  <option value="excluded">{t("bim.spec.status.excluded")}</option>
-                  <option value="superseded">{t("bim.spec.status.superseded")}</option>
-                </select>
-                <select
-                  value={activeItem.mode}
-                  aria-label={t("bim.spec.field.mode")}
-                  onChange={(e) =>
-                    updateItem({
-                      ...activeItem,
-                      mode: e.target.value as SpecAuthoringMode,
-                      ...(e.target.value === "threePart" && !activeItem.parts
-                        ? {
-                            parts: {
-                              general: activeItem.outlineNotes ?? "",
-                              products: "",
-                              execution: "",
-                            },
-                          }
-                        : {}),
-                    })
-                  }
-                  style={{ ...inputStyle, flex: 1 }}
-                >
-                  <option value="outline">{t("bim.spec.mode.outline")}</option>
-                  <option value="threePart">{t("bim.spec.mode.threePart")}</option>
-                </select>
+                <div style={{ flex: 1, minWidth: 0 }}>
+                  <Select
+                    value={activeItem.status}
+                    ariaLabel={t("bim.spec.field.status")}
+                    options={[
+                      { value: "active", label: t("bim.spec.status.active") },
+                      { value: "excluded", label: t("bim.spec.status.excluded") },
+                      { value: "superseded", label: t("bim.spec.status.superseded") },
+                    ]}
+                    onChange={(val) =>
+                      updateItem({ ...activeItem, status: val as SpecItemStatus })
+                    }
+                  />
+                </div>
+                <div style={{ flex: 1, minWidth: 0 }}>
+                  <Select
+                    value={activeItem.mode}
+                    ariaLabel={t("bim.spec.field.mode")}
+                    options={[
+                      { value: "outline", label: t("bim.spec.mode.outline") },
+                      { value: "threePart", label: t("bim.spec.mode.threePart") },
+                    ]}
+                    onChange={(val) =>
+                      updateItem({
+                        ...activeItem,
+                        mode: val as SpecAuthoringMode,
+                        ...(val === "threePart" && !activeItem.parts
+                          ? {
+                              parts: {
+                                general: activeItem.outlineNotes ?? "",
+                                products: "",
+                                execution: "",
+                              },
+                            }
+                          : {}),
+                      })
+                    }
+                  />
+                </div>
               </div>
               {activeItem.mode === "outline" ? (
                 <textarea
@@ -295,7 +417,7 @@ export function BimSpecPanel({
               ) : (
                 <>
                   <textarea
-                    rows={2}
+                    rows={3}
                     value={activeItem.parts?.general ?? ""}
                     placeholder={t("bim.spec.pdf.part1")}
                     onChange={(e) =>
@@ -308,10 +430,10 @@ export function BimSpecPanel({
                         },
                       })
                     }
-                    style={inputStyle}
+                    style={{ ...inputStyle, minHeight: 52 }}
                   />
                   <textarea
-                    rows={2}
+                    rows={3}
                     value={activeItem.parts?.products ?? ""}
                     placeholder={t("bim.spec.pdf.part2")}
                     onChange={(e) =>
@@ -324,10 +446,10 @@ export function BimSpecPanel({
                         },
                       })
                     }
-                    style={inputStyle}
+                    style={{ ...inputStyle, minHeight: 52 }}
                   />
                   <textarea
-                    rows={2}
+                    rows={3}
                     value={activeItem.parts?.execution ?? ""}
                     placeholder={t("bim.spec.pdf.part3")}
                     onChange={(e) =>
@@ -340,7 +462,7 @@ export function BimSpecPanel({
                         },
                       })
                     }
-                    style={inputStyle}
+                    style={{ ...inputStyle, minHeight: 52 }}
                   />
                 </>
               )}

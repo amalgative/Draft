@@ -18,6 +18,29 @@ Versions are `X.Y.Z` with a channel suffix: **B**eta, **RC**, **R**elease.
 
 ---
 
+## 0.9.9 — 2026-12-17
+### Added
+
+- Multi-workspace viewport auto-alignment (`workspaceAutoViewport`), clickable Status Bar workspace mode chip, and Properties Panel Drawing Overview when nothing is selected.
+- Full **Render** lighting studio panel (`RENDERPANEL` — visual style, IBL/lighting presets, live sun azimuth/elevation, exposure, shadow softness, IBL intensity, camera projection/FOV, section clip plane, saved camera bookmarks) and View3D ground shadow catcher.
+- Persistent **CAM** workspace panel (`CAMPANEL` — stock size/origin, active tool selection, persistent profile/pocket/drill operations stack with time estimates).
+- Four localized Start Screen **Sample Projects** across all 21 locales (2D Floor Plan, Modern Timber & Steel Courtyard Pavilion 3D, 3-Level Civic Pavilion BIM `.ambd` with specs & keynotes, and CNC Bracket CAM).
+- BIM 3D stairs, ramps, room tags, level-cut plane filtering, expanded BIM Element Inspector / Views / 4D Schedule panels, architectural BIM keynote leaders & Keynote Legend generator, **Amalgative Record** construction handoff packaging, and upgraded seamless procedural PBR textures with element-type material mapping.
+
+### Changed
+
+- Redesigned the **Collaboration** panel (`COLLABPANEL`) with compact `24px` buttons aligned into clean edge-to-edge 1-, 2-, and 3-column grids, matched input + `Save` rows, and restrained tinted-accent primary actions.
+- Aligned `README.md` with Amalgative Redline and Sequence and moved detailed packaging, fixture, and gate instructions into `CONTRIBUTING.md`.
+
+### Fixed
+
+- Replaced the stale `MaterialsPanel` not-drawn notice across all 21 locales and decluttered the BIM workspace sidebar with taller 3-part specification clause editors.
+- Raised Node heap limit (`NODE_OPTIONS=--max-old-space-size=6144`) in CI workflows so TypeScript checking and production builds run reliably.
+
+### Removed
+
+---
+
 ## 0.9.8 — 2026-12-17
 ### Added
 

@@ -16,7 +16,7 @@
  * appear in the 3D view, and that is not a filter — it is what "view-owned" means.
  */
 
-import { DEFAULT_APPEARANCE, makePolyline, makeText, type Entity } from "../../engine/scene/entity";
+import { DEFAULT_APPEARANCE, makeLine, makePolyline, makeText, type Entity } from "../../engine/scene/entity";
 import { makeDimensionFields } from "../../engine/scene/dimension";
 import type { ElementModel } from "../element/model";
 import type { Issue } from "../element/issue";
@@ -76,16 +76,85 @@ export function annotateView(model: ElementModel, view: View): AnnotateResult {
         // annotated and says nothing. Reported rather than drawn empty.
         issues.push(orphan(a, `Tag ${a.id} reads "${a.parameter}", which this element has no value for`));
       }
+      const textH = paperToModel(2.5, view);
+      const textPos = {
+        x: at.x + paperToModel(a.offsetMm.x, view),
+        y: at.y + paperToModel(a.offsetMm.y, view),
+      };
       entities.push({
-        ...makeText(
-          `${a.id}:tag`,
-          { x: at.x + paperToModel(a.offsetMm.x, view), y: at.y + paperToModel(a.offsetMm.y, view) },
-          content,
-          paperToModel(2.5, view),
-          EMIT_LAYER,
-        ),
+        ...makeText(`${a.id}:tag`, textPos, content, textH, EMIT_LAYER),
         generatedBy: key,
       });
+
+      if (a.parameter === "keynote" && content.trim().length > 0) {
+        const padX = textH * 0.55;
+        const padY = textH * 0.45;
+        const boxW = Math.max(textH * 4, content.length * textH * 0.62) + padX * 2;
+        const boxH = textH + padY * 2;
+        const left = textPos.x - padX;
+        const bottom = textPos.y - padY;
+        const right = left + boxW;
+        const top = bottom + boxH;
+        const box = makePolyline(
+          `${a.id}:box`,
+          [
+            { x: left, y: bottom, bulge: 0 },
+            { x: right, y: bottom, bulge: 0 },
+            { x: right, y: top, bulge: 0 },
+            { x: left, y: top, bulge: 0 },
+          ],
+          true,
+          EMIT_LAYER,
+        );
+        entities.push({ ...box, generatedBy: key });
+
+        const dist = Math.hypot(textPos.x - at.x, textPos.y - at.y);
+        if (dist > textH * 0.8) {
+          const midY = bottom + boxH * 0.5;
+          const attachRight = at.x >= textPos.x + boxW * 0.5;
+          const boxEdge = { x: attachRight ? right : left, y: midY };
+          const shoulderLen = textH * 1.4;
+          const shoulder = {
+            x: attachRight ? right + shoulderLen : left - shoulderLen,
+            y: midY,
+          };
+          entities.push({
+            ...makeLine(`${a.id}:ldr0`, at, shoulder, EMIT_LAYER),
+            generatedBy: key,
+          });
+          entities.push({
+            ...makeLine(`${a.id}:ldr1`, shoulder, boxEdge, EMIT_LAYER),
+            generatedBy: key,
+          });
+          const vx = shoulder.x - at.x;
+          const vy = shoulder.y - at.y;
+          const vlen = Math.hypot(vx, vy) || 1;
+          const ux = vx / vlen;
+          const uy = vy / vlen;
+          const px = -uy;
+          const py = ux;
+          const headLen = textH * 1.05;
+          const headHalf = textH * 0.36;
+          entities.push({
+            ...makeLine(
+              `${a.id}:arr0`,
+              at,
+              { x: at.x + ux * headLen + px * headHalf, y: at.y + uy * headLen + py * headHalf },
+              EMIT_LAYER,
+            ),
+            generatedBy: key,
+          });
+          entities.push({
+            ...makeLine(
+              `${a.id}:arr1`,
+              at,
+              { x: at.x + ux * headLen - px * headHalf, y: at.y + uy * headLen - py * headHalf },
+              EMIT_LAYER,
+            ),
+            generatedBy: key,
+          });
+        }
+      }
       continue;
     }
 

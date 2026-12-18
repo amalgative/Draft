@@ -276,4 +276,75 @@ describe("BIM 3D PBR materials & door/window 3D solids", () => {
     expect(drawing.material(BIM_MATERIAL_IDS.glass)?.transparency).toBeGreaterThan(0.5);
     expect(drawing.material(BIM_MATERIAL_IDS.steel)).toBeDefined();
   });
+
+  it("emits 3D stepped stair treads, tilted 3D ramp slab, and centered room tag", () => {
+    const l1 = "sld-L1";
+    model.addLevel({ id: l1, name: "L1", elevation: 3000, story: true, generatesPlan: true });
+    const stairType = model.mint();
+    model.addType({ id: stairType, category: "stair", name: "Timber Stair", parameters: [], values: {} });
+    const rampType = model.mint();
+    model.addType({ id: rampType, category: "ramp", name: "Concrete Ramp", parameters: [], values: { material: "Concrete" } });
+    const roomType = model.mint();
+    model.addType({ id: roomType, category: "room", name: "Room", parameters: [], values: {} });
+
+    model.addElement({
+      id: "st1",
+      category: "stair",
+      typeId: stairType,
+      host: { kind: "level", id: ground },
+      level: ground,
+      location: { kind: "line", start: P(0, 0), end: P(4000, 0) },
+      parameters: { riserCount: 15, width: 1000 },
+    });
+    model.addElement({
+      id: "rm1",
+      category: "ramp",
+      typeId: rampType,
+      host: { kind: "level", id: ground },
+      level: ground,
+      location: { kind: "line", start: P(0, 3000), end: P(12000, 3000) },
+      parameters: { rise: 600, width: 1200 },
+    });
+
+    // Enclosing room walls (4000 x 3000) with placed room off-center inside.
+    wall("rw1", P(10000, 0), P(14000, 0));
+    wall("rw2", P(14000, 0), P(14000, 3000));
+    wall("rw3", P(14000, 3000), P(10000, 3000));
+    wall("rw4", P(10000, 3000), P(10000, 0));
+    model.addElement({
+      id: "room1",
+      category: "room",
+      typeId: roomType,
+      host: { kind: "level", id: ground },
+      level: ground,
+      location: { kind: "line", start: P(10800, 700), end: P(10800, 700) },
+      parameters: { number: "101", name: "Studio" },
+    });
+
+    const res = regenerate(model);
+    const stairSolids = res.entities.filter(
+      (e): e is SolidEntity => e.type === "solid" && e.id.startsWith("st1:tread3d-"),
+    );
+    expect(stairSolids).toHaveLength(14);
+    expect(stairSolids[0].elevation ?? 0).toBeCloseTo(0);
+    expect(stairSolids[1].elevation).toBeCloseTo(200);
+    expect(stairSolids[0].material).toBeDefined();
+
+    const rampSolid = res.entities.find(
+      (e): e is SolidEntity => e.type === "solid" && e.id === "rm1:ramp3d",
+    );
+    expect(rampSolid).toBeDefined();
+    expect(rampSolid?.tilt).toBeDefined();
+    expect(rampSolid?.material).toBe(BIM_MATERIAL_IDS.concrete);
+
+    const roomTag = res.entities.find((e) => e.id === "room1:tag");
+    expect(roomTag?.type).toBe("text");
+    if (roomTag?.type === "text") {
+      expect(roomTag.content).toContain("101 Studio");
+      expect(roomTag.content).toContain("m²");
+      // Centered near polygon centroid (12000, 1500), not the placement click (10800, 700).
+      expect(roomTag.at.x).toBeCloseTo(12000, -1);
+      expect(roomTag.at.y).toBeCloseTo(1500, -1);
+    }
+  });
 });

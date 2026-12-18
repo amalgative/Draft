@@ -732,7 +732,8 @@ const tally = (rows: Sentence[]): Record<string, number> => {
  * drafter-facing strings migrated into catalog.ts + all 6 overlays).
  */
 // ⚠ 155 → 174 on 2026-12-17, RAISED (+19 Phase 3 structural element refusals in brace.ts, foundation.ts, and beamSystem.ts, matching sibling beam.ts/column.ts until the BIM domain i18n pass).
-const BIM_DOMAIN_UNCOUNTED_CEILING = 174;
+// ⚠ 174 → 173 on 2026-12-17, LOWERED (-1 in solve.ts room tag emission).
+const BIM_DOMAIN_UNCOUNTED_CEILING = 173;
 
 const UNCOUNTED_CEILING = 167;
 // ⚠ 133 → 132 on 2026-09-14, LOWERED because `src/version.ts` left the census —

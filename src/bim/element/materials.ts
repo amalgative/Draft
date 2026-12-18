@@ -20,6 +20,28 @@ export const BIM_MATERIAL_IDS = {
   mass: "bim-mat:mass",
 } as const;
 
+export const BIM_4D_MATERIAL_IDS = {
+  complete: "bim-mat:4d-complete",
+  inProgress: "bim-mat:4d-in-progress",
+  notStarted: "bim-mat:4d-not-started",
+  unknown: "bim-mat:4d-unknown",
+} as const;
+
+export function scheduleStatusMaterialId(status: string): string | null {
+  switch (status) {
+    case "complete":
+      return BIM_4D_MATERIAL_IDS.complete;
+    case "inProgress":
+      return BIM_4D_MATERIAL_IDS.inProgress;
+    case "notStarted":
+      return BIM_4D_MATERIAL_IDS.notStarted;
+    case "unknown":
+      return BIM_4D_MATERIAL_IDS.unknown;
+    default:
+      return null;
+  }
+}
+
 const c = (r: number, g: number, b: number): MaterialColor => ({ r, g, b, a: 1 });
 
 function customBimMaterial(
@@ -88,6 +110,14 @@ function buildBimMaterial(id: string): Material | null {
       return customBimMaterial(id, t("bim.material.roofSlate"), c(0.29, 0.33, 0.36), 0.05, 0.78);
     case BIM_MATERIAL_IDS.mass:
       return customBimMaterial(id, t("bim.material.studyMass"), c(0.61, 0.53, 1.0), 0, 0.6, 0.55);
+    case BIM_4D_MATERIAL_IDS.complete:
+      return customBimMaterial(id, t("bim.schedule4d.status.complete"), c(0.18, 0.49, 0.2), 0.05, 0.65);
+    case BIM_4D_MATERIAL_IDS.inProgress:
+      return customBimMaterial(id, t("bim.schedule4d.status.inProgress"), c(0.88, 0.55, 0.0), 0.05, 0.55);
+    case BIM_4D_MATERIAL_IDS.notStarted:
+      return customBimMaterial(id, t("bim.schedule4d.status.notStarted"), c(0.23, 0.44, 0.69), 0, 0.7, 0.55);
+    case BIM_4D_MATERIAL_IDS.unknown:
+      return customBimMaterial(id, t("bim.schedule4d.status.unknown"), c(0.6, 0.6, 0.6), 0, 0.75, 0.35);
     default:
       return null;
   }
@@ -127,6 +157,11 @@ export function resolveBimMaterialId(model: ElementModel, element: Element): str
         if (matched) return matched;
       }
     }
+  }
+
+  if (type?.name) {
+    const byTypeName = mapMaterialKeyword(type.name);
+    if (byTypeName) return byTypeName;
   }
 
   switch (element.category) {

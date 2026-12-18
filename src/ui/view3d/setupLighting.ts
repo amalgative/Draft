@@ -10,8 +10,10 @@ import {
   MeshBasicMaterial,
   type MeshStandardMaterial,
   Plane,
+  PlaneGeometry,
   PMREMGenerator,
   Scene,
+  ShadowMaterial,
   Vector3,
   type WebGLRenderer,
   type WebGLRenderTarget,
@@ -52,7 +54,14 @@ export function createLightingController(opts: CreateLightingOptions): LightingC
   const headlight = new DirectionalLight(0xffffff, 1.9);
   const hemisphere = new HemisphereLight(0xffffff, 0x333740, 0);
   const fillLight = new DirectionalLight(0xdbeafe, 0);
-  scene.add(ambient, headlight, hemisphere, fillLight);
+  const groundGeo = new PlaneGeometry(200000, 200000);
+  const groundMat = new ShadowMaterial({ opacity: 0.24, depthWrite: false });
+  const groundMesh = new Mesh(groundGeo, groundMat);
+  groundMesh.receiveShadow = true;
+  groundMesh.visible = false;
+  groundMesh.renderOrder = -1;
+  groundMesh.position.set(0, 0, -0.05);
+  scene.add(ambient, headlight, hemisphere, fillLight, groundMesh);
 
   const sectionPlane = new Plane(new Vector3(0, 0, -1), 0);
   let activeClipPlanes: Plane[] = [];
@@ -135,6 +144,7 @@ export function createLightingController(opts: CreateLightingOptions): LightingC
     if (renderer.shadowMap) {
       renderer.shadowMap.enabled = rig.shadowsEnabled;
     }
+    groundMesh.visible = rig.pbrEnabled && rig.shadowsEnabled && rig.groundPlane;
     if ("toneMappingExposure" in renderer) {
       (renderer as unknown as { toneMappingExposure: number }).toneMappingExposure = rig.exposure;
     }
@@ -162,6 +172,8 @@ export function createLightingController(opts: CreateLightingOptions): LightingC
   };
 
   const dispose = (): void => {
+    groundGeo.dispose();
+    groundMat.dispose();
     envRt?.dispose();
     pmrem?.dispose();
   };

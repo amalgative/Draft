@@ -3,6 +3,8 @@
  * CSI-Grouped Quantity Takeoffs, Spec Manifest generation & Spec Audit.
  */
 
+import type { Point } from "../../engine/geometry/vec";
+import { makeLine, makePolyline, makeText, type Entity } from "../../engine/scene/entity";
 import { t } from "../../i18n/t";
 import {
   AMSPEC_MANIFEST_FORMAT,
@@ -425,4 +427,116 @@ export function auditModelSpecs(model: ElementModel): SpecAuditReport {
   };
 
   return { findings, manifest };
+}
+
+export const KEYNOTE_LEGEND_GENERATED_BY = "element:keynote-legend";
+
+/**
+ * Emit a framed Keynote Schedule legend on the drawing listing every active
+ * CSI specification item assigned in `model`, sorted by section code.
+ */
+export function emitKeynoteLegendEntities(
+  model: ElementModel,
+  origin: Point,
+  scale = 50,
+): { entities: Entity[]; itemCount: number } {
+  const { manifest } = auditModelSpecs(model);
+  const spec = model.spec();
+  const byId = new Map<string, SpecItem>((spec?.items ?? []).map((i) => [i.id, i]));
+  const rows = manifest.assigned
+    .map((a) => byId.get(a.specItemId))
+    .filter((i): i is SpecItem => i !== undefined)
+    .sort((a, b) => a.code.localeCompare(b.code));
+
+  if (rows.length === 0) return { entities: [], itemCount: 0 };
+
+  const factor = Math.max(10, scale) / 50;
+  const textH = 115 * factor;
+  const rowH = 340 * factor;
+  const codeColW = 1450 * factor;
+  const descColW = 3900 * factor;
+  const totalW = codeColW + descColW;
+  const headerH = 400 * factor;
+  const totalH = headerH + rows.length * rowH;
+
+  const x0 = origin.x;
+  const y0 = origin.y;
+  const yBottom = y0 - totalH;
+  const entities: Entity[] = [];
+
+  const frame = makePolyline(
+    "bim-kn-leg:frame",
+    [
+      { x: x0, y: y0, bulge: 0 },
+      { x: x0 + totalW, y: y0, bulge: 0 },
+      { x: x0 + totalW, y: yBottom, bulge: 0 },
+      { x: x0, y: yBottom, bulge: 0 },
+    ],
+    true,
+    "0",
+  );
+  entities.push({ ...frame, generatedBy: KEYNOTE_LEGEND_GENERATED_BY });
+
+  entities.push({
+    ...makeLine(
+      "bim-kn-leg:hdr-line",
+      { x: x0, y: y0 - headerH },
+      { x: x0 + totalW, y: y0 - headerH },
+      "0",
+    ),
+    generatedBy: KEYNOTE_LEGEND_GENERATED_BY,
+  });
+
+  entities.push({
+    ...makeLine(
+      "bim-kn-leg:col-sep",
+      { x: x0 + codeColW, y: y0 - headerH },
+      { x: x0 + codeColW, y: yBottom },
+      "0",
+    ),
+    generatedBy: KEYNOTE_LEGEND_GENERATED_BY,
+  });
+
+  entities.push({
+    ...makeText(
+      "bim-kn-leg:hdr-txt",
+      { x: x0 + 160 * factor, y: y0 - headerH * 0.62 },
+      "KEYNOTES",
+      textH * 1.15,
+      "0",
+    ),
+    generatedBy: KEYNOTE_LEGEND_GENERATED_BY,
+  });
+
+  rows.forEach((item, idx) => {
+    const rowTop = y0 - headerH - idx * rowH;
+    const textY = rowTop - rowH * 0.62;
+    if (idx > 0) {
+      entities.push({
+        ...makeLine(
+          `bim-kn-leg:sep-${idx}`,
+          { x: x0, y: rowTop },
+          { x: x0 + totalW, y: rowTop },
+          "0",
+        ),
+        generatedBy: KEYNOTE_LEGEND_GENERATED_BY,
+      });
+    }
+    entities.push({
+      ...makeText(`bim-kn-leg:code-${idx}`, { x: x0 + 160 * factor, y: textY }, item.code, textH, "0"),
+      generatedBy: KEYNOTE_LEGEND_GENERATED_BY,
+    });
+    entities.push({
+      ...makeText(
+        `bim-kn-leg:note-${idx}`,
+        { x: x0 + codeColW + 160 * factor, y: textY },
+        item.keynote || item.title,
+        textH,
+        "0",
+      ),
+      generatedBy: KEYNOTE_LEGEND_GENERATED_BY,
+    });
+  });
+
+  return { entities, itemCount: rows.length };
 }

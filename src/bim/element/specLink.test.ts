@@ -6,7 +6,9 @@ import {
   assignSpecToWallLayer,
   auditModelSpecs,
   buildSpecTakeoff,
+  emitKeynoteLegendEntities,
   formatSpecTakeoffCsv,
+  KEYNOTE_LEGEND_GENERATED_BY,
   resolveElementKeynote,
   resolveElementSpecItem,
 } from "./specLink";
@@ -143,6 +145,12 @@ describe("BIM Spec Link, Keynotes, Schedules & Audit", () => {
     const auditAfter = auditModelSpecs(model);
     expect(auditAfter.manifest.orphanedRefs.length).toBe(1);
     expect(auditAfter.findings.some((f) => f.kind === "orphanedRef")).toBe(true);
+
+    const legend = emitKeynoteLegendEntities(model, { x: 10000, y: 8000 }, 50);
+    expect(legend.itemCount).toBe(1);
+    expect(legend.entities.every((e) => e.generatedBy === KEYNOTE_LEGEND_GENERATED_BY)).toBe(true);
+    expect(legend.entities.some((e) => e.type === "text" && e.content === "KEYNOTES")).toBe(true);
+    expect(legend.entities.some((e) => e.type === "text" && e.content === "09 29 00")).toBe(true);
     expect(minter.sequence).toBeGreaterThan(0);
   });
 });

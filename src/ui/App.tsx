@@ -94,6 +94,7 @@ import {
 const LazyBimWorkspaceSidebar = lazy(() => import("../bim/ui/BimWorkspaceSidebar"));
 import { workspaceMode, type WorkspaceModeId } from "../engine/workspaceModes";
 import { syncModePanels } from "./shell/modePanels";
+import { syncModeViewport } from "./shell/modeViewport";
 import { CamPanel } from "./panels/CamPanel";
 import { RenderPanel } from "./panels/RenderPanel";
 import { WorkspaceModeBar } from "./WorkspaceModeBar";
@@ -1410,8 +1411,14 @@ function Workspace({
           </Suspense>
         );
       },
-      cam: () => <CamPanel session={useActiveDocument().session} />,
-      render: () => <RenderPanel session={useActiveDocument().session} />,
+      cam: () => {
+        const doc = useActiveDocument();
+        return <CamPanel drawing={doc.drawing} session={doc.session} />;
+      },
+      render: () => {
+        const doc = useActiveDocument();
+        return <RenderPanel drawing={doc.drawing} session={doc.session} />;
+      },
       view3d: (props: { params?: { paneId?: string; initialView?: PresetView } }) => {
         const { drawing, session } = useActiveDocument();
         return (
@@ -1895,6 +1902,12 @@ function Workspace({
       syncModePanels(dockApi, prevModeRef.current, activeMode, modePanelMemoryRef.current, (id) =>
         bus.emit("panel:show", id),
       );
+      syncModeViewport({
+        api: dockApi,
+        drawing,
+        prevMode: prevModeRef.current,
+        nextMode: activeMode,
+      });
     } finally {
       rearranging.current = false;
     }

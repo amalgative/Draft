@@ -44,11 +44,21 @@ export function SuiteActivitySection() {
         {entries.length > 0 && (
           <div style={{ display: "flex", gap: 4 }}>
             {unread > 0 && (
-              <button type="button" className="btn btn-sm" onClick={markAllSuiteActivityRead}>
+              <button
+                type="button"
+                className="collab-btn collab-btn--inline"
+                title={t("suiteActivity.markRead")}
+                onClick={markAllSuiteActivityRead}
+              >
                 {t("suiteActivity.markRead")}
               </button>
             )}
-            <button type="button" className="btn btn-sm" onClick={clearSuiteActivity}>
+            <button
+              type="button"
+              className="collab-btn collab-btn--inline"
+              title={t("suiteActivity.clear")}
+              onClick={clearSuiteActivity}
+            >
               {t("suiteActivity.clear")}
             </button>
           </div>

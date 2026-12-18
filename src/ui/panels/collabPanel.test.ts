@@ -8,8 +8,10 @@ import { useSettingsStore } from "../../state/settingsStore";
 import { ALL_SETTING_ACTIONS, ALL_SETTING_ROWS, SETTINGS_TREE } from "../settings/settingsSchema";
 import { recordSuiteActivity, resetSuiteActivityForTests } from "../../net/suiteActivity";
 import { SuiteActivitySection } from "./collab/SuiteActivitySection";
+import { CollabPanel } from "./CollabPanel";
 import { diffSequenceParams, diffSequenceTable } from "../../commands/annotate/sequenceSyncCommand";
 import { Drawing } from "../../engine/scene/drawing";
+import { CommandSession } from "../../commands/session";
 
 describe("Collaboration panel registration & Settings overhaul", () => {
   it("registers the shipped Collaboration panel with unique icon and COLLAB aliases", () => {
@@ -159,5 +161,48 @@ describe("Collaboration panel registration & Settings overhaul", () => {
     const pDiff = diffSequenceParams(drawing, [{ name: "Width", value: 900 }]);
     expect(pDiff.unmatched).toBe(1);
     expect(pDiff.changed).toBe(0);
+  });
+
+  it("renders aligned collab grids and compact .collab-btn buttons without raw .btn buttons", () => {
+    const drawing = new Drawing("d-collab-ui", "Collab");
+    const session = new CommandSession(drawing, {
+      onRepaint: () => {},
+      onPromptChange: () => {},
+      onEcho: () => {},
+    });
+    const host = document.createElement("div");
+    document.body.appendChild(host);
+    const root = createRoot(host);
+    try {
+      act(() => {
+        root.render(createElement(CollabPanel, { drawing, session }));
+      });
+      const panel = host.querySelector(".views-panel.collab-panel");
+      expect(panel).not.toBeNull();
+
+      const fieldRows = panel!.querySelectorAll(".collab-field-row");
+      expect(fieldRows.length).toBe(2);
+      for (const row of fieldRows) {
+        expect(row.querySelector("input.collab-input")).not.toBeNull();
+        expect(row.querySelector("button.collab-btn")).not.toBeNull();
+      }
+
+      const grids = panel!.querySelectorAll(".collab-actions");
+      expect(grids.length).toBeGreaterThanOrEqual(4);
+      expect(panel!.querySelector(".collab-actions--1")).not.toBeNull();
+      expect(panel!.querySelector(".collab-actions--2")).not.toBeNull();
+
+      const buttons = [...panel!.querySelectorAll("button")];
+      expect(buttons.length).toBeGreaterThanOrEqual(10);
+      for (const btn of buttons) {
+        expect(btn.classList.contains("collab-btn")).toBe(true);
+        expect(btn.classList.contains("btn")).toBe(false);
+      }
+    } finally {
+      act(() => {
+        root.unmount();
+      });
+      host.remove();
+    }
   });
 });

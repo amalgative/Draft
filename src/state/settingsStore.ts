@@ -678,6 +678,8 @@ export interface DraftingSettings {
   showAllRibbonTabs: boolean;
   /** Whether the Activity Bar shows every panel icon rather than filtering to the active workflow mode. */
   showAllActivityPanels: boolean;
+  /** Automatically adapt 2D/3D viewports and paper space when switching workspaces. */
+  workspaceAutoViewport: boolean;
   /**
    * §16.5's ViewCube. **OFF by default since 2026-08-31** — the preset widget in
    * the same corner already answers "which way am I looking", by name, for the
@@ -1125,6 +1127,7 @@ export const useSettingsStore = create<SettingsStore>((set) => ({
     ribbonShowLabels: true,
     showAllRibbonTabs: false,
     showAllActivityPanels: false,
+    workspaceAutoViewport: true,
     // ⚠ OFF by default, by a ruling on 2026-08-31. The cube is not wrong —
     // it is DUPLICATED: the preset grid in the same corner of the same pane
     // offers the identical ten views (the six faces and four upper corners that

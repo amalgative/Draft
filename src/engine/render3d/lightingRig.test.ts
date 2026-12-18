@@ -22,6 +22,7 @@ describe("lightingRig", () => {
     expect(getLightingState().preset).toBe("draft");
     expect(getLightingState().pbrEnabled).toBe(false);
     expect(getLightingState().shadowsEnabled).toBe(false);
+    expect(getLightingState().groundPlane).toBe(false);
 
     const emitted: string[] = [];
     const off = bus.on("view3d:lighting", (rig) => emitted.push(rig.preset));
@@ -29,6 +30,7 @@ describe("lightingRig", () => {
     const studio = applyLightingPreset("studio");
     expect(studio.pbrEnabled).toBe(true);
     expect(studio.shadowsEnabled).toBe(true);
+    expect(studio.groundPlane).toBe(true);
     expect(studio.hemisphereIntensity).toBeGreaterThan(0);
 
     const daylight = applyLightingPreset("daylight");

@@ -108,6 +108,7 @@ jobs:
       # token that can goes in the optional RUNTIME_LOG_TOKEN secret, which wins when set.
       - name: Build the Linux bundles
         env:
+          NODE_OPTIONS: --max-old-space-size=6144
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
           GH_TOKEN: ${{ secrets.RUNTIME_LOG_TOKEN || github.token }}

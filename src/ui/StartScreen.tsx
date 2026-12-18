@@ -6,6 +6,7 @@ import { bus } from "../ipc/bus";
 import { isBrowserPath } from "../ipc/browserFiles";
 import { logLines, subscribeLog } from "../state/commandLog";
 import { shellDocument, setPendingNewMode, syncDefaultDrawingUnits } from "../state/documents";
+import { SAMPLE_PROJECTS, openSampleProject, type SampleProjectId } from "../io/sampleProjects";
 import { workspaceModes } from "../engine/workspaceModes";
 import { useUpdaterStore } from "../state/updaterStore";
 import { indicatorLabel, type UpdateState } from "../updater/core/policy";
@@ -13,6 +14,7 @@ import { updaterText } from "../updater/updaterText";
 import type { StringKey } from "../i18n/catalog";
 import { t } from "../i18n/t";
 import { useLanguage } from "../i18n/useLanguage";
+import { failureText } from "../failureText";
 import {
   OFFERED_LANGUAGES,
   effectiveLanguage,
@@ -94,6 +96,20 @@ export function StartScreen() {
     setRunId(logLines().length);
     before?.();
     void session.run(def); // void-safe: session.run — see sessionRunNeverRejects.test.ts
+  };
+
+  const [busySample, setBusySample] = useState<SampleProjectId | null>(null);
+  const [sampleError, setSampleError] = useState<string | null>(null);
+
+  const handleOpenSample = (id: SampleProjectId) => {
+    setBusySample(id);
+    setSampleError(null);
+    void openSampleProject(id)
+      .then((res) => {
+        if (!res.ok) setSampleError(res.error);
+      })
+      .catch((err) => setSampleError(failureText(err)))
+      .finally(() => setBusySample(null));
   };
 
   const button = {
@@ -186,6 +202,31 @@ export function StartScreen() {
             </button>
           ))}
         </div>
+
+        <div className="start-workflows-heading">{t("start.samplesHeading")}</div>
+        <div className="start-workflows" data-testid="start-sample-cards">
+          {SAMPLE_PROJECTS.map((sample) => (
+            <button
+              key={sample.id}
+              type="button"
+              className="start-workflow-card"
+              data-sample-id={sample.id}
+              disabled={busySample !== null}
+              onClick={() => handleOpenSample(sample.id)}
+            >
+              <div className="start-workflow-top">
+                <span className="start-workflow-title">{t(sample.titleKey)}</span>
+                <span className="start-workflow-badge">{sample.badge}</span>
+              </div>
+              <div className="start-workflow-desc">{t(sample.descKey)}</div>
+            </button>
+          ))}
+        </div>
+        {sampleError && (
+          <div style={{ color: "var(--danger, #e5484d)", fontSize: 12, marginTop: 8 }}>
+            {sampleError}
+          </div>
+        )}
 
         {said && (
           <div

@@ -1,6 +1,6 @@
-import type { StringKey } from "../catalog";
+import type { LanguageOverlay } from "../localeMeta";
 
-export const OVERLAY: Partial<Record<StringKey, string>> = {
+export const OVERLAY: LanguageOverlay = {
     "propBar.tip.toggle.object": "Colour, linetype, lineweight and plot style. Lit while they show. Click to show or hide them",
     "plot.followsDefaultTable": "Follows the drawing's default: colours and weights come from \"{name}\".",
     "layout.warn.ctbPenFeatures.other": "{count} pens use a virtual pen, dithering, greyscale or a line end, join or fill style, which Draft does not plot.",
@@ -82,7 +82,6 @@ export const OVERLAY: Partial<Record<StringKey, string>> = {
     "material.field.transparent": "Transparent colour",
     "material.pbr.baseColor": "Base colour",
     "material.pbr.subsurfaceColor": "Subsurface colour",
-    "materialsPanel.notDrawn": "Materials are kept with the drawing and exported, but not drawn: shading still follows layer and object colour.",
     "material.slot.pbrSubsurfaceScattering": "Scattering colour map",
     "material.slot.specular": "Specular colour map",
     /**
@@ -171,4 +170,5 @@ export const OVERLAY: Partial<Record<StringKey, string>> = {
       "{count} dimensions (arc lengths, jogged radii, centre marks, or centre lines) were exported as lines, arcs, and text",
     "workspace.mode.render": "Visualisation & Render",
   "bim.schedule4d.colourUnknown": "Colour unscheduled elements",
+  "camPanel.stock.originCenter": "Origin: Centre",
 };
