@@ -9,6 +9,9 @@ import type { Point3 } from "../engine/geometry/plane";
 import type { AvailabilityState } from "./availability";
 import type { CommitAs } from "./stamp";
 
+/** Container formats a command may scope or prioritise its aliases to. */
+export type CommandDocKind = "amdr" | "amsys" | "ambd";
+
 /**
  * The command contract (plan.md §4).
  *
@@ -646,5 +649,14 @@ export interface CommandDef {
    * and would cost the drafter the repeat of the command they actually ran.
    */
   readonly notRepeated?: boolean;
+  /**
+   * Restrict this command (or give it context priority when sharing an alias)
+   * to specific document container kinds (e.g. `.amdr` vs `.ambd`).
+   */
+  readonly docKinds?: readonly CommandDocKind[];
+  /**
+   * Restrict or prioritise this command for specific workflow modes.
+   */
+  readonly workspaceModes?: readonly string[];
   run(ctx: CommandContext): Promise<void>;
 }

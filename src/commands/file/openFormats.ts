@@ -27,7 +27,7 @@
  * depends on the IPC layer — so anything with an import here would close a
  * cycle. Extensions are lower case and bare, as the choosers want them.
  */
-export const OPEN_EXTENSIONS = ["amdr", "amsys"] as const;
+export const OPEN_EXTENSIONS = ["amdr", "amsys", "ambd"] as const;
 
 /**
  * **The chooser row that names each door — as a catalogue KEY.**
@@ -40,6 +40,7 @@ export const OPEN_EXTENSIONS = ["amdr", "amsys"] as const;
 export const OPEN_FORMAT_LABEL_KEYS = {
   amdr: "fileDialog.format.amdr",
   amsys: "fileDialog.format.amsys",
+  ambd: "fileDialog.format.ambd",
 } as const satisfies Record<(typeof OPEN_EXTENSIONS)[number], string>;
 
 /**
@@ -56,6 +57,11 @@ export const OPEN_FORMAT_LABEL_KEYS = {
  * two together.
  */
 export const SYSTEM_DOOR = "amsys" as const;
+export const BIM_DOOR = "ambd" as const;
+
+export function isBimPath(path: string): boolean {
+  return pathExtension(path) === BIM_DOOR;
+}
 
 /** External drawing/model formats that XREF can attach or overlay alongside `.amdr`. */
 export const XREF_IMPORT_FORMATS: readonly {

@@ -295,3 +295,19 @@ describe("the shipped defaults", () => {
     expect(fkeys.sort()).toEqual(["f10", "f11", "f12", "f3", "f5", "f6", "f7", "f8", "f9"]);
   });
 });
+
+describe("document kind and workspace mode contexts", () => {
+  it("accepts cadDoc, bimDoc, and mode* contexts in when clauses", () => {
+    for (const ctxName of ["cadDoc", "bimDoc", "modeDrafting", "mode3d", "modeBim", "modeCam", "modeSheets", "modeRender"]) {
+      expect(whenRefusal(ctxName), ctxName).toBeNull();
+    }
+    const bindings: KeyBinding[] = [
+      { key: "mod+g", command: "settings.grid", when: "cadDoc" },
+      { key: "mod+g", command: "datum.grid", when: "bimDoc && modeBim" },
+    ];
+    const knownAll = () => true;
+    expect(lookupBinding(bindings, "mod+g", { cadDoc: true }, knownAll)?.command).toBe("settings.grid");
+    expect(lookupBinding(bindings, "mod+g", { bimDoc: true, modeBim: true }, knownAll)?.command).toBe("datum.grid");
+    expect(lookupBinding(bindings, "mod+g", { modeCam: true }, knownAll)).toBeNull();
+  });
+});

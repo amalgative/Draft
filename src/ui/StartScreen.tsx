@@ -5,10 +5,12 @@ import { loadRecent } from "../commands/file/recentFiles";
 import { bus } from "../ipc/bus";
 import { isBrowserPath } from "../ipc/browserFiles";
 import { logLines, subscribeLog } from "../state/commandLog";
-import { shellDocument } from "../state/documents";
+import { shellDocument, setPendingNewMode, syncDefaultDrawingUnits } from "../state/documents";
+import { workspaceModes } from "../engine/workspaceModes";
 import { useUpdaterStore } from "../state/updaterStore";
 import { indicatorLabel, type UpdateState } from "../updater/core/policy";
 import { updaterText } from "../updater/updaterText";
+import type { StringKey } from "../i18n/catalog";
 import { t } from "../i18n/t";
 import { useLanguage } from "../i18n/useLanguage";
 import {
@@ -17,7 +19,6 @@ import {
   ensureLanguageLoaded,
 } from "../i18n/localeMeta";
 import { useSettingsStore } from "../state/settingsStore";
-import { syncDefaultDrawingUnits } from "../state/documents";
 import { languageLabel } from "./languageLabel";
 import { Select } from "./common/Select";
 
@@ -147,13 +148,44 @@ export function StartScreen() {
           {t("start.subtitle")}
         </div>
 
-        <button type="button" style={button} onClick={() => run("file.new")}>
+        <button type="button" style={button} onClick={() => run("file.new", () => setPendingNewMode("drafting"))}>
           {t("start.new")}
         </button>
         <button type="button" style={button} onClick={() => run("file.open")}>
           {t("start.open")}
         </button>
         <StartUpdateButton base={button} />
+
+        <div className="start-workflows-heading">{t("start.workflowsHeading")}</div>
+        <div className="start-workflows">
+          {workspaceModes().map((m) => (
+            <button
+              key={m.id}
+              type="button"
+              className={`start-workflow-card${m.available ? "" : " is-unavailable"}`}
+              data-workspace-mode={m.id}
+              disabled={!m.available}
+              title={
+                m.available
+                  ? t("start.newFormat", { ext: m.defaultDocKind })
+                  : t("start.comingSoon")
+              }
+              onClick={() =>
+                run(m.defaultDocKind === "ambd" ? "file.newBim" : "file.new", () =>
+                  setPendingNewMode(m.id),
+                )
+              }
+            >
+              <div className="start-workflow-top">
+                <span className="start-workflow-title">{t(m.labelKey as StringKey)}</span>
+                <span className="start-workflow-badge">
+                  {m.available ? `.${m.defaultDocKind}` : t("start.comingSoon")}
+                </span>
+              </div>
+              <div className="start-workflow-desc">{t(m.descriptionKey as StringKey)}</div>
+            </button>
+          ))}
+        </div>
 
         {said && (
           <div

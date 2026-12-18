@@ -1,5 +1,6 @@
-import { useEffect, useMemo, useState } from "react";
+import { lazy, Suspense, useEffect, useMemo, useState } from "react";
 import { historyFor } from "../../engine/commands/historyFor";
+import { documentKindOf } from "../../state/documents";
 import { ModifyEntitiesCommand } from "../../engine/commands/entityCommands";
 import type { Drawing } from "../../engine/scene/drawing";
 import type { DimensionEntity } from "../../engine/scene/entity";
@@ -375,6 +376,11 @@ export function PropertiesPanel({
       )}
       {selected.length > 1 && (
         <div style={note}>{t("propPanel.multiNote", { count: selected.length })}</div>
+      )}
+      {documentKindOf(drawing) === "ambd" && (
+        <Suspense fallback={null}>
+          <LazyBimInspector drawing={drawing} session={session} />
+        </Suspense>
       )}
     </div>
   );
@@ -829,6 +835,10 @@ function NumberRow({
 
 /** The Material row's "none" value — a NUL can never be a material id. */
 const NO_MATERIAL = "\0none";
+
+const LazyBimInspector = lazy(() =>
+  import("../../bim/ui/BimElementInspector").then((m) => ({ default: m.BimElementInspector })),
+);
 
 /** What every selected entity agrees on, or null when they differ. */
 function shared<T>(entities: readonly Entity[], read: (e: Entity) => T): T | null {

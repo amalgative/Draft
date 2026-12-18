@@ -96,6 +96,9 @@ const ELSEWHERE = new Set([
      file at all: the first version of this note DID, and the scanner below
      resolved it as a live reference and failed. **A comment explaining that a
      reference was removed can BE that reference.** */
+  // Historical Build cross-repo doc comment inside ported src/bim/io/scheduleStatus.ts
+  // referencing Manage (now renamed Sequence).
+  "amalgative_manage/src/model/scheduleStatus.drift.test.ts",
 ]);
 
 const walk = (dir: URL, base: string, out: string[] = []): string[] => {

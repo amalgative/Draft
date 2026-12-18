@@ -18,6 +18,31 @@ Versions are `X.Y.Z` with a channel suffix: **B**eta, **RC**, **R**elease.
 
 ---
 
+## 0.9.8 — 2026-12-17
+### Added
+
+- **Blender-Style Multi-Workspace Workflow & Start Screen Launcher (`WORKMODE`):**
+  - Added six selectable workflow modes on the Start Screen and shell bar (**2D Drafting**, **3D & Parametric**, **Architecture / BIM** `.ambd`, **CAM & Fabrication**, **Sheets & Publishing**, and **Visualization & Rendering**) with clean side-by-side `.amdr` and `.ambd` document tabs, mode-specific ribbon tabs/toolbars, and isolated keymap/command scoping.
+- **Architecture / BIM Workspace (`NEWBIM`, `.ambd` SQLite Persistence):**
+  - Built a full `.ambd` BIM modeling layer with compound walls, hosted doors and windows (including 3D leaf, glazing, and sill solids), floors/slabs, roofs, ceilings, columns, beams, braces, foundations, beam systems, levels, structural grids, associative BIM sections and elevations (`BIMSECTION`, `BIMELEVATION`), clash detection routed into Issues (`BIMCLASH`), deterministic BIM 3D PBR materials, direct canvas grips (wall endpoints, opening slide, slab/roof boundary vertices, and beam/brace endpoints), pure-TS IFC4 STEP export/import (`IFCOUT`, `IFCIN`), and BIM DWG sheet export (`BIMDWGOUT`).
+- **Design-Phase Specification Builder (`.amspec`), Keynotes & Project Manual:**
+  - Added the interactive **Specs** tab inside the BIM panel backed by a vendored `.amspec` contract, an original CSI MasterFormat starter library (`SPECINIT`), a 3-Part Clause editor, live BIM keynotes (`KEYNOTE`, `KEYNOTEUPDATE`), spec/model coverage audit (`SPECAUDIT`), deterministic Project Manual PDF export (`SPECMANUAL`), and Spec Manifest export (`SPECMANIFEST`) for Amalgative Record construction handoff.
+- **Workspace-Scoped Panels & Dockable `BIM`, `CAM`, and `Render` Panels (`BIMPANEL`, `CAMPANEL`, `RENDERPANEL`):**
+  - Added dockable **BIM**, **CAM**, and **Render** panels, workspace-scoped **Activity Bar** filtering with a right-click **Show all panels** toggle, and remembered per-mode panel layouts across workflow switches.
+
+### Changed
+
+- Filtered the **Activity Bar** (`RailSlot` and side rail) to show panels matching the active workspace mode by default and remember open panel arrangements per workspace mode.
+
+### Fixed
+
+- Fixed Spec Builder sidebar input widths so fields do not overflow at narrow dock widths.
+- Fixed `subscribeBimState` and dock layout synchronization so opening or switching to a `.amdr` drawing while the **BIM** panel is open never converts the `.amdr` tab into `.ambd`.
+
+### Removed
+
+---
+
 ## 0.9.7 — 2026-12-17
 ### Added
 

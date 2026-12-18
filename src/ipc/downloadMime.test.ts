@@ -98,6 +98,7 @@ describe("⛔ the MIME table", () => {
       amdr: "application/vnd.sqlite3",
       amdt: "application/vnd.sqlite3",
       amsys: "application/vnd.sqlite3",
+      ambd: "application/vnd.sqlite3",
     });
   });
 

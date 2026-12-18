@@ -1,0 +1,60 @@
+{
+  "schemaVersion": 1,
+  "project": {
+    "name": "Riverside House",
+    "number": "24-118"
+  },
+  "dataDate": "2026-01-14",
+  "entries": [
+    {
+      "kind": "phase",
+      "key": "Substructure",
+      "start": "2026-01-05",
+      "finish": "2026-01-16",
+      "actualStart": "2026-01-05",
+      "actualFinish": null,
+      "percentComplete": 77.5,
+      "status": "inProgress"
+    },
+    {
+      "kind": "phase",
+      "key": "Superstructure",
+      "start": "2026-01-14",
+      "finish": "2026-01-27",
+      "actualStart": null,
+      "actualFinish": null,
+      "percentComplete": 0,
+      "status": "notStarted"
+    },
+    {
+      "kind": "link",
+      "key": "qly_sub_1",
+      "start": "2026-01-05",
+      "finish": "2026-01-09",
+      "actualStart": "2026-01-05",
+      "actualFinish": "2026-01-09",
+      "percentComplete": 100,
+      "status": "complete"
+    },
+    {
+      "kind": "link",
+      "key": "qly_sub_2",
+      "start": "2026-01-12",
+      "finish": "2026-01-16",
+      "actualStart": "2026-01-12",
+      "actualFinish": null,
+      "percentComplete": 40,
+      "status": "inProgress"
+    },
+    {
+      "kind": "link",
+      "key": "qly_super_1",
+      "start": "2026-01-14",
+      "finish": "2026-01-27",
+      "actualStart": null,
+      "actualFinish": null,
+      "percentComplete": 0,
+      "status": "notStarted"
+    }
+  ]
+}

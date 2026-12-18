@@ -166,6 +166,10 @@ const ADJUDICATED = {
    */
   brep3dm: ["far", "brepToleranceOf floors tessellation and onSurface at BREP_TOLERANCE_FLOOR = 1e-7 in the file's units; onset 4.5e8"],
   minClearance_pocket: ["relative", "ringClearsHoles compares ring-to-island spacing against cutter clearance (toolDia * 0.55), which scales with the pocket tool geometry rather than a fixed tolerance"],
+  /**
+   * BIM 2D inference pick aperture (`bim/element/inference.ts`): caller-supplied world-unit tolerance derived from screen pixels and zoom, identical in kind to `tol_hitTest`.
+   */
+  tolerance_inference: ["relative", "the BIM inference pick aperture supplied by the caller from screen pixels and zoom, identical in kind to tol_hitTest"],
 };
 
 /**
@@ -308,6 +312,12 @@ export const PREMISES = [
     snippet: "if (dist(hv, ringPts[i]!) < minClearance * 0.85) return false;",
     why: "structural: minClearance is the caller-supplied cutter radius clearance (toolDia * 0.55), so it scales with the cutter rather than being a flat point-coincidence tolerance.",
   },
+  {
+    of: "tolerance_inference",
+    file: "src/bim/element/inference.ts",
+    snippet: "export function inferAt(\n  model: ElementModel,\n  raw: Point,\n  tolerance: number,\n  from: Point | null = null,\n): Inference[] {",
+    why: "structural: the BIM inference tolerance is a screen-pixel pick aperture passed by the caller rather than a fixed geometric tolerance.",
+  },
 ];
 
 /** Adjudications whose premise no longer reads as it did. Empty is the good case. */
@@ -381,7 +391,8 @@ export const classify = (rows) => {
     (r.rhs === "joinTol" && r.file.endsWith("engine/cam/kerf.ts") ? ADJUDICATED.joinTol_kerf : null) ??
     (r.rhs === "sp.reach" && r.file.endsWith("scene/regionSelfIntersect.ts") ? ADJUDICATED.reach_selfIntersect : null) ??
     ((r.rhs === "tess" || r.rhs === "onSurface") && r.file.endsWith("io/threeDmBrep.ts") ? ADJUDICATED.brep3dm : null) ??
-    (r.rhs === "minClearance" && r.file.endsWith("engine/cam/pocketToolpath.ts") ? ADJUDICATED.minClearance_pocket : null);
+    (r.rhs === "minClearance" && r.file.endsWith("engine/cam/pocketToolpath.ts") ? ADJUDICATED.minClearance_pocket : null) ??
+    (r.rhs === "tolerance" && r.file.endsWith("bim/element/inference.ts") ? ADJUDICATED.tolerance_inference : null);
   return {
     band: rows.filter((r) => r.onset !== null && r.onset < 1e8),
     far: rows.filter((r) => (r.onset !== null && r.onset >= 1e8) || judged(r)?.[0] === "far"),

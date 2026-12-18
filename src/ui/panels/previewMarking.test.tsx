@@ -10,6 +10,7 @@ import { labelOf, menuBar } from "../menu";
 import { panelLabel, panelTitleById } from "../shellText";
 import { Drawing } from "../../engine/scene/drawing";
 import { CommandSession } from "../../commands/session";
+import { useSettingsStore } from "../../state/settingsStore";
 import { resetLanguageSource, setLanguageSource, t } from "../../i18n/t";
 
 /**
@@ -41,6 +42,7 @@ afterEach(() => {
   document.body.innerHTML = "";
   root = null;
   host = null;
+  useSettingsStore.getState().setDrafting({ showAllActivityPanels: false });
   resetLanguageSource();
 });
 
@@ -55,6 +57,7 @@ const preview = VISIBLE_PANELS.filter((p) => p.stage === "preview");
 const shipped = VISIBLE_PANELS.filter((p) => p.stage === "shipped");
 
 function rail(): HTMLElement {
+  useSettingsStore.getState().setDrafting({ showAllActivityPanels: true });
   setLanguageSource(() => "en-US");
   const drawing = new Drawing("d", "D");
   const session = new CommandSession(drawing, { onRepaint: () => {}, onPromptChange: () => {}, onEcho: () => {} });

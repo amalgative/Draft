@@ -903,6 +903,7 @@ export const SETTINGS_TREE: readonly SettingGroup[] = [
           ]) },
           { key: "ribbonShowLabels", label: "Show button names", hint: "Show text captions below ribbon icons or compact buttons to icons only.", labelKey: "interface.ribbonShowLabels.label", hintKey: "interface.ribbonShowLabels.hint", command: "RIBBON", control: toggle },
           { key: "ribbonMinimized", label: "Minimize ribbon to tabs", hint: "Keep only ribbon tab headings visible until clicked.", labelKey: "interface.ribbonMinimized.label", hintKey: "interface.ribbonMinimized.hint", command: "RIBBON", control: toggle },
+          { key: "showAllRibbonTabs", label: "All workspace tabs", hint: "Show every ribbon tab at once instead of filtering tabs to the active workflow mode.", labelKey: "interface.showAllRibbonTabs.label", hintKey: "interface.showAllRibbonTabs.hint", command: "WORKMODE", control: toggle },
         ],
         actions: [
           {

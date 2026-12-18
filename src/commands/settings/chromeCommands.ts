@@ -183,6 +183,8 @@ const TOOLBAR_KEYWORD: Readonly<Record<string, ToolbarId>> = {
   Parametric: "parametric",
   Output: "output",
   Visualize: "visualize",
+  CAM: "cam",
+  BIM: "bim",
 };
 const TOOLBAR_NAME: Readonly<Record<ToolbarId, StringKey>> = {
   draw: "toolbar.name.draw",
@@ -194,6 +196,8 @@ const TOOLBAR_NAME: Readonly<Record<ToolbarId, StringKey>> = {
   parametric: "toolbar.name.parametric",
   output: "toolbar.name.output",
   visualize: "toolbar.name.visualize",
+  cam: "toolbar.name.cam",
+  bim: "toolbar.name.bim",
 };
 
 /**

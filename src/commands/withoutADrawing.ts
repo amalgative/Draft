@@ -84,6 +84,7 @@ const SAFE_IDS = new Set([
    * makes its own document cannot be refused by omission again.
    */
   "file.newSystem",
+  "file.newBim",
   "file.openVersion",
 ]);
 

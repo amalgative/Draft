@@ -43,6 +43,7 @@ afterEach(() => {
   host?.remove();
   root = null;
   host = null;
+  registry.setActiveContext({ docKind: "amdr", mode: "drafting" });
   resetLanguageSource();
 });
 
@@ -152,28 +153,43 @@ describe("census: every alias typed exactly resolves to its own command", () => 
   const overrides = registry.aliasOverrides();
   const pairs = registry
     .all()
-    .flatMap((def) => effectiveAliases(def, overrides).map((a) => [a, def.id] as const));
+    .flatMap((def) => effectiveAliases(def, overrides).map((a) => [a, def.id, def] as const));
+
+  const withContext = <T,>(def: (typeof pairs)[number][2], fn: () => T): T => {
+    registry.setActiveContext({
+      docKind: def.docKinds?.[0] ?? "amdr",
+      mode: def.workspaceModes?.[0] ?? (def.docKinds?.includes("ambd") ? "bim" : "drafting"),
+    });
+    return fn();
+  };
 
   it("the census is not empty", () => {
     expect(pairs.length).toBeGreaterThan(300);
   });
 
   it("resolve(alias) is the command that declares it", () => {
-    const wrong = pairs.filter(([a, id]) => registry.resolve(a)?.id !== id);
-    expect(wrong.map(([a, id]) => `${a} -> ${registry.resolve(a)?.id} (declared by ${id})`)).toEqual([]);
+    const wrong = pairs.filter(([a, id, def]) => withContext(def, () => registry.resolve(a)?.id !== id));
+    expect(
+      wrong.map(([a, id, def]) => `${a} -> ${withContext(def, () => registry.resolve(a)?.id)} (declared by ${id})`),
+    ).toEqual([]);
   });
 
   it("the first suggestion for an exact alias is the command it resolves to", () => {
-    const wrong = pairs.filter(([a]) => registry.search(a)[0]?.id !== registry.resolve(a)?.id);
+    const wrong = pairs.filter(([a, , def]) =>
+      withContext(def, () => registry.search(a)[0]?.id !== registry.resolve(a)?.id),
+    );
     expect(
-      wrong.map(([a]) => `${a}: first ${registry.search(a)[0]?.id}, resolves ${registry.resolve(a)?.id}`),
+      wrong.map(([a, , def]) =>
+        withContext(def, () => `${a}: first ${registry.search(a)[0]?.id}, resolves ${registry.resolve(a)?.id}`),
+      ),
     ).toEqual([]);
   });
 
   it("each alias typed and submitted through the command line runs its own command", async () => {
     const { submitted, typeValue, key } = harness();
     const wrong: string[] = [];
-    for (const [a, id] of pairs) {
+    for (const [a, id, def] of pairs) {
+      withContext(def, () => {});
       submitted.length = 0;
       // The alias less its last letter is on screen first, as it is for a
       // drafter typing it; the last letter and Enter then arrive together.

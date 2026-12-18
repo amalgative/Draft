@@ -54,6 +54,8 @@ export const HELP_GROUPS: readonly HelpGroup[] = [
   { id: "Parametric", titleKey: "category.Parametric" },
   { id: "Output", titleKey: "category.Output" },
   { id: "Visualize", titleKey: "category.Visualize" },
+  { id: "CAM", titleKey: "category.CAM" },
+  { id: "BIM", titleKey: "category.BIM" },
   { id: "menu:File", titleKey: "menu.file" },
   { id: "menu:Edit", titleKey: "menu.edit" },
   { id: "menu:View", titleKey: "menu.view" },

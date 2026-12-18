@@ -39,7 +39,20 @@ export interface KeyBinding {
  * that quietly disables a binding is the hardest kind of settings bug to see:
  * nothing happens, and nothing says why.
  */
-export const KEY_CONTEXTS = ["commandActive", "selection", "gripHot", "typing"] as const;
+export const KEY_CONTEXTS = [
+  "commandActive",
+  "selection",
+  "gripHot",
+  "typing",
+  "cadDoc",
+  "bimDoc",
+  "modeDrafting",
+  "mode3d",
+  "modeBim",
+  "modeCam",
+  "modeSheets",
+  "modeRender",
+] as const;
 export type KeyContextName = (typeof KEY_CONTEXTS)[number];
 export type KeyContext = Readonly<Partial<Record<KeyContextName, boolean>>>;
 

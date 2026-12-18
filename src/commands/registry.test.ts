@@ -149,14 +149,27 @@ describe("registry invariants", () => {
     // both `layout.mview` (§9's paper-space viewports) and `view.vports`
     // (§16.18's tiled ones), which §16.18 itself says "share a word and nothing
     // else". They must not also share an alias.
-    const seen = new Map<string, string>();
+    const all = registry.all();
+    const seen = new Map<string, (typeof all)[number][]>();
     const clashes: string[] = [];
-    for (const def of registry.all()) {
+    const scopesOverlap = (a: (typeof all)[number], b: (typeof all)[number]) => {
+      if (Boolean(a.docKinds) !== Boolean(b.docKinds)) return false;
+      if (Boolean(a.workspaceModes) !== Boolean(b.workspaceModes)) return false;
+      if (a.docKinds && b.docKinds && !a.docKinds.some((k) => b.docKinds!.includes(k))) return false;
+      if (a.workspaceModes && b.workspaceModes && !a.workspaceModes.some((m) => b.workspaceModes!.includes(m))) {
+        return false;
+      }
+      return true;
+    };
+    for (const def of all) {
       for (const a of def.aliases) {
         const key = a.toLowerCase();
-        const owner = seen.get(key);
-        if (owner) clashes.push(`"${a}": ${owner} and ${def.id}`);
-        else seen.set(key, def.id);
+        const owners = seen.get(key) ?? [];
+        for (const owner of owners) {
+          if (scopesOverlap(owner, def)) clashes.push(`"${a}": ${owner.id} and ${def.id}`);
+        }
+        owners.push(def);
+        seen.set(key, owners);
       }
     }
     expect(clashes).toEqual([]);

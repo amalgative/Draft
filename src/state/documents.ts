@@ -3,6 +3,17 @@ import type { Drawing } from "../engine/scene/drawing";
 import type { CommandSession } from "../commands/session";
 import type { UnitSettings } from "../engine/units/units";
 import { unitSettingsForLanguage } from "../engine/units/unitSystem";
+import { registry } from "../commands/registryCore";
+import {
+  defaultModeForDocKind,
+  findWorkspaceMode,
+  isModeCompatible,
+  registerWorkspaceLoader,
+  type DocumentKind,
+  type WorkspaceModeId,
+} from "../engine/workspaceModes";
+
+registerWorkspaceLoader("bim", () => import("../bim/loader").then((m) => m.loadBimWorkspace()));
 import { t } from "../i18n/t";
 import { useSettingsStore } from "./settingsStore";
 
@@ -72,7 +83,10 @@ export function documentLabel(drawing: Drawing): string {
  */
 export function tabLabel(drawing: Drawing): string {
   const label = documentLabel(drawing);
-  return drawing.system ? t("system.tab.label", { label }) : label;
+  const kind = documentKindOf(drawing);
+  if (kind === "amsys") return t("system.tab.label", { label });
+  if (kind === "ambd") return t("bim.tab.label", { label });
+  return label;
 }
 
 /**
@@ -115,9 +129,82 @@ export interface DraftDocument {
 const open: DraftDocument[] = [];
 let activeId: string | null = null;
 const listeners = new Set<() => void>();
+const modeListeners = new Set<() => void>();
+const ownMode = new WeakMap<Drawing, WorkspaceModeId>();
+let pendingNewMode: WorkspaceModeId | null = null;
+let lastNotifiedModeKey = "";
+
+const kindDetectors: ((drawing: Drawing) => DocumentKind | null)[] = [];
+
+/** Register a non-cyclic document-kind detector (e.g. `.ambd` BIM models). */
+export function registerDocumentKindDetector(
+  detector: (drawing: Drawing) => DocumentKind | null,
+): void {
+  if (!kindDetectors.includes(detector)) kindDetectors.push(detector);
+}
+
+export function documentKindOf(drawing: Drawing): DocumentKind {
+  for (const detect of kindDetectors) {
+    const kind = detect(drawing);
+    if (kind) return kind;
+  }
+  return drawing.system ? "amsys" : "amdr";
+}
+
+export function setPendingNewMode(mode: WorkspaceModeId | null): void {
+  pendingNewMode = mode;
+}
+
+export function modeOf(drawing: Drawing): WorkspaceModeId {
+  return ownMode.get(drawing) ?? defaultModeForDocKind(documentKindOf(drawing));
+}
+
+export function setDocumentMode(drawing: Drawing, mode: WorkspaceModeId): boolean {
+  const def = findWorkspaceMode(mode);
+  if (!def || !def.available) return false;
+  const docKind = documentKindOf(drawing);
+  if (!isModeCompatible(mode, docKind)) return false;
+  ownMode.set(drawing, mode);
+  if (def.loader) void def.loader().catch(() => {});
+  const active = activeDocument();
+  if (active?.drawing === drawing) {
+    registry.setActiveContext({ docKind, mode });
+    syncModeListeners();
+  }
+  return true;
+}
+
+export function activeWorkspaceMode(): WorkspaceModeId {
+  const active = activeDocument();
+  return active ? modeOf(active.drawing) : "drafting";
+}
+
+export function setActiveWorkspaceMode(mode: WorkspaceModeId): boolean {
+  const active = activeDocument();
+  if (!active || isShellDrawing(active.drawing)) return false;
+  return setDocumentMode(active.drawing, mode);
+}
+
+export function subscribeWorkspaceMode(fn: () => void): () => void {
+  modeListeners.add(fn);
+  return () => modeListeners.delete(fn);
+}
+
+function syncModeListeners(): void {
+  const active = activeDocument();
+  const docKind: DocumentKind = active ? documentKindOf(active.drawing) : "amdr";
+  const mode: WorkspaceModeId = active ? modeOf(active.drawing) : "drafting";
+  registry.setActiveContext({ docKind, mode });
+  const key = [active?.drawing.id ?? "", docKind, mode].join(":");
+  if (key !== lastNotifiedModeKey) {
+    lastNotifiedModeKey = key;
+    for (const fn of modeListeners) fn();
+  }
+}
 
 function notify(): void {
   followActiveUnits();
+  syncModeListeners();
   for (const fn of listeners) fn();
 }
 
@@ -201,6 +288,14 @@ export function activeDocumentId(): string | null {
  * behind the one they were on.
  */
 export function addDocument(doc: DraftDocument): DraftDocument {
+  if (pendingNewMode !== null) {
+    const chosen = pendingNewMode;
+    pendingNewMode = null;
+    const def = findWorkspaceMode(chosen);
+    if (def && def.available && isModeCompatible(chosen, documentKindOf(doc.drawing))) {
+      ownMode.set(doc.drawing, chosen);
+    }
+  }
   open.push(doc);
   activeId = doc.drawing.id;
   notify();
@@ -449,6 +544,8 @@ export function resetDocuments(): void {
   activeId = null;
   homes.clear();
   unitsHolder = null;
+  pendingNewMode = null;
+  lastNotifiedModeKey = "";
   // ⚠ The shell document too, or a case that served a factory would leave the
   // next one binding to a drawing built by a shell that no longer exists.
   shell = null;

@@ -18,10 +18,21 @@ export function isMacPlatform(): boolean {
   return /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent || "");
 }
 
-/** The bindings in force: shipped defaults with the drafter's file over them. */
+const extraBindings: KeyBinding[] = [];
+
+/** Register additional contextual keybindings from lazy workspace loaders (e.g. BIM). */
+export function registerExtraBindings(bindings: readonly KeyBinding[]): void {
+  for (const b of bindings) {
+    if (!extraBindings.some((e) => e.key === b.key && e.command === b.command && e.when === b.when)) {
+      extraBindings.push(b);
+    }
+  }
+}
+
+/** The bindings in force: shipped defaults (plus loaded workspace bindings) with the drafter's overrides over them. */
 export function activeBindings(): KeyBinding[] {
   return resolveBindings(
-    DEFAULT_KEYBINDINGS,
+    [...DEFAULT_KEYBINDINGS, ...extraBindings],
     useSettingsStore.getState().drafting.keyOverrides,
     (m) => console.warn(m),
   );

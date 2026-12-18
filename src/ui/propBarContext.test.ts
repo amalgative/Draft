@@ -123,6 +123,8 @@ describe("⛔ the RUNNING command expands row 2", () => {
       Parametric: [],
       Output: [],
       Visualize: [],
+      CAM: [],
+      BIM: [],
     };
     for (const c of COMMAND_CATEGORIES) {
       expect(commandGroups("some.unlisted", c), c).toEqual(want[c]);

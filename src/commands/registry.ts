@@ -28,6 +28,7 @@
  * the palette floor was found only by the full run, on the eighth site.
  */
 import { registry } from "./registryCore";
+import { BIM_COMMAND_STUBS } from "./bim/bimCommands";
 import { lineCommand } from "./draw/line";
 import { arcCommand, circleCommand } from "./draw/circle";
 import { ellipseCommand } from "./draw/ellipse";
@@ -98,6 +99,7 @@ import { serverAuthCommand } from "./version/serverAuthCommand";
 import { draftSpaceCommand } from "./version/draftSpaceCommand";
 import { macroCommand, macroStopCommand } from "./settings/macroCommand";
 import { workspaceCommand } from "./settings/workspaceCommand";
+import { workspaceModeCommand } from "./view/workspaceModeCommand";
 import { wsresetCommand } from "./settings/wsresetCommand";
 import { ribbonToolsCommand } from "./settings/ribbonToolsCommand";
 import { propertiesBarDockCommand, propertiesBarSizeCommand } from "./settings/propertiesBarDockCommand";
@@ -145,7 +147,7 @@ import {
   scaleCommand,
 } from "./modify/transformCommands";
 import { redoCommand, undoCommand } from "./edit/undo";
-import { openCommand, saveAsCommand, saveCommand } from "./file/fileCommands";
+import { newBimCommand, openCommand, saveAsCommand, saveCommand } from "./file/fileCommands";
 import { dxfInCommand, dxfOutCommand } from "./file/dxfCommands";
 import { packageCommand } from "./file/packageCommand";
 import { svgInCommand } from "./file/svgCommands";
@@ -693,6 +695,7 @@ registry.register(saveTemplateCommand);
 registry.register(templateCommand);
 // The `.amsys` document kind (*System Definition Spec* §2).
 registry.register(newSystemCommand);
+registry.register(newBimCommand);
 registry.register(systemPropsCommand);
 // §3.3's flex and §6's harness (*System Definition Spec*), and §8's PARAM
 // (Add and Remove only — see its header).
@@ -807,6 +810,7 @@ registry.register(viewCubeCommand);
 registry.register(toolbarCommand);
 registry.register(activityBarCommand);
 registry.register(workspaceCommand);
+registry.register(workspaceModeCommand);
 registry.register(wsresetCommand);
 registry.register(ribbonToolsCommand);
 registry.register(ribbonDockCommand);
@@ -870,3 +874,4 @@ registry.register(importMarkupsCommand);
 registry.register(sequenceSyncCommand);
 
 for (const def of panelCommands) registry.register(def);
+for (const def of BIM_COMMAND_STUBS) registry.register(def);

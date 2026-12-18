@@ -2664,6 +2664,9 @@ mod ruler_fixture_tests {
     }
 }
 
+pub mod ambd;
+pub use ambd::*;
+
 /// The macOS / Windows half of `font_for` and `fonts_available` — see its header.
 #[cfg(not(target_os = "linux"))]
 mod system_fonts;

@@ -158,6 +158,7 @@ function authoredMenus(): Menu[] {
         // (*System Definition Spec* §2). No title override: it takes
         // `cmd.file.newSystem.title`, one sentence for one command.
         item("file.newSystem"),
+        item("file.newBim"),
         item("file.open", undefined, true),
         item("file.save", undefined, true),
         item("file.saveAs"),
@@ -357,7 +358,8 @@ function authoredMenus(): Menu[] {
         // fast path from the pane it belongs to — and both ask `NODEWINDOW`.
         item("graph.nodeWindow", "Node Graph Window", true, "menuItem.graph.nodeWindow"),
         item("view.vports", "Viewports…", true, "menuItem.view.vports"),
-        item("settings.workspace", "Workspaces…", true, "menuItem.settings.workspace"),
+        item("view.workspacemode", "Workflow Mode…", true, "menuItem.view.workspacemode"),
+        item("settings.workspace", "Workspaces…", false, "menuItem.settings.workspace"),
         item("settings.wsreset", "Reset Workspace", false, "menuItem.settings.wsreset"),
       ],
     },
@@ -461,6 +463,8 @@ const TOOLBAR_CANONICAL: Readonly<Record<ToolbarId, string>> = {
   parametric: "Parametric toolbar",
   output: "Output toolbar",
   visualize: "Visualize toolbar",
+  cam: "CAM toolbar",
+  bim: "BIM toolbar",
 };
 
 /** Drop items naming a command that is not registered, recursively. */
@@ -521,8 +525,8 @@ export function aliasOf(i: MenuItem): string {
  * type: the whole point of a two-letter alias is that it is what the hand
  * learns.
  *
- * **195 of the 335 commands this menu names have one**, out of 226 in the whole
- * registry of 437 — the shorthands re-measured 2026-12-17, across all commands
+ * **214 of the 384 commands this menu names have one**, out of 245 in the whole
+ * registry of 486 — the shorthands re-measured 2026-12-17, across all commands
  * below, with `shorthandAlias(def, registry.aliasOverrides()) !== ""`.
  *
  * ⚠ 2026-12-14 (Track 2): `SURFREBUILD` (`srebuild`), `SURFEXTRACTISO` (`sextractiso`),

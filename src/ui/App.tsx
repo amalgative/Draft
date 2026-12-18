@@ -74,18 +74,29 @@ import { failureText } from "../failureText";
 import {
   activeDocument,
   activeDocumentId,
+  activeWorkspaceMode,
   closeDocument,
   cycleDocument,
+  documentKindOf,
   documentLabel,
   documents,
+  modeOf,
   setActiveDocument,
   serveDocuments,
   shellDocument,
   serveBeforeClose,
   subscribeDocuments,
+  subscribeWorkspaceMode,
   unitsOf,
   type DraftDocument,
 } from "../state/documents";
+
+const LazyBimWorkspaceSidebar = lazy(() => import("../bim/ui/BimWorkspaceSidebar"));
+import { workspaceMode, type WorkspaceModeId } from "../engine/workspaceModes";
+import { syncModePanels } from "./shell/modePanels";
+import { CamPanel } from "./panels/CamPanel";
+import { RenderPanel } from "./panels/RenderPanel";
+import { WorkspaceModeBar } from "./WorkspaceModeBar";
 import { CommandSession } from "../commands/session";
 import { registry } from "../commands/registry";
 import { carriesFiles, droppedFrom, handDropped } from "./fileDrop";
@@ -352,6 +363,7 @@ function Workspace({
   const active = useActiveDocument();
   const drawing = active.drawing;
   const session = active.session;
+  const activeMode = useSyncExternalStore(subscribeWorkspaceMode, activeWorkspaceMode);
 
   /**
    * ⚠⚠ **The MCP bridge dials from here, and until 2026-09-06 nothing dialled
@@ -588,10 +600,19 @@ function Workspace({
 
       const typing =
         document.activeElement === inputRef.current && (inputRef.current?.value ?? "") !== "";
+      const docKind = documentKindOf(drawing);
+      const modeCtx = workspaceMode(modeOf(drawing)).keyContext;
       const hit = lookupBinding(
         activeBindings(),
         chordOf(e),
-        { commandActive: session.isBusy, selection: drawing.selected.size > 0, typing },
+        {
+          commandActive: session.isBusy,
+          selection: drawing.selected.size > 0,
+          typing,
+          cadDoc: docKind !== "ambd",
+          bimDoc: docKind === "ambd",
+          [modeCtx]: true,
+        },
         (id) => registry.get(id) !== undefined,
       );
       if (hit) {
@@ -1043,7 +1064,17 @@ function Workspace({
       // so opening the Selection filter tabbed it over the canvas it exists to
       // describe. Every activity-bar panel is a reference surface for the
       // drawing, so they all belong in the right-hand column beside Layers.
-      const host = ["layers", "properties", "history"].find((r) => api.getPanel(r));
+      const host = [
+        "layers",
+        "properties",
+        "bim",
+        "cam",
+        "render",
+        "sheet",
+        "materials",
+        "views",
+        "history",
+      ].find((r) => api.getPanel(r));
       api.addPanel({
         id,
         component: id,
@@ -1087,7 +1118,17 @@ function Workspace({
         else existing.api.setActive();
         return;
       }
-      const host = ["layers", "properties", "history"].find((r) => api.getPanel(r));
+      const host = [
+        "layers",
+        "properties",
+        "bim",
+        "cam",
+        "render",
+        "sheet",
+        "materials",
+        "views",
+        "history",
+      ].find((r) => api.getPanel(r));
       api.addPanel({
         id,
         component: "blocklibrary",
@@ -1361,6 +1402,16 @@ function Workspace({
         const { drawing, session } = useActiveDocument();
         return <CollabPanel drawing={drawing} session={session} />;
       },
+      bim: () => {
+        const { drawing, session } = useActiveDocument();
+        return (
+          <Suspense fallback={<div style={{ padding: 12, color: "var(--text-dim)" }}>{t("bim.panel.loading")}</div>}>
+            <LazyBimWorkspaceSidebar drawing={drawing} session={session} />
+          </Suspense>
+        );
+      },
+      cam: () => <CamPanel session={useActiveDocument().session} />,
+      render: () => <RenderPanel session={useActiveDocument().session} />,
       view3d: (props: { params?: { paneId?: string; initialView?: PresetView } }) => {
         const { drawing, session } = useActiveDocument();
         return (
@@ -1407,6 +1458,7 @@ function Workspace({
   const [dockApi, setDockApi] = useState<DockviewApi | null>(null);
   /** fix/124: the activity bar as a ROW, for the menu bar (Top) or the status bar (Bottom). */
   const railRow = <RailSlot api={dockApi} session={session} />;
+
 
   /**
    * ⚠⚠ **Re-title every activity panel's dock tab when the language changes —
@@ -1830,6 +1882,25 @@ function Workspace({
     };
   }, []);
 
+  const prevModeRef = useRef<WorkspaceModeId | null>(null);
+  const modePanelMemoryRef = useRef(new Map<WorkspaceModeId, string[]>());
+  useEffect(() => {
+    if (!dockApi) return;
+    if (prevModeRef.current === null && activeMode === "drafting") {
+      prevModeRef.current = activeMode;
+      return;
+    }
+    rearranging.current = true;
+    try {
+      syncModePanels(dockApi, prevModeRef.current, activeMode, modePanelMemoryRef.current, (id) =>
+        bus.emit("panel:show", id),
+      );
+    } finally {
+      rearranging.current = false;
+    }
+    prevModeRef.current = activeMode;
+  }, [dockApi, activeMode]);
+
   /**
    * The Sheet panel OPENS BY ITSELF on a sheet and HIDES in model space, and a
    * close on a sheet is remembered (decided 2026-10-06). The rules are in
@@ -1981,7 +2052,7 @@ function Workspace({
         // Layers or Properties fronts a panel too, and treating that as a
         // document switch would make the active drawing follow the last thing
         // clicked anywhere in the shell.
-        if (panel?.api.component === "drawing") setActiveDocument(panel.id);
+        if (!rearranging.current && panel?.api.component === "drawing") setActiveDocument(panel.id);
       });
 
       /**
@@ -2224,15 +2295,16 @@ function Workspace({
         to a closed panel. Bottom: centred in the status bar. Left / Right: the strip.
       */}
       {drafting.showMenuBar ? (
-        <MenuBar session={session} middle={railAt === "menubar" ? railRow : undefined} />
+        <MenuBar
+          session={session}
+          middle={railAt === "menubar" ? railRow : undefined}
+          trailing={<WorkspaceModeBar />}
+        />
       ) : (
-        railAt === "strip" && (
-          <div
-            className="menubar rail-strip"
-          >
-            {railRow}
-          </div>
-        )
+        <div className="menubar rail-strip">
+          {railAt === "strip" ? railRow : <span className="menubar-spacer" />}
+          <WorkspaceModeBar />
+        </div>
       )}
       {/*
         ⚠ Rendered in `Workspace` because the listener that opens it is here.

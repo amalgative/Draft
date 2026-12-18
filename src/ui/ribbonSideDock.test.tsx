@@ -86,6 +86,7 @@ beforeEach(() => {
     ribbonIconSize: DEFAULTS.ribbonIconSize,
     ribbonLines: { ...DEFAULTS.ribbonLines },
     ribbonMinimized: false,
+    showAllRibbonTabs: true,
     collapsedRibbon: [],
   });
 });

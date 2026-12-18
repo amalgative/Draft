@@ -33,10 +33,13 @@ import { t } from "../i18n/t";
 export function MenuBar({
   session,
   middle,
+  trailing,
 }: {
   session: CommandSession;
   /** fix/124: the activity bar's row, centred in the bar (Top) — `RailSlot`. */
   middle?: ReactNode;
+  /** Compact Blender-style workflow mode switcher rendered at the bar's trailing edge. */
+  trailing?: ReactNode;
 }) {
   const [open, setOpen] = useState<string | null>(null);
   const [menus, setMenus] = useState<Menu[]>(() => menuBar());
@@ -152,11 +155,12 @@ export function MenuBar({
   // above `useNativeMenuBar` would be exactly that.
   // ⚠ fix/124: with the OS drawing the menus, the rail's row (Top) still needs a strip.
   if (nativeBar)
-    return middle ? (
+    return middle || trailing ? (
       <div
         className="menubar rail-strip"
       >
-        {middle}
+        {middle ?? <span className="menubar-spacer" />}
+        {trailing}
       </div>
     ) : null;
 
@@ -190,7 +194,8 @@ export function MenuBar({
           )}
         </div>
       ))}
-      {middle}
+      {middle ?? (trailing ? <span className="menubar-spacer" /> : null)}
+      {trailing}
     </div>
   );
 }

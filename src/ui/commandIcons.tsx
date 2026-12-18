@@ -12,7 +12,7 @@ import { PANEL_PATHS } from "./icons";
  * data-driven surface has — the ribbon reads `categories.ts` and `groups.ts` and
  * has nothing else to look an icon up by.
  *
- * **A missing icon is not an error.** 437 commands and no drawing tool needs a
+ * **A missing icon is not an error.** 486 commands and no drawing tool needs a
  * glyph for VIEWTRANS; a command with no icon shows its label alone, and the
  * ribbon lays out fine either way. *(⚠ This said **128** until 2026-08-30 —
  * `registry.all().length`, and it had doubled underneath the sentence.)* That is deliberate: the alternative is a
@@ -2058,6 +2058,13 @@ export const COMMAND_ICONS: Record<string, ReactNode> = {
       <path d="M12 8 17 10.7v4.6L12 18l-5-2.7v-4.6z" {...S} />
     </>
   ),
+  "view.workspacemode": (
+    <>
+      <rect x="3" y="4" width="18" height="16" {...S} />
+      <line x1="3" y1="9" x2="21" y2="9" {...S} />
+      <line x1="11" y1="9" x2="11" y2="20" {...S} />
+    </>
+  ),
   // §16.5's floating corner window: the same solid, but small and in the
   // CORNER of the pane rather than filling it — the difference between the two
   // commands is where the 3D goes, so it is the difference the glyphs draw.
@@ -2223,6 +2230,15 @@ export const COMMAND_ICONS: Record<string, ReactNode> = {
       <line x1="15.5" y1="15" x2="15.5" y2="19" {...S} />
       <line x1="12" y1="8.5" x2="12" y2="12.5" {...REF} />
       <line x1="10" y1="10.5" x2="14" y2="10.5" {...REF} />
+    </>
+  ),
+  "file.newBim": (
+    <>
+      <path d="M6 3h8l4 4v14H6z" {...S} />
+      <polyline points="14 3 14 7 18 7" {...S} />
+      <rect x="8.5" y="10.5" width="7" height="7" {...S} />
+      <line x1="12" y1="10.5" x2="12" y2="17.5" {...REF} />
+      <line x1="8.5" y1="14" x2="15.5" y2="14" {...REF} />
     </>
   ),
   // The same dimensioned sheet, with the lines of a listing — what it IS.
@@ -2616,6 +2632,323 @@ export const COMMAND_ICONS: Record<string, ReactNode> = {
       <line x1="12.5" y1="12" x2="21" y2="12" {...S} />
       <line x1="17" y1="12" x2="17" y2="15.5" {...S} />
       <line x1="20" y1="12" x2="20" y2="15" {...S} />
+    </>
+  ),
+  "bim.level": (
+    <>
+      <line x1="3" y1="12" x2="15" y2="12" strokeDasharray="3 2" {...S} />
+      <circle cx="18" cy="12" r="2.75" {...S} />
+      <line x1="15.25" y1="12" x2="20.75" y2="12" {...S} />
+      <line x1="18" y1="9.25" x2="18" y2="14.75" {...S} />
+    </>
+  ),
+  "bim.grid": (
+    <>
+      <line x1="12" y1="6.5" x2="12" y2="21" strokeDasharray="2.5 2" {...S} />
+      <circle cx="12" cy="4.25" r="2.25" {...S} />
+      <line x1="4" y1="14" x2="20" y2="14" strokeDasharray="2 2" {...REF} />
+    </>
+  ),
+  "bim.wall": (
+    <>
+      <rect x="3" y="8" width="18" height="8" {...S} />
+      <line x1="7" y1="8" x2="11" y2="16" {...REF} />
+      <line x1="13" y1="8" x2="17" y2="16" {...REF} />
+    </>
+  ),
+  "bim.wallType": (
+    <>
+      <rect x="3" y="6" width="18" height="12" {...S} />
+      <line x1="3" y1="10" x2="21" y2="10" {...S} />
+      <line x1="3" y1="14" x2="21" y2="14" {...REF} />
+    </>
+  ),
+  "bim.door": (
+    <>
+      <line x1="4" y1="19" x2="7.5" y2="19" {...S} />
+      <line x1="16.5" y1="19" x2="20" y2="19" {...S} />
+      <line x1="7.5" y1="19" x2="7.5" y2="7" {...S} />
+      <path d="M7.5 7A9 9 0 0 1 16.5 16" strokeDasharray="2.5 2" {...REF} />
+      <line x1="16.5" y1="16" x2="16.5" y2="19" {...S} />
+    </>
+  ),
+  "bim.window": (
+    <>
+      <rect x="4" y="6" width="16" height="12" {...S} />
+      <line x1="12" y1="6" x2="12" y2="18" {...S} />
+      <line x1="4" y1="12" x2="20" y2="12" {...REF} />
+    </>
+  ),
+  "bim.opening": (
+    <>
+      <rect x="3" y="5" width="18" height="14" {...REF} />
+      <rect x="7.5" y="8" width="9" height="11" strokeDasharray="2.5 2" {...S} />
+    </>
+  ),
+  "bim.flip": (
+    <>
+      <line x1="4" y1="12" x2="20" y2="12" {...REF} />
+      <path d="M8 7l4-4 4 4" {...S} />
+      <line x1="12" y1="3" x2="12" y2="10" {...S} />
+      <path d="M8 17l4 4 4-4" {...S} />
+      <line x1="12" y1="14" x2="12" y2="21" {...S} />
+    </>
+  ),
+  "bim.join": (
+    <>
+      <path d="M4 18V7h15v4H8v7z" {...S} />
+      <circle cx="8" cy="7" r="1.2" {...S} />
+    </>
+  ),
+  "bim.floor": (
+    <>
+      <polygon points="3,10 12,5 21,10 12,15" {...S} />
+      <path d="M3 10v3l9 5 9-5v-3" {...S} />
+    </>
+  ),
+  "bim.roof": (
+    <>
+      <polyline points="3,13 12,5 21,13" {...S} />
+      <line x1="5" y1="13" x2="5" y2="19" {...REF} />
+      <line x1="19" y1="13" x2="19" y2="19" {...REF} />
+      <line x1="4" y1="19" x2="20" y2="19" {...S} />
+    </>
+  ),
+  "bim.ceiling": (
+    <>
+      <rect x="4" y="4" width="16" height="4" {...S} />
+      <line x1="8" y1="8" x2="8" y2="13" {...REF} />
+      <line x1="16" y1="8" x2="16" y2="13" {...REF} />
+      <rect x="4" y="13" width="16" height="5" {...S} />
+      <line x1="10" y1="13" x2="10" y2="18" {...S} />
+      <line x1="14" y1="13" x2="14" y2="18" {...S} />
+    </>
+  ),
+  "bim.room": (
+    <>
+      <rect x="4" y="4" width="16" height="16" {...S} />
+      <rect x="8.5" y="9" width="7" height="6" {...REF} />
+      <line x1="4" y1="4" x2="8.5" y2="9" strokeDasharray="2 2" {...REF} />
+    </>
+  ),
+  "bim.stair": (
+    <>
+      <polyline points="4,19 8,19 8,15 12,15 12,11 16,11 16,7 20,7" {...S} />
+      <line x1="4" y1="13" x2="15" y2="4" {...REF} />
+    </>
+  ),
+  "bim.ramp": (
+    <>
+      <polygon points="4,19 20,19 20,8" {...S} />
+      <path d="M7 15l8-5.5" {...REF} />
+    </>
+  ),
+  "bim.railing": (
+    <>
+      <line x1="3" y1="8" x2="21" y2="8" {...S} />
+      <line x1="5" y1="8" x2="5" y2="19" {...S} />
+      <line x1="12" y1="8" x2="12" y2="19" {...S} />
+      <line x1="19" y1="8" x2="19" y2="19" {...S} />
+      <line x1="3" y1="14" x2="21" y2="14" {...REF} />
+    </>
+  ),
+  "bim.curtainWall": (
+    <>
+      <rect x="4" y="4" width="16" height="16" {...S} />
+      <line x1="9.33" y1="4" x2="9.33" y2="20" {...S} />
+      <line x1="14.66" y1="4" x2="14.66" y2="20" {...S} />
+      <line x1="4" y1="9.33" x2="20" y2="9.33" {...S} />
+      <line x1="4" y1="14.66" x2="20" y2="14.66" {...S} />
+    </>
+  ),
+  "bim.mass": (
+    <>
+      <polygon points="5,8 13,4 20,8 12,12" {...S} />
+      <polygon points="5,8 12,12 12,20 5,16" {...S} />
+      <polygon points="12,12 20,8 20,16 12,20" {...REF} />
+    </>
+  ),
+  "bim.column": (
+    <>
+      <rect x="6" y="4" width="12" height="2.5" {...S} />
+      <rect x="9" y="6.5" width="6" height="11" {...S} />
+      <rect x="6" y="17.5" width="12" height="2.5" {...S} />
+    </>
+  ),
+  "bim.beam": (
+    <>
+      <line x1="3" y1="6.5" x2="21" y2="6.5" {...S} />
+      <line x1="12" y1="6.5" x2="12" y2="17.5" {...S} />
+      <line x1="3" y1="17.5" x2="21" y2="17.5" {...S} />
+      <line x1="5" y1="11.5" x2="19" y2="11.5" strokeDasharray="2 2" {...REF} />
+    </>
+  ),
+  "bim.brace": (
+    <>
+      <line x1="5" y1="4" x2="5" y2="20" {...REF} />
+      <line x1="19" y1="4" x2="19" y2="20" {...REF} />
+      <line x1="5" y1="19" x2="19" y2="5" {...S} />
+      <line x1="5" y1="5" x2="19" y2="19" strokeDasharray="2.5 2" {...S} />
+    </>
+  ),
+  "bim.foundation": (
+    <>
+      <rect x="9" y="4" width="6" height="9" {...REF} />
+      <rect x="4" y="13" width="16" height="6" {...S} />
+      <line x1="3" y1="19" x2="21" y2="19" {...S} />
+    </>
+  ),
+  "bim.beamSystem": (
+    <>
+      <rect x="4" y="5" width="16" height="14" {...S} />
+      <line x1="8" y1="5" x2="8" y2="19" {...S} />
+      <line x1="12" y1="5" x2="12" y2="19" {...S} />
+      <line x1="16" y1="5" x2="16" y2="19" {...S} />
+    </>
+  ),
+  "bim.structural": (
+    <>
+      <polygon points="12,3 20,19 4,19" {...S} />
+      <line x1="8" y1="13" x2="16" y2="13" {...S} />
+      <circle cx="12" cy="9" r="1.2" {...S} />
+    </>
+  ),
+  "bim.view": (
+    <>
+      <rect x="4" y="5" width="16" height="14" {...S} />
+      <path d="M7 14l4-4 3 3 3-3v4z" {...REF} />
+      <circle cx="9.5" cy="9" r="1.3" {...S} />
+    </>
+  ),
+  "bim.sheet": (
+    <>
+      <rect x="4" y="4" width="16" height="16" {...S} />
+      <rect x="13" y="14" width="7" height="6" {...S} />
+      <line x1="6" y1="8" x2="16" y2="8" {...REF} />
+    </>
+  ),
+  "bim.place": (
+    <>
+      <rect x="3" y="5" width="18" height="14" {...REF} />
+      <rect x="6" y="8" width="9" height="7" {...S} />
+      <path d="M16 11l3 2.5-3 2.5" {...S} />
+    </>
+  ),
+  "bim.publish": (
+    <>
+      <rect x="5" y="6" width="11" height="14" {...S} />
+      <polyline points="8,4 19,4 19,17" {...REF} />
+      <line x1="8" y1="11" x2="13" y2="11" {...S} />
+      <line x1="8" y1="14" x2="13" y2="14" {...S} />
+    </>
+  ),
+  "bim.phase": (
+    <>
+      <line x1="4" y1="12" x2="20" y2="12" {...S} />
+      <circle cx="6.5" cy="12" r="2" {...S} />
+      <circle cx="12" cy="12" r="2.2" {...S} />
+      <circle cx="17.5" cy="12" r="2" {...REF} />
+    </>
+  ),
+  "bim.demolish": (
+    <>
+      <rect x="4" y="6" width="16" height="12" strokeDasharray="3 2" {...REF} />
+      <line x1="6" y1="8" x2="18" y2="16" {...S} />
+      <line x1="18" y1="8" x2="6" y2="16" {...S} />
+    </>
+  ),
+  "bim.takeoff": (
+    <>
+      <rect x="4" y="4" width="16" height="16" {...S} />
+      <line x1="4" y1="9" x2="20" y2="9" {...S} />
+      <line x1="10" y1="9" x2="10" y2="20" {...S} />
+      <line x1="4" y1="14.5" x2="20" y2="14.5" {...REF} />
+    </>
+  ),
+  "bim.section": (
+    <>
+      <line x1="3" y1="12" x2="21" y2="12" strokeDasharray="3 2" {...S} />
+      <polygon points="7,6 10,12 4,12" {...S} />
+      <polygon points="17,18 20,12 14,12" {...S} />
+    </>
+  ),
+  "bim.elevation": (
+    <>
+      <polygon points="12,3 17,9 7,9" {...S} />
+      <rect x="5" y="9" width="14" height="11" {...S} />
+      <line x1="5" y1="15" x2="19" y2="15" {...REF} />
+    </>
+  ),
+  "bim.clash": (
+    <>
+      <rect x="4" y="7" width="10" height="10" {...S} />
+      <rect x="10" y="7" width="10" height="10" {...REF} />
+      <line x1="11" y1="9" x2="13" y2="15" {...S} />
+      <line x1="13" y1="9" x2="11" y2="15" {...S} />
+    </>
+  ),
+  "bim.ifcOut": (
+    <>
+      <rect x="4" y="6" width="11" height="14" {...S} />
+      <path d="M12 12h9m-3-3l3 3-3 3" {...S} />
+    </>
+  ),
+  "bim.ifcIn": (
+    <>
+      <rect x="9" y="6" width="11" height="14" {...S} />
+      <path d="M12 12H3m3-3l-3 3 3 3" {...S} />
+    </>
+  ),
+  "bim.dwgSheet": (
+    <>
+      <rect x="4" y="4" width="14" height="16" {...S} />
+      <path d="M8 14l4-4 4 4" {...S} />
+      <line x1="12" y1="10" x2="12" y2="18" {...S} />
+    </>
+  ),
+  "bim.specInit": (
+    <>
+      <path d="M6 4h9l4 4v12H6z" {...S} />
+      <polyline points="15,4 15,8 19,8" {...S} />
+      <line x1="9" y1="12" x2="16" y2="12" {...S} />
+      <line x1="9" y1="16" x2="14" y2="16" {...S} />
+    </>
+  ),
+  "bim.specAssign": (
+    <>
+      <rect x="4" y="5" width="9" height="12" {...S} />
+      <path d="M13 11h7m-3-3l3 3-3 3" {...S} />
+    </>
+  ),
+  "bim.keynote": (
+    <>
+      <polygon points="4,7 14,7 18,12 14,17 4,17" {...S} />
+      {dot(8, 12)}
+    </>
+  ),
+  "bim.specAudit": (
+    <>
+      <path d="M5 4h11v16H5z" {...S} />
+      <polyline points="8,12 10.5,14.5 15,9.5" {...S} />
+    </>
+  ),
+  "bim.specOut": (
+    <>
+      <path d="M5 4h10v16H5z" {...S} />
+      <path d="M12 12h9m-3-3l3 3-3 3" {...S} />
+    </>
+  ),
+  "bim.specIn": (
+    <>
+      <path d="M9 4h10v16H9z" {...S} />
+      <path d="M12 12H3m3-3l-3 3 3 3" {...S} />
+    </>
+  ),
+  "bim.specPdf": (
+    <>
+      <path d="M6 4h9l4 4v12H6z" {...S} />
+      <polyline points="15,4 15,8 19,8" {...S} />
+      <path d="M8 14h8m-8 3h5" {...S} />
     </>
   ),
 };

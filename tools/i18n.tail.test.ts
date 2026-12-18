@@ -289,7 +289,7 @@ const CLASSIFIER_CASES: readonly [string, number, string, boolean][] = [
   // The label argument to `new RestoreCommand` — a Command's undo-list entry.
   ["src/net/applyIncoming.ts", 185, "edits from another drafter", true],
   // Second argument to an undo wrapper that is not named `ctx.modify`.
-  ["src/ui/panels/PropertiesPanel.tsx", 315, "Change plot style", true],
+  ["src/ui/panels/PropertiesPanel.tsx", 316, "Change plot style", true],
   // Mid-line `label:` in a single-line return; five siblings bucketed correctly.
   // ⚠ 766 → 767 on 2026-09-07: QDIM added one import line above it. A case
   // pinned to a LINE NUMBER re-aims every time anything is inserted earlier in

@@ -183,7 +183,10 @@ export type PanelIconId =
   | "materials"
   | "parameters"
   | "sheet"
-  | "ai";
+  | "ai"
+  | "bim"
+  | "cam"
+  | "render";
 
 /**
  * ⚠ EXPORTED so `commandIcons.tsx` can resolve `panel.*` through it. The rail
@@ -435,6 +438,24 @@ export const PANEL_PATHS: Record<PanelIconId, React.ReactNode> = {
     <>
       <path d="M13 3l1.8 4.7L19.5 9.5 14.8 11.3 13 16l-1.8-4.7L6.5 9.5l4.7-1.8z" {...STROKE} />
       <path d="M18.5 15l.7 1.8 1.8.7-1.8.7-.7 1.8-.7-1.8-1.8-.7 1.8-.7z" {...STROKE} />
+    </>
+  ),
+  bim: (
+    <>
+      <path d="M3 10L12 4l9 6v10H3z" {...STROKE} />
+      <path d="M9 20v-6h6v6M8 10h2M14 10h2" {...STROKE} />
+    </>
+  ),
+  cam: (
+    <>
+      <path d="M9 3h6l-1 6-2 2-2-2z" {...STROKE} />
+      <path d="M4 16h16M4 20h10a4 4 0 0 0 0-8H9" {...STROKE} />
+    </>
+  ),
+  render: (
+    <>
+      <circle cx="12" cy="12" r="4.5" {...STROKE} />
+      <path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6l1.4 1.4M17 17l1.4 1.4M18.4 5.6 17 7M7 17l-1.4 1.4" {...STROKE} />
     </>
   ),
 };

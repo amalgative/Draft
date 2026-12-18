@@ -1,0 +1,429 @@
+{
+  "divisions": {
+    "00": "Procurement & General",
+    "03": "Concrete",
+    "04": "Masonry",
+    "05": "Metals",
+    "06": "Wood, Plastics, and Composites",
+    "07": "Thermal and Moisture Protection",
+    "08": "Openings",
+    "09": "Finishes",
+    "22": "Plumbing",
+    "23": "Heating, Ventilating, and Air Conditioning (HVAC)",
+    "26": "Electrical",
+    "31": "Earthwork"
+  },
+  "sections": [
+    {
+      "id": "spec:03-30-00",
+      "code": "03 30 00",
+      "division": "03",
+      "title": "Cast-in-Place Concrete",
+      "keynote": "CIP Concrete per 03 30 00",
+      "status": "active",
+      "mode": "threePart",
+      "metadata": {
+        "unitBasis": "m3",
+        "fireRating": "Noncombustible",
+        "submittals": ["Concrete Mix Design", "Reinforcement Shop Drawings", "Cylinder Break Reports"]
+      },
+      "outlineNotes": "Normal-weight concrete footings, slabs-on-grade, and foundation walls with deformed billet-steel reinforcement.",
+      "parts": {
+        "general": "1.1 Summary: Cast-in-place foundations, slabs-on-grade, and structural concrete walls.\n1.2 Submittals: Mix proportions, admixtures, and field compressive strength test logs.\n1.3 Quality Assurance: Batching, placement, and slump testing per structural drawings.",
+        "products": "2.1 Concrete: 28 MPa (4000 psi) minimum 28-day strength for structural footings and slabs; air-entrained where exposed to freeze-thaw.\n2.2 Reinforcement: ASTM A615 Grade 60 deformed steel bars with continuous bar supports.\n2.3 Vapor Retarder: 15-mil low-permeance polyolefin sheet beneath interior slabs-on-grade.",
+        "execution": "3.1 Preparation: Compact subgrade and verify formwork bracing, embedments, and cover tolerances before placement.\n3.2 Placement and Curing: Consolidate without segregation, trowel finish interior floors flat, and moist-cure minimum 7 days."
+      }
+    },
+    {
+      "id": "spec:04-20-00",
+      "code": "04 20 00",
+      "division": "04",
+      "title": "Unit Masonry",
+      "keynote": "CMU / Brick Masonry per 04 20 00",
+      "status": "active",
+      "mode": "threePart",
+      "metadata": {
+        "unitBasis": "m2",
+        "fireRating": "2-Hour Rated Option",
+        "submittals": ["Masonry Samples", "Mortar Mix Data", "Reinforcing and Anchor Submittals"]
+      },
+      "outlineNotes": "Load-bearing concrete masonry units and clay face brick veneer with stainless anchors and Type S mortar.",
+      "parts": {
+        "general": "1.1 Summary: Concrete unit masonry partitions, structural CMU walls, and exterior masonry veneer.\n1.2 Mockups: Build sample panel demonstrating bond, joint tooling, flashing, and weep spacing.",
+        "products": "2.1 Concrete Masonry Units: Medium-weight hollow load-bearing CMU, square edge.\n2.2 Mortar and Grout: Type S cement-lime mortar and coarse grout in reinforced cells.\n2.3 Accessories: Hot-dip galvanized ladder joint reinforcement and Stainless Steel wall ties.",
+        "execution": "3.1 Installation: Lay units plumb and level with full bed and head joints, tooling exposed joints concave.\n3.2 Flashing and Weep Holes: Install continuous through-wall flashing at shelf angles and base courses with open weep vents at 600 mm o.c."
+      }
+    },
+    {
+      "id": "spec:05-12-00",
+      "code": "05 12 00",
+      "division": "05",
+      "title": "Structural Steel Framing",
+      "keynote": "Structural Steel per 05 12 00",
+      "status": "active",
+      "mode": "threePart",
+      "metadata": {
+        "unitBasis": "kg",
+        "submittals": ["Erection Drawings", "Shop Fabrication Drawings", "Mill Certificates", "Weld Procedure Specs"]
+      },
+      "outlineNotes": "Wide-flange beams, HSS columns, and structural bracing connections shop-primed and field-bolted.",
+      "parts": {
+        "general": "1.1 Summary: Primary steel columns, beams, girders, base plates, and diagonal lateral bracing.\n1.2 Engineering Coordination: Verify connection reactions and anchor bolt templates with foundation plans.",
+        "products": "2.1 Structural Shapes: Wide-flange rolled sections (Grade 345 / 50 ksi) and cold-formed HSS columns.\n2.2 Fasteners and Welds: High-strength structural bolts and low-hydrogen electrodes.\n2.3 Primer: Shop-applied alkyd zinc-phosphate corrosion-inhibitive primer on exposed steel.",
+        "execution": "3.1 Erection: Plumbing and temporary guying shall precede final tightening and field welding.\n3.2 Inspection: Visual and nondestructive testing on full-penetration moment and brace welds."
+      }
+    },
+    {
+      "id": "spec:05-31-00",
+      "code": "05 31 00",
+      "division": "05",
+      "title": "Steel Decking",
+      "keynote": "Steel Roof/Floor Deck per 05 31 00",
+      "status": "active",
+      "mode": "threePart",
+      "metadata": {
+        "unitBasis": "m2",
+        "finish": "Galvanized G90",
+        "submittals": ["Deck Layout Drawings", "ICBO/SDI Load Tables"]
+      },
+      "outlineNotes": "Galvanized fluted steel roof deck and composite floor deck fastened to steel framing.",
+      "parts": {
+        "general": "1.1 Summary: Ribbed steel roof decking and composite floor decking spanning structural beams.",
+        "products": "2.1 Roof Deck: 38 mm deep Type B wide-rib steel sheet, 20 gage minimum, G90 galvanized.\n2.2 Composite Floor Deck: 51 mm deep embossed galvanized steel deck with pour stops.",
+        "execution": "3.1 Fastening: Place flutes perpendicular to supports with 3-span minimum continuity; secure perimeter and side laps per diaphragm schedule."
+      }
+    },
+    {
+      "id": "spec:06-10-00",
+      "code": "06 10 00",
+      "division": "06",
+      "title": "Rough Carpentry",
+      "keynote": "Wood Framing & Sheathing per 06 10 00",
+      "status": "active",
+      "mode": "threePart",
+      "metadata": {
+        "unitBasis": "m2",
+        "submittals": ["Lumber Grade Stamp Schedule", "Structural Connector Catalog Data"]
+      },
+      "outlineNotes": "Kiln-dried framing lumber, engineered joists, sill sealers, and structural plywood sheathing.",
+      "parts": {
+        "general": "1.1 Summary: Dimension lumber framing, wood blocking, nailers, and structural panel sheathing.",
+        "products": "2.1 Framing Lumber: No. 2 Spruce-Pine-Fir or Douglas Fir-Larch, kiln-dried to maximum 19% moisture content.\n2.2 Preservative Treatment: Alkaline copper quaternary treated sill plates at concrete contact.\n2.3 Sheathing: Exterior-glue structural plywood or OSB roof and wall sheathing.",
+        "execution": "3.1 Erection: Frame partitions true and square; install fireblocking at floor lines and concealed vertical chases."
+      }
+    },
+    {
+      "id": "spec:06-40-00",
+      "code": "06 40 00",
+      "division": "06",
+      "title": "Architectural Woodwork",
+      "keynote": "Casework & Millwork per 06 40 00",
+      "status": "active",
+      "mode": "threePart",
+      "metadata": {
+        "unitBasis": "m",
+        "finish": "Transparent Clear Urethane",
+        "submittals": ["Millwork Shop Drawings", "Veneer and Laminate Samples"]
+      },
+      "outlineNotes": "Custom interior plastic-laminate and hardwood veneer casework, standing trim, and solid-surface countertops.",
+      "parts": {
+        "general": "1.1 Summary: Custom architectural cabinetry, reception counters, and solid interior wood trim.\n1.2 Field Measurements: Verify wall dimensions before fabrication.",
+        "products": "2.1 Panel Cores: Moisture-resistant FSC particleboard or veneer-core plywood.\n2.2 Hardware: Heavy-duty concealed European hinges and full-extension soft-close drawer slides.",
+        "execution": "3.1 Installation: Scribe fillers cleanly to adjacent surfaces; level and anchor cabinets securely to wall framing."
+      }
+    },
+    {
+      "id": "spec:07-11-00",
+      "code": "07 11 00",
+      "division": "07",
+      "title": "Dampproofing and Waterproofing",
+      "keynote": "Below-Grade Waterproofing per 07 11 00",
+      "status": "active",
+      "mode": "threePart",
+      "metadata": {
+        "unitBasis": "m2",
+        "submittals": ["Product Data", "Drainage Mat Samples"]
+      },
+      "outlineNotes": "Fluid-applied elastomeric membrane and protection drainage board on below-grade foundation walls.",
+      "parts": {
+        "general": "1.1 Summary: Seamless elastomeric dampproofing/waterproofing applied to exterior earth-contact walls.",
+        "products": "2.1 Membrane: Cold fluid-applied, single-component polymer-modified bitumen or polyurethane coating.\n2.2 Protection Course: Dimpled HDPE drainage composite with geotextile filter fabric.",
+        "execution": "3.1 Application: Clean, dry, and repair concrete tie holes; apply uniform thickness membrane and protect immediately before backfill."
+      }
+    },
+    {
+      "id": "spec:07-21-00",
+      "code": "07 21 00",
+      "division": "07",
+      "title": "Thermal Insulation",
+      "keynote": "Building Insulation per 07 21 00",
+      "status": "active",
+      "mode": "threePart",
+      "metadata": {
+        "unitBasis": "m2",
+        "fireRating": "Flame Spread <= 25",
+        "submittals": ["Product Data", "Thermal Resistance Data Sheets"]
+      },
+      "outlineNotes": "Continuous rigid mineral wool exterior sheathing insulation and unfaced acoustic/thermal cavity batts.",
+      "parts": {
+        "general": "1.1 Summary: Exterior continuous wall board insulation, cavity batt insulation, and foundation perimeter foam.",
+        "products": "2.1 Continuous Cavity/Wall Board: Semi-rigid stone mineral wool board, density 64 kg/m3 minimum, vapor-permeable.\n2.2 Acoustic Partition Batts: Unfaced fiberglass sound-attenuation batts filling full stud depth.",
+        "execution": "3.1 Installation: Fit insulation tightly between framing and around boxes with zero compression or air voids."
+      }
+    },
+    {
+      "id": "spec:07-54-00",
+      "code": "07 54 00",
+      "division": "07",
+      "title": "Thermoplastic Membrane Roofing",
+      "keynote": "TPO Single-Ply Roofing per 07 54 00",
+      "status": "active",
+      "mode": "threePart",
+      "metadata": {
+        "unitBasis": "m2",
+        "finish": "White Reflective",
+        "submittals": ["Shop Drawings", "FM Uplift Compliance", "Warranty Specimen"]
+      },
+      "outlineNotes": "60-mil reinforced white TPO membrane over tapered polyisocyanurate insulation and cover board.",
+      "parts": {
+        "general": "1.1 Summary: Mechanically attached or fully adhered thermoplastic polyolefin (TPO) low-slope roofing system.\n1.2 Warranty: 20-year no-dollar-limit manufacturer watertightness warranty.",
+        "products": "2.1 Membrane: 1.5 mm (60-mil) polyester-reinforced white TPO sheet.\n2.2 Roof Insulation: Two staggered layers polyisocyanurate board topped with 13 mm high-density cover board.",
+        "execution": "3.1 Installation: Heat-weld seams minimum 40 mm wide and probe every lap seam daily; flash parapets, curbs, and drains watertight."
+      }
+    },
+    {
+      "id": "spec:08-11-13",
+      "code": "08 11 13",
+      "division": "08",
+      "title": "Hollow Metal Doors and Frames",
+      "keynote": "HM Door & Frame per 08 11 13",
+      "status": "active",
+      "mode": "threePart",
+      "metadata": {
+        "unitBasis": "ea",
+        "fireRating": "Up to 90-Min Rated",
+        "finish": "Factory Rust-Inhibitive Primer",
+        "submittals": ["Door and Frame Schedule", "Hardware Prep Templates"]
+      },
+      "outlineNotes": "Heavy-duty 16-gage steel frames and 18-gage flush steel doors factory reinforced for finish hardware.",
+      "parts": {
+        "general": "1.1 Summary: Interior and exterior hollow metal doors, welded frames, and fire-rated assemblies.\n1.2 Coordination: Coordinate mortises, reinforcements, and electrical raceways with hardware schedule.",
+        "products": "2.1 Frames: 1.5 mm (16 gage) cold-rolled steel for interior, A60 galvannealed for exterior, welded corners ground smooth.\n2.2 Doors: 44 mm thick flush steel faces with honeycomb or polyurethane thermal core.",
+        "execution": "3.1 Installation: Set frames plumb, square, and braced; grout exterior/masonry frames solid and adjust clearances to 3 mm at head and jambs."
+      }
+    },
+    {
+      "id": "spec:08-14-00",
+      "code": "08 14 00",
+      "division": "08",
+      "title": "Wood Doors",
+      "keynote": "Flush Wood Door per 08 14 00",
+      "status": "active",
+      "mode": "threePart",
+      "metadata": {
+        "unitBasis": "ea",
+        "finish": "Factory Clear Satin",
+        "submittals": ["Door Schedule", "Veneer Finish Samples"]
+      },
+      "outlineNotes": "Architectural solid-core flush wood interior doors, factory prefinished and prefit.",
+      "parts": {
+        "general": "1.1 Summary: Solid particleboard-core and structural composite-lumber-core interior wood doors.",
+        "products": "2.1 Construction: 44 mm thick 5-ply flush wood doors with book-matched hardwood face veneers and solid blocking for closers.\n2.2 Fire Rating: Positive-pressure tested 20-minute or 45-minute mineral-core units where scheduled.",
+        "execution": "3.1 Hanging: Condition doors to ambient HVAC before hanging; machine for hinges and locksets without splintering."
+      }
+    },
+    {
+      "id": "spec:08-41-13",
+      "code": "08 41 13",
+      "division": "08",
+      "title": "Aluminum-Framed Entrances and Storefronts",
+      "keynote": "Aluminum Storefront per 08 41 13",
+      "status": "active",
+      "mode": "threePart",
+      "metadata": {
+        "unitBasis": "m2",
+        "finish": "Class I Clear or Dark Bronze Anodized",
+        "submittals": ["Engineered Shop Drawings", "Finish Samples", "Structural Wind Load Calcs"]
+      },
+      "outlineNotes": "Thermally broken extruded aluminum storefront framing and entrance doors with insulated low-E glazing.",
+      "parts": {
+        "general": "1.1 Summary: Exterior thermally improved aluminum storefront framing and wide-stile entrance doors.",
+        "products": "2.1 Framing: 51 x 114 mm extruded 6063-T5 aluminum mullions with polyamide thermal barrier.\n2.2 Glazing: 25 mm insulated tempered double-pane units with low-emissivity coating.",
+        "execution": "3.1 Erection: Install sill flashing with end dams, anchor plumb with concealed fasteners, and perimeter-seal cleanly against air/water infiltration."
+      }
+    },
+    {
+      "id": "spec:08-51-13",
+      "code": "08 51 13",
+      "division": "08",
+      "title": "Aluminum Windows",
+      "keynote": "Thermally Broken Window per 08 51 13",
+      "status": "active",
+      "mode": "threePart",
+      "metadata": {
+        "unitBasis": "ea",
+        "finish": "AAMA 2605 Fluoropolymer Coating",
+        "submittals": ["Window Shop Drawings", "NFRC Thermal Certificates", "Water Penetration Test Report"]
+      },
+      "outlineNotes": "Architectural-grade fixed and operable aluminum windows with low-E insulated glass.",
+      "parts": {
+        "general": "1.1 Summary: Punched architectural aluminum windows with thermal breaks and continuous perimeter subsills.",
+        "products": "2.1 Units: AW-PG50 rated thermally broken aluminum frames, welded/sealed miter corners, multi-point casement hardware where operable.",
+        "execution": "3.1 Installation: Integrate window panning/flashing with building air/water barrier before interior trim installation."
+      }
+    },
+    {
+      "id": "spec:09-29-00",
+      "code": "09 29 00",
+      "division": "09",
+      "title": "Gypsum Board",
+      "keynote": "5/8\" Type X GWB per 09 29 00",
+      "status": "active",
+      "mode": "threePart",
+      "metadata": {
+        "unitBasis": "m2",
+        "fireRating": "1-Hour Type X Assembly Option",
+        "finish": "Level 4 Smooth Paint Ready",
+        "submittals": ["Product Data", "UL Fire-Rated Assembly Details"]
+      },
+      "outlineNotes": "15.9 mm (5/8 in.) Type X and moisture-resistant gypsum wallboard over metal studs, finished to Level 4.",
+      "parts": {
+        "general": "1.1 Summary: Non-load-bearing cold-formed metal framing, gypsum board sheathing, abuse-resistant panels, and joint finishing.\n1.2 Environmental Conditions: Maintain enclosed building temperature between 13 C and 35 C during taping and sanding.",
+        "products": "2.1 Framing: 92 mm cold-formed galvanized steel studs at 400 mm o.c., 20 gage structural equivalent.\n2.2 Panels: 15.9 mm Type X fire-rated gypsum board; mold/moisture-resistant core at wet locations.\n2.3 Trim: Paper-faced metal corner bead and resilient acoustic sealant at partition perimeters.",
+        "execution": "3.1 Hanging: Stagger end joints vertically and on opposite sides of framing; hold bottom edge 10 mm clear of slab.\n3.2 Finishing: Tape, embed, and sand joints smooth to Level 4 finish free of tool marks."
+      }
+    },
+    {
+      "id": "spec:09-30-00",
+      "code": "09 30 00",
+      "division": "09",
+      "title": "Tiling",
+      "keynote": "Porcelain Tile per 09 30 00",
+      "status": "active",
+      "mode": "threePart",
+      "metadata": {
+        "unitBasis": "m2",
+        "finish": "Matte Slip-Resistant R10",
+        "submittals": ["Tile and Grout Samples", "Waterproofing Membrane Data"]
+      },
+      "outlineNotes": "Thin-set porcelain floor and wall tile over bonded liquid waterproofing membrane with stain-resistant grout.",
+      "parts": {
+        "general": "1.1 Summary: Porcelain floor tile, ceramic wall tile, base cove, and movement joints in wet areas.",
+        "products": "2.1 Tile: Rectified through-body porcelain tile conforming to ANSI A137.1, wet DCOF >= 0.42 on floors.\n2.2 Setting Materials: Polymer-modified thin-set mortar and high-performance polymer grout.",
+        "execution": "3.1 Installation: Apply crack-isolation/waterproofing membrane continuously; lay tiles with full mortar contact and sealant at perimeter expansion joints."
+      }
+    },
+    {
+      "id": "spec:09-51-00",
+      "code": "09 51 00",
+      "division": "09",
+      "title": "Acoustical Ceilings",
+      "keynote": "ACT Suspension System per 09 51 00",
+      "status": "active",
+      "mode": "threePart",
+      "metadata": {
+        "unitBasis": "m2",
+        "finish": "Factory Matte White",
+        "submittals": ["Ceiling Tile & Grid Samples", "NRC / CAC Acoustic Data"]
+      },
+      "outlineNotes": "Suspended 600 x 600 mm tegular mineral fiber acoustic ceiling panels on 15 mm exposed steel T-grid.",
+      "parts": {
+        "general": "1.1 Summary: Acoustical panel ceilings, heavy-duty suspension grid, and seismic compression struts.\n1.2 Coordination: Align grid layout symmetrically around centered light fixtures and air diffusers.",
+        "products": "2.1 Grid: Hot-dipped galvanized steel exposed T-bar grid with seismic perimeter molding.\n2.2 Panels: 19 mm thick high-NRC mineral fiber panels, sag-resistant, NRC >= 0.70.",
+        "execution": "3.1 Suspension: Hang main runners from independent 12-gage wires anchored to structure above, level within 3 mm in 3 m."
+      }
+    },
+    {
+      "id": "spec:09-65-00",
+      "code": "09 65 00",
+      "division": "09",
+      "title": "Resilient Flooring",
+      "keynote": "LVT / Rubber Floor per 09 65 00",
+      "status": "active",
+      "mode": "threePart",
+      "metadata": {
+        "unitBasis": "m2",
+        "submittals": ["Flooring & Base Samples", "Moisture Testing Procedure", "Maintenance Manual"]
+      },
+      "outlineNotes": "Luxury vinyl tile, homogeneous sheet vinyl/rubber flooring, and 100 mm thermoset rubber wall base.",
+      "parts": {
+        "general": "1.1 Summary: Resilient tile flooring, welded sheet flooring, and cove base over cured concrete slabs.",
+        "products": "2.1 Tile/Sheet: 5 mm commercial luxury vinyl plank/tile with 20-mil wear layer and low-VOC acrylic adhesive.\n2.2 Wall Base: 100 mm tall Type TS rubber cove base in continuous rolls.",
+        "execution": "3.1 Slab Prep: Test concrete relative humidity and pH before installation; skim-coat joints flat and roll finished flooring with 45 kg roller."
+      }
+    },
+    {
+      "id": "spec:09-91-00",
+      "code": "09 91 00",
+      "division": "09",
+      "title": "Painting",
+      "keynote": "Interior/Exterior Paint per 09 91 00",
+      "status": "active",
+      "mode": "threePart",
+      "metadata": {
+        "unitBasis": "m2",
+        "finish": "Low-VOC Eggshell / Semi-Gloss",
+        "submittals": ["Drawdown Color Samples", "Product Data & VOC Sheets"]
+      },
+      "outlineNotes": "Low-VOC waterborne architectural coatings: one coat primer and two finish coats on drywall, hollow metal, and exposed steel.",
+      "parts": {
+        "general": "1.1 Summary: Surface preparation and application of opaque paint systems for interior and exterior substrates.",
+        "products": "2.1 Coatings: Zero/low-VOC latex primer and acrylic finish coats (eggshell for walls, semi-gloss for hollow metal doors and trim, flat for ceilings).",
+        "execution": "3.1 Application: Clean, dust, and spot-prime patched drywall; apply full wet-mil coats maintaining uniform sheen and crisp cut lines."
+      }
+    },
+    {
+      "id": "spec:22-05-00",
+      "code": "22 05 00",
+      "division": "22",
+      "title": "Common Work Results for Plumbing",
+      "keynote": "Plumbing General per 22 05 00",
+      "status": "active",
+      "mode": "outline",
+      "metadata": {
+        "submittals": ["Fixture Submittals", "Pipe Hanger Schedule", "Pressure Test Logs"]
+      },
+      "outlineNotes": "Domestic water copper/PEX piping, cast-iron sanitary stacks, low-flow plumbing fixtures, insulation, isolation valves, and pressure/leakage testing per plumbing code."
+    },
+    {
+      "id": "spec:23-05-00",
+      "code": "23 05 00",
+      "division": "23",
+      "title": "Common Work Results for HVAC",
+      "keynote": "HVAC General per 23 05 00",
+      "status": "active",
+      "mode": "outline",
+      "metadata": {
+        "submittals": ["Equipment Schedules", "Duct Shop Drawings", "TAB Balancing Report"]
+      },
+      "outlineNotes": "SMACNA-compliant galvanized ductwork, vibration isolation, acoustic lining, mechanical equipment startup, controls commissioning, and certified Testing, Adjusting, and Balancing."
+    },
+    {
+      "id": "spec:26-05-00",
+      "code": "26 05 00",
+      "division": "26",
+      "title": "Common Work Results for Electrical",
+      "keynote": "Electrical General per 26 05 00",
+      "status": "active",
+      "mode": "outline",
+      "metadata": {
+        "submittals": ["Panelboard Schedules", "Lighting Fixture Cut Sheets", "Arc-Flash Coordination Study"]
+      },
+      "outlineNotes": "EMT/rigid raceways, copper THHN conductors, distribution panels, LED luminaires, grounding electrode system, circuit identification, and insulation resistance verification."
+    },
+    {
+      "id": "spec:31-20-00",
+      "code": "31 20 00",
+      "division": "31",
+      "title": "Earth Moving",
+      "keynote": "Site Grading & Backfill per 31 20 00",
+      "status": "active",
+      "mode": "outline",
+      "metadata": {
+        "unitBasis": "m3",
+        "submittals": ["Geotechnical Fill Reports", "Compaction Test Logs"]
+      },
+      "outlineNotes": "Clearing, stripping topsoil, foundation excavation, engineered structural fill lifts compacted to 95% Standard Proctor density, and positive perimeter finish grading."
+    }
+  ]
+}

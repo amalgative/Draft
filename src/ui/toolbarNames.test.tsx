@@ -136,6 +136,8 @@ const SHORT: Record<ToolbarId, StringKey> = {
   parametric: "category.Parametric",
   output: "category.Output",
   visualize: "category.Visualize",
+  cam: "category.CAM",
+  bim: "category.BIM",
 };
 
 describe("⛔⛔ the toolbar names toggle", () => {

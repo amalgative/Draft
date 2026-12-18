@@ -287,6 +287,9 @@ const UNMIGRATED_ECHO_FILES = [
   "ui/panels/BlocksPanel.tsx",
   "ui/panels/ViewsPanel.tsx",
   "ui/panels/XrefsPanel.tsx",
+  // BIM workspace adapters forwarding dynamic refusal strings from ported `src/bim/{element,views}/**`:
+  "bim/commands/bimContext.ts",
+  "bim/loader.ts",
 ] as const;
 
 /**

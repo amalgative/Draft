@@ -98,6 +98,22 @@ export const PANEL_LEVEL_MENU: Record<string, readonly PanelLevelEntry[]> = {
     { id: "version.branches", separatorBefore: true },
     { id: "version.compact" },
   ],
+  bim: [
+    { id: "file.newBim" },
+    { id: "view.workspacemode", separatorBefore: true },
+  ],
+  cam: [
+    { id: "cam.profilecheck" },
+    { id: "cam.preview" },
+    { id: "cam.gcodeout", separatorBefore: true },
+    { id: "cam.nest2d" },
+  ],
+  render: [
+    { id: "view.render" },
+    { id: "view.lighting" },
+    { id: "panel.materials", separatorBefore: true },
+    { id: "panel.views" },
+  ],
 };
 
 /**

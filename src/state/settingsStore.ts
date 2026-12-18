@@ -674,6 +674,10 @@ export interface DraftingSettings {
   ribbonMinimized: boolean;
   /** Whether ribbon buttons display their text label below the icon. */
   ribbonShowLabels: boolean;
+  /** Whether the ribbon shows every category tab rather than filtering to the active workflow mode. */
+  showAllRibbonTabs: boolean;
+  /** Whether the Activity Bar shows every panel icon rather than filtering to the active workflow mode. */
+  showAllActivityPanels: boolean;
   /**
    * §16.5's ViewCube. **OFF by default since 2026-08-31** — the preset widget in
    * the same corner already answers "which way am I looking", by name, for the
@@ -1119,6 +1123,8 @@ export const useSettingsStore = create<SettingsStore>((set) => ({
     // Open, as the ribbon has always opened.
     ribbonMinimized: false,
     ribbonShowLabels: true,
+    showAllRibbonTabs: false,
+    showAllActivityPanels: false,
     // ⚠ OFF by default, by a ruling on 2026-08-31. The cube is not wrong —
     // it is DUPLICATED: the preset grid in the same corner of the same pane
     // offers the identical ten views (the six faces and four upper corners that

@@ -17,6 +17,8 @@ export const TOOLBAR_IDS = [
   "parametric",
   "output",
   "visualize",
+  "cam",
+  "bim",
 ] as const;
 export type ToolbarId = (typeof TOOLBAR_IDS)[number];
 
@@ -36,6 +38,8 @@ export const DEFAULT_TOOLBAR_SHOWN: Record<ToolbarId, boolean> = {
   parametric: false,
   output: false,
   visualize: false,
+  cam: false,
+  bim: false,
 };
 export const DEFAULT_TOOLBAR_DOCK: Record<ToolbarId, ToolbarPlace> = {
   draw: "top",
@@ -47,6 +51,8 @@ export const DEFAULT_TOOLBAR_DOCK: Record<ToolbarId, ToolbarPlace> = {
   parametric: "top",
   output: "top",
   visualize: "top",
+  cam: "top",
+  bim: "top",
 };
 /**
  * ⛔ fix/121 (2026-10-31): a TOOLBAR's sizes — the ribbon's three and two larger.
@@ -85,6 +91,8 @@ export const DEFAULT_TOOLBAR_LINES: Record<ToolbarId, ToolbarLines> = {
   parametric: 1,
   output: 1,
   visualize: 1,
+  cam: 1,
+  bim: 1,
 };
 
 /**
@@ -123,6 +131,8 @@ export const DEFAULT_TOOLBAR_FLOAT: Record<ToolbarId, FloatAt> = {
   parametric: { x: 0.12, y: 0.27 },
   output: { x: 0.12, y: 0.42 },
   visualize: { x: 0.12, y: 0.57 },
+  cam: { x: 0.18, y: 0.18 },
+  bim: { x: 0.18, y: 0.33 },
 };
 
 /**
@@ -150,6 +160,8 @@ export const DEFAULT_TOOLBAR_PALETTE: Record<ToolbarId, string> = {
   parametric: "parametric",
   output: "output",
   visualize: "visualize",
+  cam: "cam",
+  bim: "bim",
 };
 
 const EDGES: readonly RibbonDock[] = ["top", "bottom", "left", "right"];

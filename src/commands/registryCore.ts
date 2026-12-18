@@ -1,4 +1,4 @@
-import type { CommandDef } from "./types";
+import type { CommandDef, CommandDocKind } from "./types";
 import { effectiveAliases } from "./aliases";
 import { commandTitle, searchTitles } from "./commandTitle";
 
@@ -15,7 +15,42 @@ import { commandTitle, searchTitles } from "./commandTitle";
  */
 class CommandRegistry {
   private readonly byId = new Map<string, CommandDef>();
-  private readonly byAlias = new Map<string, CommandDef>();
+  private readonly byAliasList = new Map<string, CommandDef[]>();
+  private activeContext: { docKind: CommandDocKind; mode: string } = {
+    docKind: "amdr",
+    mode: "drafting",
+  };
+
+  setActiveContext(next: { readonly docKind: CommandDocKind; readonly mode: string }): void {
+    this.activeContext = { docKind: next.docKind, mode: next.mode };
+  }
+
+  activeContextState(): Readonly<{ docKind: CommandDocKind; mode: string }> {
+    return this.activeContext;
+  }
+
+  private scopesOverlap(a: CommandDef, b: CommandDef): boolean {
+    if (Boolean(a.docKinds) !== Boolean(b.docKinds)) return false;
+    if (Boolean(a.workspaceModes) !== Boolean(b.workspaceModes)) return false;
+    if (a.docKinds && b.docKinds && !a.docKinds.some((k) => b.docKinds!.includes(k))) return false;
+    if (
+      a.workspaceModes &&
+      b.workspaceModes &&
+      !a.workspaceModes.some((m) => b.workspaceModes!.includes(m))
+    ) {
+      return false;
+    }
+    return true;
+  }
+
+  private scopeMatchTier(def: CommandDef): number {
+    if (def.docKinds && !def.docKinds.includes(this.activeContext.docKind)) return -1;
+    if (def.workspaceModes && !def.workspaceModes.includes(this.activeContext.mode)) return -1;
+    let tier = 0;
+    if (def.docKinds) tier += 1;
+    if (def.workspaceModes) tier += 2;
+    return tier;
+  }
 
   register(def: CommandDef): void {
     if (this.byId.has(def.id)) {
@@ -24,15 +59,17 @@ class CommandRegistry {
     this.byId.set(def.id, def);
     for (const a of def.aliases) {
       const key = a.toLowerCase();
-      const existing = this.byAlias.get(key);
-      // Last-registered wins, matching the settings-cascade conflict rule
-      // (spec.md §11.1), but never silently — a shadowed core alias is a bug.
+      const list = this.byAliasList.get(key) ?? [];
+      const existing = [...list].reverse().find((other) => this.scopesOverlap(other, def));
+      // Last-registered wins among overlapping scopes, matching the settings-cascade
+      // conflict rule (spec.md §11.1), but never silently — a shadowed core alias is a bug.
       if (existing) {
         console.warn(
           `Alias "${a}" reassigned from ${existing.id} to ${def.id}`,
         );
       }
-      this.byAlias.set(key, def);
+      list.push(def);
+      this.byAliasList.set(key, list);
     }
   }
 
@@ -61,9 +98,11 @@ class CommandRegistry {
       gone++;
       for (const a of def.aliases) {
         const key = a.toLowerCase();
-        // ⚠ Only if it still points HERE. A core command that reclaimed the
-        // alias must not be unregistered by a plugin's withdrawal.
-        if (this.byAlias.get(key) === def) this.byAlias.delete(key);
+        const list = this.byAliasList.get(key);
+        if (!list) continue;
+        const kept = list.filter((d) => d !== def);
+        if (kept.length) this.byAliasList.set(key, kept);
+        else this.byAliasList.delete(key);
       }
     }
     return gone;
@@ -92,7 +131,20 @@ class CommandRegistry {
     // resolves to nothing rather than falling back, because falling back would
     // make a typo silently keep the old binding.
     if (override !== undefined) return this.byId.get(override);
-    return this.byAlias.get(key);
+    const list = this.byAliasList.get(key);
+    if (!list) return undefined;
+    let best: CommandDef | undefined;
+    let bestTier = -1;
+    // Scan from newest to oldest so last-registered wins within equal specificity.
+    for (let i = list.length - 1; i >= 0; i--) {
+      const candidate = list[i]!;
+      const tier = this.scopeMatchTier(candidate);
+      if (tier > bestTier) {
+        best = candidate;
+        bestTier = tier;
+      }
+    }
+    return best;
   }
 
   /**
@@ -135,8 +187,10 @@ class CommandRegistry {
   search(query: string, limit = 20): CommandDef[] {
     const q = query.trim().toLowerCase();
     if (!q) return [];
-    const scored: { def: CommandDef; score: number }[] = [];
+    const scored: { def: CommandDef; score: number; tier: number }[] = [];
     for (const def of this.byId.values()) {
+      const tier = this.scopeMatchTier(def);
+      if (tier < 0) continue;
       const aliases = effectiveAliases(def, this.overrides).map((a) => a.toLowerCase());
       /**
        * ⚠⚠ **Both forms of the title, and matching only ever WIDENS.**
@@ -163,15 +217,18 @@ class CommandRegistry {
       else if (aliases.some((a) => a.startsWith(q))) score = 1;
       else if (titles.some((x) => x.startsWith(q))) score = 2;
       else if (titles.some((x) => x.includes(q)) || aliases.some((a) => a.includes(q))) score = 3;
-      if (score >= 0) scored.push({ def, score });
+      if (score >= 0) scored.push({ def, score, tier });
     }
     /**
-     * ⚠ The alphabetical tie-break uses the SHOWN title, not the canonical one.
-     * Sorting a translated list by an English word puts it in an order the
-     * drafter cannot account for — the rows would look shuffled.
+     * ⚠ Context specificity breaks exact-score ties before title order so
+     * `search(q)[0]` agrees with `resolve(q)` across document kinds/modes.
+     * Among equal specificity, sort by the SHOWN title, not the canonical one.
      */
     scored.sort(
-      (a, b) => a.score - b.score || commandTitle(a.def).localeCompare(commandTitle(b.def)),
+      (a, b) =>
+        a.score - b.score ||
+        b.tier - a.tier ||
+        commandTitle(a.def).localeCompare(commandTitle(b.def)),
     );
     return scored.slice(0, limit).map((s) => s.def);
   }

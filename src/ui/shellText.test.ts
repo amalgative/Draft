@@ -110,6 +110,8 @@ describe("⚠⚠ the identity twin is never translated", () => {
       "Parametric",
       "Output",
       "Visualize",
+      "CAM",
+      "BIM",
     ]);
     // …while the DISPLAY follows the language.
     expect(categoryTitle("Draw")).toBe("Dessiner");

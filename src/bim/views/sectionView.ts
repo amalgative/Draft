@@ -1,0 +1,185 @@
+/**
+ * Live BIM section and elevation projection reusing Draft's `generateAssocViewEntities`
+ * (`assocViews.ts` + `flatshot` + `sectionSolidsByPlane`), plus level datum lines/labels.
+ */
+
+import { t } from "../../i18n/t";
+import { Drawing } from "../../engine/scene/drawing";
+import { DEFAULT_APPEARANCE, makeLine, makeText, solidFacesOf, type Entity, type SolidEntity } from "../../engine/scene/entity";
+import { generateAssocViewEntities } from "../../engine/render3d/assocViews";
+import { PRESET_VIEWS, type ViewAngles } from "../../engine/render3d/views";
+import { graphKey } from "../element/ids";
+import type { ElementModel } from "../element/model";
+import { regenerate } from "../element/solve";
+import { paperToModel, type ElevationDirection, type SectionCut, type View } from "./view";
+
+function elevationAngles(dir: ElevationDirection = "south"): ViewAngles {
+  switch (dir) {
+    case "north":
+      return PRESET_VIEWS.back;
+    case "east":
+      return PRESET_VIEWS.right;
+    case "west":
+      return PRESET_VIEWS.left;
+    case "south":
+    default:
+      return PRESET_VIEWS.front;
+  }
+}
+
+function defaultCutThroughSolids(solids: readonly SolidEntity[]): {
+  start: { x: number; y: number };
+  end: { x: number; y: number };
+} {
+  let minX = Infinity;
+  let maxX = -Infinity;
+  let minY = Infinity;
+  let maxY = -Infinity;
+  for (const s of solids) {
+    for (const face of solidFacesOf(s, 1)) {
+      for (const p of face) {
+        if (p.x < minX) minX = p.x;
+        if (p.x > maxX) maxX = p.x;
+        if (p.y < minY) minY = p.y;
+        if (p.y > maxY) maxY = p.y;
+      }
+    }
+  }
+  if (!Number.isFinite(minX)) {
+    return { start: { x: -5000, y: 0 }, end: { x: 5000, y: 0 } };
+  }
+  const midY = (minY + maxY) / 2;
+  return { start: { x: minX - 1000, y: midY }, end: { x: maxX + 1000, y: midY } };
+}
+
+function horizontalBounds(entities: readonly Entity[]): { minX: number; maxX: number } {
+  let minX = Infinity;
+  let maxX = -Infinity;
+  const bump = (x: number) => {
+    if (x < minX) minX = x;
+    if (x > maxX) maxX = x;
+  };
+  for (const e of entities) {
+    if (e.type === "line") {
+      bump(e.a.x);
+      bump(e.b.x);
+    } else if (e.type === "polyline") {
+      for (const v of e.vertices) bump(v.x);
+    } else if (e.type === "arc" || e.type === "circle") {
+      bump(e.center.x - e.radius);
+      bump(e.center.x + e.radius);
+    }
+  }
+  if (!Number.isFinite(minX)) return { minX: -5000, maxX: 5000 };
+  return { minX, maxX };
+}
+
+/**
+ * Project the visible BIM 3D solids onto a 2D section cut or elevation plane with
+ * level datum reference lines, tagged with BIM `graphKey` metadata so `syncEmitted`
+ * reconciles them automatically in one undoable regeneration.
+ */
+export function projectBimSectionOrElevation(
+  model: ElementModel,
+  view: View,
+  visibleIds?: ReadonlySet<string>,
+): Entity[] {
+  const regen = regenerate(
+    model,
+    visibleIds
+      ? { detailLevel: view.detailLevel, scale: view.scale, visible: visibleIds }
+      : undefined,
+  );
+  const solids = regen.entities.filter((e): e is SolidEntity => e.type === "solid");
+  const ownerKey = graphKey("grid", `view:${view.id}`);
+
+  const tmp = new Drawing(`bim-proj-${view.id}`, view.name);
+  for (const s of solids) {
+    tmp.modelSpace().put({ ...s, generatedBy: undefined } as Entity);
+  }
+
+  let seq = 0;
+  const nextId = () => `bv:${view.id}:${++seq}`;
+  const out: Entity[] = [];
+
+  if (solids.length > 0) {
+    if (view.type === "elevation") {
+      const angles = elevationAngles(view.elevationDirection);
+      const gen = generateAssocViewEntities(
+        tmp,
+        { kind: "base", view: angles, scale: 1, curvedHlr: true },
+        nextId,
+      );
+      for (const ent of gen.entities) {
+        out.push({ ...ent, generatedBy: ownerKey } as Entity);
+      }
+    } else {
+      const cut: SectionCut = view.sectionCut ?? defaultCutThroughSolids(solids);
+      const dx = cut.end.x - cut.start.x;
+      const dy = cut.end.y - cut.start.y;
+      const len = Math.hypot(dx, dy) || 1;
+      const sign = cut.flip ? -1 : 1;
+      const nx = (dy / len) * sign;
+      const ny = (-dx / len) * sign;
+      const offset = nx * cut.start.x + ny * cut.start.y;
+      const angles: ViewAngles = { azimuth: Math.atan2(ny, nx), elevation: 0 };
+
+      const cutGen = generateAssocViewEntities(
+        tmp,
+        {
+          kind: "section",
+          view: angles,
+          scale: 1,
+          sectionPlane: { normal: { x: nx, y: ny, z: 0 }, offset },
+        },
+        nextId,
+      );
+      for (const ent of cutGen.entities) {
+        out.push({ ...ent, lineweight: 0.5, generatedBy: ownerKey } as Entity);
+      }
+
+      // Add subtle background elevation edges so openings/walls behind the cut plane read clearly.
+      const bgGen = generateAssocViewEntities(
+        tmp,
+        { kind: "base", view: angles, scale: 1, curvedHlr: false },
+        nextId,
+      );
+      for (const ent of bgGen.entities) {
+        out.push({
+          ...ent,
+          ...DEFAULT_APPEARANCE,
+          lineweight: 0.18,
+          generatedBy: ownerKey,
+        } as Entity);
+      }
+    }
+  }
+
+  // Horizontal level datum lines and annotations across projected extents.
+  const bounds = horizontalBounds(out);
+  const pad = Math.max(1000, (bounds.maxX - bounds.minX) * 0.12);
+  const left = bounds.minX - pad;
+  const right = bounds.maxX + pad;
+  const textH = paperToModel(2.5, { scale: view.scale });
+
+  for (const lvl of model.levels()) {
+    const lvlKey = graphKey("level", lvl.id);
+    out.push({
+      ...makeLine(`${view.id}:lvl:${lvl.id}`, { x: left, y: lvl.elevation }, { x: right, y: lvl.elevation }, "0"),
+      linetype: "DASHED",
+      generatedBy: lvlKey,
+    } as Entity);
+    out.push({
+      ...makeText(
+        `${view.id}:lvltxt:${lvl.id}`,
+        { x: right + textH * 0.5, y: lvl.elevation + textH * 0.3 },
+        t("bim.section.levelLabel", { name: lvl.name, elevation: Math.round(lvl.elevation) }),
+        textH,
+        "0",
+      ),
+      generatedBy: lvlKey,
+    } as Entity);
+  }
+
+  return out;
+}

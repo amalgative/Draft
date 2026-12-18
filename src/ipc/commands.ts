@@ -866,6 +866,32 @@ export async function amdrDeliver(path: string): Promise<string | null> {
   return browserDeliveryNote(await browserAmdrDeliver(path));
 }
 
+const LS_AMBD_PREFIX = "amalgative-draft-ambd:";
+
+export async function ambdOpen(path: string): Promise<number> {
+  if (!hasTauri()) return 1;
+  return await invoke<number>("ambd_open", { path });
+}
+
+export async function ambdWrite(path: string, docJson: string): Promise<void> {
+  if (!hasTauri()) {
+    try {
+      localStorage.setItem(LS_AMBD_PREFIX + path, docJson);
+    } catch {
+      // Best-effort browser persistence when quota is full.
+    }
+    return;
+  }
+  await invoke("ambd_write", { path, docJson });
+}
+
+export async function ambdRead(path: string): Promise<string | null> {
+  if (!hasTauri()) {
+    return localStorage.getItem(LS_AMBD_PREFIX + path);
+  }
+  return await invoke<string | null>("ambd_read", { path });
+}
+
 /** Load the persisted settings JSON (config dir, or localStorage in browser). */
 export async function settingsLoad(): Promise<string | null> {
   if (!hasTauri()) return localStorage.getItem(LS_SETTINGS);

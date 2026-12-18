@@ -1,5 +1,6 @@
-import { useEffect, useState, type ReactNode } from "react";
-import { isPanelEnabled, panelCommandId, panelUnavailableKey } from "../../commands/panels";
+import { useEffect, useState, useSyncExternalStore, type ReactNode } from "react";
+import { isPanelEnabled, panelCommandId, panelUnavailableKey, panelsForMode } from "../../commands/panels";
+import { activeWorkspaceMode, subscribeWorkspaceMode } from "../../state/documents";
 import type { DockviewApi } from "dockview";
 import { bus } from "../../ipc/bus";
 import { registry } from "../../commands/registry";
@@ -76,6 +77,13 @@ export function ActivityBar({
 }) {
   const position = railPosition(useSettingsStore((s) => s.drafting.activityBarPosition));
   const horizontal = isHorizontalRail(position);
+  const activeMode = useSyncExternalStore(
+    subscribeWorkspaceMode,
+    activeWorkspaceMode,
+    activeWorkspaceMode,
+  );
+  const showAllPanels = useSettingsStore((s) => s.drafting.showAllActivityPanels);
+  const modePanels = panelsForMode(activeMode, showAllPanels);
   // Repaint when a panel opens or closes, so the rail says what the workspace is
   // SHOWING rather than only what it could show. Without this the open marker is
   // set once and then lies for the rest of the session.
@@ -221,12 +229,26 @@ export function ActivityBar({
           },
         })),
       },
+      {
+        label: t("activityBar.showAllPanels"),
+        separatorBefore: true,
+        onClick: () => {},
+        choices: [false, true].map((want) => ({
+          label: t(want ? "propBar.menu.on" : "propBar.menu.off"),
+          checked: want === showAllPanels,
+          onClick: () => {
+            if (want !== showAllPanels) {
+              useSettingsStore.getState().setDrafting({ showAllActivityPanels: want });
+            }
+          },
+        })),
+      },
       // ⛔ No toolbar rows here any more — the owner, 2026-10-31: "right clicking on non toolbar items shouldn't bring up toolbar items … right click on activity bar should bring up activity bar options".
       //   The rail's menu is the rail's: on/off, position, and a button's panel.
     ];
   };
 
-  const panelEntries: RailEntry[] = VISIBLE_PANELS.map((p) => {
+  const panelEntries: RailEntry[] = modePanels.map((p) => {
         const panel = api?.getPanel(p.id);
         /**
          * ⚠ `getPanel` asks DOCKVIEW, and the graph WINDOW is not in it — so that

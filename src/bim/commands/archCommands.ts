@@ -1,0 +1,203 @@
+import { t } from "../../i18n/t";
+import type { Point } from "../../engine/geometry/vec";
+import type { CommandDef } from "../../commands/types";
+import type { Element } from "../element/element";
+import { LAYERS_PARAMETER } from "../element/wallType";
+import { echoBimRefusal, finishBimSync, ensureDefaultElementType, requireBimLevel, requireBimState } from "./bimContext";
+
+async function pickClosedLoop(ctx: Parameters<CommandDef["run"]>[0]): Promise<Point[] | null> {
+  const pts: Point[] = [];
+  const first = await ctx.getPoint({ prompt: t("bim.prompt.startPoint") });
+  if (first.kind !== "point") return null;
+  pts.push({ ...first.point });
+
+  for (;;) {
+    const next = await ctx.getPoint({
+      prompt: t("bim.prompt.nextPointFinish"),
+      basePoint: pts[pts.length - 1]!,
+    });
+    if (next.kind !== "point") break;
+    pts.push({ ...next.point });
+  }
+  return pts.length >= 3 ? pts : null;
+}
+
+function makeSlabCommand(
+  id: string,
+  title: string,
+  aliases: string[],
+  category: "floor" | "roof" | "ceiling",
+  defaultName: string,
+  thickness: number,
+  extraValues: Record<string, number | string | boolean> = {},
+): CommandDef {
+  return {
+    id,
+    title,
+    aliases,
+    docKinds: ["ambd"],
+    async run(ctx) {
+      const state = requireBimState(ctx);
+      if (!state) return;
+      const level = requireBimLevel(ctx, state.model);
+      if (!level) return;
+      const loop = await pickClosedLoop(ctx);
+      if (!loop) return;
+
+      const typeId = ensureDefaultElementType(
+        state.model,
+        category,
+        defaultName,
+        [{ name: "thickness", kind: "length", binding: "type" }],
+        {
+          thickness,
+          [LAYERS_PARAMETER]: JSON.stringify([{ name: "Core", thickness, function: "structure", core: true }]),
+          ...extraValues,
+        },
+      );
+      const element: Element = {
+        id: state.model.mint(),
+        category,
+        typeId,
+        host: { kind: "level", id: level.id },
+        level: level.id,
+        location: { kind: "boundary", points: loop },
+        parameters: {},
+      };
+      const refusal = state.model.addElement(element);
+      if (refusal) {
+        echoBimRefusal(ctx, refusal);
+        return;
+      }
+      finishBimSync(ctx, state, title);
+      ctx.echo(t("bim.echo.elementPlaced", { name: title }));
+    },
+  };
+}
+
+export const floorCommand = makeSlabCommand("bim.floor", "Floor", ["floor", "fl"], "floor", "Concrete Slab 200 mm", 200);
+export const roofCommand = makeSlabCommand("bim.roof", "Roof", ["roof", "rf"], "roof", "Roof 250 mm", 250, { overhang: 450 });
+export const ceilingCommand = makeSlabCommand("bim.ceiling", "Ceiling", ["ceiling", "clg"], "ceiling", "Gypsum Ceiling", 16, { heightOffset: 2600 });
+
+export const roomCommand: CommandDef = {
+  id: "bim.room",
+  title: "Room",
+  aliases: ["room", "rm"],
+  docKinds: ["ambd"],
+  async run(ctx) {
+    const state = requireBimState(ctx);
+    if (!state) return;
+    const level = requireBimLevel(ctx, state.model);
+    if (!level) return;
+    const pick = await ctx.getPoint({ prompt: t("bim.prompt.roomPoint") });
+    if (pick.kind !== "point") return;
+
+    const nameRes = await ctx.getString({
+      prompt: t("bim.prompt.roomName"),
+      defaultValue: `Room ${state.model.elementsOfCategory("room").length + 1}`,
+    });
+    if (nameRes.kind !== "string") return;
+
+    const typeId = ensureDefaultElementType(state.model, "room", "Room", [], {});
+    const element: Element = {
+      id: state.model.mint(),
+      category: "room",
+      typeId,
+      host: { kind: "level", id: level.id },
+      level: level.id,
+      location: { kind: "line", start: { ...pick.point }, end: { ...pick.point } },
+      parameters: { name: nameRes.value.trim() || "Room", number: String(state.model.elementsOfCategory("room").length + 101) },
+    };
+    const refusal = state.model.addElement(element);
+    if (refusal) {
+      echoBimRefusal(ctx, refusal);
+      return;
+    }
+    finishBimSync(ctx, state, "Room");
+    ctx.echo(t("bim.echo.elementPlaced", { name: element.parameters.name as string }));
+  },
+};
+
+function makeLinearElementCommand(
+  id: string,
+  title: string,
+  aliases: string[],
+  category: "stair" | "ramp" | "railing" | "curtainWall",
+  defaultName: string,
+  values: Record<string, number | string | boolean>,
+): CommandDef {
+  return {
+    id,
+    title,
+    aliases,
+    docKinds: ["ambd"],
+    async run(ctx) {
+      const state = requireBimState(ctx);
+      if (!state) return;
+      const level = requireBimLevel(ctx, state.model);
+      if (!level) return;
+      const p1 = await ctx.getPoint({ prompt: t("bim.prompt.startPoint") });
+      if (p1.kind !== "point") return;
+      const p2 = await ctx.getPoint({ prompt: t("bim.prompt.endPoint"), basePoint: p1.point });
+      if (p2.kind !== "point") return;
+
+      const typeId = ensureDefaultElementType(state.model, category, defaultName, [], values);
+      const element: Element = {
+        id: state.model.mint(),
+        category,
+        typeId,
+        host: { kind: "level", id: level.id },
+        level: level.id,
+        location: { kind: "line", start: { ...p1.point }, end: { ...p2.point } },
+        parameters: {},
+      };
+      const refusal = state.model.addElement(element);
+      if (refusal) {
+        echoBimRefusal(ctx, refusal);
+        return;
+      }
+      finishBimSync(ctx, state, title);
+      ctx.echo(t("bim.echo.elementPlaced", { name: title }));
+    },
+  };
+}
+
+export const stairCommand = makeLinearElementCommand("bim.stair", "Stair", ["stair", "str"], "stair", "Stair Run", { width: 1100, tread: 280, riser: 175 });
+export const rampCommand = makeLinearElementCommand("bim.ramp", "Ramp", ["ramp"], "ramp", "Accessible Ramp", { width: 1200, slope: 12 });
+export const railingCommand = makeLinearElementCommand("bim.railing", "Railing", ["railing", "rlg"], "railing", "Guardrail 1100", { height: 1100 });
+export const curtainWallCommand = makeLinearElementCommand("bim.curtainWall", "Curtain Wall", ["curtainwall", "cw"], "curtainWall", "Exterior Glazing", { spacing: 1500, thickness: 120 });
+
+export const massCommand: CommandDef = {
+  id: "bim.mass",
+  title: "Mass",
+  aliases: ["mass"],
+  docKinds: ["ambd"],
+  async run(ctx) {
+    const state = requireBimState(ctx);
+    if (!state) return;
+    const level = requireBimLevel(ctx, state.model);
+    if (!level) return;
+    const loop = await pickClosedLoop(ctx);
+    if (!loop) return;
+    const heightRes = await ctx.getValue({ prompt: t("bim.prompt.height"), defaultValue: 9000 });
+    if (heightRes.kind !== "value" || heightRes.value <= 0) return;
+
+    const typeId = ensureDefaultElementType(state.model, "mass", "Conceptual Mass", [], {});
+    const element: Element = {
+      id: state.model.mint(),
+      category: "mass",
+      typeId,
+      host: { kind: "level", id: level.id },
+      level: level.id,
+      location: { kind: "boundary", points: loop },
+      parameters: { height: heightRes.value },
+    };
+    const refusal = state.model.addElement(element);
+    if (refusal) {
+      echoBimRefusal(ctx, refusal);
+      return;
+    }
+    finishBimSync(ctx, state, "Mass");
+    ctx.echo(t("bim.echo.elementPlaced", { name: "Mass" }));
+  },
+};

@@ -47,6 +47,8 @@ export const DOWNLOAD_MIME: Readonly<Record<string, string>> = {
   amdt: "application/vnd.sqlite3",
   /** A `.amsys` system definition: the same container (*System Definition Spec* §2.1). */
   amsys: "application/vnd.sqlite3",
+  /** A `.ambd` BIM building model: the same SQLite container. */
+  ambd: "application/vnd.sqlite3",
 };
 
 /** Unknown extensions are bytes the NAME describes — never a guess. */

@@ -2,6 +2,8 @@ import { t, tPlural } from "../../i18n/t";
 import { SAVE_FORMATS, saveFormatFor } from "./saveFormats";
 import { rememberRecent } from "./recentFiles";
 import {
+  ambdRead,
+  ambdWrite,
   amdrAppendVersions,
   amdrDeliver,
   amdrRead,
@@ -28,7 +30,17 @@ import { reloadAll } from "../xref/xrefCommands";
 import type { CommandContext, CommandDef } from "../types";
 import type { History } from "../../engine/commands/history";
 import { historyFor } from "../../engine/commands/historyFor";
-import { exportBaseName, closeDocument, documentLabel, documents, fileLabel, newDocument, setActiveDocument } from "../../state/documents";
+import {
+  closeDocument,
+  documentKindOf,
+  documentLabel,
+  documents,
+  exportBaseName,
+  fileLabel,
+  newDocument,
+  setActiveDocument,
+  setDocumentMode,
+} from "../../state/documents";
 import { allowDiscard } from "./closeGuard";
 import { idHoldingPath } from "./pathIdentity";
 import {
@@ -37,9 +49,11 @@ import {
 } from "./templateCommands";
 import { formatLabel, sniff } from "../../io/convert/sniff";
 import {
+  BIM_DOOR,
   OPEN_EXTENSIONS,
   SYSTEM_DOOR,
   convertsOnOpen,
+  isBimPath,
   isSystemPath,
   opensDirectly,
   pathExtension,
@@ -75,6 +89,9 @@ const DRAWING_EXTENSION = "amdr";
  * is the same `saveTo`; only the name and the chooser row differ.
  */
 export function ownFormat(drawing: Drawing): { extension: string; label: string } {
+  if (documentKindOf(drawing) === "ambd") {
+    return { extension: BIM_DOOR, label: t("fileDialog.format.ambd") };
+  }
   return drawing.system
     ? { extension: SYSTEM_EXTENSION, label: t("fileDialog.format.amsys") }
     : { extension: DRAWING_EXTENSION, label: t("file.use.drawingFilter") };
@@ -98,6 +115,14 @@ export function ownFormat(drawing: Drawing): { extension: string; label: string 
  * the ownership is taken.
  */
 export function saveKindProblem(drawing: Drawing, path: string): string | null {
+  const isBim = documentKindOf(drawing) === "ambd";
+  const namedBim = isBimPath(path);
+  if (isBim && !namedBim) {
+    return t("bim.refuse.saveNeedsAmbd", { path, extension: BIM_DOOR });
+  }
+  if (!isBim && namedBim) {
+    return t("bim.refuse.drawingIsNotBim", { path, command: "NEWBIM" });
+  }
   const named = isSystemPath(path);
   if (drawing.system && !named) {
     return t("system.refuse.saveNeedsAmsys", { path, extension: SYSTEM_EXTENSION });
@@ -121,6 +146,20 @@ async function saveTo(path: string, ctx: Parameters<CommandDef["run"]>[0]): Prom
     return false;
   }
   try {
+    if (documentKindOf(ctx.drawing) === "ambd") {
+      const { serializeBimDocument } = await import("../../bim/loader");
+      const json = serializeBimDocument(ctx.drawing, documentLabel(ctx.drawing));
+      await ambdWrite(path, json);
+      const previous = ctx.drawing.filePath;
+      ctx.drawing.filePath = path;
+      ctx.drawing.markSaved();
+      void rememberRecent(path).catch(() => {});
+      ctx.echo(t("file.echo.savedTo", { path }));
+      if (previous && previous !== path && isHandlePath(previous) && isHandlePath(path)) {
+        ctx.echo(t("file.echo.browserOldFileKept", { path: previous }));
+      }
+      return true;
+    }
     // §11.7's per-drawing half: the drawing carries the arrangement it was
     // saved in, so reopening a site model brings back the four-up it was drawn
     // in rather than the flat-plan arrangement used somewhere else since.
@@ -173,7 +212,7 @@ async function saveTo(path: string, ctx: Parameters<CommandDef["run"]>[0]): Prom
     // ⚠ AFTER the write succeeded, never before: a list of drawings a drafter
     // "recently opened" that includes one the disk refused would send them back
     // to a file that is not there.
-    void rememberRecent(path);
+    void rememberRecent(path).catch(() => {});
     ctx.echo(t("file.echo.savedTo", { path }));
     if (note) ctx.echo(note);
     /**
@@ -830,23 +869,9 @@ type Opener = (
  * outlived the thing it described by one commit.
  */
 export const OPEN_DOORS: Record<OpenDoor, Opener> = {
-  /**
-   * ⚠⚠ **`openDrawingAt` ITSELF, not a lambda wrapping it.** A wrapper is where
-   * `{ unidentified }` would be rebuilt and could be forgotten; identity means
-   * the routing result arrives exactly as the router produced it. That near miss
-   * is why this is a table and not a call.
-   */
   amdr: openDrawingAt,
-  /**
-   * ⚠⚠ **The SAME door, and that is the spec's own words**: §2.1, *"same
-   * container discipline as `.amdr`"* and *"opens in an ordinary Draft window"*.
-   * A system is a drawing carrying a record; `deserialize` restores the record,
-   * `adoptFrom` carries it, and `becomesSaveTarget` is where the KIND and the
-   * NAME have to agree before the file is owned. A second opener would be a
-   * second place for OPEN's whole body — the log, the recent list, the xrefs —
-   * to drift.
-   */
   amsys: openDrawingAt,
+  ambd: openBimAt,
 };
 
 /**
@@ -1001,6 +1026,71 @@ export function readFailureMessage(path: string, error: unknown, unidentified?: 
     : couldNotReadMessage(path, error);
 }
 
+async function adoptDuplicateOpenTab(
+  ctx: OpenTarget,
+  path: string,
+  atVersion?: boolean,
+): Promise<boolean> {
+  if (atVersion) return false;
+  const open = documents().map((d) => ({ id: d.drawing.id, filePath: d.drawing.filePath }));
+  const [targetCanonical, ...canonicals] = await Promise.all([
+    canonicalPath(path),
+    ...open.map((d) => (d.filePath ? canonicalPath(d.filePath) : Promise.resolve(null))),
+  ]);
+  const holding = idHoldingPath(
+    path,
+    open.map((d, i) => ({ ...d, canonical: canonicals[i] ?? null })),
+    ctx.drawing.id,
+    targetCanonical,
+  );
+  if (!holding) return false;
+  setActiveDocument(holding);
+  ctx.echo(t("file.echo.alreadyOpen", { path }));
+  allowDiscard(ctx.drawing.id);
+  closeDocument(ctx.drawing.id);
+  return true;
+}
+
+export async function openBimAt(
+  ctx: OpenTarget,
+  path: string,
+  opts?: { unidentified?: boolean; atVersion?: boolean },
+): Promise<boolean> {
+  if (await adoptDuplicateOpenTab(ctx, path, opts?.atVersion)) return true;
+  let json: string | null;
+  try {
+    json = await ambdRead(path);
+  } catch (err) {
+    ctx.echo(readFailureMessage(path, err, opts?.unidentified), "error");
+    return false;
+  }
+  if (!json) {
+    ctx.echo(t("file.refuse.noSuchDrawing", { path }), "error");
+    return false;
+  }
+  try {
+    const { openBimDocumentInto } = await import("../../bim/loader");
+    const { dropReport } = await openBimDocumentInto(ctx.drawing, json);
+    ctx.drawing.filePath = becomesSaveTarget(path, { atVersion: opts?.atVersion }) ? path : null;
+    ctx.drawing.markSaved();
+    ctx.history.clear();
+    setDocumentMode(ctx.drawing, "bim");
+    void rememberRecent(path).catch(() => {});
+    bus.emit("drawing:opened", { path, name: documentLabel(ctx.drawing) });
+    ctx.echo(
+      t("file.echo.opened", {
+        path,
+        objects: tPlural("count.objects", ctx.drawing.totalCount),
+      }),
+    );
+    if (dropReport) ctx.echo(dropReport, "error");
+    return true;
+  } catch (err) {
+    ctx.echo(errorText(err), "error");
+    return false;
+  }
+}
+
 export async function openDrawingAt(
   ctx: OpenTarget,
   path: string,
@@ -1064,41 +1154,7 @@ export async function openDrawingAt(
    * canvas both change. There is no toast surface in this product to say more,
    * and adding one is a new UI under freeze.
    */
-  if (!opts?.atVersion) {
-    const open = documents().map((d) => ({ id: d.drawing.id, filePath: d.drawing.filePath }));
-    /**
-     * ⛔⛔ **The symlink half, closed 2026-09-10.** Comparing spellings left two
-     * absolute paths that reach one file through different links reading as two
-     * files — so it still opened twice and the second save still won. Nothing in
-     * the webview can resolve a link, so this asks Rust.
-     *
-     * ⚠⚠ **A failure here must NOT become "different"** — `canonicalPath`
-     * answers `null` for a broken link, a permission error, a path that does not
-     * exist yet, or no Tauri at all, and `sameFile` falls back to the lexical
-     * comparison. Reading `null` as "two files" would manufacture the data loss
-     * this guard exists to prevent.
-     *
-     * ⚠ Resolved together rather than in sequence: it is one `canonicalize`
-     * syscall per open document, and the window holds a handful.
-     */
-    const [targetCanonical, ...canonicals] = await Promise.all([
-      canonicalPath(path),
-      ...open.map((d) => (d.filePath ? canonicalPath(d.filePath) : Promise.resolve(null))),
-    ]);
-    const holding = idHoldingPath(
-      path,
-      open.map((d, i) => ({ ...d, canonical: canonicals[i] ?? null })),
-      ctx.drawing.id,
-      targetCanonical,
-    );
-    if (holding) {
-      setActiveDocument(holding);
-      ctx.echo(t("file.echo.alreadyOpen", { path }));
-      allowDiscard(ctx.drawing.id);
-      closeDocument(ctx.drawing.id);
-      return true;
-    }
-  }
+  if (await adoptDuplicateOpenTab(ctx, path, opts?.atVersion)) return true;
   let json: string | null;
   try {
     json = await amdrRead(path);
@@ -1207,7 +1263,7 @@ export async function openDrawingAt(
        */
       // The other half of the recent list: a drawing OPENED is the commonest
       // thing a drafter wants to come back to.
-      void rememberRecent(path);
+      void rememberRecent(path).catch(() => {});
       bus.emit("drawing:opened", { path, name: documentLabel(ctx.drawing) });
       /**
        * ⛔⛔ **NO `view:command extents` here any more** (decided 2026-10-02:
@@ -1310,3 +1366,20 @@ export async function openDrawingAt(
     }
   }
 }
+
+export const newBimCommand: CommandDef = {
+  id: "file.newBim",
+  title: "New Building Model",
+  aliases: ["newbim"],
+  async run(ctx) {
+    const { initNewBimDocument } = await import("../../bim/loader");
+    const doc = newDocument();
+    if (!doc) {
+      ctx.echo(t("file.refuse.openNeedsWindow"), "error");
+      return;
+    }
+    await initNewBimDocument(doc.drawing);
+    setDocumentMode(doc.drawing, "bim");
+    ctx.echo(t("bim.echo.newModel"));
+  },
+};

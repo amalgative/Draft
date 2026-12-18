@@ -198,12 +198,6 @@ export const COMMAND_GROUPS: Record<CommandCategory, readonly CommandGroup[]> = 
       title: "Inquiry",
       commands: ["inquiry.dist", "inquiry.area", "inquiry.id", "inquiry.list", "inquiry.massprop", "inquiry.ifcbrowser"],
     },
-    // `docs/internal/CAM_SCOPE.md`. Every CAM command lands HERE, so they stay gathered —
-    // see `categories.ts` on the `cam` namespace.
-    {
-      title: "CAM",
-      commands: ["cam.profilecheck", "cam.profileout", "cam.profilesvg", "cam.gcodeout", "cam.pocketout", "cam.drillout", "cam.preview", "cam.nest2d", "cam.textoutline"],
-    },
     {
       // §6.15's clipboard is an EDIT, filed with Modify for §6.12's reason: it
       // is what a drafter reaches for mid-edit. The `edit` namespace has no
@@ -567,6 +561,98 @@ export const COMMAND_GROUPS: Record<CommandCategory, readonly CommandGroup[]> = 
         "view.vports",
         "view.ucs",
         "view.ucsicon",
+      ],
+    },
+  ],
+
+  CAM: [
+    {
+      title: "Toolpaths",
+      commands: [
+        "cam.gcodeout",
+        "cam.pocketout",
+        "cam.drillout",
+        "cam.preview",
+        "cam.profileout",
+        "cam.profilesvg",
+      ],
+    },
+    {
+      title: "Prep & Nesting",
+      commands: ["cam.profilecheck", "cam.nest2d", "cam.textoutline"],
+    },
+  ],
+
+  BIM: [
+    {
+      title: "Datum",
+      commands: ["bim.level", "bim.grid"],
+    },
+    {
+      title: "Walls & Openings",
+      commands: [
+        "bim.wall",
+        "bim.wallType",
+        "bim.door",
+        "bim.window",
+        "bim.opening",
+        "bim.flip",
+        "bim.join",
+      ],
+    },
+    {
+      title: "Architecture",
+      commands: [
+        "bim.floor",
+        "bim.roof",
+        "bim.ceiling",
+        "bim.room",
+        "bim.stair",
+        "bim.ramp",
+        "bim.railing",
+        "bim.curtainWall",
+        "bim.mass",
+      ],
+    },
+    {
+      title: "Structure",
+      commands: [
+        "bim.column",
+        "bim.beam",
+        "bim.brace",
+        "bim.foundation",
+        "bim.beamSystem",
+        "bim.structural",
+      ],
+    },
+    {
+      title: "Docs & 4D",
+      commands: [
+        "bim.view",
+        "bim.sheet",
+        "bim.place",
+        "bim.publish",
+        "bim.phase",
+        "bim.demolish",
+        "bim.takeoff",
+        "bim.section",
+        "bim.elevation",
+        "bim.clash",
+        "bim.ifcOut",
+        "bim.ifcIn",
+        "bim.dwgSheet",
+      ],
+    },
+    {
+      title: "Specs",
+      commands: [
+        "bim.specInit",
+        "bim.specAssign",
+        "bim.keynote",
+        "bim.specAudit",
+        "bim.specIn",
+        "bim.specOut",
+        "bim.specPdf",
       ],
     },
   ],

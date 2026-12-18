@@ -1,9 +1,11 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { registry } from "../commands/registry";
 import { useLanguage } from "../i18n/useLanguage";
 import { useAvailability } from "./useAvailability";
 import { COMMAND_CATEGORIES, type CommandCategory } from "../commands/categories";
 import type { CommandGroup } from "../commands/groups";
+import { ribbonTabsForMode, workspaceMode } from "../engine/workspaceModes";
+import { activeWorkspaceMode, subscribeWorkspaceMode } from "../state/documents";
 import { canonicalAlias, shorthandAlias } from "../commands/aliases";
 import { CommandIcon } from "./commandIcons";
 import type { CommandSession } from "../commands/session";
@@ -176,7 +178,23 @@ export function Ribbon({ session }: { session: CommandSession }) {
   const iconSize = useSettingsStore((st) => st.drafting.ribbonIconSize);
   const align = useSettingsStore((st) => st.drafting.ribbonAlign);
   const showLabels = useSettingsStore((st) => st.drafting.ribbonShowLabels);
-  const [tab, setTab] = useState<CommandCategory>("Draw");
+  const showAllTabs = useSettingsStore((st) => st.drafting.showAllRibbonTabs);
+  const modeId = useSyncExternalStore(subscribeWorkspaceMode, activeWorkspaceMode);
+  const visibleTabs = ribbonTabsForMode(modeId, showAllTabs, COMMAND_CATEGORIES);
+  const [tab, setTab] = useState<CommandCategory>(() => workspaceMode(modeId).defaultRibbonTab);
+  const lastModeRef = useRef(modeId);
+  useEffect(() => {
+    if (lastModeRef.current !== modeId) {
+      lastModeRef.current = modeId;
+      setTab(workspaceMode(modeId).defaultRibbonTab);
+      setFlyout(false);
+      return;
+    }
+    if (!visibleTabs.includes(tab)) {
+      setTab(visibleTabs[0] ?? "Draw");
+      setFlyout(false);
+    }
+  }, [modeId, visibleTabs, tab]);
   /**
    * §11.3's "minimize to tabs only", PERSISTED since 2026-10-07 — see
    * `ribbonMinimized`. Named `collapsed` here still, because every branch below
@@ -614,6 +632,22 @@ export function Ribbon({ session }: { session: CommandSession }) {
         },
       ],
     },
+    {
+      label: t("ribbon.menu.showAllTabs"),
+      onClick: () => {},
+      choices: [
+        {
+          label: t("propBar.menu.on"),
+          checked: showAllTabs,
+          onClick: () => setDrafting({ showAllRibbonTabs: true }),
+        },
+        {
+          label: t("propBar.menu.off"),
+          checked: !showAllTabs,
+          onClick: () => setDrafting({ showAllRibbonTabs: false }),
+        },
+      ],
+    },
     ...(collapsed
       ? []
       : [{ label: t("ribbon.menu.fit"), onClick: fitAll }]),
@@ -778,7 +812,7 @@ export function Ribbon({ session }: { session: CommandSession }) {
       >
         {/* fix/111: drag to dock at another edge of the window — never floating. */}
         <DockGrip bar="ribbon" vertical={vertical} />
-        {COMMAND_CATEGORIES.map((c) => (
+        {visibleTabs.map((c) => (
           <button
             key={c}
             type="button"

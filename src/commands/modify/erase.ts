@@ -1,5 +1,22 @@
 import { t, tPlural } from "../../i18n/t";
-import type { CommandDef } from "../types";
+import type { EntityId } from "../../engine/scene/entity";
+import type { CommandContext, CommandDef } from "../types";
+
+export type GeneratedEraseHook = (
+  ctx: CommandContext,
+  erasableIds: readonly EntityId[],
+) => boolean;
+
+const generatedEraseHooks: GeneratedEraseHook[] = [];
+
+/** Register a product-layer handler for erasing generated entities (e.g. BIM elements). */
+export function registerGeneratedEraseHook(hook: GeneratedEraseHook): () => void {
+  if (!generatedEraseHooks.includes(hook)) generatedEraseHooks.push(hook);
+  return () => {
+    const idx = generatedEraseHooks.indexOf(hook);
+    if (idx >= 0) generatedEraseHooks.splice(idx, 1);
+  };
+}
 
 /**
  * ERASE (spec.md §6.1).
@@ -31,6 +48,10 @@ export const eraseCommand: CommandDef = {
     const skipped = sel.ids.length - erasable.length;
     if (skipped > 0) ctx.echo(tPlural("erase.echo.lockedIgnored", skipped));
     if (!erasable.length) return;
+
+    for (const hook of generatedEraseHooks) {
+      if (hook(ctx, erasable)) return;
+    }
 
     // ⚠ The result is CHECKED rather than ignored: §17.4's refusal happens at the seam,
     // and reporting "4 erased." under it was the defect that made `erase` return a boolean.

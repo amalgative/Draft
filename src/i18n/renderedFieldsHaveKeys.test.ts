@@ -147,6 +147,7 @@ const DERIVED_THROUGH_A_TABLE = [
   'commands/groups.ts title="Materials"',
   'commands/groups.ts title="Node graph"',
   'commands/groups.ts title="Plot & Setup"',
+  'commands/groups.ts title="Prep & Nesting"',
   'commands/groups.ts title="Primitives"',
   'commands/groups.ts title="References"',
   'commands/groups.ts title="Render & Lighting"',
@@ -157,8 +158,15 @@ const DERIVED_THROUGH_A_TABLE = [
   'commands/groups.ts title="SubD"',
   'commands/groups.ts title="Suite"',
   'commands/groups.ts title="System"',
+  'commands/groups.ts title="Toolpaths"',
   'commands/groups.ts title="Transform"',
   'commands/groups.ts title="Trim and join"',
+  'commands/groups.ts title="Architecture"',
+  'commands/groups.ts title="Datum"',
+  'commands/groups.ts title="Docs & 4D"',
+  'commands/groups.ts title="Specs"',
+  'commands/groups.ts title="Structure"',
+  'commands/groups.ts title="Walls & Openings"',
   /**
    * ⛔⛔ **UNDO LABELS, canonical by the ruling of 2026-08-21.** They are
    * PERSISTED — `versionLog.ts` serialises them into the drawing and

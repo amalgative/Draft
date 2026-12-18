@@ -1,0 +1,181 @@
+/**
+ * View-owned annotation (spec.md §13, plan.md B8) — **Phase 3, slice 3.**
+ *
+ * **NEW in Build.** This is the half of Phase 3's gate that slice 2 could not reach: *"an
+ * issuable permit-set drawing… **dimensioned and tagged**"*.
+ *
+ * > **B8: annotation is view-owned; geometry is model-owned.** A dimension lives in exactly
+ * > one view and measures model elements through the §3.10 graph.
+ *
+ * ⚠ **`viewId` is a required field, which is what makes "exactly one view" structural.** An
+ * annotation with a list of views, or with none, is a different product: §13's whole claim is
+ * that the same wall dimensioned in a plan and in a section is *two* dimensions, correctly,
+ * each following the wall.
+ *
+ * ⚠ **A dimension measures an ELEMENT, never a point** (§13.2: *"a dimension to a wall face
+ * follows the wall"*). It stores which element and which end; the points are resolved from the
+ * model on every regeneration. Storing coordinates would produce a dimension that reads 4500
+ * after the wall became 5000 — a drawing that says something false, which is §0.6's definition
+ * of an Error and the worst thing a drawing set can contain.
+ *
+ * ⚠ **Everything here is sized through `paperToModel`** (§13.1). One seam, so a tag and a grid
+ * bubble cannot end up different sizes on the same sheet.
+ *
+ * ⚠ **What slice 3 does NOT build:** §13.6's keynotes (they need a shared, project-level
+ * list), §13.5's detail components and drafted linework, leaders, spot elevations and
+ * coordinates, and §13.2's *"editing a dimension's value moves the element"* — which is a
+ * modelling gesture rather than an annotation, and the one §13.2 calls *"the one people reach
+ * for most"*. All are in `ROADMAP.md` rather than silently absent.
+ */
+
+import type { Point } from "../../engine/viewport/camera";
+import type { Element } from "../element/element";
+import type { ElementModel } from "../element/model";
+import { resolveElementKeynote, resolveElementSpecItem } from "../element/specLink";
+
+/**
+ * Which part of an element a dimension measures.
+ *
+ * ⚠ **Deliberately small.** §13.2 lists a great deal a dimension can measure; this slice
+ * measures a wall's ends, which is what sets a plan out. A reference nobody can resolve is
+ * worse than one that does not exist yet, so the union names only what `resolveReference`
+ * actually answers.
+ */
+export type ElementReference =
+  | { readonly elementId: string; readonly at: "start" }
+  | { readonly elementId: string; readonly at: "end" }
+  /** An opening's centre along its host (§5.1: "positioned by a dimension to the wall's ends"). */
+  | { readonly elementId: string; readonly at: "centre" };
+
+/** §13.2's dimension: two element references and where the dimension line sits. */
+export interface Dimension {
+  readonly kind: "dimension";
+  readonly id: string;
+  /** ⚠ B8: exactly one view, structurally. */
+  readonly viewId: string;
+  from: ElementReference;
+  to: ElementReference;
+  /**
+   * How far the dimension line sits off the measured baseline, in **paper millimetres**.
+   *
+   * ⚠ Paper, not model (§13.1) — a dimension 10 mm off the wall is 10 mm off it on the sheet
+   * at 1:50 and at 1:200, which is the only offset a drafter can reason about.
+   */
+  offsetMm: number;
+  /**
+   * §13.2's text override — *"a prefix, a suffix or a replacement"*.
+   *
+   * ⚠ **An overridden dimension is visibly MARKED**, because §13.2 calls one that says
+   * something other than what it measures *"the single most dangerous object in a drawing
+   * set"*. `isOverridden` is what a renderer marks on.
+   */
+  textOverride?: string;
+}
+
+/** §13.3's tag: reads a parameter off the element it points at. */
+export interface Tag {
+  readonly kind: "tag";
+  readonly id: string;
+  readonly viewId: string;
+  readonly elementId: string;
+  /**
+   * Which parameter to read.
+   *
+   * ⚠ **Read, never stored** (§13.3: *"the content is read from the element, and nothing is
+   * typed"*). A tag holding the value would be the second source of truth §13.3's last clause
+   * forbids: *"an untagged element in a schedule and a tagged one must not disagree, which they
+   * cannot, because both read the same parameter."*
+   */
+  parameter: string;
+  /** Offset from the element's position, in paper millimetres. */
+  offsetMm: { x: number; y: number };
+}
+
+/** §13.4's plain text — the only annotation that is not about an element. */
+export interface AnnotationText {
+  readonly kind: "text";
+  readonly id: string;
+  readonly viewId: string;
+  at: Point;
+  content: string;
+  /** Text height in PAPER millimetres (§13.1). 2.5 mm is the drafting default. */
+  heightMm: number;
+}
+
+export type Annotation = Dimension | Tag | AnnotationText;
+
+/** Annotations in a stable order — deterministic, invariant 11. */
+export function sortedAnnotations(items: readonly Annotation[]): Annotation[] {
+  return [...items].sort((a, b) => a.kind.localeCompare(b.kind) || a.id.localeCompare(b.id));
+}
+
+/**
+ * Where an element reference resolves to, or null if it no longer can.
+ *
+ * ⚠ **Null is the interesting answer.** §13.2: *"a dimension whose reference is deleted is
+ * reported and marked in the view, not silently deleted and not left pointing at nothing.
+ * Both alternatives lose information the drafter needs."* The caller turns null into §0.6's
+ * `orphanedDimension` **Warning** — a kind that has existed in `issue.ts` since Phase 1 with
+ * nothing raising it.
+ */
+export function resolveReference(model: ElementModel, ref: ElementReference): Point | null {
+  const element = model.element(ref.elementId);
+  if (!element) return null;
+  const loc = element.location;
+  if (loc?.kind === "line") {
+    if (ref.at === "start") return { ...loc.start };
+    if (ref.at === "end") return { ...loc.end };
+    return { x: (loc.start.x + loc.end.x) / 2, y: (loc.start.y + loc.end.y) / 2 };
+  }
+  // An element positioned entirely by its host — a door's centre along its wall (§5.1).
+  return hostedCentre(model, element);
+}
+
+function hostedCentre(model: ElementModel, element: Element): Point | null {
+  if (element.host.kind !== "element") return null;
+  const host = model.element(element.host.id);
+  const loc = host?.location;
+  if (!loc || loc.kind !== "line") return null;
+  const length = Math.hypot(loc.end.x - loc.start.x, loc.end.y - loc.start.y);
+  if (length <= 0) return null;
+  const raw = element.parameters["distance"];
+  const along = typeof raw === "number" && Number.isFinite(raw) ? raw : length / 2;
+  const t = Math.max(0, Math.min(1, along / length));
+  return {
+    x: loc.start.x + (loc.end.x - loc.start.x) * t,
+    y: loc.start.y + (loc.end.y - loc.start.y) * t,
+  };
+}
+
+/**
+ * What a tag displays (§13.3).
+ *
+ * ⚠ **Reads the instance first, then the type** — §1.2's split, so a tag on a door shows that
+ * door's mark and that door type's width. Returns null when the element is gone, which the
+ * caller reports exactly as it reports an orphaned dimension.
+ */
+export function tagContent(model: ElementModel, tag: Tag): string | null {
+  const element = model.element(tag.elementId);
+  if (!element) return null;
+  if (tag.parameter === "keynote") return resolveElementKeynote(model, element);
+  if (tag.parameter === "specCode") return resolveElementSpecItem(model, element)?.code ?? "";
+  if (tag.parameter === "specTitle") return resolveElementSpecItem(model, element)?.title ?? "";
+  const instance = element.parameters[tag.parameter];
+  if (instance !== undefined && instance !== null) return String(instance);
+  const type = model.type(element.typeId)?.values[tag.parameter];
+  if (type !== undefined && type !== null) return String(type);
+  // ⚠ An empty string rather than the parameter's NAME. A tag reading "width" where a width
+  // should be is a drawing that looks annotated and says nothing — §1.8's blank-field problem
+  // in a different place. The caller reports it.
+  return "";
+}
+
+/**
+ * Whether a dimension's text says something other than what it measures (§13.2).
+ *
+ * ⚠ **A renderer must mark this**, and it is a function rather than a field so it cannot get
+ * out of step with the override it describes.
+ */
+export function isOverridden(dim: Dimension): boolean {
+  return dim.textOverride !== undefined && dim.textOverride !== "";
+}

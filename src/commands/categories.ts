@@ -35,6 +35,8 @@ export const COMMAND_CATEGORIES = [
   "Parametric",
   "Output",
   "Visualize",
+  "CAM",
+  "BIM",
 ] as const;
 
 export type CommandCategory = (typeof COMMAND_CATEGORIES)[number];
@@ -93,7 +95,8 @@ const NAMESPACE_CATEGORY: Record<string, CommandCategory> = {
    * first. One namespace and one ribbon group means that mode can lift every CAM
    * command out together instead of hunting for them across three menus.
    */
-  cam: "Modify",
+  cam: "CAM",
+  bim: "BIM",
 };
 
 /**

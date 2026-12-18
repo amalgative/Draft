@@ -84,6 +84,8 @@ const everywhere = () =>
         parametric: true,
         output: true,
         visualize: true,
+        cam: true,
+      bim: true,
       },
       toolbarDock: {
         ...initial.toolbarDock,

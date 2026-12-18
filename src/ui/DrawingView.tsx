@@ -41,6 +41,12 @@ import { constraintBase } from "./constraintBase";
 import { drawExtensionLead, drawSnapMarker, drawTrackingVector } from "../engine/render/snapMarker";
 import { drawDynamicInputHud, formatDynamicInputHud } from "../engine/render/dynamicInputHud";
 import { drawConstraints } from "../engine/render/constraintRenderer";
+import {
+  getBimCanvasHooks,
+  type BimGestureHandle,
+  type BimGesturePreview,
+  type BimInferenceResult,
+} from "../state/bimCanvasHooks";
 import { drawCamPreview, getCamPreview, subscribeCamPreview } from "../engine/cam/camPreviewStore";
 import { drawPaperSpaceIcon, drawUcsIcon } from "../engine/render/ucsIcon";
 import { constrain, type ConstraintSettings } from "../engine/snap/constrain";
@@ -99,6 +105,7 @@ import type { Drawing } from "../engine/scene/drawing";
 import { useDrawingPaneBordered } from "./useActiveViewport";
 import type { CommandSession } from "../commands/session";
 import { registry } from "../commands/registry";
+import { documentKindOf } from "../state/documents";
 import { useAppStore } from "../state/appStore";
 import { InPlaceTextEditor } from "./InPlaceTextEditor";
 import { OpeningView } from "../engine/viewport/openingView";
@@ -202,8 +209,20 @@ export function DrawingView({
    * the direction came from.
    */
   const parallelRefsRef = useRef<readonly ParallelRef[]>([]);
-  /** Whether shift is held — it inverts ortho (spec.md §2.4). */
+  /** Whether shift is held — it inverts ortho on CAD drawings (spec.md §2.4). */
   const shiftRef = useRef(false);
+  /** Whether alt is held — it inverts ortho on `.ambd` BIM models (keeping Shift for inference lock). */
+  const altRef = useRef(false);
+  /** Latest BIM canvas inference guide/point on `.ambd` models. */
+  const bimInferenceRef = useRef<BimInferenceResult | null>(null);
+  /** Active direct BIM canvas drag (wall endpoint drag, wall face push, mass face push). */
+  const bimGestureRef = useRef<{
+    handle: BimGestureHandle;
+    press: { x: number; y: number };
+    startWorld: Point;
+    tol: number;
+    preview: BimGesturePreview | null;
+  } | null>(null);
   /** Grip under the cursor, and the grip being edited. */
   const gripRef = useRef<GripState>({ hover: null, hot: null });
   /**
@@ -669,6 +688,41 @@ export function DrawingView({
           gripStyle,
           gripLinePx,
         );
+        if (!session.isBusy && documentKindOf(drawing) === "ambd" && drawing.selected.size > 0) {
+          const bimGrips = getBimCanvasHooks()?.getSelectedGrips(drawing, drawing.selected) ?? [];
+          if (bimGrips.length > 0) {
+            const half = Math.max(3, gripPx / 2);
+            const gColor = gripColors().grip;
+            ctx.save();
+            ctx.lineWidth = Math.max(1, gripLinePx);
+            ctx.strokeStyle = gColor;
+            ctx.fillStyle = gColor;
+            for (const g of bimGrips) {
+              const s = worldToScreen(cam, g.point.x, g.point.y);
+              ctx.beginPath();
+              if (g.shape === "circle") {
+                ctx.arc(s.x, s.y, half, 0, Math.PI * 2);
+              } else if (g.shape === "diamond") {
+                ctx.moveTo(s.x, s.y - half - 1);
+                ctx.lineTo(s.x + half + 1, s.y);
+                ctx.lineTo(s.x, s.y + half + 1);
+                ctx.lineTo(s.x - half - 1, s.y);
+                ctx.closePath();
+              } else {
+                ctx.rect(s.x - half, s.y - half, half * 2, half * 2);
+              }
+              if (gripStyle === "hollow") {
+                ctx.fillStyle = cssVar("--canvas-bg", "#14161a");
+                ctx.fill();
+                ctx.stroke();
+              } else {
+                ctx.fillStyle = gColor;
+                ctx.fill();
+              }
+            }
+            ctx.restore();
+          }
+        }
         const m = marqueeRef.current;
         if (m) {
           const a = worldToScreen(cam, m.start.x, m.start.y);
@@ -747,6 +801,63 @@ export function DrawingView({
             true,
             useSettingsStore.getState().drafting.snapMarkerSizePx,
           );
+        }
+        const bimInf = bimInferenceRef.current;
+        if (bimInf) {
+          const sp = worldToScreen(cam, bimInf.point.x, bimInf.point.y);
+          ctx.save();
+          ctx.strokeStyle = cssVar("--accent", "#a78bfa");
+          ctx.lineWidth = bimInf.locked ? 1.5 : 1;
+          if (bimInf.guide) {
+            const [gA, gB] = bimInf.guide;
+            const sA = worldToScreen(cam, gA.x, gA.y);
+            const sB = worldToScreen(cam, gB.x, gB.y);
+            ctx.setLineDash([4, 3]);
+            ctx.beginPath();
+            ctx.moveTo(sA.x, sA.y);
+            ctx.lineTo(sB.x, sB.y);
+            ctx.stroke();
+            ctx.setLineDash([]);
+          }
+          ctx.beginPath();
+          ctx.arc(sp.x, sp.y, 4, 0, Math.PI * 2);
+          ctx.stroke();
+          if (bimInf.label) {
+            ctx.font = "11px sans-serif";
+            const textW = ctx.measureText(bimInf.label).width;
+            const px = sp.x + 10;
+            const py = sp.y - 10;
+            ctx.fillStyle = cssVar("--bg-panel", "#1e222a");
+            ctx.strokeStyle = cssVar("--border", "#3a404d");
+            ctx.fillRect(px, py - 14, textW + 8, 16);
+            ctx.strokeRect(px, py - 14, textW + 8, 16);
+            ctx.fillStyle = cssVar("--text", "#e6e9ef");
+            ctx.fillText(bimInf.label, px + 4, py - 2);
+          }
+          ctx.restore();
+        }
+        const bimPreview = bimGestureRef.current?.preview;
+        if (bimPreview && lastHudCursorRef.current) {
+          const { x: sx, y: sy } = lastHudCursorRef.current.screen;
+          const badge = bimPreview.refused || bimPreview.typeWarning || bimPreview.label;
+          if (badge) {
+            ctx.save();
+            ctx.font = "11px sans-serif";
+            const textW = ctx.measureText(badge).width;
+            const bx = sx + 14;
+            const by = sy + 18;
+            ctx.fillStyle = cssVar("--bg-panel", "#1e222a");
+            ctx.strokeStyle = bimPreview.refused
+              ? cssVar("--danger", "#ef4444")
+              : bimPreview.typeWarning
+                ? cssVar("--grip", "#f59e0b")
+                : cssVar("--accent", "#a78bfa");
+            ctx.fillRect(bx, by, textW + 10, 18);
+            ctx.strokeRect(bx, by, textW + 10, 18);
+            ctx.fillStyle = cssVar("--text", "#e6e9ef");
+            ctx.fillText(badge, bx + 5, by + 13);
+            ctx.restore();
+          }
         }
 
         if (
@@ -1111,6 +1222,7 @@ export function DrawingView({
         snapRef.current = null;
         trackRef.current = null;
         otrackRaysRef.current = [];
+        bimInferenceRef.current = null;
         return raw;
       }
       const d = draftingRef.current;
@@ -1167,7 +1279,7 @@ export function DrawingView({
         screenToWorldDist(cam, d.aperturePx),
         settings,
         base,
-        shiftRef.current,
+        documentKindOf(drawing) === "ambd" ? altRef.current : shiftRef.current,
         currentOverride(),
       );
       snapRef.current = r.snap;
@@ -1228,6 +1340,19 @@ export function DrawingView({
         r.trackingBase && r.trackingAngle !== null
           ? { base: r.trackingBase, angle: r.trackingAngle }
           : null;
+      if (documentKindOf(drawing) === "ambd" && !r.snap) {
+        const bimInf = getBimCanvasHooks()?.infer(
+          drawing,
+          raw,
+          screenToWorldDist(cam, d.aperturePx),
+          base,
+          shiftRef.current,
+        );
+        bimInferenceRef.current = bimInf ?? null;
+        if (bimInf) return bimInf.point;
+      } else {
+        bimInferenceRef.current = null;
+      }
       return r.point;
     };
 
@@ -1866,6 +1991,28 @@ export function DrawingView({
         }
       }
 
+      if (
+        !session.isBusy &&
+        !e.shiftKey &&
+        !e.ctrlKey &&
+        !e.metaKey &&
+        documentKindOf(drawing) === "ambd"
+      ) {
+        const gHandle = getBimCanvasHooks()?.beginGesture(drawing, world, tol);
+        if (gHandle) {
+          bimGestureRef.current = {
+            handle: gHandle,
+            press: { x: e.clientX, y: e.clientY },
+            startWorld: world,
+            tol,
+            preview: null,
+          };
+          host.setPointerCapture(e.pointerId);
+          scheduleOverlay();
+          return;
+        }
+      }
+
       // Selection cycling (spec.md §3.2): repeated clicks in the same spot walk
       // through overlapping entities instead of re-picking the topmost forever.
       //
@@ -1970,6 +2117,24 @@ export function DrawingView({
       const m = marqueeRef.current;
       if (m) m.current = raw;
       shiftRef.current = e.shiftKey;
+      altRef.current = e.altKey;
+
+      if (bimGestureRef.current) {
+        const g = bimGestureRef.current;
+        const to = constrained(raw, true);
+        g.preview = getBimCanvasHooks()?.previewGesture(drawing, g.handle, to) ?? null;
+        setCursor(to);
+        {
+          const rect = host.getBoundingClientRect();
+          lastHudCursorRef.current = {
+            screen: { x: e.clientX - rect.left, y: e.clientY - rect.top },
+            plan: to,
+          };
+        }
+        session.pointerMove(to);
+        scheduleOverlay();
+        return;
+      }
 
       // Editing a grip: preview against the snapped destination.
       if (gripEditRef.current) {
@@ -2104,6 +2269,26 @@ export function DrawingView({
       commitGrip(constrained(raw, true));
     };
 
+    const endBimGesture = (e: PointerEvent) => {
+      const g = bimGestureRef.current;
+      if (!g) return;
+      bimGestureRef.current = null;
+      if (host.hasPointerCapture(e.pointerId)) host.releasePointerCapture(e.pointerId);
+      const moved = Math.hypot(e.clientX - g.press.x, e.clientY - g.press.y);
+      if (moved < MARQUEE_MIN_PX) {
+        const pickedEl = drawing.pick(g.startWorld, g.tol);
+        if (pickedEl) drawing.setSelection([pickedEl.id]);
+        else if (!e.shiftKey) drawing.clearSelection();
+        scheduleOverlay();
+        return;
+      }
+      const r = host.getBoundingClientRect();
+      const raw = screenToWorld(icam(), e.clientX - r.left, e.clientY - r.top);
+      const to = constrained(raw, true);
+      getBimCanvasHooks()?.commitGesture(drawing, g.handle, to, session.echo);
+      scheduleAll();
+    };
+
     const endMarquee = (e: PointerEvent) => {
       const m = marqueeRef.current;
       if (!m) return;
@@ -2181,6 +2366,12 @@ export function DrawingView({
       }
       solidGripDragRef.current = null;
       pointDragRef.current = null;
+      if (bimGestureRef.current) {
+        bimGestureRef.current = null;
+        changed = true;
+      }
+      getBimCanvasHooks()?.clearInference(drawing);
+      bimInferenceRef.current = null;
       if (marqueeRef.current) {
         marqueeRef.current = null;
         changed = true;
@@ -2201,6 +2392,8 @@ export function DrawingView({
       snapRef.current = null;
       trackRef.current = null;
       otrackRaysRef.current = [];
+      bimInferenceRef.current = null;
+      getBimCanvasHooks()?.clearInference(drawing);
       lastHudCursorRef.current = null;
       scheduleOverlay();
     };
@@ -2273,6 +2466,7 @@ export function DrawingView({
     host.addEventListener("pointerup", endPan);
     host.addEventListener("pointerup", endRealtimeDrag);
     host.addEventListener("pointerup", endGripDrag);
+    host.addEventListener("pointerup", endBimGesture);
     host.addEventListener("pointerup", endSolidGripDrag);
     host.addEventListener("pointerup", endPointDrag);
     host.addEventListener("pointerup", endMarquee);
@@ -2566,6 +2760,7 @@ export function DrawingView({
       host.removeEventListener("pointerup", endPan);
       host.removeEventListener("pointerup", endRealtimeDrag);
       host.removeEventListener("pointerup", endGripDrag);
+      host.removeEventListener("pointerup", endBimGesture);
       host.removeEventListener("pointerup", endSolidGripDrag);
       host.removeEventListener("pointerup", endPointDrag);
       host.removeEventListener("pointerup", endMarquee);

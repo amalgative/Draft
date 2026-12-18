@@ -1,4 +1,5 @@
 import type { PanelIconId } from "../ui/icons";
+import type { WorkspaceModeId } from "../engine/workspaceModes";
 import { VERSION } from "../version";
 import {
   badged as stageBadged,
@@ -85,6 +86,12 @@ export interface ActivityPanelDef {
    * `MATERIALS` is what opens a materials browser elsewhere.
    */
   readonly aliases?: readonly string[];
+  /**
+   * Optional workspace modes where this panel appears on the Activity Bar.
+   * When omitted, the panel is shown across all workflow modes. Users can also
+   * toggle `Show all panels` from the Activity Bar context menu.
+   */
+  readonly workspaceModes?: readonly WorkspaceModeId[];
 }
 
 /**
@@ -180,165 +187,92 @@ export const ACTIVITY_PANELS: ActivityPanelDef[] = [
     icon: "block-library",
     stage: "shipped",
     minWidth: LIST_PANEL_FLOOR,
+    workspaceModes: ["drafting", "modeling3d", "bim", "cam", "sheets"],
   },
   {
     id: "blocks",
     icon: "sets",
     stage: "shipped",
     minWidth: LIST_PANEL_FLOOR,
+    workspaceModes: ["drafting", "modeling3d", "bim", "cam", "sheets"],
   },
   {
     id: "xrefs",
     icon: "links",
     stage: "shipped",
     minWidth: LIST_PANEL_FLOOR,
+    workspaceModes: ["drafting", "modeling3d", "bim", "cam", "sheets"],
   },
   {
-    /**
-     * §7.5b's underlays, beside Xrefs for the reason §7.5b gives — "it is the
-     * same relationship to an external file, and a drafter who has learned one
-     * should not have to learn the other".
-     *
-     * ⚠ A SEPARATE panel rather than rows in Xrefs, which is the opposite call
-     * to CLIP's. A verb dispatches on what is selected and can serve both from
-     * one prompt; a LIST has to name a column set, and these two share almost
-     * none — an xref row carries a definition, a thumbnail, a nesting chain and
-     * a usage count, and an underlay has none of those. One panel would have
-     * been two tables in a trenchcoat.
-     */
     id: "underlays",
     icon: "files",
     stage: "shipped",
     minWidth: LIST_PANEL_FLOOR,
+    workspaceModes: ["drafting", "modeling3d", "bim", "cam", "sheets"],
   },
   {
     id: "views",
     icon: "pages",
     stage: "shipped",
     minWidth: LIST_PANEL_FLOOR,
+    workspaceModes: ["drafting", "modeling3d", "bim", "sheets", "render"],
   },
   {
-    /**
-     * `docs/internal/MATERIALS_SCOPE.md` §9 — the first place a drafter can SEE and EDIT the
-     * material table (§7). After the reference panels because it is the same
-     * kind of list — a named table the file carries — and before the node graph
-     * because it is a list and the graph is a canvas.
-     *
-     * ⚠ **Nothing it edits is DRAWN.** Rendering is deferred by ruling (§6), so
-     * its swatches are flat colour chips and shading stays by layer and object
-     * colour; the panel says so in its own footer.
-     */
     id: "materials",
     icon: "materials",
     stage: "shipped",
     aliases: ["materials"],
-    /**
-     * ⛔⛔ **280 BY ANALOGY, NOT MEASURED** — the one floor on this list nobody
-     * dragged. The panel was built before floors existed (2026-09-24) and met
-     * `sideWidths.test.ts` at the 0.6.6 merge. Its list is LIST_PANEL_FLOOR's
-     * shape (a chip, one flexible name, a source and a count), but below it sits
-     * an editor of label/value rows — Properties' shape, whose floor is 280 — so
-     * it takes the wider of the two. ⚠ Owed: the built-app drag the other floors
-     * had, before anyone quotes this as a measurement.
-     */
     minWidth: 280,
+    workspaceModes: ["modeling3d", "bim", "render"],
   },
   {
-    /**
-     * *System Definition Spec* §3.3's PARAMETER PANEL — a system's parameters,
-     * their kinds, scopes, defaults and current values, with a value field per
-     * row that flexes the system. Beside Materials because it is the same kind
-     * of thing — a table the file carries, edited in place — and before the
-     * node graph, which is what most of its values drive.
-     *
-     * ⚠⚠ **`preview`, not `shipped`.** `stage.ts`: *"built enough to try"* — and
-     * that is exactly what a system is in this build: §3.3 and §6 work, but
-     * §4's reference framework (the spec's own route from a parameter to
-     * geometry) is not built, so a parameter drives only the node graph. A beta
-     * tester should meet it, marked as a preview; a release build should not
-     * offer a panel for a document kind whose authoring is half there. When it
-     * ships is a release decision (`docs/internal/RELEASE.md`).
-     */
     id: "parameters",
     icon: "parameters",
     stage: "shipped",
-    /**
-     * ⛔⛔ **280 BY ANALOGY, NOT MEASURED** — Materials' footing, for
-     * Properties' reason: each row is a name column and a VALUE column, and
-     * the value box is what pays below it. ⚠ Owed: the built-app drag the
-     * measured floors had.
-     */
     minWidth: 280,
+    workspaceModes: ["drafting", "modeling3d"],
   },
   {
-    /**
-     * PAPER SPACE's panel (added 2026-10-06): the sheet's viewports, the chosen
-     * one's layer overrides, and how the sheet prints.
-     *
-     * ⚠⚠ **The one panel that opens BY ITSELF** — on a sheet tab, and it hides in
-     * model space; a drafter who closes it on a sheet is remembered app-wide
-     * (`ui/panels/sheetPanelAuto.ts`). Every other panel waits to be asked.
-     *
-     * ⚠ **`shipped`**: everything it does is a command that already ships
-     * (MVIEW, VPSCALE, VPLOCK, VPLAYER, VPCLIP, VPVIEW, PAGESETUP, PLOTSTYLE), so
-     * there is nothing here a release build does not already offer by typing.
-     * Its ink, lineweights and margins rows type PAGESETUP's keywords and its
-     * pen table is the PLOT dialog's shared control; its PRESET row types as
-     * `PAGESETUP Apply`, through `SetLayoutPageSetupCommand` as PLOT does.
-     *
-     * Before the node graph because it is a list panel, after Parameters because
-     * it is the newest.
-     */
     id: "sheet",
     icon: "sheet",
     stage: "shipped",
-    /**
-     * ⛔⛔ **280 BY ANALOGY, NOT MEASURED** — Properties' footing: its print
-     * setup is a label column and a value column, and its viewport rows are a
-     * name, a scale dropdown and two switches. ⚠ Owed: the built-app drag the
-     * measured floors had.
-     */
     minWidth: 280,
+    workspaceModes: ["drafting", "sheets", "bim"],
   },
   {
     id: "nodegraph",
-    // ⚠ NOT the sparkle. It carried `ai` until 2026-08-04, and a sparkle on a
-    // rail reads as an assistant — which Draft DOES have now, below. §17 is a
-    // parametric graph; the icon now draws one.
     icon: "nodegraph",
-    /**
-     * ⚠⚠ **`planned` until 2026-09-04, and it had been BUILT for some time.**
-     * `GraphWindow.tsx`, `GraphPane.tsx`, `GraphToolbar.tsx`, `GraphRail.tsx`
-     * and eleven registered `graph.*` commands — while this entry said *"not
-     * built yet"*, so the rail button was disabled and its tooltip told a
-     * drafter something untrue.
-     *
-     * ⚠ It was reachable only by typing `NODEWINDOW` or through a menu inside
-     * the 3D CORNER pane, which is an odd home for a parametric graph that has
-     * nothing to do with 3D.
-     */
     stage: "shipped",
-    /**
-     * ⛔⛔ **700, AND IT IS LARGE BECAUSE THE GRAPH IS.** Measured on the built
-     * app 2026-09-10, reading the dividers at `--border`: `GraphRail` is 168 px
-     * and `GraphToolbar` is 158, so **326 px is spent before any canvas**, and a
-     * node measures 136 x 73.
-     *
-     * ⚠⚠ At 400 — the Layers floor — the canvas would be **74 px, narrower than a
-     * single node**: the panel would draw its rail, its toolbar, and a strip too
-     * small to hold one of the things it exists to show. 700 leaves ~370, which
-     * is **two nodes and a wire between them** — one node is not a graph.
-     *
-     * ⚠ A drafter unwilling to give up 700 px still has the floating window and
-     * the pane mode. Docking is the third position, not the only one.
-     */
     minWidth: 700,
+    workspaceModes: ["drafting", "modeling3d"],
+  },
+  {
+    id: "bim",
+    icon: "bim",
+    stage: "shipped",
+    minWidth: 280,
+    workspaceModes: ["bim", "sheets"],
+  },
+  {
+    id: "cam",
+    icon: "cam",
+    stage: "shipped",
+    minWidth: 280,
+    workspaceModes: ["cam"],
+  },
+  {
+    id: "render",
+    icon: "render",
+    stage: "shipped",
+    minWidth: 280,
+    workspaceModes: ["render", "modeling3d"],
   },
   {
     id: "filter",
     icon: "search",
     stage: "shipped",
     minWidth: LIST_PANEL_FLOOR,
+    workspaceModes: ["drafting", "modeling3d", "bim", "cam", "sheets"],
   },
   {
     /**
@@ -441,6 +375,18 @@ export function panelUnavailableKey(p: ActivityPanelDef): {
  * here has no door left: no icon, no menu row, and no command to type.
  */
 export const VISIBLE_PANELS: readonly ActivityPanelDef[] = ACTIVITY_PANELS.filter(isPanelVisible);
+
+/**
+ * Filter `VISIBLE_PANELS` to the active workspace mode unless `showAll` is enabled.
+ * Note that `panelCommands` and the Window menu keep all `VISIBLE_PANELS` reachable.
+ */
+export function panelsForMode(
+  modeId: WorkspaceModeId,
+  showAll: boolean,
+): readonly ActivityPanelDef[] {
+  if (showAll) return VISIBLE_PANELS;
+  return VISIBLE_PANELS.filter((p) => !p.workspaceModes || p.workspaceModes.includes(modeId));
+}
 
 /**
  * Panels whose door is a WINDOW command rather than a `panel.*` dock command.

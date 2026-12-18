@@ -98,6 +98,20 @@ export const TOOLBAR_DEFS: Readonly<Record<ToolbarId, ToolbarDef>> = {
     nameKey: "toolbar.name.visualize",
     shortKey: "category.Visualize",
   },
+  cam: {
+    id: "cam",
+    category: "CAM",
+    groups: ["Toolpaths"],
+    nameKey: "toolbar.name.cam",
+    shortKey: "category.CAM",
+  },
+  bim: {
+    id: "bim",
+    category: "BIM",
+    groups: ["Datum", "Walls & Openings", "Structure"],
+    nameKey: "toolbar.name.bim",
+    shortKey: "category.BIM",
+  },
 };
 
 /** A toolbar's buttons, group by group: its groups' commands, as `groups.ts` lists them. */

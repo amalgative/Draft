@@ -164,9 +164,11 @@ describe("⛔⛔ the activity bar's right-click menu", () => {
     // ⛔ fix/124: then where it sits — Left / Right / Top / Bottom, the current one lit.
     expect(r[1]!.label).toBe(t("window.menu.position"));
     expect(r[1]!.lit).toEqual([t("interface.dock.left")]);
+    expect(r[2]!.label).toBe(t("activityBar.showAllPanels"));
+    expect(r[2]!.lit).toEqual([t("propBar.menu.off")]);
     // ⛔ The owner's ruling (2026-10-31): no toolbar rows on the rail's menu.
     expect(blockIn()).toEqual([]);
-    expect(r).toHaveLength(2);
+    expect(r).toHaveLength(3);
   });
 
   it("⛔ its own row hides the rail", () => {
@@ -382,7 +384,7 @@ describe("⛔⛔ ONE bars-and-toolbars block, the same rows on every surface", (
     ];
     const expected = BLOCK();
     // ⚠ Lit state too: Draw and Model on, the rest off, on every surface alike.
-    expect(expected.map((b) => b.label)).toHaveLength(9);
+    expect(expected.map((b) => b.label)).toHaveLength(11);
     for (const [name, target] of surfaces) {
       const el = target();
       rightClick(el);
@@ -396,6 +398,8 @@ describe("⛔⛔ ONE bars-and-toolbars block, the same rows on every surface", (
         t("propBar.menu.off"),
         t("propBar.menu.off"),
         t("propBar.menu.on"),
+        t("propBar.menu.off"),
+        t("propBar.menu.off"),
         t("propBar.menu.off"),
         t("propBar.menu.off"),
         t("propBar.menu.off"),
