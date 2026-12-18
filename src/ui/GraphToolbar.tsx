@@ -1,3 +1,4 @@
+import { useMemo, useState } from "react";
 import { nodeAddCommand, nodeDeleteCommand } from "../commands/graph/nodeCommands";
 import { runGesture } from "../commands/gesture";
 import { groupKey, paletteShelves } from "./nodePalette";
@@ -45,12 +46,77 @@ export const GRAPH_TOOLBAR_WIDTH = 158;
 export function GraphToolbar({
   session,
   selected,
+  collapsed = false,
+  onToggleCollapse,
 }: {
   session: CommandSession;
   /** The node the pane has selected, so Delete knows what it would remove. */
   selected: string | null;
+  collapsed?: boolean;
+  onToggleCollapse?: () => void;
 }) {
   useLanguage();
+  const [query, setQuery] = useState("");
+
+  const shelves = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    const all = paletteShelves();
+    if (!q) return all;
+    return all
+      .map((s) => {
+        const groupMatches = t(groupKey(s.group)).toLowerCase().includes(q);
+        return {
+          ...s,
+          types: groupMatches
+            ? s.types
+            : s.types.filter((d) => d.type.toLowerCase().includes(q)),
+        };
+      })
+      .filter((s) => s.types.length > 0);
+  }, [query]);
+
+  if (collapsed) {
+    return (
+      <div
+        role="toolbar"
+        aria-label={t("graphToolbar.aria")}
+        style={{
+          width: 26,
+          flex: "0 0 auto",
+          display: "flex",
+          flexDirection: "column",
+          alignItems: "center",
+          paddingTop: 6,
+          borderLeft: "1px solid var(--border, #2a2d33)",
+          background: "var(--bg-panel)",
+        }}
+      >
+        {onToggleCollapse && (
+          <button
+            type="button"
+            aria-label={t("graphToolbar.collapse")}
+            title={t("graphToolbar.collapse")}
+            onClick={onToggleCollapse}
+            style={{
+              width: 20,
+              height: 22,
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              background: "transparent",
+              color: "var(--text-dim, #9aa0a6)",
+              border: "1px solid var(--border, #2a2d33)",
+              borderRadius: 3,
+              cursor: "pointer",
+              padding: 0,
+            }}
+          >
+            ‹
+          </button>
+        )}
+      </div>
+    );
+  }
 
   const button = {
     font: "11px system-ui, sans-serif",
@@ -58,6 +124,7 @@ export function GraphToolbar({
     background: "var(--bg-panel)",
     color: "var(--text, #e4e9ee)",
     border: "1px solid var(--border, #2a2d33)",
+    borderRadius: 3,
     cursor: "pointer",
     // ⚠ Ellipsis rather than wrap: a button that grows to two lines makes its
     // row taller than the one beside it, and a shelf of ragged buttons reads as
@@ -66,6 +133,8 @@ export function GraphToolbar({
     textOverflow: "ellipsis",
     whiteSpace: "nowrap",
   } as const;
+
+  const firstMatch = shelves[0]?.types[0];
 
   return (
     <div
@@ -77,15 +146,72 @@ export function GraphToolbar({
         width: GRAPH_TOOLBAR_WIDTH,
         flex: "0 0 auto",
         borderLeft: "1px solid var(--border, #2a2d33)",
-        // ⚠ The RAIL does not scroll — the shelves inside it do (decided
-        // 2026-09-04). Scrolling the whole rail carried `Delete node` off the
-        // bottom with the shelves, which is the wrong thing to lose: adding a
-        // node is a choice among 26 and a drafter is already looking down the
-        // list for it, but deleting one is a thing they came to this rail to do
-        // with the node they have selected. It stays put.
+        background: "var(--bg-panel)",
         minHeight: 0,
       }}
     >
+      <div
+        style={{
+          display: "flex",
+          alignItems: "center",
+          gap: 4,
+          padding: "6px 6px 4px",
+          borderBottom: "1px solid var(--border, #2a2d33)",
+          flex: "0 0 auto",
+        }}
+      >
+        <input
+          type="search"
+          value={query}
+          aria-label={t("graphToolbar.searchPlaceholder")}
+          placeholder={t("graphToolbar.searchPlaceholder")}
+          onChange={(e) => setQuery(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" && firstMatch) {
+              e.preventDefault();
+              void runGesture(session, nodeAddCommand, [firstMatch.type]).catch(() => {});
+              setQuery("");
+            } else if (e.key === "Escape") {
+              setQuery("");
+            }
+          }}
+          style={{
+            flex: 1,
+            minWidth: 0,
+            height: 22,
+            padding: "2px 6px",
+            borderRadius: 3,
+            border: "1px solid var(--border, #2a2d33)",
+            background: "var(--bg)",
+            color: "var(--text, #e4e9ee)",
+            font: "11px system-ui, sans-serif",
+            outline: "none",
+          }}
+        />
+        {onToggleCollapse && (
+          <button
+            type="button"
+            aria-label={t("graphToolbar.collapse")}
+            title={t("graphToolbar.collapse")}
+            onClick={onToggleCollapse}
+            style={{
+              width: 18,
+              height: 22,
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              background: "transparent",
+              color: "var(--text-dim, #9aa0a6)",
+              border: "none",
+              cursor: "pointer",
+              padding: 0,
+              flexShrink: 0,
+            }}
+          >
+            ›
+          </button>
+        )}
+      </div>
       <div
         style={{
           display: "flex",
@@ -98,7 +224,7 @@ export function GraphToolbar({
           overflowX: "hidden",
         }}
       >
-      {paletteShelves().map(({ group, types }) => (
+      {shelves.map(({ group, types }) => (
         <div key={group} style={{ display: "flex", flexDirection: "column", gap: 3 }}>
           <div
             style={{
@@ -117,7 +243,7 @@ export function GraphToolbar({
                 type="button"
                 style={button}
                 title={t("graphToolbar.tip.add", { type: d.type })}
-                onClick={() => void runGesture(session, nodeAddCommand, [d.type])}
+                onClick={() => void runGesture(session, nodeAddCommand, [d.type]).catch(() => {})}
               >
                 {d.type}
               </button>
@@ -125,6 +251,11 @@ export function GraphToolbar({
           </div>
         </div>
       ))}
+      {shelves.length === 0 && (
+        <div style={{ fontSize: 11, color: "var(--text-dim, #9aa0a6)", padding: "4px 2px" }}>
+          {t("graphToolbar.noMatches")}
+        </div>
+      )}
 
       </div>
       <div
@@ -142,7 +273,7 @@ export function GraphToolbar({
         // §16.5's corner menu already settled that argument for this pane.
         disabled={!selected}
         title={t("graphToolbar.tip.delete")}
-        onClick={() => selected && void runGesture(session, nodeDeleteCommand, [selected])}
+        onClick={() => selected && void runGesture(session, nodeDeleteCommand, [selected]).catch(() => {})}
       >
         {t("graphToolbar.deleteNode")}
       </button>

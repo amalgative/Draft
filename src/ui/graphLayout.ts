@@ -1,5 +1,6 @@
-import { evaluationOrder, type NodeGraph, type NodeInstance } from "../engine/graph/nodeGraph";
+import { evaluationOrder, type NodeGraph, type NodeInstance, type Wire } from "../engine/graph/nodeGraph";
 import { nodeTypeOf } from "../engine/graph/nodeTypes";
+import type { NodeGroup } from "./nodePalette";
 
 /**
  * Where the node editor puts things, and what is under the pointer (§17.7).
@@ -55,14 +56,8 @@ export function boxHeight(node: NodeInstance): number {
   return HEADER_H + rows * SOCKET_H + 8;
 }
 
-/**
- * Where each node sits: its own position if it has one, the derived slot if not.
- *
- * ⚠⚠ A graph is ALL derived or ALL placed, never a mixture — see
- * `NodeInstance.at`. `freezeLayout` is what makes that true, and this function
- * simply honours whatever it finds, so the two cannot drift apart.
- */
-export function layoutGraph(graph: NodeGraph): Layout {
+/** Where each node sits if placed strictly by topological column/row (ignoring stored `.at`). */
+export function derivedLayoutGraph(graph: NodeGraph): Layout {
   const order = evaluationOrder(graph) ?? graph.nodes;
   const depth = new Map<string, number>();
   for (const n of order) {
@@ -72,20 +67,76 @@ export function layoutGraph(graph: NodeGraph): Layout {
       : 0;
     depth.set(n.id, d);
   }
-  // ⚠ The next free Y per column, not a row INDEX: boxes differ in height, so a
-  // row number times a constant would overlap a tall box with the one under it.
   const nextY = new Map<number, number>();
   const out = new Map<string, Placed>();
-  // ⚠ In EVALUATION order, not the order the nodes happen to be stored in, so a
-  // graph does not reshuffle its rows when a node is deleted from the middle.
   for (const n of order) {
     const d = depth.get(n.id) ?? 0;
     const y = nextY.get(d) ?? PAD_Y;
     const h = boxHeight(n);
     nextY.set(d, y + h + ROW_GAP);
-    out.set(n.id, n.at ? { x: n.at.x, y: n.at.y, h } : { x: PAD_X + d * COL_W, y, h });
+    out.set(n.id, { x: PAD_X + d * COL_W, y, h });
   }
   return out;
+}
+
+/**
+ * Where each node sits: its own position if it has one, the derived slot if not.
+ *
+ * ⚠⚠ A graph is ALL derived or ALL placed, never a mixture — see
+ * `NodeInstance.at`. `freezeLayout` is what makes that true, and this function
+ * simply honours whatever it finds, so the two cannot drift apart.
+ */
+export function layoutGraph(graph: NodeGraph): Layout {
+  const derived = derivedLayoutGraph(graph);
+  const out = new Map<string, Placed>();
+  for (const n of graph.nodes) {
+    const base = derived.get(n.id);
+    if (!base) continue;
+    out.set(n.id, n.at ? { x: n.at.x, y: n.at.y, h: base.h } : base);
+  }
+  return out;
+}
+
+/** Axis-aligned bounding box of all laid-out node cards (including parameter footer band), or null if empty. */
+export function graphBounds(
+  at: Layout,
+): { readonly minX: number; readonly minY: number; readonly maxX: number; readonly maxY: number } | null {
+  let minX = Infinity;
+  let minY = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+  for (const p of at.values()) {
+    if (p.x < minX) minX = p.x;
+    if (p.y < minY) minY = p.y;
+    if (p.x + BOX_W > maxX) maxX = p.x + BOX_W;
+    if (p.y + p.h + PARAM_DY > maxY) maxY = p.y + p.h + PARAM_DY;
+  }
+  if (!Number.isFinite(minX)) return null;
+  return { minX, minY, maxX, maxY };
+}
+
+/** Compute centered pan + zoom to fit `bounds` inside a canvas of size `width × height`. */
+export function fitViewport(
+  bounds: { readonly minX: number; readonly minY: number; readonly maxX: number; readonly maxY: number } | null,
+  width: number,
+  height: number,
+  padding = 48,
+): { readonly pan: { readonly x: number; readonly y: number }; readonly zoom: number } {
+  if (!bounds || width <= 0 || height <= 0) return { pan: { x: 0, y: 0 }, zoom: 1 };
+  const bw = Math.max(1, bounds.maxX - bounds.minX);
+  const bh = Math.max(1, bounds.maxY - bounds.minY);
+  const availW = Math.max(40, width - padding * 2);
+  const availH = Math.max(40, height - padding * 2);
+  const zoom = Math.max(0.35, Math.min(1.5, Math.min(availW / bw, availH / bh)));
+  const cx = (bounds.minX + bounds.maxX) / 2;
+  const cy = (bounds.minY + bounds.maxY) / 2;
+  return {
+    zoom,
+    pan: {
+      x: width / 2 - cx * zoom,
+      y: height / 2 - cy * zoom,
+    },
+  };
 }
 
 /** Where one socket's dot is. `side` is which edge it hangs off. */
@@ -100,17 +151,132 @@ export function socketPoint(
   };
 }
 
-/** Every socket of a node, with where it is. */
+/** Every socket of a node, with where it is and its value kind. */
 export function socketsOf(
   node: NodeInstance,
   place: Placed,
-): readonly { side: "in" | "out"; name: string; x: number; y: number }[] {
+): readonly { side: "in" | "out"; name: string; kind: string; x: number; y: number }[] {
   const def = nodeTypeOf(node.type);
   if (!def) return [];
   return [
-    ...def.inputs.map((s, i) => ({ side: "in" as const, name: s.name, ...socketPoint(place, "in", i) })),
-    ...def.outputs.map((s, i) => ({ side: "out" as const, name: s.name, ...socketPoint(place, "out", i) })),
+    ...def.inputs.map((s, i) => ({
+      side: "in" as const,
+      name: s.name,
+      kind: s.kind,
+      ...socketPoint(place, "in", i),
+    })),
+    ...def.outputs.map((s, i) => ({
+      side: "out" as const,
+      name: s.name,
+      kind: s.kind,
+      ...socketPoint(place, "out", i),
+    })),
   ];
+}
+
+const SOCKET_COLORS: Readonly<Record<string, string>> = {
+  number: "#2dd4bf",
+  angle: "#14b8a6",
+  point: "#f59e0b",
+  vector: "#fb923c",
+  curve: "#38bdf8",
+  solid: "#a78bfa",
+  surface: "#c084fc",
+};
+
+/** Consistent semantic stroke/badge color per node socket data type. */
+export function socketKindColor(kind: string): string {
+  return SOCKET_COLORS[kind] ?? "#94a3b8";
+}
+
+const GROUP_HEADER_TINTS: Readonly<Record<NodeGroup, string>> = {
+  values: "rgba(45, 212, 191, 0.16)",
+  points: "rgba(245, 158, 11, 0.16)",
+  curves: "rgba(56, 189, 248, 0.16)",
+  modify: "rgba(99, 102, 241, 0.18)",
+  output: "rgba(167, 139, 250, 0.22)",
+};
+
+/** Category header fill tint matching palette shelf groups. */
+export function groupHeaderColor(group: NodeGroup): string {
+  return GROUP_HEADER_TINTS[group];
+}
+
+/** Shared cubic Bezier control points for routing a wire between `s1` and `s2`. */
+export function wireControlPoints(
+  at: Layout,
+  s1: { readonly x: number; readonly y: number },
+  s2: { readonly x: number; readonly y: number },
+): readonly [
+  { readonly x: number; readonly y: number },
+  { readonly x: number; readonly y: number },
+  { readonly x: number; readonly y: number },
+  { readonly x: number; readonly y: number },
+] {
+  const bend = Math.max(24, Math.abs(s2.x - s1.x) / 2);
+  const under = clearanceUnder(at, s1.x, s2.x);
+  if (under === null) {
+    return [
+      s1,
+      { x: s1.x + bend, y: s1.y },
+      { x: s2.x - bend, y: s2.y },
+      s2,
+    ];
+  }
+  return [
+    s1,
+    { x: s1.x + bend, y: under },
+    { x: s2.x - bend, y: under },
+    s2,
+  ];
+}
+
+function distToSegment(p: { x: number; y: number }, a: { x: number; y: number }, b: { x: number; y: number }): number {
+  const dx = b.x - a.x;
+  const dy = b.y - a.y;
+  const len2 = dx * dx + dy * dy;
+  if (len2 <= 1e-12) return Math.hypot(p.x - a.x, p.y - a.y);
+  const t = Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / len2));
+  return Math.hypot(p.x - (a.x + t * dx), p.y - (a.y + t * dy));
+}
+
+/** Pick the closest wire whose Bezier path passes within `tol` graph units of `p`. */
+export function hitWire(
+  graph: NodeGraph,
+  at: Layout,
+  p: { readonly x: number; readonly y: number },
+  tol = 8,
+): Wire | null {
+  let best: Wire | null = null;
+  let bestDist = tol;
+  const STEPS = 18;
+  for (const wire of graph.wires) {
+    const a = at.get(wire.from.node);
+    const b = at.get(wire.to.node);
+    const na = graph.nodes.find((n) => n.id === wire.from.node);
+    const nb = graph.nodes.find((n) => n.id === wire.to.node);
+    if (!a || !b || !na || !nb) continue;
+    const s1 = socketsOf(na, a).find((s) => s.side === "out" && s.name === wire.from.socket);
+    const s2 = socketsOf(nb, b).find((s) => s.side === "in" && s.name === wire.to.socket);
+    if (!s1 || !s2) continue;
+    const [p0, p1, p2, p3] = wireControlPoints(at, s1, s2);
+    let prev = p0;
+    for (let i = 1; i <= STEPS; i++) {
+      const t = i / STEPS;
+      const mt = 1 - t;
+      const cur = {
+        x: mt * mt * mt * p0.x + 3 * mt * mt * t * p1.x + 3 * mt * t * t * p2.x + t * t * t * p3.x,
+        y: mt * mt * mt * p0.y + 3 * mt * mt * t * p1.y + 3 * mt * t * t * p2.y + t * t * t * p3.y,
+      };
+      const d = distToSegment({ x: p.x, y: p.y }, prev, cur);
+      if (d <= bestDist) {
+        bestDist = d;
+        best = wire;
+      }
+      prev = cur;
+    }
+  }
+  return best;
 }
 
 export type Hit =
@@ -190,8 +356,10 @@ export function paneToGraph(
   client: { x: number; y: number },
   rect: { left: number; top: number },
   pan: { x: number; y: number },
+  zoom = 1,
 ): { x: number; y: number } {
-  return { x: client.x - rect.left - pan.x, y: client.y - rect.top - pan.y };
+  const s = zoom > 0 ? zoom : 1;
+  return { x: (client.x - rect.left - pan.x) / s, y: (client.y - rect.top - pan.y) / s };
 }
 
 /**

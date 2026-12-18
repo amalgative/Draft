@@ -18,10 +18,19 @@ import { publishSheet } from "../views/publish";
 import {
   alreadyPlaced,
   makeSheet,
+  SHEET_SIZES,
   TITLEBLOCK_FIELDS,
   type Titleblock,
 } from "../views/sheet";
 import { getBimState, notifyBimState, subscribeBimState } from "../state/bimDocumentStore";
+import { TitleblockEditorModal } from "../../ui/panels/TitleblockEditorModal";
+import {
+  buildTitleblockEntities,
+  TITLEBLOCK_GENERATED_BY,
+  type TitleblockConfig,
+} from "../../engine/scene/titleblockBuilder";
+import { historyFor } from "../../engine/commands/historyFor";
+import { ModifyEntitiesCommand } from "../../engine/commands/entityCommands";
 
 const BIM_VIEW_SCALES = [20, 50, 100, 200, 500] as const;
 
@@ -34,6 +43,7 @@ export function BimViewsPanel({ drawing }: { drawing: Drawing }) {
   const [planroomCode, setPlanroomCode] = useState<string>("");
   const [publishingSheetId, setPublishingSheetId] = useState<string | null>(null);
   const [redlineNotice, setRedlineNotice] = useState<{ kind: "ok" | "err"; message: string } | null>(null);
+  const [tbOpen, setTbOpen] = useState(false);
 
   useEffect(() => subscribeBimState(drawing, () => bump((n) => n + 1)), [drawing]);
   useEffect(() => bus.on("view3d:lighting", setRig), []);
@@ -303,6 +313,7 @@ export function BimViewsPanel({ drawing }: { drawing: Drawing }) {
             key={v.id}
             type="button"
             onClick={() => {
+              if (isCurrent) return;
               state.model.setActiveView(v.id);
               syncEmitted(drawing, state.model, "Switch View");
             }}
@@ -329,9 +340,14 @@ export function BimViewsPanel({ drawing }: { drawing: Drawing }) {
         <span style={{ fontSize: 10.5, textTransform: "uppercase", color: "var(--text-dim)" }}>
           {t("bim.sheets.heading")} ({sheets.length})
         </span>
-        <button type="button" style={smallBtn} onClick={handleNewSheet}>
-          {t("bim.sheets.newSheet")}
-        </button>
+        <div style={{ display: "flex", gap: 4 }}>
+          <button type="button" style={smallBtn} onClick={() => setTbOpen(true)}>
+            {t("titleblock.button")}
+          </button>
+          <button type="button" style={smallBtn} onClick={handleNewSheet}>
+            {t("bim.sheets.newSheet")}
+          </button>
+        </div>
       </div>
 
       <input
@@ -467,6 +483,42 @@ export function BimViewsPanel({ drawing }: { drawing: Drawing }) {
           </div>
         ))
       )}
+      <TitleblockEditorModal
+        open={tbOpen}
+        initial={{
+          layout: "right",
+          paperWidth: SHEET_SIZES[state.model.titleblocks()[0]?.size ?? "A1"].width,
+          paperHeight: SHEET_SIZES[state.model.titleblocks()[0]?.size ?? "A1"].height,
+          projectName: state.model.project.name || t("bim.spec.pdf.untitledProject"),
+          projectNumber: state.model.project.number || "A-001",
+          sheetNumber: sheets[0]?.number ?? "A101",
+          sheetTitle: sheets[0]?.name ?? t("bim.sheets.defaultTitle"),
+          clientName: state.model.project.clientName || "",
+          scale: active ? `1:${active.scale}` : "1:100",
+          drawnBy: state.model.project.drawnBy || "",
+          issueDate: state.model.project.issueDate || "",
+        }}
+        onCancel={() => setTbOpen(false)}
+        onApply={(cfg: TitleblockConfig) => {
+          state.model.project.name = cfg.projectName;
+          state.model.project.number = cfg.projectNumber;
+          state.model.project.clientName = cfg.clientName;
+          state.model.project.drawnBy = cfg.drawnBy;
+          state.model.project.issueDate = cfg.issueDate;
+          if (sheets[0]) {
+            sheets[0].number = cfg.sheetNumber;
+            sheets[0].name = cfg.sheetTitle;
+          }
+          const prev = [...drawing.all()].filter((e) => e.generatedBy === TITLEBLOCK_GENERATED_BY);
+          const next = buildTitleblockEntities(cfg, drawing.activeLayer);
+          historyFor(drawing).execute(
+            new ModifyEntitiesCommand(drawing, prev, next, t("titleblock.applied")),
+          );
+          notifyBimState(drawing);
+          syncEmitted(drawing, state.model, "Update Titleblock");
+          setTbOpen(false);
+        }}
+      />
     </div>
   );
 }

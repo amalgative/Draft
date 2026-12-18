@@ -112,6 +112,28 @@ function scheduleGraphics(
   return { graphics: merged, statuses: colouring.statuses };
 }
 
+function deepEqual(a: unknown, b: unknown): boolean {
+  if (Object.is(a, b)) return true;
+  if (typeof a !== typeof b || a === null || b === null) return false;
+  if (typeof a !== "object") return false;
+  if (Array.isArray(a)) {
+    if (!Array.isArray(b) || a.length !== b.length) return false;
+    for (let i = 0; i < a.length; i++) {
+      if (!deepEqual(a[i], b[i])) return false;
+    }
+    return true;
+  }
+  if (Array.isArray(b)) return false;
+  const keysA = Object.keys(a as Record<string, unknown>);
+  const keysB = Object.keys(b as Record<string, unknown>);
+  if (keysA.length !== keysB.length) return false;
+  for (const k of keysA) {
+    if (!Object.prototype.hasOwnProperty.call(b, k)) return false;
+    if (!deepEqual((a as Record<string, unknown>)[k], (b as Record<string, unknown>)[k])) return false;
+  }
+  return true;
+}
+
 export function syncEmitted(
   drawing: Drawing,
   model: ElementModel,
@@ -209,7 +231,7 @@ export function syncEmitted(
   let changed = 0;
   for (const [id, next] of afterById) {
     const prev = beforeById.get(id);
-    if (prev && JSON.stringify(prev) !== JSON.stringify(next)) changed += 1;
+    if (prev && !deepEqual(prev, next)) changed += 1;
   }
   const added = [...afterById.keys()].filter((id) => !beforeById.has(id)).length;
   const removed = [...beforeById.keys()].filter((id) => !afterById.has(id)).length;

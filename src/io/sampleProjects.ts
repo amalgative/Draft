@@ -2,6 +2,7 @@ import type { Drawing } from "../engine/scene/drawing";
 import { makeLayer } from "../engine/scene/layer";
 import {
   DEFAULT_APPEARANCE,
+  entityBounds,
   makeArc,
   makeCircle,
   makeLine,
@@ -9,10 +10,12 @@ import {
   makeText,
   type SolidEntity,
 } from "../engine/scene/entity";
+import { bus } from "../ipc/bus";
 import { pt, type Point } from "../engine/geometry/vec";
 import { defaultSheetIn } from "../engine/scene/layout";
 import { makePresetMaterial } from "../engine/render3d/pbrMaterials";
 import { saveCameraBookmark } from "../engine/render3d/cameraBookmarks";
+import { tiltAbout } from "../engine/scene/solid";
 import { applyLightingPreset, updateLightingState } from "../engine/render3d/lightingRig";
 import type { DocumentKind, WorkspaceModeId } from "../engine/workspaceModes";
 import { newDocument, setDocumentMode, setUnitsOf, unitsOf } from "../state/documents";
@@ -144,46 +147,102 @@ function populateArch2d(drawing: Drawing): void {
 
 function populatePavilion3d(drawing: Drawing): void {
   const lPlinth = ensureSampleLayer(drawing, "CONCRETE", "#94a3b8");
-  const lSteel = ensureSampleLayer(drawing, "STEEL", "#cbd5e1");
+  const lSteel = ensureSampleLayer(drawing, "STEEL", "#475569");
   const lTimber = ensureSampleLayer(drawing, "INTERIOR", "#d97706");
   const lStone = ensureSampleLayer(drawing, "STONE", "#e2e8f0");
   const lGlass = ensureSampleLayer(drawing, "GLAZING", "#38bdf8");
+  const lFoliage = ensureSampleLayer(drawing, "LANDSCAPE", "#4d7c0f");
 
-  const matConcrete = makePresetMaterial("Concrete", "mat-sample-concrete");
-  const matSteel = makePresetMaterial("BrushedSteel", "mat-sample-steel");
+  const makeCustomPbr = (
+    baseName: Parameters<typeof makePresetMaterial>[0],
+    id: string,
+    name: string,
+    col: { r: number; g: number; b: number; a: number },
+    roughness: number,
+    metallic = 0,
+    opts?: { noTexture?: boolean; transparency?: number; emission?: { r: number; g: number; b: number; a: number } },
+  ) => {
+    const base = makePresetMaterial(baseName, id);
+    return {
+      ...base,
+      name,
+      diffuse: col,
+      ambient: { r: col.r * 0.28, g: col.g * 0.28, b: col.b * 0.28, a: 1 },
+      specular: metallic > 0.2 ? { r: 0.36, g: 0.38, b: 0.42, a: 1 } : { r: 0.14, g: 0.14, b: 0.14, a: 1 },
+      reflectivity: metallic,
+      ...(opts?.transparency !== undefined ? { transparency: opts.transparency } : {}),
+      ...(opts?.noTexture ? { textures: [] } : {}),
+      pbr: base.pbr
+        ? {
+            ...base.pbr,
+            baseColor: col,
+            metallic,
+            roughness,
+            opacity: opts?.transparency !== undefined ? 1 - opts.transparency : 1,
+            ...(opts?.emission ? { emission: opts.emission } : {}),
+          }
+        : undefined,
+    };
+  };
+
+  // Core architectural materials tuned so nothing blows out to white under Daylight
+  const matConcrete = makeCustomPbr("Concrete", "mat-sample-concrete", "Concrete", { r: 0.72, g: 0.69, b: 0.64, a: 1 }, 0.80);
+  const matPaver = makeCustomPbr("Concrete", "mat-sample-paver", "PromenadePaver", { r: 0.68, g: 0.64, b: 0.58, a: 1 }, 0.84);
+  const matSteel = makeCustomPbr("BrushedSteel", "mat-sample-steel", "BrushedSteel", { r: 0.11, g: 0.12, b: 0.15, a: 1 }, 0.52, 0.34);
+  const matBronze = makeCustomPbr("BrushedSteel", "mat-sample-bronze", "BronzeScreen", { r: 0.22, g: 0.16, b: 0.12, a: 1 }, 0.48, 0.42);
   const matOak = makePresetMaterial("OakWood", "mat-sample-oak");
   const matMarble = makePresetMaterial("Marble", "mat-sample-marble");
   const matGlass = makePresetMaterial("Glass", "mat-sample-glass");
+
   const waterBase = makePresetMaterial("Glass", "mat-sample-water");
-  const waterColor = { r: 0.06, g: 0.31, b: 0.44, a: 1 };
+  const waterColor = { r: 0.04, g: 0.24, b: 0.34, a: 1 };
   const matWater = {
     ...waterBase,
     name: "CanalWater",
     diffuse: waterColor,
-    ambient: { r: 0.02, g: 0.08, b: 0.12, a: 1 },
+    ambient: { r: 0.02, g: 0.07, b: 0.1, a: 1 },
     shine: 242,
-    transparency: 0.16,
+    transparency: 0.2,
     pbr: waterBase.pbr
-      ? { ...waterBase.pbr, baseColor: waterColor, roughness: 0.05, opacity: 0.84 }
+      ? { ...waterBase.pbr, baseColor: waterColor, roughness: 0.06, opacity: 0.8 }
       : undefined,
   };
-  const slateBase = makePresetMaterial("Concrete", "mat-sample-slate");
-  const slateColor = { r: 0.15, g: 0.2, b: 0.25, a: 1 };
-  const matSlate = {
-    ...slateBase,
-    name: "BasinSlate",
-    diffuse: slateColor,
-    ambient: { r: 0.05, g: 0.06, b: 0.08, a: 1 },
-    textures: [],
-    pbr: slateBase.pbr ? { ...slateBase.pbr, baseColor: slateColor, roughness: 0.72 } : undefined,
-  };
-  drawing.setMaterial(matConcrete);
-  drawing.setMaterial(matSteel);
-  drawing.setMaterial(matOak);
-  drawing.setMaterial(matMarble);
-  drawing.setMaterial(matGlass);
-  drawing.setMaterial(matWater);
-  drawing.setMaterial(matSlate);
+
+  const matSlate = makeCustomPbr("Concrete", "mat-sample-slate", "BasinSlate", { r: 0.14, g: 0.18, b: 0.22, a: 1 }, 0.76, 0, { noTexture: true });
+  const matGround = makeCustomPbr("Concrete", "mat-sample-ground", "SiteStone", { r: 0.46, g: 0.41, b: 0.34, a: 1 }, 0.94, 0, { noTexture: true });
+  const matSoil = makeCustomPbr("Concrete", "mat-sample-soil", "PlanterSoil", { r: 0.22, g: 0.18, b: 0.14, a: 1 }, 0.96, 0, { noTexture: true });
+  const matBark = makeCustomPbr("OakWood", "mat-sample-bark", "BarkWood", { r: 0.26, g: 0.2, b: 0.14, a: 1 }, 0.92, 0, { noTexture: true });
+  const matCanopyOlive = makeCustomPbr("Concrete", "mat-sample-olive", "CanopyOlive", { r: 0.23, g: 0.33, b: 0.17, a: 1 }, 0.88, 0, { noTexture: true });
+  const matCanopySage = makeCustomPbr("Concrete", "mat-sample-sage", "CanopySage", { r: 0.33, g: 0.42, b: 0.25, a: 1 }, 0.9, 0, { noTexture: true });
+  const matLamp = makeCustomPbr(
+    "Glass",
+    "mat-sample-lamp",
+    "LampGlow",
+    { r: 0.98, g: 0.86, b: 0.62, a: 1 },
+    0.25,
+    0,
+    { noTexture: true, emission: { r: 0.65, g: 0.52, b: 0.3, a: 1 } },
+  );
+
+  for (const m of [
+    matConcrete,
+    matPaver,
+    matSteel,
+    matBronze,
+    matOak,
+    matMarble,
+    matGlass,
+    matWater,
+    matSlate,
+    matGround,
+    matSoil,
+    matBark,
+    matCanopyOlive,
+    matCanopySage,
+    matLamp,
+  ]) {
+    drawing.setMaterial(m);
+  }
 
   const boxSolid = (
     id: string,
@@ -209,112 +268,301 @@ function populatePavilion3d(drawing: Drawing): void {
     primitive: { kind: "box", length, width, height },
   });
 
-  // 1. L-shaped Concrete Site Plinth & Plaza (Main N Bar + SE Gallery Pavilion Court)
-  drawing.add(boxSolid("cbl-plinth-n", lPlinth, matConcrete.id, { x: 18800, y: 21800 }, 0, 41200, 14400, 360));
-  drawing.add(boxSolid("cbl-plinth-s", lPlinth, matConcrete.id, { x: 30500, y: 8800 }, 0, 16600, 13000, 360));
-
-  // 2. 45-degree Diagonal Waterfront Canal & Angled Inlet Flanking the South Plaza
-  const canalRot = -Math.PI / 4;
-  drawing.add(boxSolid("cbl-canal-bed", lPlinth, matSlate.id, { x: 8600, y: 4200 }, 0, 34000, 6200, 100, undefined, canalRot));
-  drawing.add(boxSolid("cbl-canal-water", lGlass, matWater.id, { x: 8600, y: 4200 }, 105, 34000, 6000, 95, 0.16, canalRot));
-  drawing.add(boxSolid("cbl-canal-curb-ne", lPlinth, matConcrete.id, { x: 10940, y: 6540 }, 0, 34000, 460, 360, undefined, canalRot));
-  drawing.add(boxSolid("cbl-canal-curb-sw", lPlinth, matConcrete.id, { x: 6260, y: 1860 }, 0, 34000, 460, 360, undefined, canalRot));
-
-  drawing.add(boxSolid("cbl-inlet-bed", lPlinth, matSlate.id, { x: 19400, y: 7400 }, 0, 9800, 3800, 100, undefined, canalRot));
-  drawing.add(boxSolid("cbl-inlet-water", lGlass, matWater.id, { x: 19400, y: 7400 }, 105, 9600, 3600, 95, 0.16, canalRot));
-  drawing.add(boxSolid("cbl-inlet-curb-e", lPlinth, matConcrete.id, { x: 20850, y: 8850 }, 0, 9800, 380, 360, undefined, canalRot));
-
-  // 3. Main North Bar (X: 0..38000, Y: 16000..27600) — Signature Floating Concrete Facade Baffles & Exposed Overhead Steel Girders
-  const bayXs = [2800, 7800, 12800, 17800, 22800, 27800];
-  bayXs.forEach((bx, i) => {
-    // Floating parallel precast concrete facade baffles along South & North colonnades
-    drawing.add(boxSolid(`cbl-baffle-s-${i}`, lPlinth, matConcrete.id, { x: bx, y: 16000 }, 2200, 2300, 320, 6160));
-    drawing.add(boxSolid(`cbl-baffle-n-${i}`, lPlinth, matConcrete.id, { x: bx, y: 27400 }, 2200, 2300, 320, 6160));
+  const coneSolid = (
+    id: string,
+    layerId: string,
+    material: string,
+    at: { x: number; y: number },
+    elevation: number,
+    radius: number,
+    topRadius: number,
+    height: number,
+  ): SolidEntity => ({
+    id,
+    type: "solid",
+    layerId,
+    ...DEFAULT_APPEARANCE,
+    material,
+    at,
+    elevation,
+    rotation: 0,
+    primitive: { kind: "cone", radius, topRadius, height },
   });
 
-  // Structural Steel Portal Columns & Exposed Overhead N-S Roof Girders spanning the Main Bar
-  const frameXs = [300, 5300, 10300, 15300, 20300, 25300, 30300];
-  frameXs.forEach((fx, i) => {
-    drawing.add(boxSolid(`cbl-col-s-${i}`, lSteel, matSteel.id, { x: fx, y: 15550 }, 360, 220, 220, 8860));
-    drawing.add(boxSolid(`cbl-col-n-${i}`, lSteel, matSteel.id, { x: fx, y: 27850 }, 360, 220, 220, 8860));
-    drawing.add(boxSolid(`cbl-girder-ns-${i}`, lSteel, matSteel.id, { x: fx, y: 21700 }, 8660, 240, 13100, 620));
+  const sphereSolid = (
+    id: string,
+    layerId: string,
+    material: string,
+    at: { x: number; y: number },
+    elevation: number,
+    radius: number,
+  ): SolidEntity => ({
+    id,
+    type: "solid",
+    layerId,
+    ...DEFAULT_APPEARANCE,
+    material,
+    at,
+    elevation,
+    rotation: 0,
+    primitive: { kind: "sphere", radius },
   });
 
-  // Flat Architectural Concrete Roof Deck + Steel Perimeter Fascia Channels
-  drawing.add(boxSolid("cbl-roof-main", lPlinth, matConcrete.id, { x: 19000, y: 21800 }, 8360, 39000, 12000, 280));
-  drawing.add(boxSolid("cbl-fascia-s", lSteel, matSteel.id, { x: 19000, y: 15750 }, 8160, 39200, 180, 480));
-  drawing.add(boxSolid("cbl-fascia-n", lSteel, matSteel.id, { x: 19000, y: 27850 }, 8160, 39200, 180, 480));
+  const slopedXSolid = (
+    id: string,
+    layerId: string,
+    material: string,
+    xStart: number,
+    yCenter: number,
+    width: number,
+    going: number,
+    rise: number,
+    startTopZ: number,
+    thickness: number,
+  ): SolidEntity => {
+    const rake = Math.atan2(rise, going);
+    const slopeLen = Math.hypot(going, rise);
+    const half = width / 2;
+    const baseZ = startTopZ - thickness * Math.cos(rake);
+    return {
+      id,
+      type: "solid",
+      layerId,
+      ...DEFAULT_APPEARANCE,
+      material,
+      at: { x: xStart + thickness * Math.sin(rake), y: yCenter },
+      elevation: baseZ,
+      rotation: 0,
+      tilt: tiltAbout({ x: 0, y: 1, z: 0 }, -rake),
+      primitive: {
+        kind: "extrusion",
+        profileId: `prof:${id}`,
+        loop: [
+          { x: 0, y: -half },
+          { x: slopeLen, y: -half },
+          { x: slopeLen, y: half },
+          { x: 0, y: half },
+          { x: 0, y: -half },
+        ],
+        height: thickness,
+      },
+    };
+  };
 
-  // Recessed Double-Height Curtain Wall Glazing & Steel Mullions behind the Concrete Baffles
-  drawing.add(boxSolid("cbl-cw-south", lGlass, matGlass.id, { x: 15200, y: 16500 }, 360, 30400, 70, 8000, 0.58));
-  drawing.add(boxSolid("cbl-cw-north", lGlass, matGlass.id, { x: 15200, y: 27100 }, 360, 30400, 70, 8000, 0.58));
-  for (let i = 0; i <= 19; i++) {
-    drawing.add(boxSolid(`cbl-mull-s-${i}`, lSteel, matSteel.id, { x: i * 1600, y: 16500 }, 360, 80, 140, 8000));
+  const addTree = (prefix: string, x: number, y: number, baseZ: number, scale = 1, alt = false) => {
+    const s = scale;
+    // Tapered architectural trunk + split upper limbs
+    drawing.add(coneSolid(`${prefix}-tr0`, lFoliage, matBark.id, { x, y }, baseZ, 260 * s, 140 * s, 2700 * s));
+    drawing.add(coneSolid(`${prefix}-tr1`, lFoliage, matBark.id, { x: x + 220 * s, y: y - 120 * s }, baseZ + 1700 * s, 120 * s, 70 * s, 1300 * s));
+    drawing.add(coneSolid(`${prefix}-tr2`, lFoliage, matBark.id, { x: x - 200 * s, y: y + 140 * s }, baseZ + 1650 * s, 115 * s, 65 * s, 1250 * s));
+    // Layered organic desert palo-verde / olive crown cluster
+    const matA = alt ? matCanopySage.id : matCanopyOlive.id;
+    const matB = alt ? matCanopyOlive.id : matCanopySage.id;
+    drawing.add(sphereSolid(`${prefix}-c0`, lFoliage, matA, { x, y }, baseZ + 3800 * s, 1550 * s));
+    drawing.add(sphereSolid(`${prefix}-c1`, lFoliage, matB, { x: x + 980 * s, y: y - 420 * s }, baseZ + 3450 * s, 1150 * s));
+    drawing.add(sphereSolid(`${prefix}-c2`, lFoliage, matA, { x: x - 920 * s, y: y + 480 * s }, baseZ + 3500 * s, 1120 * s));
+    drawing.add(sphereSolid(`${prefix}-c3`, lFoliage, matB, { x: x + 240 * s, y: y + 880 * s }, baseZ + 3350 * s, 1020 * s));
+    drawing.add(sphereSolid(`${prefix}-c4`, lFoliage, matA, { x: x - 260 * s, y: y - 820 * s }, baseZ + 3300 * s, 980 * s));
+  };
+
+  const addShrub = (prefix: string, x: number, y: number, baseZ: number, r = 520, alt = false) => {
+    const matA = alt ? matCanopySage.id : matCanopyOlive.id;
+    const matB = alt ? matCanopyOlive.id : matCanopySage.id;
+    drawing.add(sphereSolid(`${prefix}-s0`, lFoliage, matA, { x, y }, baseZ + r * 0.55, r));
+    drawing.add(sphereSolid(`${prefix}-s1`, lFoliage, matB, { x: x + r * 0.65, y: y - r * 0.25 }, baseZ + r * 0.42, r * 0.72));
+  };
+
+  const addPlanterBox = (prefix: string, cx: number, cy: number, length: number, width: number, baseZ = 0, wallH = 420) => {
+    const tWall = 200;
+    drawing.add(boxSolid(`${prefix}-n`, lPlinth, matConcrete.id, { x: cx, y: cy + width / 2 - tWall / 2 }, baseZ, length, tWall, wallH));
+    drawing.add(boxSolid(`${prefix}-s`, lPlinth, matConcrete.id, { x: cx, y: cy - width / 2 + tWall / 2 }, baseZ, length, tWall, wallH));
+    drawing.add(boxSolid(`${prefix}-e`, lPlinth, matConcrete.id, { x: cx + length / 2 - tWall / 2, y: cy }, baseZ, tWall, width - tWall * 2, wallH));
+    drawing.add(boxSolid(`${prefix}-w`, lPlinth, matConcrete.id, { x: cx - length / 2 + tWall / 2, y: cy }, baseZ, tWall, width - tWall * 2, wallH));
+    drawing.add(boxSolid(`${prefix}-soil`, lFoliage, matSoil.id, { x: cx, y: cy }, baseZ, length - tWall * 2, width - tWall * 2, wallH - 90));
+  };
+
+  // 1. Decomposed Granite Site Ground, Canal Channel & Stepped Embankments
+  drawing.add(boxSolid("cbl-site-ground", lStone, matGround.id, { x: 18500, y: 12000 }, -180, 92000, 68000, 200));
+  drawing.add(boxSolid("cbl-canal-bed", lPlinth, matSlate.id, { x: 18500, y: -1400 }, -200, 92000, 8000, 260));
+  drawing.add(boxSolid("cbl-canal-water", lGlass, matWater.id, { x: 18500, y: -1400 }, 60, 92000, 8000, 180, 0.2));
+  drawing.add(boxSolid("cbl-canal-wall-n", lPlinth, matConcrete.id, { x: 18500, y: 2900 }, -200, 92000, 600, 560));
+  drawing.add(boxSolid("cbl-canal-wall-s", lPlinth, matConcrete.id, { x: 18500, y: -5700 }, -200, 92000, 600, 560));
+  drawing.add(boxSolid("cbl-south-bank-walk", lPlinth, matPaver.id, { x: 18500, y: -7900 }, 0, 92000, 3800, 220));
+
+  // Modular Waterfront Promenade Paving, Contrasting Joint Bands & Canal Steel Guardrail
+  drawing.add(boxSolid("cbl-promenade", lPlinth, matPaver.id, { x: 18500, y: 5700 }, 0, 68000, 5000, 240));
+  for (let i = -2; i <= 10; i++) {
+    drawing.add(boxSolid(`cbl-paver-joint-${i}`, lStone, matSlate.id, { x: i * 4500, y: 5700 }, 240, 120, 4960, 12));
   }
-  drawing.add(boxSolid("cbl-transom-s", lSteel, matSteel.id, { x: 15200, y: 16500 }, 4200, 30400, 160, 140));
-
-  // East Concrete Service Core & Elevator Tower + West Architectural Concrete End Wall & Stepped Stair
-  drawing.add(boxSolid("cbl-core-e", lPlinth, matConcrete.id, { x: 38200, y: 21800 }, 360, 340, 11600, 8000));
-  drawing.add(boxSolid("cbl-core-n", lPlinth, matConcrete.id, { x: 34300, y: 27450 }, 360, 7800, 320, 8000));
-  drawing.add(boxSolid("cbl-core-s", lPlinth, matConcrete.id, { x: 34300, y: 16150 }, 360, 7800, 320, 8000));
-  drawing.add(boxSolid("cbl-elev-tower", lPlinth, matConcrete.id, { x: 34200, y: 21000 }, 360, 3600, 3000, 9800));
-  drawing.add(boxSolid("cbl-wall-west", lPlinth, matConcrete.id, { x: -160, y: 21800 }, 360, 320, 11600, 8000));
-  for (let s = 0; s < 8; s++) {
-    drawing.add(boxSolid(`cbl-west-step-${s}`, lPlinth, matConcrete.id, { x: -1200, y: 18400 + s * 520 }, 360 + s * 420, 1600, 520, 420));
+  drawing.add(boxSolid("cbl-canal-rail-top", lSteel, matSteel.id, { x: 18500, y: 3050 }, 1120, 64000, 55, 55));
+  drawing.add(boxSolid("cbl-canal-rail-mid", lSteel, matSteel.id, { x: 18500, y: 3050 }, 740, 64000, 45, 45));
+  for (let x = -12000; x <= 48000; x += 3000) {
+    drawing.add(boxSolid(`cbl-canal-post-${x}`, lSteel, matSteel.id, { x, y: 3050 }, 360, 55, 55, 760));
   }
 
-  // Interior Mezzanine Concrete Deck, Steel Columns, Marble Desk & Subtle Oak Reading Tables
-  drawing.add(boxSolid("cbl-mezz-slab", lPlinth, matConcrete.id, { x: 25600, y: 23400 }, 4200, 21200, 7000, 260));
-  drawing.add(boxSolid("cbl-desk-circ", lStone, matMarble.id, { x: 7600, y: 20400 }, 360, 3600, 900, 960));
+  // Promenade Concrete + Oak Benches & Illuminated Path Bollards
+  for (let i = 0; i < 3; i++) {
+    const bx = 4200 + i * 11200;
+    drawing.add(boxSolid(`cbl-prom-bench-base-${i}`, lPlinth, matConcrete.id, { x: bx, y: 4200 }, 240, 2800, 580, 380));
+    drawing.add(boxSolid(`cbl-prom-bench-top-${i}`, lTimber, matOak.id, { x: bx, y: 4200 }, 620, 2900, 640, 75));
+  }
+  for (let i = 0; i < 7; i++) {
+    const lx = 1500 + i * 5800;
+    drawing.add(boxSolid(`cbl-bollard-${i}`, lSteel, matSteel.id, { x: lx, y: 7400 }, 240, 130, 130, 820));
+    drawing.add(boxSolid(`cbl-bollard-lamp-${i}`, lGlass, matLamp.id, { x: lx, y: 7400 }, 1060, 115, 115, 110));
+  }
+
+  // 2. Elevated Linear Reading Deck & Undercroft Concrete Plinth (X: 0..36000, Y: 13200..26800)
+  drawing.add(boxSolid("cbl-plinth-base", lPlinth, matConcrete.id, { x: 18000, y: 20000 }, 0, 36400, 12800, 1200));
+  drawing.add(boxSolid("cbl-reading-deck", lPlinth, matConcrete.id, { x: 18000, y: 20000 }, 1200, 37200, 13600, 350));
+
+  // 3. 9 Structural Dark-Steel Portal Frames & Exposed Overhead Roof Girders
+  for (let i = 0; i <= 8; i++) {
+    const fx = i * 4500;
+    drawing.add(boxSolid(`cbl-col-s-${i}`, lSteel, matSteel.id, { x: fx, y: 13500 }, 200, 240, 240, 8200));
+    drawing.add(boxSolid(`cbl-col-n-${i}`, lSteel, matSteel.id, { x: fx, y: 26500 }, 200, 240, 240, 8200));
+    drawing.add(boxSolid(`cbl-girder-ns-${i}`, lSteel, matSteel.id, { x: fx, y: 20000 }, 8350, 220, 14600, 600));
+  }
+
+  // Flat Cantilevered Concrete Roof Deck, Dark Steel Fascia & Full Overhanging Oak Slatted Soffit
+  drawing.add(boxSolid("cbl-roof-main", lPlinth, matConcrete.id, { x: 18000, y: 20000 }, 8150, 37200, 14200, 270));
+  drawing.add(boxSolid("cbl-fascia-s", lSteel, matSteel.id, { x: 18000, y: 12900 }, 8150, 37200, 160, 450));
+  drawing.add(boxSolid("cbl-fascia-n", lSteel, matSteel.id, { x: 18000, y: 27100 }, 8150, 37200, 160, 450));
+  drawing.add(boxSolid("cbl-soffit-oak", lTimber, matOak.id, { x: 18000, y: 20000 }, 7970, 36600, 13600, 180));
+
+  // 4. 6 Precast Concrete Facade Fins + Weathered Bronze Brise-Soleil Screens
+  for (let i = 0; i < 6; i++) {
+    const bx = 2250 + i * 4500;
+    drawing.add(boxSolid(`cbl-fin-s-${i}`, lPlinth, matConcrete.id, { x: bx, y: 13650 }, 1550, 1650, 300, 6600));
+    drawing.add(boxSolid(`cbl-fin-tie-top-${i}`, lSteel, matSteel.id, { x: bx, y: 14000 }, 7850, 140, 620, 120));
+    drawing.add(boxSolid(`cbl-fin-tie-mid-${i}`, lSteel, matSteel.id, { x: bx, y: 14000 }, 4800, 140, 620, 120));
+    // Slender architectural bronze brise-soleil louvers flanking each concrete fin
+    drawing.add(boxSolid(`cbl-bronze-scr-w-${i}`, lSteel, matBronze.id, { x: bx - 1020, y: 13780 }, 1550, 110, 260, 6420));
+    drawing.add(boxSolid(`cbl-bronze-scr-e-${i}`, lSteel, matBronze.id, { x: bx + 1020, y: 13780 }, 1550, 110, 260, 6420));
+  }
+
+  // 5. Recessed Double-Height Curtain Wall Glazing & Dark Steel Mullions (Main Reading Hall X: 0..27000)
+  drawing.add(boxSolid("cbl-cw-south", lGlass, matGlass.id, { x: 13500, y: 14300 }, 1550, 27000, 70, 6420, 0.54));
+  drawing.add(boxSolid("cbl-cw-north", lGlass, matGlass.id, { x: 13500, y: 25700 }, 1550, 27000, 70, 6420, 0.54));
+  for (let i = 0; i <= 18; i++) {
+    drawing.add(boxSolid(`cbl-mull-s-${i}`, lSteel, matSteel.id, { x: i * 1500, y: 14300 }, 1550, 80, 160, 6420));
+  }
+  drawing.add(boxSolid("cbl-transom-s", lSteel, matSteel.id, { x: 13500, y: 14300 }, 4800, 27000, 180, 140));
+  drawing.add(boxSolid("cbl-transom-n", lSteel, matSteel.id, { x: 13500, y: 25700 }, 4800, 27000, 180, 140));
+  // Architectural entry portal canopy above main upper landing
+  drawing.add(boxSolid("cbl-entry-canopy", lSteel, matBronze.id, { x: 18750, y: 13300 }, 4400, 3800, 1900, 140));
+
+  // 6. West Architectural Concrete End Wall (with glazed reading slot) & East Archive Service Core
+  drawing.add(boxSolid("cbl-wall-west-s", lPlinth, matConcrete.id, { x: 0, y: 16800 }, 1550, 320, 5000, 6420));
+  drawing.add(boxSolid("cbl-wall-west-n", lPlinth, matConcrete.id, { x: 0, y: 23300 }, 1550, 320, 5000, 6420));
+  drawing.add(boxSolid("cbl-wall-west-slot", lGlass, matGlass.id, { x: 0, y: 20050 }, 1550, 70, 1500, 6420, 0.54));
+
+  drawing.add(boxSolid("cbl-core-e", lPlinth, matConcrete.id, { x: 36000, y: 20000 }, 1550, 340, 11400, 6420));
+  drawing.add(boxSolid("cbl-core-s", lPlinth, matConcrete.id, { x: 31500, y: 14300 }, 1550, 9000, 320, 4850));
+  drawing.add(boxSolid("cbl-core-n", lPlinth, matConcrete.id, { x: 31500, y: 25700 }, 1550, 9000, 320, 4850));
+  drawing.add(boxSolid("cbl-core-clerestory-s", lGlass, matGlass.id, { x: 31500, y: 14300 }, 6400, 8800, 70, 1550, 0.54));
+  drawing.add(boxSolid("cbl-elev-tower", lPlinth, matConcrete.id, { x: 32000, y: 21000 }, 8420, 3800, 3200, 1080));
+
+  // 7. Interior Mezzanine Concrete Deck, Circulation Desk & Oak Reading Hall Furnishings
+  drawing.add(boxSolid("cbl-mezz-slab", lPlinth, matConcrete.id, { x: 22500, y: 22800 }, 4800, 9000, 5400, 260));
+  drawing.add(boxSolid("cbl-desk-circ", lStone, matMarble.id, { x: 6800, y: 18600 }, 1550, 3800, 950, 980));
+  drawing.add(boxSolid("cbl-books-n", lTimber, matOak.id, { x: 13500, y: 24400 }, 1550, 18000, 650, 2200));
   for (let i = 0; i < 4; i++) {
-    const tx = 13200 + i * 4400;
-    drawing.add(boxSolid(`cbl-read-tbl-${i}`, lTimber, matOak.id, { x: tx, y: 20800 }, 1080, 2600, 1100, 80));
-    drawing.add(boxSolid(`cbl-tbl-leg-${i}`, lSteel, matSteel.id, { x: tx, y: 20800 }, 360, 120, 860, 720));
+    const tx = 10500 + i * 4200;
+    drawing.add(boxSolid(`cbl-read-tbl-${i}`, lTimber, matOak.id, { x: tx, y: 18800 }, 2270, 2600, 1100, 80));
+    drawing.add(boxSolid(`cbl-tbl-leg-${i}`, lSteel, matSteel.id, { x: tx, y: 18800 }, 1550, 120, 860, 720));
   }
 
-  // 4. South Forecourt Folded Concrete Ramp & Angled Canal Lookout Spur
-  drawing.add(boxSolid("cbl-ramp-wall", lPlinth, matConcrete.id, { x: 11800, y: 14100 }, 360, 20400, 320, 1420));
-  drawing.add(boxSolid("cbl-ramp-walk", lPlinth, matConcrete.id, { x: 11800, y: 13200 }, 360, 20400, 1600, 780));
-  drawing.add(boxSolid("cbl-ramp-prow", lPlinth, matConcrete.id, { x: 13800, y: 11400 }, 360, 7400, 1400, 860, undefined, -0.44));
+  // 8. True Sloped Concrete Entry Ramp, Approach Pad, Sloped Cheek Walls & Steel Handrails
+  drawing.add(boxSolid("cbl-ramp-foot-pad", lPlinth, matPaver.id, { x: 1600, y: 11600 }, 0, 2000, 2800, 245));
+  drawing.add(boxSolid("cbl-entry-terrace", lPlinth, matConcrete.id, { x: 18750, y: 11800 }, 240, 4500, 2800, 1310));
+  drawing.add(slopedXSolid("cbl-ramp-deck", lPlinth, matConcrete.id, 2500, 11600, 1800, 14000, 1310, 240, 280));
+  drawing.add(slopedXSolid("cbl-ramp-wall-n", lPlinth, matConcrete.id, 2500, 12660, 320, 14000, 1310, 1240, 1240));
+  drawing.add(slopedXSolid("cbl-ramp-wall-s", lPlinth, matConcrete.id, 2500, 10540, 320, 14000, 1310, 1240, 1240));
+  // Sloped steel handrails & end-return piers framing the entry ramp
+  drawing.add(slopedXSolid("cbl-ramp-rail-n", lSteel, matSteel.id, 2500, 12440, 55, 14000, 1310, 1160, 55));
+  drawing.add(slopedXSolid("cbl-ramp-rail-s", lSteel, matSteel.id, 2500, 10760, 55, 14000, 1310, 1160, 55));
+  drawing.add(boxSolid("cbl-ramp-pier-n", lPlinth, matConcrete.id, { x: 2420, y: 12660 }, 240, 320, 320, 1020));
+  drawing.add(boxSolid("cbl-ramp-pier-s", lPlinth, matConcrete.id, { x: 2420, y: 10540 }, 240, 320, 320, 1020));
+  for (let s = 0; s < 6; s++) {
+    drawing.add(
+      boxSolid(
+        `cbl-entry-step-${s}`,
+        lPlinth,
+        matConcrete.id,
+        { x: 21000 + s * 360, y: 11800 },
+        240,
+        360,
+        2400,
+        1310 - s * 185,
+      ),
+    );
+  }
 
-  // 5. South Gallery Wing & Sunken Courtyard (X: 24400..36600, Y: 2800..15800) — L-Shaped Plan
-  drawing.add(boxSolid("cbl-gal-wall-e", lPlinth, matConcrete.id, { x: 36600, y: 9300 }, 360, 340, 13000, 4800));
-  drawing.add(boxSolid("cbl-gal-wall-s", lPlinth, matConcrete.id, { x: 30500, y: 2800 }, 360, 12200, 340, 4800));
-  drawing.add(boxSolid("cbl-gal-cw-w", lGlass, matGlass.id, { x: 24400, y: 9300 }, 360, 70, 13000, 4600, 0.58));
-  for (let i = 0; i <= 6; i++) {
-    drawing.add(boxSolid(`cbl-gal-mull-${i}`, lSteel, matSteel.id, { x: 24400, y: 3100 + i * 2000 }, 360, 140, 80, 4600));
-  }
-  drawing.add(boxSolid("cbl-gal-roof", lPlinth, matConcrete.id, { x: 30500, y: 9300 }, 4960, 12800, 13400, 260));
-  for (let i = 0; i < 4; i++) {
-    drawing.add(boxSolid(`cbl-gal-girder-${i}`, lSteel, matSteel.id, { x: 30500, y: 4200 + i * 3400 }, 5220, 13200, 220, 340));
-  }
-  drawing.add(boxSolid("cbl-court-bench-1", lStone, matMarble.id, { x: 29800, y: 7200 }, 360, 3200, 750, 480));
-  drawing.add(boxSolid("cbl-court-bench-2", lStone, matMarble.id, { x: 29800, y: 11200 }, 360, 3200, 750, 480));
-  for (let i = 0; i < 4; i++) {
-    drawing.add(boxSolid(`cbl-bollard-${i}`, lSteel, matSteel.id, { x: 16200 + i * 2400, y: 8600 - i * 1600 }, 360, 110, 110, 960));
-  }
+  // 9. Open-Air SE Architectural Concrete Courtyard & Rectilinear Reflecting Basin
+  drawing.add(boxSolid("cbl-court-terrace", lPlinth, matPaver.id, { x: 30000, y: 9400 }, 0, 13200, 7600, 240));
+  drawing.add(boxSolid("cbl-court-wall-e", lPlinth, matConcrete.id, { x: 36400, y: 9400 }, 240, 340, 7600, 2600));
+  drawing.add(boxSolid("cbl-court-wall-s", lPlinth, matConcrete.id, { x: 30400, y: 5750 }, 240, 12000, 340, 2600));
+  drawing.add(boxSolid("cbl-court-wall-w", lPlinth, matConcrete.id, { x: 23550, y: 7400 }, 240, 340, 3600, 2600));
+  drawing.add(boxSolid("cbl-pool-bed", lPlinth, matSlate.id, { x: 20400, y: 8000 }, 0, 4800, 3600, 80));
+  drawing.add(boxSolid("cbl-pool-water", lGlass, matWater.id, { x: 20400, y: 8000 }, 80, 4600, 3400, 140, 0.18));
+  drawing.add(boxSolid("cbl-pool-coping-s", lPlinth, matConcrete.id, { x: 20400, y: 6150 }, 0, 5100, 240, 280));
+  drawing.add(boxSolid("cbl-pool-coping-w", lPlinth, matConcrete.id, { x: 17950, y: 8000 }, 0, 240, 3900, 280));
+  drawing.add(boxSolid("cbl-court-bench-1", lStone, matMarble.id, { x: 29400, y: 8200 }, 240, 3400, 750, 480));
+  drawing.add(boxSolid("cbl-court-bench-2", lStone, matMarble.id, { x: 29400, y: 10800 }, 240, 3400, 750, 480));
 
-  // Architectural perspective camera bookmarks framing the L-shaped Canal Branch Library from the South waterfront
+  // 10. Architectural Planter Beds, Waterfront Bosque Trees & Desert Shrub Planting
+  addPlanterBox("cbl-pl-west", -3800, 10600, 6200, 3800, 0, 440);
+  addPlanterBox("cbl-pl-ramp", 9200, 9150, 12600, 1700, 0, 400);
+  addPlanterBox("cbl-pl-court", 34200, 9400, 3200, 5800, 240, 380);
+  addPlanterBox("cbl-pl-east", 39800, 19200, 4800, 13200, 0, 420);
+
+  // Foreground promenade & West plaza specimen trees framing the building
+  addTree("cbl-tree-w1", -4400, 10600, 320, 1.12, false);
+  addTree("cbl-tree-w2", -2600, 15800, 20, 1.24, true);
+  addTree("cbl-tree-w3", -3400, 23800, 20, 1.18, false);
+  addTree("cbl-tree-pr1", 5600, 9150, 300, 0.96, true);
+  addTree("cbl-tree-pr2", 12800, 9150, 300, 0.92, false);
+  // Courtyard specimen olive tree rising gracefully over the SE concrete wall
+  addTree("cbl-tree-ct1", 34200, 9600, 520, 1.16, true);
+  // East terrace & North background grove + far canal bank trees for depth
+  addTree("cbl-tree-e1", 39800, 15600, 320, 1.22, false);
+  addTree("cbl-tree-e2", 40200, 23400, 320, 1.15, true);
+  addTree("cbl-tree-n1", 8600, 30400, 20, 1.32, true);
+  addTree("cbl-tree-n2", 22400, 30800, 20, 1.28, false);
+  addTree("cbl-tree-sb1", -2200, -8400, 220, 1.16, false);
+  addTree("cbl-tree-sb2", 33500, -8400, 220, 1.22, true);
+
+  // Sculpted desert shrubs & low groundcover clusters inside the planters
+  const rampShrubXs = [3600, 7400, 9600, 11400, 14600];
+  rampShrubXs.forEach((sx, i) => addShrub(`cbl-sh-r-${i}`, sx, 9150, 300, 540, i % 2 === 1));
+  addShrub("cbl-sh-w-0", -2200, 10200, 320, 620, true);
+  addShrub("cbl-sh-w-1", -5600, 11200, 320, 560, false);
+  addShrub("cbl-sh-ct-0", 34200, 7400, 520, 580, false);
+  addShrub("cbl-sh-ct-1", 34200, 11600, 520, 540, true);
+  addShrub("cbl-sh-e-0", 39800, 19400, 320, 620, true);
+
+  // Camera bookmarks framed along the South Canal waterfront promenade
   saveCameraBookmark(drawing.id, {
     name: "Hero",
     orbit: {
-      azimuth: -2.26,
-      elevation: 0.28,
+      azimuth: -2.22,
+      elevation: 0.2,
       roll: 0,
-      halfHeight: 15200,
-      target: { x: 19500, y: 15200, z: 3600 },
+      halfHeight: 14800,
+      target: { x: 18200, y: 12600, z: 3200 },
     },
     projection: "perspective",
-    fov: 38,
+    fov: 36,
   });
   saveCameraBookmark(drawing.id, {
     name: "Courtyard",
     orbit: {
-      azimuth: -0.92,
-      elevation: 0.24,
+      azimuth: -0.95,
+      elevation: 0.22,
       roll: 0,
-      halfHeight: 13600,
-      target: { x: 21500, y: 14500, z: 3400 },
+      halfHeight: 12800,
+      target: { x: 24500, y: 13000, z: 3400 },
     },
     projection: "perspective",
     fov: 40,
@@ -322,11 +570,11 @@ function populatePavilion3d(drawing: Drawing): void {
   saveCameraBookmark(drawing.id, {
     name: "Aerial",
     orbit: {
-      azimuth: -1.88,
-      elevation: 0.56,
+      azimuth: -1.92,
+      elevation: 0.54,
       roll: 0,
-      halfHeight: 18400,
-      target: { x: 19500, y: 15000, z: 3000 },
+      halfHeight: 19200,
+      target: { x: 18500, y: 14500, z: 3000 },
     },
     projection: "perspective",
     fov: 36,
@@ -396,6 +644,26 @@ export function populateSampleDrawing(
   drawing.markSaved();
 }
 
+/** Compute padded 2D model-space extents for clean initial viewport framing. */
+function paddedModelBounds(drawing: Drawing): { minX: number; minY: number; maxX: number; maxY: number } | null {
+  let minX = Infinity;
+  let minY = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+  for (const e of drawing.modelSpace().all()) {
+    const b = entityBounds(e);
+    if (!b) continue;
+    if (b.minX < minX) minX = b.minX;
+    if (b.minY < minY) minY = b.minY;
+    if (b.maxX > maxX) maxX = b.maxX;
+    if (b.maxY > maxY) maxY = b.maxY;
+  }
+  if (!Number.isFinite(minX)) return null;
+  const span = Math.max(maxX - minX, maxY - minY, 100);
+  const pad = span * 0.08;
+  return { minX: minX - pad, minY: minY - pad, maxX: maxX + pad, maxY: maxY + pad };
+}
+
 /**
  * Open a built-in sample project in a new document tab and switch to its workspace mode.
  * Lazily imports `../bim/loader` only for `bimStudio` so 2D CAD startup pays zero BIM weight.
@@ -419,14 +687,14 @@ export async function openSampleProject(
       const { initSampleBimDocument } = await import("../bim/loader");
       await initSampleBimDocument(doc.drawing);
       useSettingsStore.getState().setDrafting({
-        visualStyle: "shaded",
-        lightingPreset: "daylight",
+        visualStyle: "shadedEdges",
+        lightingPreset: "showroom",
       });
-      applyLightingPreset("daylight");
+      applyLightingPreset("showroom");
       updateLightingState({
         shadowsEnabled: true,
         groundPlane: true,
-        environmentBackground: true,
+        environmentBackground: false,
       });
       setDocumentMode(doc.drawing, "bim");
     } else {
@@ -439,13 +707,25 @@ export async function openSampleProject(
         applyLightingPreset("daylight");
         updateLightingState({
           shadowsEnabled: true,
-          groundPlane: true,
+          groundPlane: false,
           environmentBackground: true,
           projection: "perspective",
-          fov: 38,
+          fov: 36,
+          sunAzimuth: 138,
+          sunElevation: 32,
+          exposure: 0.92,
+          iblIntensity: 0.85,
         });
       }
       setDocumentMode(doc.drawing, sample.mode);
+    }
+    if (typeof window !== "undefined" && sample.id !== "pavilion3d") {
+      const frame = () => {
+        const b = paddedModelBounds(doc.drawing);
+        if (b) bus.emit("view:zoomWindow", b);
+      };
+      frame();
+      window.setTimeout(frame, 80);
     }
     return { ok: true };
   } catch (err) {

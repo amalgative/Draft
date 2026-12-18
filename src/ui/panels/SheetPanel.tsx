@@ -50,6 +50,13 @@ import {
 import { PEN_TABLE_AS_DRAWN, PlotStyleTableControls } from "../common/PlotInkControls";
 import { plotModelText } from "../plotModelText";
 import { plotTextNow } from "../plotPreviewState";
+import { TitleblockEditorModal } from "./TitleblockEditorModal";
+import {
+  buildTitleblockEntities,
+  TITLEBLOCK_GENERATED_BY,
+  type TitleblockConfig,
+} from "../../engine/scene/titleblockBuilder";
+import { ModifyEntitiesCommand } from "../../engine/commands/entityCommands";
 import {
   arrangementOf,
   CREATE_CHOICES,
@@ -130,6 +137,7 @@ export function SheetPanel({ drawing, session }: { drawing: Drawing; session?: C
   const [custom, setCustom] = useState<{ id: string; text: string } | null>(null);
   const [refused, setRefused] = useState<string | null>(null);
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
+  const [tbOpen, setTbOpen] = useState(false);
 
   const layout = drawing.layout(drawing.activeSpace);
   const viewports = layout ? viewportsOf(layout) : [];
@@ -630,6 +638,9 @@ export function SheetPanel({ drawing, session }: { drawing: Drawing; session?: C
               <button type="button" style={button} onClick={() => run("layout.plot", [], null)}>
                 {t("sheetPanel.action.plot")}
               </button>
+              <button type="button" style={button} onClick={() => setTbOpen(true)}>
+                {t("titleblock.button")}
+              </button>
             </div>
           </>
         )}
@@ -643,6 +654,31 @@ export function SheetPanel({ drawing, session }: { drawing: Drawing; session?: C
       {menu && session && (
         <ContextMenu x={menu.x} y={menu.y} items={panelLevelItems(session, "sheet")} onClose={() => setMenu(null)} />
       )}
+      <TitleblockEditorModal
+        open={tbOpen}
+        initial={{
+          layout: "right",
+          paperWidth: layout.paper.width,
+          paperHeight: layout.paper.height,
+          projectName: t("bim.spec.pdf.untitledProject"),
+          projectNumber: "A-001",
+          sheetNumber: layout.name,
+          sheetTitle: layout.name,
+          clientName: "",
+          scale: "1:100",
+          drawnBy: "",
+          issueDate: "",
+        }}
+        onCancel={() => setTbOpen(false)}
+        onApply={(cfg: TitleblockConfig) => {
+          const prev = [...drawing.all()].filter((e) => e.generatedBy === TITLEBLOCK_GENERATED_BY);
+          const next = buildTitleblockEntities(cfg, drawing.activeLayer);
+          historyFor(drawing).execute(
+            new ModifyEntitiesCommand(drawing, prev, next, t("titleblock.applied")),
+          );
+          setTbOpen(false);
+        }}
+      />
     </div>
   );
 }

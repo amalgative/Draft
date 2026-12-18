@@ -52,16 +52,36 @@ describe("Built-in Sample Projects", () => {
     expect(drawing.modified).toBe(false);
   });
 
-  it("populates pavilion3d as L-shaped Canal Library without brick, with CanalWater and bookmarks", () => {
+  it("populates pavilion3d as linear waterfront Canal Library without brick, with sloped ramp, CanalWater and bookmarks", () => {
     const drawing = new Drawing("test-pav3d", "Pavilion 3D");
     createdIds.push(drawing.id);
     populateSampleDrawing(drawing, "pavilion3d");
     const mats = drawing.materials().map((m) => m.name);
     expect(mats).not.toContain("Brick");
     expect(mats).toEqual(
-      expect.arrayContaining(["Concrete", "BrushedSteel", "Glass", "OakWood", "Marble", "CanalWater"]),
+      expect.arrayContaining([
+        "Concrete",
+        "BrushedSteel",
+        "Glass",
+        "OakWood",
+        "Marble",
+        "CanalWater",
+        "BasinSlate",
+        "SiteStone",
+        "PromenadePaver",
+        "BronzeScreen",
+        "CanopyOlive",
+        "CanopySage",
+      ]),
     );
-    expect([...drawing.all()].filter((e) => e.type === "solid").length).toBeGreaterThanOrEqual(40);
+    const solids = [...drawing.all()].filter((e): e is SolidEntity => e.type === "solid");
+    expect(solids.length).toBeGreaterThanOrEqual(120);
+    expect(solids.some((s) => s.primitive.kind === "cone")).toBe(true);
+    expect(solids.some((s) => s.primitive.kind === "sphere")).toBe(true);
+    const ramp = [...drawing.all()].find((e) => e.id === "cbl-ramp-deck") as SolidEntity | undefined;
+    expect(ramp?.primitive.kind).toBe("extrusion");
+    expect(ramp?.tilt).toBeDefined();
+    expect(solidFacesOf(ramp!, 1).length).toBeGreaterThanOrEqual(6);
     expect(listCameraBookmarks(drawing.id).map((b) => b.name)).toEqual(
       expect.arrayContaining(["Hero", "Courtyard", "Aerial"]),
     );
@@ -85,7 +105,7 @@ describe("Built-in Sample Projects", () => {
     clearCamSetup(drawing);
   });
 
-  it("initializes bimStudio as L-shaped Canal Library without brick, with flat roofs, girders, ramp & Sheet A101", async () => {
+  it("initializes bimStudio matching 1:1 CAD Canal Library without brick, with elevated bar, 13 portal bays, 2 ramps & Sheet A101", async () => {
     const drawing = new Drawing("test-bim-smpl", "BIM Studio");
     createdIds.push(drawing.id);
     await initSampleBimDocument(drawing);
@@ -94,19 +114,19 @@ describe("Built-in Sample Projects", () => {
     const model = state!.model;
     expect(model.project.name).toBe("Canal Library");
     expect(model.levels().length).toBe(3);
-    expect(model.grids().length).toBe(11);
+    expect(model.grids().length).toBe(18);
     for (const type of model.types()) {
       expect(type.values["material"]).not.toBe("brick");
     }
-    expect(model.elementsOfCategory("wall").length).toBeGreaterThanOrEqual(15);
-    expect(model.elementsOfCategory("curtainWall").length).toBe(3);
-    expect(model.elementsOfCategory("roof").length).toBe(2);
+    expect(model.elementsOfCategory("wall").length).toBeGreaterThanOrEqual(35);
+    expect(model.elementsOfCategory("curtainWall").length).toBe(2);
+    expect(model.elementsOfCategory("roof").length).toBe(1);
     expect(model.elementsOfCategory("railing").length).toBe(1);
-    expect(model.elementsOfCategory("ramp").length).toBe(1);
-    expect(model.elementsOfCategory("door").length).toBe(4);
-    expect(model.elementsOfCategory("window").length).toBe(8);
-    expect(model.elementsOfCategory("column").length).toBe(20);
-    expect(model.elementsOfCategory("beam").length).toBeGreaterThanOrEqual(25);
+    expect(model.elementsOfCategory("ramp").length).toBe(2);
+    expect(model.elementsOfCategory("door").length).toBe(7);
+    expect(model.elementsOfCategory("window").length).toBe(7);
+    expect(model.elementsOfCategory("column").length).toBe(26);
+    expect(model.elementsOfCategory("beam").length).toBeGreaterThanOrEqual(37);
     expect(model.elementsOfCategory("stair").length).toBe(1);
     expect(model.elementsOfCategory("room").length).toBe(4);
     expect(model.spec()?.items.length).toBeGreaterThan(0);

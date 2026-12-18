@@ -18,6 +18,26 @@ Versions are `X.Y.Z` with a channel suffix: **B**eta, **RC**, **R**elease.
 
 ---
 
+## 0.9.11 — 2026-12-18
+### Added
+
+- Interactive **BIM Schedules** tab (`BimSchedulesPanel`) in the BIM sidebar for live element, door, window, and room schedules with CSV export.
+- Visual **Titleblock Editor** modal (`TitleblockEditorModal`) accessible from the Sheet panel to edit border style, zone grid, titleblock fields, and paper layout with live preview.
+- Crease-angle smooth shading for curved 3D solids (spheres, cones, cylinders, tori, sweeps, lofts, revolves) while preserving crisp planar faces on boxes, caps, and architectural extrusions.
+
+### Changed
+
+- Overhauled the **Node Graph** panel with a structured node-palette rail (`GraphRail`), dedicated top toolbar (`GraphToolbar`), zoom/pan auto-layout helpers (`graphLayout.ts`), and responsive inspector polish.
+- Rebuilt the built-in **Canal Branch Library** BIM (`.ambd`) and 3D/Render sample models to match the 1:1 CAD architectural layout (18 structural grids `A–M` / `1–5`, open `L0` colonnade with bent South ramp and oak stair, `60 m × 20 m` elevated `L1` reading deck with perimeter concrete baffles and corner-tucked doors, exposed `L2` roof girders, and landscaped waterfront hardscape with trees, planters, guardrail, bollards, benches, and golden-hour daylight).
+
+### Fixed
+
+- Fixed Start Screen header flex alignment, sample project initial view auto-framing, BIM `sync.ts` deep-equality change detection, and BIM Views panel active-view switching.
+
+### Removed
+
+---
+
 ## 0.9.10 — 2026-12-18
 ### Added
 

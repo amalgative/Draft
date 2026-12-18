@@ -95,10 +95,25 @@ function buildBimMaterial(id: string): Material | null {
       return customBimMaterial(id, t("bim.material.wallGypsum"), c(0.92, 0.91, 0.87), 0, 0.85);
     case BIM_MATERIAL_IDS.wallMasonry:
       return makePresetMaterial("Brick", id);
-    case BIM_MATERIAL_IDS.concrete:
-      return makePresetMaterial("Concrete", id);
-    case BIM_MATERIAL_IDS.steel:
-      return makePresetMaterial("BrushedSteel", id);
+    case BIM_MATERIAL_IDS.concrete: {
+      const m = makePresetMaterial("Concrete", id);
+      const col = c(0.81, 0.79, 0.75);
+      return {
+        ...m,
+        diffuse: col,
+        pbr: m.pbr ? { ...m.pbr, baseColor: col, roughness: 0.78 } : undefined,
+      };
+    }
+    case BIM_MATERIAL_IDS.steel: {
+      const m = makePresetMaterial("BrushedSteel", id);
+      const col = c(0.24, 0.28, 0.33);
+      return {
+        ...m,
+        diffuse: col,
+        specular: c(0.45, 0.48, 0.52),
+        pbr: m.pbr ? { ...m.pbr, baseColor: col, metallic: 0.65, roughness: 0.38 } : undefined,
+      };
+    }
     case BIM_MATERIAL_IDS.wood:
       return makePresetMaterial("OakWood", id);
     case BIM_MATERIAL_IDS.glass:

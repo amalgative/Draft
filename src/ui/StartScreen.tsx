@@ -143,20 +143,29 @@ export function StartScreen() {
   return (
     <div
       style={{
-        position: "relative",
         height: "100%",
         display: "flex",
-        alignItems: "center",
-        justifyContent: "center",
+        flexDirection: "column",
         background: "var(--bg-app, #14161a)",
         color: "var(--text, #e4e9ee)",
         font: "13px/1.5 system-ui, -apple-system, Segoe UI, sans-serif",
-        // ⚠ Scrolls rather than clipping. A long recent list in a short window
-        // would otherwise put Open below the fold with nothing to reach it.
-        overflow: "auto",
+        overflow: "hidden",
       }}
     >
-      <div style={{ width: 520, maxWidth: "90%", padding: "40px 0" }}>
+      <div
+        style={{
+          flex: "1 1 auto",
+          minHeight: 0,
+          display: "flex",
+          alignItems: "flex-start",
+          justifyContent: "center",
+          // ⚠ Scrolls rather than clipping. A long recent list in a short window
+          // would otherwise put Open below the fold with nothing to reach it.
+          overflow: "auto",
+          padding: "8px 16px 40px",
+        }}
+      >
+        <div style={{ width: 520, maxWidth: "100%", margin: "auto 0", padding: "12px 0" }}>
         <div style={{ font: "22px/1.3 system-ui, sans-serif", marginBottom: 4 }}>
           {t("start.title")}
         </div>
@@ -293,30 +302,38 @@ export function StartScreen() {
           </>
         )}
       </div>
+      </div>
       <div
-        data-start-language-bar
         style={{
-          position: "absolute",
-          top: 14,
-          insetInlineEnd: 18,
+          order: -1,
+          flex: "0 0 auto",
           display: "flex",
-          alignItems: "center",
-          gap: 8,
-          fontSize: 12,
+          justifyContent: "flex-end",
+          padding: "12px 18px 0",
         }}
       >
-        <span style={{ color: "var(--text-dim, #9aa0a6)" }}>{t("settings.language.label")}</span>
-        <Select
-          ariaLabel={t("settings.language.label")}
-          value={effectiveLanguage(language)}
-          options={OFFERED_LANGUAGES.map((l) => ({ value: l.tag, label: languageLabel(l) }))}
-          onChange={(raw) => {
-            const next = effectiveLanguage(raw);
-            void ensureLanguageLoaded(next).catch(() => {});
-            useSettingsStore.getState().setDrafting({ language: next });
-            syncDefaultDrawingUnits();
+        <div
+          data-start-language-bar
+          style={{
+            display: "flex",
+            alignItems: "center",
+            gap: 8,
+            fontSize: 12,
           }}
-        />
+        >
+          <span style={{ color: "var(--text-dim, #9aa0a6)" }}>{t("settings.language.label")}</span>
+          <Select
+            ariaLabel={t("settings.language.label")}
+            value={effectiveLanguage(language)}
+            options={OFFERED_LANGUAGES.map((l) => ({ value: l.tag, label: languageLabel(l) }))}
+            onChange={(raw) => {
+              const next = effectiveLanguage(raw);
+              void ensureLanguageLoaded(next).catch(() => {});
+              useSettingsStore.getState().setDrafting({ language: next });
+              syncDefaultDrawingUnits();
+            }}
+          />
+        </div>
       </div>
     </div>
   );

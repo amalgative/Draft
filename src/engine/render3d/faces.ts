@@ -26,7 +26,7 @@ import type { ColouredParts } from "./partColours";
 export interface FaceMesh {
   /** Flat XYZ triples, three vertices per triangle. */
   positions: Float32Array;
-  /** Flat XYZ normals, parallel to `positions`. FLAT-shaded: one per face. */
+  /** Flat XYZ normals, parallel to positions (crease-smoothed on curved solids, flat on planar solids). */
   normals: Float32Array;
   /** Flat RGB triples, 0–1, parallel to `positions`. */
   colors: Float32Array;
@@ -98,6 +98,17 @@ export function faceNormal(loop: readonly Point3[]): [number, number, number] {
   return [nx / len, ny / len, nz / len];
 }
 
+const SMOOTH_SOLID_KINDS = new Set([
+  "sphere",
+  "cylinder",
+  "cone",
+  "torus",
+  "revolve",
+  "sweep",
+  "loft",
+]);
+const DEFAULT_SMOOTH_COS = Math.cos((55 * Math.PI) / 180);
+
 /** Accumulates triangles into the flat arrays a `BufferGeometry` wants. */
 class MeshBuilder {
   private readonly pos: number[] = [];
@@ -126,6 +137,114 @@ class MeshBuilder {
         if (q.y > this.maxY) this.maxY = q.y;
         if (q.z < this.minZ) this.minZ = q.z;
         if (q.z > this.maxZ) this.maxZ = q.z;
+      }
+    }
+  }
+
+  /**
+   * Accumulate a solid's faces with crease-angle smooth vertex normals.
+   * Incident faces whose angle to the current face is within `cosCrease`
+   * contribute to that corner's averaged normal, preserving sharp edges on
+   * caps and rims while smoothing curved walls and spheres.
+   */
+  smoothFaces(
+    faces: readonly (readonly Point3[])[],
+    rgb: readonly [number, number, number],
+    cosCrease = DEFAULT_SMOOTH_COS,
+  ): void {
+    const valid: (readonly Point3[])[] = [];
+    const normals: [number, number, number][] = [];
+    let bMinX = Infinity;
+    let bMinY = Infinity;
+    let bMinZ = Infinity;
+    let bMaxX = -Infinity;
+    let bMaxY = -Infinity;
+    let bMaxZ = -Infinity;
+
+    for (const loop of faces) {
+      if (loop.length < 3) continue;
+      valid.push(loop);
+      normals.push(faceNormal(loop));
+      for (const q of loop) {
+        if (q.x < bMinX) bMinX = q.x;
+        if (q.x > bMaxX) bMaxX = q.x;
+        if (q.y < bMinY) bMinY = q.y;
+        if (q.y > bMaxY) bMaxY = q.y;
+        if (q.z < bMinZ) bMinZ = q.z;
+        if (q.z > bMaxZ) bMaxZ = q.z;
+      }
+    }
+    if (valid.length === 0) return;
+
+    const span = Math.max(bMaxX - bMinX, bMaxY - bMinY, bMaxZ - bMinZ);
+    const inv = span > 1e-9 ? 1e5 / span : 1e5;
+    const buckets = new Map<number, Map<number, Map<number, number[]>>>();
+    const bucketFor = (q: Point3, create: boolean): number[] | undefined => {
+      const kx = Math.round(q.x * inv);
+      const ky = Math.round(q.y * inv);
+      const kz = Math.round(q.z * inv);
+      let my = buckets.get(kx);
+      if (!my) {
+        if (!create) return undefined;
+        my = new Map();
+        buckets.set(kx, my);
+      }
+      let mz = my.get(ky);
+      if (!mz) {
+        if (!create) return undefined;
+        mz = new Map();
+        my.set(ky, mz);
+      }
+      let list = mz.get(kz);
+      if (!list && create) {
+        list = [];
+        mz.set(kz, list);
+      }
+      return list;
+    };
+
+    for (let f = 0; f < valid.length; f++) {
+      for (const q of valid[f]) {
+        bucketFor(q, true)!.push(f);
+      }
+    }
+
+    const [r, g, b] = rgb;
+    for (let f = 0; f < valid.length; f++) {
+      const loop = valid[f];
+      const fn = normals[f];
+      const vNormals: [number, number, number][] = new Array(loop.length);
+      for (let v = 0; v < loop.length; v++) {
+        const list = bucketFor(loop[v], false)!;
+        let sx = 0;
+        let sy = 0;
+        let sz = 0;
+        for (const gIdx of list) {
+          const gn = normals[gIdx];
+          if (fn[0] * gn[0] + fn[1] * gn[1] + fn[2] * gn[2] >= cosCrease) {
+            sx += gn[0];
+            sy += gn[1];
+            sz += gn[2];
+          }
+        }
+        const len = Math.hypot(sx, sy, sz);
+        vNormals[v] = len > 1e-12 ? [sx / len, sy / len, sz / len] : fn;
+      }
+
+      for (let i = 1; i + 1 < loop.length; i++) {
+        for (const idx of [0, i, i + 1]) {
+          const q = loop[idx];
+          const vn = vNormals[idx];
+          this.pos.push(q.x, q.y, q.z);
+          this.nrm.push(vn[0], vn[1], vn[2]);
+          this.col.push(r, g, b);
+          if (q.x < this.minX) this.minX = q.x;
+          if (q.x > this.maxX) this.maxX = q.x;
+          if (q.y < this.minY) this.minY = q.y;
+          if (q.y > this.maxY) this.maxY = q.y;
+          if (q.z < this.minZ) this.minZ = q.z;
+          if (q.z > this.maxZ) this.maxZ = q.z;
+        }
       }
     }
   }
@@ -210,8 +329,11 @@ export function buildFaces(entities: Iterable<Entity>, opts: FaceOptions): FaceM
     const z = e.elevation ?? 0;
 
     if (e.type === "solid") {
-      for (const f of solidFacesOf(e, opts.tolerance)) {
-        solids.face(f, rgb);
+      const faces = solidFacesOf(e, opts.tolerance);
+      if (SMOOTH_SOLID_KINDS.has(e.primitive.kind)) {
+        solids.smoothFaces(faces, rgb);
+      } else {
+        for (const f of faces) solids.face(f, rgb);
       }
       return;
     }

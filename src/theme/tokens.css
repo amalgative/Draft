@@ -7702,3 +7702,15 @@ legend > .menu-chord {
   border: 1px solid var(--border);
   background: var(--bg-elev);
 }
+
+.titleblock-modal-backdrop {
+  z-index: 60;
+}
+
+.graph-context-menu {
+  z-index: 20;
+}
+
+.graph-quick-add {
+  z-index: 25;
+}

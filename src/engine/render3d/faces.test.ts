@@ -189,6 +189,106 @@ describe("buildFaces", () => {
       expect(mesh.positions.length).toBe(mesh.triangleCount * 9);
     }
   });
+
+  it("smooth-shades curved solids while keeping caps and boxes flat", () => {
+    const sphereMesh = buildFaces([solid({ primitive: { kind: "sphere", radius: 5 } })], opts).solids;
+    let sphereHasSmoothTri = false;
+    for (let t = 0; t < sphereMesh.triangleCount; t++) {
+      const o = t * 9;
+      const n0 = [sphereMesh.normals[o], sphereMesh.normals[o + 1], sphereMesh.normals[o + 2]];
+      const n1 = [sphereMesh.normals[o + 3], sphereMesh.normals[o + 4], sphereMesh.normals[o + 5]];
+      const n2 = [sphereMesh.normals[o + 6], sphereMesh.normals[o + 7], sphereMesh.normals[o + 8]];
+      for (let v = 0; v < 3; v++) {
+        const vo = o + v * 3;
+        const px = sphereMesh.positions[vo];
+        const py = sphereMesh.positions[vo + 1];
+        const pz = sphereMesh.positions[vo + 2];
+        const nx = sphereMesh.normals[vo];
+        const ny = sphereMesh.normals[vo + 1];
+        const nz = sphereMesh.normals[vo + 2];
+        expect(Math.hypot(nx, ny, nz)).toBeCloseTo(1, 5);
+        expect(nx * px + ny * py + nz * pz).toBeGreaterThan(0);
+      }
+      if (
+        Math.abs(n0[0] - n1[0]) > 1e-3 ||
+        Math.abs(n0[1] - n1[1]) > 1e-3 ||
+        Math.abs(n0[2] - n1[2]) > 1e-3 ||
+        Math.abs(n0[0] - n2[0]) > 1e-3 ||
+        Math.abs(n0[1] - n2[1]) > 1e-3 ||
+        Math.abs(n0[2] - n2[2]) > 1e-3
+      ) {
+        sphereHasSmoothTri = true;
+      }
+    }
+    expect(sphereHasSmoothTri).toBe(true);
+
+    const cylMesh = buildFaces([solid({ primitive: { kind: "cylinder", radius: 5, height: 8 } })], opts).solids;
+    let cylHasFlatTop = false;
+    let cylHasFlatBottom = false;
+    let cylHasSmoothSide = false;
+    for (let t = 0; t < cylMesh.triangleCount; t++) {
+      const o = t * 9;
+      const z0 = cylMesh.positions[o + 2];
+      const z1 = cylMesh.positions[o + 5];
+      const z2 = cylMesh.positions[o + 8];
+      const n0z = cylMesh.normals[o + 2];
+      const n1z = cylMesh.normals[o + 5];
+      const n2z = cylMesh.normals[o + 8];
+      if (Math.abs(z0 - 8) < 1e-5 && Math.abs(z1 - 8) < 1e-5 && Math.abs(z2 - 8) < 1e-5) {
+        expect(n0z).toBeCloseTo(1, 5);
+        expect(n1z).toBeCloseTo(1, 5);
+        expect(n2z).toBeCloseTo(1, 5);
+        cylHasFlatTop = true;
+      } else if (Math.abs(z0) < 1e-5 && Math.abs(z1) < 1e-5 && Math.abs(z2) < 1e-5) {
+        expect(n0z).toBeCloseTo(-1, 5);
+        expect(n1z).toBeCloseTo(-1, 5);
+        expect(n2z).toBeCloseTo(-1, 5);
+        cylHasFlatBottom = true;
+      } else if (
+        Math.abs(cylMesh.normals[o] - cylMesh.normals[o + 3]) > 1e-3 ||
+        Math.abs(cylMesh.normals[o + 1] - cylMesh.normals[o + 4]) > 1e-3 ||
+        Math.abs(cylMesh.normals[o] - cylMesh.normals[o + 6]) > 1e-3 ||
+        Math.abs(cylMesh.normals[o + 1] - cylMesh.normals[o + 7]) > 1e-3
+      ) {
+        cylHasSmoothSide = true;
+      }
+    }
+    expect(cylHasFlatTop).toBe(true);
+    expect(cylHasFlatBottom).toBe(true);
+    expect(cylHasSmoothSide).toBe(true);
+
+    const boxMesh = buildFaces([solid()], opts).solids;
+    for (let t = 0; t < boxMesh.triangleCount; t++) {
+      const o = t * 9;
+      expect(boxMesh.normals[o]).toBeCloseTo(boxMesh.normals[o + 3], 6);
+      expect(boxMesh.normals[o + 1]).toBeCloseTo(boxMesh.normals[o + 4], 6);
+      expect(boxMesh.normals[o + 2]).toBeCloseTo(boxMesh.normals[o + 5], 6);
+      expect(boxMesh.normals[o]).toBeCloseTo(boxMesh.normals[o + 6], 6);
+      expect(boxMesh.normals[o + 1]).toBeCloseTo(boxMesh.normals[o + 7], 6);
+      expect(boxMesh.normals[o + 2]).toBeCloseTo(boxMesh.normals[o + 8], 6);
+    }
+  });
+
+  it("emits finite unit normals on tilted negative-height curved solids", () => {
+    const tiltedCone = buildFaces(
+      [
+        solid({
+          primitive: { kind: "cone", radius: 5, topRadius: 1, height: -8 },
+          normal: { x: 0, y: 0.3, z: Math.sqrt(1 - 0.09) },
+        }),
+      ],
+      opts,
+    ).solids;
+    expect(tiltedCone.normals.length).toBe(tiltedCone.positions.length);
+    expect(tiltedCone.triangleCount).toBeGreaterThan(0);
+    for (let i = 0; i < tiltedCone.normals.length; i += 3) {
+      const nx = tiltedCone.normals[i];
+      const ny = tiltedCone.normals[i + 1];
+      const nz = tiltedCone.normals[i + 2];
+      expect(Number.isFinite(nx) && Number.isFinite(ny) && Number.isFinite(nz)).toBe(true);
+      expect(Math.hypot(nx, ny, nz)).toBeCloseTo(1, 5);
+    }
+  });
 });
 
 describe("hasFaces — which entities keep their edges when shading", () => {

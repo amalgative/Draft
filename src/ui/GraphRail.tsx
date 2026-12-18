@@ -104,11 +104,15 @@ export function GraphRail({
   drawing,
   session,
   version,
+  collapsed = false,
+  onToggleCollapse,
 }: {
   drawing: Drawing;
   session: CommandSession;
   /** Bumped by the pane when the drawing changes, so the list re-reads. */
   version: number;
+  collapsed?: boolean;
+  onToggleCollapse?: () => void;
 }) {
   useLanguage();
   void version;
@@ -119,6 +123,47 @@ export function GraphRail({
     before?.();
     void session.run(def); // void-safe: session.run — see sessionRunNeverRejects.test.ts
   };
+
+  if (collapsed) {
+    return (
+      <div
+        style={{
+          width: 26,
+          flex: "0 0 auto",
+          display: "flex",
+          flexDirection: "column",
+          alignItems: "center",
+          paddingTop: 6,
+          borderRight: "1px solid var(--border, #2a2d33)",
+          background: "var(--bg-panel)",
+        }}
+      >
+        {onToggleCollapse && (
+          <button
+            type="button"
+            aria-label={t("graphRail.collapse")}
+            title={t("graphRail.collapse")}
+            onClick={onToggleCollapse}
+            style={{
+              width: 20,
+              height: 22,
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              background: "transparent",
+              color: "var(--text-dim, #9aa0a6)",
+              border: "1px solid var(--border, #2a2d33)",
+              borderRadius: 3,
+              cursor: "pointer",
+              padding: 0,
+            }}
+          >
+            ›
+          </button>
+        )}
+      </div>
+    );
+  }
 
   // ⚠ Only definitions that HAVE a graph. An ordinary §7.4 block belongs in the
   // Blocks panel; listing it here would say it is something the node editor can
@@ -168,14 +213,44 @@ export function GraphRail({
     >
       <div
         style={{
-          font: "10.5px system-ui, sans-serif",
-          letterSpacing: "0.09em",
-          textTransform: "uppercase",
-          color: "var(--text-dim, #9aa0a6)",
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "space-between",
           padding: "6px 8px 4px",
         }}
       >
-        {t("graphRail.title")}
+        <span
+          style={{
+            font: "10.5px system-ui, sans-serif",
+            letterSpacing: "0.09em",
+            textTransform: "uppercase",
+            color: "var(--text-dim, #9aa0a6)",
+          }}
+        >
+          {t("graphRail.title")}
+        </span>
+        {onToggleCollapse && (
+          <button
+            type="button"
+            aria-label={t("graphRail.collapse")}
+            title={t("graphRail.collapse")}
+            onClick={onToggleCollapse}
+            style={{
+              width: 18,
+              height: 18,
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              background: "transparent",
+              color: "var(--text-dim, #9aa0a6)",
+              border: "none",
+              cursor: "pointer",
+              padding: 0,
+            }}
+          >
+            ‹
+          </button>
+        )}
       </div>
 
       <div style={{ overflowY: "auto", flex: "1 1 auto", minHeight: 0 }}>

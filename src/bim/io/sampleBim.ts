@@ -49,13 +49,12 @@ function addWall(
 }
 
 /**
- * Populate a fresh `ElementModel` with the flagship **Canal Branch Library** BIM model:
- * - L-shaped Canal Library geometry (Main Reading Bar X: 0..30 m, Y: 16..24 m + SE Canal Gallery X: 20..30 m, Y: 4..16 m)
- * - ZERO brick anywhere: architectural precast concrete fins, board-formed concrete walls, CMU service core & glass curtain walls
- * - Signature floating-rhythm precast concrete facade fins parallel to the South Canal facade (Y = 15100)
- * - Flat architectural extrusion roofs (`mono`, rise 0) crowned by exposed N-S structural steel roof girders (`offset +320`)
- * - Concrete site plinth with 45-degree diagonal canal edge + code-compliant concrete south entry ramp (`1:22.2`)
- * - Code-compliant 20-riser oak stair (L0 -> L1), mezzanine overlook railing, 4 enclosed rooms, CSI specs, keynotes & Sheet A101.
+ * Populate a fresh `ElementModel` with the 1:1 CAD-matched **Canal Branch Library** (`2010_Library_final_model.dxf`):
+ * - Ground Level (`L0` @ 0 mm): open shaded waterfront colonnade, central concrete elevator core, bent South entry ramp (`1:25` + `1:33`),
+ *   20-riser oak circulation stair up to `L1`, and the iconic SE CMU Courtyard Pavilion (`X: 49..63.5 m, Y: 2..18 m`).
+ * - Elevated Main Reading Floor (`L1` @ 3600 mm): sweeping `60 m × 20 m` concrete deck (`X: 4..64 m, Y: 24..44 m`) with
+ *   10 signature South vertical precast concrete facade fins, 10 North screen fins, full-height curtain walls, and corner-tucked doors.
+ * - Structural System (`L0 -> L2 Roof` @ 10200 mm): 13 structural steel portal bays (`A..M` @ 5 m) with 26 columns and 13 exposed overhead N-S roof girders.
  */
 export function populateSampleBimModel(model: ElementModel): void {
   Object.assign(model.project, {
@@ -77,33 +76,32 @@ export function populateSampleBimModel(model: ElementModel): void {
     model.addLevel(l1);
   }
   const l2Id = model.mint();
-  model.addLevel({ id: l2Id, name: "L2 Roof", elevation: 7200, story: false, generatesPlan: false });
+  model.addLevel({ id: l2Id, name: "L2 Roof", elevation: 10200, story: false, generatesPlan: false });
 
-  // 1. Structural Grids: A..G (0..30000 @ 5000) x 1..4 (4000, 10000, 16000, 24000)
-  const gA = model.mint();
-  const gB = model.mint();
-  const gC = model.mint();
-  const gD = model.mint();
-  const gE = model.mint();
-  const gF = model.mint();
-  const gG = model.mint();
+  // 1. Structural Grids (18 grids matching DXF 5 m portal bay rhythm A..M x 1..5)
+  const letterX = [4000, 9000, 14000, 19000, 24000, 29000, 34000, 39000, 44000, 49000, 54000, 59000, 64000];
+  const letterNames = ["A", "B", "C", "D", "E", "F", "G", "H", "I", "J", "K", "L", "M"];
+  const letterIds = letterX.map(() => model.mint());
+
   const g1 = model.mint();
   const g2 = model.mint();
   const g3 = model.mint();
   const g4 = model.mint();
+  const g5 = model.mint();
 
   const grids = [
-    { id: gA, name: "A", sequence: "letter" as const, start: { x: 0, y: 14200 }, end: { x: 0, y: 25600 } },
-    { id: gB, name: "B", sequence: "letter" as const, start: { x: 5000, y: 14200 }, end: { x: 5000, y: 25600 } },
-    { id: gC, name: "C", sequence: "letter" as const, start: { x: 10000, y: 14200 }, end: { x: 10000, y: 25600 } },
-    { id: gD, name: "D", sequence: "letter" as const, start: { x: 15000, y: 14200 }, end: { x: 15000, y: 25600 } },
-    { id: gE, name: "E", sequence: "letter" as const, start: { x: 20000, y: 2400 }, end: { x: 20000, y: 25600 } },
-    { id: gF, name: "F", sequence: "letter" as const, start: { x: 25000, y: 2400 }, end: { x: 25000, y: 25600 } },
-    { id: gG, name: "G", sequence: "letter" as const, start: { x: 30000, y: 2400 }, end: { x: 30000, y: 25600 } },
-    { id: g1, name: "1", sequence: "number" as const, start: { x: 18400, y: 4000 }, end: { x: 31600, y: 4000 } },
-    { id: g2, name: "2", sequence: "number" as const, start: { x: 18400, y: 10000 }, end: { x: 31600, y: 10000 } },
-    { id: g3, name: "3", sequence: "number" as const, start: { x: -1600, y: 16000 }, end: { x: 31600, y: 16000 } },
-    { id: g4, name: "4", sequence: "number" as const, start: { x: -1600, y: 24000 }, end: { x: 31600, y: 24000 } },
+    ...letterX.map((x, idx) => ({
+      id: letterIds[idx]!,
+      name: letterNames[idx]!,
+      sequence: "letter" as const,
+      start: { x, y: idx >= 9 ? 400 : 22200 },
+      end: { x, y: 46200 },
+    })),
+    { id: g1, name: "1", sequence: "number" as const, start: { x: 47200, y: 2000 }, end: { x: 65800, y: 2000 } },
+    { id: g2, name: "2", sequence: "number" as const, start: { x: 47200, y: 18000 }, end: { x: 65800, y: 18000 } },
+    { id: g3, name: "3", sequence: "number" as const, start: { x: 2000, y: 24000 }, end: { x: 65800, y: 24000 } },
+    { id: g4, name: "4", sequence: "number" as const, start: { x: 57000, y: 35000 }, end: { x: 65800, y: 35000 } },
+    { id: g5, name: "5", sequence: "number" as const, start: { x: 2000, y: 44000 }, end: { x: 65800, y: 44000 } },
   ];
   for (const g of grids) {
     model.addGrid({
@@ -115,14 +113,14 @@ export function populateSampleBimModel(model: ElementModel): void {
     });
   }
 
-  // 2. Architectural Types & CSI Specs (100% Concrete / Steel / Glass — zero brick)
+  // 2. Architectural Types & CSI Specs (100% Concrete / CMU / Steel / Glass — zero brick)
   const finWallType = model.mint();
   model.addType({
     id: finWallType,
     category: "wall",
-    name: "FIN-320 Concrete",
+    name: "FIN-300 Concrete",
     parameters: [{ name: "thickness", kind: "length", binding: "type" }],
-    values: { thickness: 320, material: "concrete" },
+    values: { thickness: 300, material: "concrete" },
   });
   assignSpecToType(model, finWallType, "spec:03-30-00");
 
@@ -150,9 +148,9 @@ export function populateSampleBimModel(model: ElementModel): void {
   model.addType({
     id: intWallType,
     category: "wall",
-    name: "INT-130 Gypsum",
+    name: "INT-150 Partition",
     parameters: [{ name: "thickness", kind: "length", binding: "type" }],
-    values: { thickness: 130, material: "gypsum" },
+    values: { thickness: 150, material: "gypsum" },
   });
   assignSpecToType(model, intWallType, "spec:09-29-00");
 
@@ -160,9 +158,9 @@ export function populateSampleBimModel(model: ElementModel): void {
   model.addType({
     id: cwType,
     category: "curtainWall",
-    name: "CW-1600 Glass",
+    name: "CW-1500 Glass",
     parameters: [],
-    values: { material: "glass", gridU: 1600, gridV: 2, mullionU: 60, mullionV: 60 },
+    values: { material: "glass", gridU: 1500, gridV: 2, mullionU: 60, mullionV: 60 },
   });
   assignSpecToType(model, cwType, "spec:08-41-13");
 
@@ -188,7 +186,7 @@ export function populateSampleBimModel(model: ElementModel): void {
       { name: WIDTH_PARAMETER, kind: "length", binding: "type" },
       { name: HEIGHT_PARAMETER, kind: "length", binding: "type" },
     ],
-    values: { [WIDTH_PARAMETER]: 1800, [HEIGHT_PARAMETER]: 1500, material: "glass" },
+    values: { [WIDTH_PARAMETER]: 1800, [HEIGHT_PARAMETER]: 1800, material: "glass" },
   });
   assignSpecToType(model, windowType, "spec:08-51-13");
 
@@ -196,9 +194,9 @@ export function populateSampleBimModel(model: ElementModel): void {
   model.addType({
     id: floorType,
     category: "floor",
-    name: "SLAB-240 Concrete",
+    name: "SLAB-260 Concrete",
     parameters: [{ name: "thickness", kind: "length", binding: "type" }],
-    values: { thickness: 240, material: "concrete" },
+    values: { thickness: 260, material: "concrete" },
   });
   assignSpecToType(model, floorType, "spec:03-30-00");
 
@@ -206,9 +204,9 @@ export function populateSampleBimModel(model: ElementModel): void {
   model.addType({
     id: roofType,
     category: "roof",
-    name: "ROOF-240 Deck",
+    name: "ROOF-260 Deck",
     parameters: [{ name: THICKNESS_PARAMETER, kind: "length", binding: "type" }],
-    values: { [THICKNESS_PARAMETER]: 240, material: "concrete" },
+    values: { [THICKNESS_PARAMETER]: 260, material: "concrete" },
   });
   assignSpecToType(model, roofType, "spec:07-54-00");
 
@@ -229,12 +227,12 @@ export function populateSampleBimModel(model: ElementModel): void {
   model.addType({
     id: beamType,
     category: "beam",
-    name: "UB320 Steel",
+    name: "UB360 Steel",
     parameters: [
       { name: "sectionWidth", kind: "length", binding: "type" },
       { name: "sectionDepth", kind: "length", binding: "type" },
     ],
-    values: { sectionWidth: 180, sectionDepth: 320, material: "steel" },
+    values: { sectionWidth: 180, sectionDepth: 360, material: "steel" },
   });
   assignSpecToType(model, beamType, "spec:05-12-00");
 
@@ -252,7 +250,7 @@ export function populateSampleBimModel(model: ElementModel): void {
   model.addType({
     id: rampType,
     category: "ramp",
-    name: "RAMP-1800 Concrete",
+    name: "RAMP-2000 Concrete",
     parameters: [],
     values: { material: "concrete" },
   });
@@ -277,57 +275,6 @@ export function populateSampleBimModel(model: ElementModel): void {
     values: {},
   });
 
-  // 3. Signature Parallel Precast Concrete Facade Baffles along South Reading Facade (Y = 15100)
-  const baffleSpans: [number, number][] = [
-    [1400, 3600],
-    [6400, 8600],
-    [11400, 13600],
-    [16400, 18600],
-  ];
-  let firstFinId = "";
-  for (const [x0, x1] of baffleSpans) {
-    // Upper baffles define the signature upper concrete screen wall rhythm; lower piers anchor the colonnade
-    const f0 = addWall(model, l0.id, finWallType, { x: x0, y: 15100 }, { x: x1, y: 15100 });
-    addWall(model, l1.id, finWallType, { x: x0, y: 15100 }, { x: x1, y: 15100 });
-    if (!firstFinId) firstFinId = f0;
-  }
-
-  // 4. Main Reading Bar & L-Shaped South Gallery Envelope (L0)
-  const cwMainSouthL0 = model.mint();
-  const cwMainRef = model.addElement({
-    id: cwMainSouthL0,
-    category: "curtainWall",
-    typeId: cwType,
-    host: { kind: "level", id: l0.id },
-    level: l0.id,
-    location: { kind: "line", start: { x: 0, y: 16000 }, end: { x: 20000, y: 16000 } },
-    parameters: {},
-  });
-  if (cwMainRef) throw new Error(cwMainRef);
-
-  const cwGalleryWest = model.mint();
-  const cwGalRef = model.addElement({
-    id: cwGalleryWest,
-    category: "curtainWall",
-    typeId: cwType,
-    host: { kind: "level", id: l0.id },
-    level: l0.id,
-    location: { kind: "line", start: { x: 20000, y: 4000 }, end: { x: 20000, y: 16000 } },
-    parameters: {},
-  });
-  if (cwGalRef) throw new Error(cwGalRef);
-
-  const l0WestWall = addWall(model, l0.id, extWallType, { x: 0, y: 16000 }, { x: 0, y: 24000 });
-  const l0NorthWall = addWall(model, l0.id, extWallType, { x: 0, y: 24000 }, { x: 30000, y: 24000 });
-  const l0EastWall = addWall(model, l0.id, coreWallType, { x: 30000, y: 24000 }, { x: 30000, y: 4000 });
-  addWall(model, l0.id, extWallType, { x: 30000, y: 4000 }, { x: 20000, y: 4000 });
-
-  // L0 Interior Partitions separating Reading Hall, Archive Core, Periodicals & Canal Gallery cleanly
-  const l0CoreWest = addWall(model, l0.id, intWallType, { x: 20000, y: 16000 }, { x: 20000, y: 24000 });
-  const l0CoreSouth = addWall(model, l0.id, intWallType, { x: 20000, y: 16000 }, { x: 30000, y: 16000 });
-  const l0CoreMid = addWall(model, l0.id, intWallType, { x: 20000, y: 20000 }, { x: 30000, y: 20000 });
-
-  // 5. Hosted Oak Doors & Glass Windows
   const addOpening = (
     category: "door" | "window",
     typeId: string,
@@ -354,19 +301,7 @@ export function populateSampleBimModel(model: ElementModel): void {
     return id;
   };
 
-  const mainDoor = addOpening("door", doorType, l0CoreWest, l0.id, 2000, "D1");
-  addOpening("door", doorType, l0CoreWest, l0.id, 6000, "D2");
-  addOpening("door", doorType, l0CoreSouth, l0.id, 5000, "D3");
-  addOpening("door", doorType, l0CoreMid, l0.id, 5000, "D4");
-
-  addOpening("window", windowType, l0WestWall, l0.id, 4000, "W1", 900);
-  addOpening("window", windowType, l0NorthWall, l0.id, 5000, "W2", 900);
-  addOpening("window", windowType, l0NorthWall, l0.id, 15000, "W3", 900);
-  addOpening("window", windowType, l0NorthWall, l0.id, 25000, "W4", 900);
-  addOpening("window", windowType, l0EastWall, l0.id, 5000, "W5", 900);
-  addOpening("window", windowType, l0EastWall, l0.id, 15000, "W6", 900);
-
-  // 6. L0 Concrete Plinth with 45-degree Diagonal Canal Waterfront Edge
+  // 3. Ground Level (L0): Site Plinth, Central Elevator Core, SE CMU Courtyard Pavilion & Bent Ramp
   const l0FloorRef = model.addElement({
     id: model.mint(),
     category: "floor",
@@ -376,31 +311,74 @@ export function populateSampleBimModel(model: ElementModel): void {
     location: {
       kind: "boundary",
       points: [
-        { x: -600, y: 12600 },
-        { x: 14200, y: 12600 },
-        { x: 19400, y: 3400 },
-        { x: 30600, y: 3400 },
-        { x: 30600, y: 24600 },
-        { x: -600, y: 24600 },
+        { x: 0, y: 19600 },
+        { x: 48200, y: 19600 },
+        { x: 48200, y: 1200 },
+        { x: 64600, y: 1200 },
+        { x: 64600, y: 44800 },
+        { x: 0, y: 44800 },
       ],
     },
     parameters: { [STRUCTURAL_PARAMETER]: true },
   });
   if (l0FloorRef) throw new Error(l0FloorRef);
 
-  // 7. Native BIM South Forecourt Access Ramp (1:22.2 gradient <= 1:20 AD M)
-  const rampRef = model.addElement({
+  // Central L0 Concrete Elevator / Core Box (X: 50500..56500, Y: 28000..32000)
+  const l0ElevS = addWall(model, l0.id, coreWallType, { x: 50500, y: 28000 }, { x: 56500, y: 28000 });
+  addWall(model, l0.id, coreWallType, { x: 56500, y: 28000 }, { x: 56500, y: 32000 });
+  addWall(model, l0.id, coreWallType, { x: 56500, y: 32000 }, { x: 50500, y: 32000 });
+  addWall(model, l0.id, coreWallType, { x: 50500, y: 32000 }, { x: 50500, y: 28000 });
+  addOpening("door", doorType, l0ElevS, l0.id, 1600, "D1");
+
+  // SE CMU Foreground Pavilion & Sculptural Courtyard Enclosure (X: 49000..63500, Y: 2000..18000)
+  addWall(model, l0.id, coreWallType, { x: 49000, y: 2000 }, { x: 49000, y: 18000 });
+  addWall(model, l0.id, coreWallType, { x: 49000, y: 18000 }, { x: 58500, y: 18000 });
+  addWall(model, l0.id, coreWallType, { x: 49000, y: 10000 }, { x: 55000, y: 10000 });
+  const l0AlcoveE = addWall(model, l0.id, coreWallType, { x: 55000, y: 10000 }, { x: 55000, y: 18000 });
+  addOpening("door", doorType, l0AlcoveE, l0.id, 1400, "D2");
+  addWall(model, l0.id, extWallType, { x: 49000, y: 2000 }, { x: 63500, y: 2000 });
+  addWall(model, l0.id, extWallType, { x: 63500, y: 2000 }, { x: 63500, y: 16200 });
+
+  // Bent Waterfront Concrete Entry Ramp (West diagonal spur + main Eastward run along South colonnade)
+  const rampSpurRef = model.addElement({
     id: model.mint(),
     category: "ramp",
     typeId: rampType,
     host: { kind: "level", id: l0.id },
     level: l0.id,
-    location: { kind: "line", start: { x: 2000, y: 13600 }, end: { x: 12000, y: 13600 } },
-    parameters: { [RISE_PARAMETER]: 450, [STAIR_WIDTH_PARAMETER]: 1800 },
+    location: { kind: "line", start: { x: 4000, y: 17000 }, end: { x: 14500, y: 21000 } },
+    parameters: { [RISE_PARAMETER]: 450, [STAIR_WIDTH_PARAMETER]: 2000 },
   });
-  if (rampRef) throw new Error(rampRef);
+  if (rampSpurRef) throw new Error(rampSpurRef);
 
-  // 8. L1 Mezzanine Concrete Slab, L1 Envelope & Overlook Railing (Main Reading Bar)
+  const rampMainRef = model.addElement({
+    id: model.mint(),
+    category: "ramp",
+    typeId: rampType,
+    host: { kind: "level", id: l0.id },
+    level: l0.id,
+    location: { kind: "line", start: { x: 15500, y: 21000 }, end: { x: 30500, y: 21000 } },
+    parameters: { [RISE_PARAMETER]: 450, [STAIR_WIDTH_PARAMETER]: 2000 },
+  });
+  if (rampMainRef) throw new Error(rampMainRef);
+
+  // 20-riser Oak Circulation Stair (L0 -> L1 @ North Atrium edge: 20 x 180 mm rise, 270 mm tread)
+  const stairRefusal = model.addElement({
+    id: model.mint(),
+    category: "stair",
+    typeId: stairType,
+    host: { kind: "level", id: l0.id },
+    level: l0.id,
+    location: { kind: "line", start: { x: 50000, y: 42600 }, end: { x: 55130, y: 42600 } },
+    parameters: {
+      [RISER_COUNT_PARAMETER]: 20,
+      [TREAD_DEPTH_PARAMETER]: 270,
+      [STAIR_WIDTH_PARAMETER]: 1400,
+    },
+  });
+  if (stairRefusal) throw new Error(stairRefusal);
+
+  // 4. Elevated Main Library Floor (L1 @ 3600 mm): Slab, 10 South + 10 North Concrete Fins, Curtain Walls, Cores
   const l1FloorRef = model.addElement({
     id: model.mint(),
     category: "floor",
@@ -410,32 +388,71 @@ export function populateSampleBimModel(model: ElementModel): void {
     location: {
       kind: "boundary",
       points: [
-        { x: 20000, y: 16000 },
-        { x: 30000, y: 16000 },
-        { x: 30000, y: 24000 },
-        { x: 20000, y: 24000 },
+        { x: 600, y: 23200 },
+        { x: 64600, y: 23200 },
+        { x: 64600, y: 44600 },
+        { x: 600, y: 44600 },
       ],
     },
     parameters: { [STRUCTURAL_PARAMETER]: true },
   });
   if (l1FloorRef) throw new Error(l1FloorRef);
 
-  const l1CwRef = model.addElement({
-    id: model.mint(),
+  // 10 Signature South Vertical Precast Concrete Facade Fins (Y = 23200, bays A-J)
+  let firstFinId = "";
+  for (let i = 0; i < 10; i++) {
+    const x0 = 1600 + i * 5000;
+    const x1 = x0 + 2400;
+    const fId = addWall(model, l1.id, finWallType, { x: x0, y: 23200 }, { x: x1, y: 23200 });
+    if (!firstFinId) firstFinId = fId;
+  }
+  // 10 North Facade Precast Concrete Screen Fins (Y = 44800, bays C-L matching DXF North screen)
+  for (let i = 0; i < 10; i++) {
+    const x0 = 11600 + i * 5000;
+    const x1 = x0 + 2200;
+    addWall(model, l1.id, finWallType, { x: x0, y: 44800 }, { x: x1, y: 44800 });
+  }
+
+  // L1 Double-Height Curtain Walls & Concrete Envelope
+  const cwSouthL1 = model.mint();
+  const cwSRef = model.addElement({
+    id: cwSouthL1,
     category: "curtainWall",
     typeId: cwType,
     host: { kind: "level", id: l1.id },
     level: l1.id,
-    location: { kind: "line", start: { x: 0, y: 16000 }, end: { x: 30000, y: 16000 } },
+    location: { kind: "line", start: { x: 4000, y: 24000 }, end: { x: 49000, y: 24000 } },
     parameters: {},
   });
-  if (l1CwRef) throw new Error(l1CwRef);
+  if (cwSRef) throw new Error(cwSRef);
 
-  const l1West = addWall(model, l1.id, extWallType, { x: 0, y: 16000 }, { x: 0, y: 24000 });
-  const l1North = addWall(model, l1.id, extWallType, { x: 0, y: 24000 }, { x: 30000, y: 24000 });
-  addWall(model, l1.id, coreWallType, { x: 30000, y: 24000 }, { x: 30000, y: 16000 });
-  addOpening("window", windowType, l1West, l1.id, 4000, "W7", 850);
-  addOpening("window", windowType, l1North, l1.id, 10000, "W8", 850);
+  const cwNorthL1 = model.mint();
+  const cwNRef = model.addElement({
+    id: cwNorthL1,
+    category: "curtainWall",
+    typeId: cwType,
+    host: { kind: "level", id: l1.id },
+    level: l1.id,
+    location: { kind: "line", start: { x: 4000, y: 44000 }, end: { x: 58500, y: 44000 } },
+    parameters: {},
+  });
+  if (cwNRef) throw new Error(cwNRef);
+
+  const l1WestWall = addWall(model, l1.id, extWallType, { x: 4000, y: 24000 }, { x: 4000, y: 44000 });
+  const l1CoreSouth = addWall(model, l1.id, coreWallType, { x: 49000, y: 24000 }, { x: 64000, y: 24000 });
+  const l1CoreNorth = addWall(model, l1.id, coreWallType, { x: 58500, y: 44000 }, { x: 64000, y: 44000 });
+  const l1EastWall = addWall(model, l1.id, coreWallType, { x: 64000, y: 44000 }, { x: 64000, y: 24000 });
+
+  // L1 Interior Partitions & Corner-Tucked Doors (zero doors in the middle of rooms!)
+  const l1DivAtrium = addWall(model, l1.id, intWallType, { x: 49000, y: 24000 }, { x: 49000, y: 44000 });
+  const l1DivEast = addWall(model, l1.id, intWallType, { x: 58500, y: 24000 }, { x: 58500, y: 44000 });
+  const l1CoreMid = addWall(model, l1.id, intWallType, { x: 58500, y: 35000 }, { x: 64000, y: 35000 });
+
+  // L1 Concrete Elevator Core Continuing to Roof
+  addWall(model, l1.id, coreWallType, { x: 50500, y: 28000 }, { x: 56500, y: 28000 });
+  addWall(model, l1.id, coreWallType, { x: 56500, y: 28000 }, { x: 56500, y: 32000 });
+  addWall(model, l1.id, coreWallType, { x: 56500, y: 32000 }, { x: 50500, y: 32000 });
+  addWall(model, l1.id, coreWallType, { x: 50500, y: 32000 }, { x: 50500, y: 28000 });
 
   const railRef = model.addElement({
     id: model.mint(),
@@ -443,43 +460,49 @@ export function populateSampleBimModel(model: ElementModel): void {
     typeId: railType,
     host: { kind: "level", id: l1.id },
     level: l1.id,
-    location: { kind: "polyline", points: [{ x: 20000, y: 16400 }, { x: 20000, y: 23600 }] },
+    location: {
+      kind: "polyline",
+      points: [
+        { x: 50000, y: 41600 },
+        { x: 55200, y: 41600 },
+        { x: 55200, y: 43600 },
+      ],
+    },
     parameters: {},
   });
   if (railRef) throw new Error(railRef);
 
-  // 9. Two Architectural Flat Extrusion Roofs (Main Bar @ L2 7200 + SE Gallery Wing @ L1 3600)
+  const mainDoor = addOpening("door", doorType, l1DivAtrium, l1.id, 2200, "D3");
+  addOpening("door", doorType, l1DivAtrium, l1.id, 16500, "D4");
+  addOpening("door", doorType, l1DivEast, l1.id, 2000, "D5");
+  addOpening("door", doorType, l1DivEast, l1.id, 16500, "D6");
+  addOpening("door", doorType, l1CoreMid, l1.id, 1500, "D7");
+
+  addOpening("window", windowType, l1WestWall, l1.id, 6000, "W1", 1000);
+  addOpening("window", windowType, l1WestWall, l1.id, 14000, "W2", 1000);
+  addOpening("window", windowType, l1CoreSouth, l1.id, 4000, "W3", 1000);
+  addOpening("window", windowType, l1CoreSouth, l1.id, 11000, "W4", 1000);
+  addOpening("window", windowType, l1CoreNorth, l1.id, 2750, "W5", 1000);
+  addOpening("window", windowType, l1EastWall, l1.id, 4500, "W6", 1000);
+  addOpening("window", windowType, l1EastWall, l1.id, 14500, "W7", 1000);
+
+  // 5. Single Unified Flat Architectural Concrete Roof Deck (L2 Roof @ 10200)
   const mainRoofRef = model.addElement({
     id: model.mint(),
     category: "roof",
     typeId: roofType,
     host: { kind: "level", id: l2Id },
     level: l2Id,
-    location: { kind: "line", start: { x: -400, y: 20000 }, end: { x: 30400, y: 20000 } },
+    location: { kind: "line", start: { x: 600, y: 34000 }, end: { x: 64600, y: 34000 } },
     parameters: {
       [PROFILE_PARAMETER]: "mono",
-      [SPAN_PARAMETER]: 8800,
+      [SPAN_PARAMETER]: 21600,
       [ROOF_RISE_PARAMETER]: 0,
     },
   });
   if (mainRoofRef) throw new Error(mainRoofRef);
 
-  const galRoofRef = model.addElement({
-    id: model.mint(),
-    category: "roof",
-    typeId: roofType,
-    host: { kind: "level", id: l1.id },
-    level: l1.id,
-    location: { kind: "line", start: { x: 25000, y: 3600 }, end: { x: 25000, y: 16000 } },
-    parameters: {
-      [PROFILE_PARAMETER]: "mono",
-      [SPAN_PARAMETER]: 10800,
-      [ROOF_RISE_PARAMETER]: 0,
-    },
-  });
-  if (galRoofRef) throw new Error(galRoofRef);
-
-  // 10. Structural Steel Columns & Exposed Overhead N-S Roof Girders
+  // 6. 26 Structural Steel Portal Columns & 13 Exposed Overhead N-S Roof Girders (A..M @ 5 m)
   const colAt = (gridA: string, gridB: string, topLevelId: string): string => {
     const id = model.mint();
     const r = model.addElement({
@@ -499,13 +522,8 @@ export function populateSampleBimModel(model: ElementModel): void {
     return id;
   };
 
-  const mainColsX = [gA, gB, gC, gD, gE, gF, gG];
-  const cGrid3 = mainColsX.map((gx) => colAt(gx, g3, l2Id));
-  const cGrid4 = mainColsX.map((gx) => colAt(gx, g4, l2Id));
-
-  const galColsX = [gE, gF, gG];
-  const cGal1 = galColsX.map((gx) => colAt(gx, g1, l1.id));
-  const cGal2 = galColsX.map((gx) => colAt(gx, g2, l1.id));
+  const cGrid3 = letterIds.map((gx) => colAt(gx, g3, l2Id));
+  const cGrid5 = letterIds.map((gx) => colAt(gx, g5, l2Id));
 
   const beamBetween = (levelId: string, colA: string, colB: string, offset = 0) => {
     const r = model.addElement({
@@ -524,51 +542,22 @@ export function populateSampleBimModel(model: ElementModel): void {
     if (r) throw new Error(r);
   };
 
-  // L1 Mezzanine beams tucked cleanly beneath the 240 mm concrete mezzanine slab
-  for (let i = 4; i < 6; i++) {
-    beamBetween(l1.id, cGrid3[i]!, cGrid3[i + 1]!, -240);
-    beamBetween(l1.id, cGrid4[i]!, cGrid4[i + 1]!, -240);
-    beamBetween(l1.id, cGrid3[i]!, cGrid4[i]!, -240);
+  // L1 Edge Spandrel Beams Supporting Elevated Concrete Deck
+  for (let i = 0; i < letterIds.length - 1; i++) {
+    beamBetween(l1.id, cGrid3[i]!, cGrid3[i + 1]!, -260);
+    beamBetween(l1.id, cGrid5[i]!, cGrid5[i + 1]!, -260);
   }
-  beamBetween(l1.id, cGrid3[6]!, cGrid4[6]!, -240);
-
-  // L1 South Gallery Pavilion steel girders & perimeter beams
-  for (let i = 0; i < 2; i++) {
-    beamBetween(l1.id, cGal1[i]!, cGal1[i + 1]!, 320);
-    beamBetween(l1.id, cGal2[i]!, cGal2[i + 1]!, 320);
+  // L2 Exposed Overhead N-S Steel Girders (offset +360 above L2 Roof Deck) + E-W Edge Spandrels
+  for (let i = 0; i < letterIds.length; i++) {
+    beamBetween(l2Id, cGrid3[i]!, cGrid5[i]!, 360);
   }
-  for (let i = 0; i < 3; i++) {
-    beamBetween(l1.id, cGal1[i]!, cGal2[i]!, -240);
-    beamBetween(l1.id, cGal2[i]!, cGrid3[4 + i]!, -240);
+  for (let i = 0; i < letterIds.length - 1; i++) {
+    beamBetween(l2Id, cGrid3[i]!, cGrid3[i + 1]!, -260);
+    beamBetween(l2Id, cGrid5[i]!, cGrid5[i + 1]!, -260);
   }
 
-  // L2 Exposed Overhead N-S Steel Girders riding prominently across the flat concrete roof deck (offset +320 -> soffit @ 7200)
-  for (let i = 0; i < 7; i++) {
-    beamBetween(l2Id, cGrid3[i]!, cGrid4[i]!, 320);
-  }
-  for (let i = 0; i < 6; i++) {
-    beamBetween(l2Id, cGrid3[i]!, cGrid3[i + 1]!, -240);
-    beamBetween(l2Id, cGrid4[i]!, cGrid4[i + 1]!, -240);
-  }
-
-  // 11. Reading Hall Oak Stair L0 -> L1 (20 risers @ 180 mm rise, 270 mm tread => AD K compliant)
-  const stairRefusal = model.addElement({
-    id: model.mint(),
-    category: "stair",
-    typeId: stairType,
-    host: { kind: "level", id: l0.id },
-    level: l0.id,
-    location: { kind: "line", start: { x: 14200, y: 18400 }, end: { x: 19330, y: 18400 } },
-    parameters: {
-      [RISER_COUNT_PARAMETER]: 20,
-      [TREAD_DEPTH_PARAMETER]: 270,
-      [STAIR_WIDTH_PARAMETER]: 1400,
-    },
-  });
-  if (stairRefusal) throw new Error(stairRefusal);
-
-  // 12. Four Enclosed Architectural Rooms
-  const addRoom = (pt: Point, name: string, number: string, levelId = l0.id) => {
+  // 7. Four Enclosed Architectural Rooms on Main Reading Floor (L1)
+  const addRoom = (pt: Point, name: string, number: string, levelId = l1.id) => {
     const r = model.addElement({
       id: model.mint(),
       category: "room",
@@ -580,19 +569,19 @@ export function populateSampleBimModel(model: ElementModel): void {
     });
     if (r) throw new Error(r);
   };
-  addRoom({ x: 9000, y: 20000 }, "Reading Hall", "101");
-  addRoom({ x: 25000, y: 18000 }, "Periodicals", "102");
-  addRoom({ x: 25000, y: 22000 }, "Archive Core", "103");
-  addRoom({ x: 25000, y: 10000 }, "Canal Gallery", "104");
+  addRoom({ x: 26500, y: 34000 }, "Reading Hall", "201");
+  addRoom({ x: 53500, y: 37500 }, "Entry Atrium", "202");
+  addRoom({ x: 61250, y: 29500 }, "Periodicals & Media", "203");
+  addRoom({ x: 61250, y: 39500 }, "Archive & Staff", "204");
 
-  // 13. Views (L0 Plan, L1 Plan, 3D Isometric) & Sheet A101
-  const planView = makeView(model.mint(), `${l0.name} Plan`, "plan", l0.id);
-  planView.scale = 50;
-  model.addView(planView);
+  // 8. Views (L1 Plan, L0 Plan, 3D Isometric) & Sheet A101
+  const mainPlanView = makeView(model.mint(), `${l1.name} Plan`, "plan", l1.id);
+  mainPlanView.scale = 100;
+  model.addView(mainPlanView);
 
-  const l1View = makeView(model.mint(), `${l1.name} Plan`, "plan", l1.id);
-  l1View.scale = 50;
-  model.addView(l1View);
+  const groundPlanView = makeView(model.mint(), `${l0.name} Plan`, "plan", l0.id);
+  groundPlanView.scale = 100;
+  model.addView(groundPlanView);
 
   const view3d = makeView(model.mint(), "3D Isometric", "threeD");
   model.addView(view3d);
@@ -602,16 +591,16 @@ export function populateSampleBimModel(model: ElementModel): void {
     model.addAnnotation({
       kind: "tag",
       id: model.mint(),
-      viewId: planView.id,
+      viewId: mainPlanView.id,
       elementId,
       parameter: "keynote",
       offsetMm,
     });
   };
-  addKeynote(firstFinId, { x: -38, y: -40 });
-  addKeynote(mainDoor, { x: -16, y: -32 });
-  addKeynote(cwMainSouthL0, { x: 18, y: -38 });
-  addKeynote(l0NorthWall, { x: 24, y: 40 });
+  addKeynote(firstFinId, { x: -34, y: -38 });
+  addKeynote(mainDoor, { x: -18, y: -30 });
+  addKeynote(cwSouthL1, { x: 20, y: -38 });
+  addKeynote(l1EastWall, { x: 36, y: 28 });
 
   const tb: Titleblock = {
     id: model.mint(),
@@ -620,10 +609,10 @@ export function populateSampleBimModel(model: ElementModel): void {
     fields: ["sheetNumber", "sheetName", "projectName", "projectNumber", "scale"],
   };
   model.addTitleblock(tb);
-  const sheet = makeSheet(model.mint(), "A101", "Ground Plan");
+  const sheet = makeSheet(model.mint(), "A101", "Main Plan");
   sheet.titleblockId = tb.id;
   sheet.viewports = [
-    { id: model.mint(), viewId: planView.id, at: { x: 420, y: 320 }, showTitle: true },
+    { id: model.mint(), viewId: mainPlanView.id, at: { x: 420, y: 320 }, showTitle: true },
   ];
   model.addSheet(sheet);
 }

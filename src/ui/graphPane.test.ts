@@ -5,11 +5,16 @@ import {
   SOCKET_R,
   boxHeight,
   clearanceUnder,
+  derivedLayoutGraph,
+  fitViewport,
+  graphBounds,
   hitTest,
+  hitWire,
   layoutGraph,
   paneToGraph,
   socketPoint,
   socketsOf,
+  wireControlPoints,
 } from "./graphLayout";
 import type { NodeGraph } from "../engine/graph/nodeGraph";
 
@@ -215,5 +220,49 @@ describe("⚠⚠ the pan term", () => {
     const rect = { left: 0, top: 0 };
     expect(paneToGraph({ x: 100, y: 100 }, rect, { x: -160, y: 10 })).toEqual({ x: 260, y: 90 });
     expect(paneToGraph({ x: 100, y: 100 }, rect, { x: 0, y: 0 })).toEqual({ x: 100, y: 100 });
+  });
+
+  it("accounts for zoom alongside pan when converting client coordinates", () => {
+    const rect = { left: 20, top: 30 };
+    const pan = { x: 40, y: 50 };
+    expect(paneToGraph({ x: 160, y: 180 }, rect, pan, 2)).toEqual({ x: 50, y: 50 });
+  });
+});
+
+describe("zoom, fit, tidy layout & wire picking", () => {
+  it("computes bounding box and centered fit viewport for a laid-out graph", () => {
+    const g = graph(3, [wire("n1", "n2"), wire("n2", "n3")]);
+    const at = derivedLayoutGraph(g);
+    const bounds = graphBounds(at);
+    expect(bounds).not.toBeNull();
+    expect(bounds!.maxX).toBeGreaterThan(bounds!.minX);
+    expect(bounds!.maxY).toBeGreaterThan(bounds!.minY);
+
+    const fit = fitViewport(bounds, 800, 600);
+    expect(fit.zoom).toBeGreaterThanOrEqual(0.35);
+    expect(fit.zoom).toBeLessThanOrEqual(1.5);
+    const cx = (bounds!.minX + bounds!.maxX) / 2;
+    const cy = (bounds!.minY + bounds!.maxY) / 2;
+    expect(cx * fit.zoom + fit.pan.x).toBeCloseTo(400, 6);
+    expect(cy * fit.zoom + fit.pan.y).toBeCloseTo(300, 6);
+  });
+
+  it("picks an existing Bezier wire at its midpoint", () => {
+    const g: NodeGraph = {
+      nodes: [
+        { id: "n1", type: "number", params: { value: 5 }, at: { x: 40, y: 40 } },
+        { id: "n2", type: "circle", params: { radius: 2 }, at: { x: 280, y: 40 } },
+      ],
+      wires: [{ from: { node: "n1", socket: "value" }, to: { node: "n2", socket: "radius" } }],
+    };
+    const at = layoutGraph(g);
+    const s1 = socketsOf(g.nodes[0]!, at.get("n1")!).find((s) => s.side === "out")!;
+    const s2 = socketsOf(g.nodes[1]!, at.get("n2")!).find((s) => s.side === "in" && s.name === "radius")!;
+    const [p0, p1, p2, p3] = wireControlPoints(at, s1, s2);
+    const mid = {
+      x: 0.125 * p0.x + 0.375 * p1.x + 0.375 * p2.x + 0.125 * p3.x,
+      y: 0.125 * p0.y + 0.375 * p1.y + 0.375 * p2.y + 0.125 * p3.y,
+    };
+    expect(hitWire(g, at, mid, 6)).toEqual(g.wires[0]);
   });
 });
