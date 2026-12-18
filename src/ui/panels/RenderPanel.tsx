@@ -119,10 +119,10 @@ export function RenderPanel({
         display: "flex",
         flexDirection: "column",
         minHeight: 0,
-        padding: 10,
-        gap: 12,
+        padding: 8,
+        gap: 8,
         overflowY: "auto",
-        fontSize: 12,
+        fontSize: 11.5,
       }}
     >
       {session && (
@@ -160,13 +160,13 @@ export function RenderPanel({
                   applyLightingPreset(p.id);
                 }}
                 style={{
-                  padding: "6px 8px",
+                  padding: "4px 8px",
                   borderRadius: 4,
                   border: active ? "1px solid var(--accent)" : "1px solid var(--border)",
                   background: active ? "var(--bg-elev)" : "var(--bg)",
                   color: "var(--text)",
                   cursor: "pointer",
-                  fontSize: 11.5,
+                  fontSize: 11,
                   textAlign: "left",
                 }}
               >
@@ -182,8 +182,8 @@ export function RenderPanel({
         <div style={{ fontSize: 11, fontWeight: 600, color: "var(--text-dim)" }}>
           {t("renderPanel.section.sunShadows")}
         </div>
-        <div style={{ display: "flex", flexWrap: "wrap", gap: 8, fontSize: 11 }}>
-          <label style={{ display: "flex", alignItems: "center", gap: 4 }}>
+        <div style={{ display: "flex", flexDirection: "column", gap: 4, fontSize: 11 }}>
+          <label style={{ display: "flex", alignItems: "center", gap: 6 }}>
             <input
               type="checkbox"
               aria-label={t("renderPanel.toggle.shadows")}
@@ -192,7 +192,7 @@ export function RenderPanel({
             />
             {t("renderPanel.toggle.shadows")}
           </label>
-          <label style={{ display: "flex", alignItems: "center", gap: 4 }}>
+          <label style={{ display: "flex", alignItems: "center", gap: 6 }}>
             <input
               type="checkbox"
               aria-label={t("renderPanel.toggle.groundPlane")}
@@ -201,7 +201,7 @@ export function RenderPanel({
             />
             {t("renderPanel.toggle.groundPlane")}
           </label>
-          <label style={{ display: "flex", alignItems: "center", gap: 4 }}>
+          <label style={{ display: "flex", alignItems: "center", gap: 6 }}>
             <input
               type="checkbox"
               aria-label={t("renderPanel.toggle.envBg")}
@@ -319,26 +319,18 @@ export function RenderPanel({
           <div style={{ fontSize: 11, fontWeight: 600, color: "var(--text-dim)" }}>
             {t("renderPanel.section.bookmarks")}
           </div>
-          <div style={{ display: "flex", gap: 4 }}>
+          <div className="collab-field-row">
             <input
               type="text"
+              className="collab-input"
               value={bookmarkName}
               aria-label={t("renderPanel.bookmark.placeholder")}
               placeholder={t("renderPanel.bookmark.placeholder")}
               onChange={(e) => setBookmarkName(e.target.value)}
-              style={{
-                flex: 1,
-                minWidth: 0,
-                padding: "4px 6px",
-                borderRadius: 4,
-                border: "1px solid var(--border)",
-                background: "var(--bg)",
-                color: "var(--text)",
-                fontSize: 11,
-              }}
             />
             <button
               type="button"
+              className="collab-btn"
               onClick={() => {
                 const cam = currentCamera(drawing.id);
                 saveCameraBookmark(drawing.id, {
@@ -355,7 +347,6 @@ export function RenderPanel({
                 });
                 setBookmarkName("");
               }}
-              style={smallBtn}
             >
               {t("renderPanel.bookmark.save")}
             </button>
@@ -453,13 +444,3 @@ export function RenderPanel({
     </div>
   );
 }
-
-const smallBtn: React.CSSProperties = {
-  padding: "4px 8px",
-  borderRadius: 4,
-  border: "1px solid var(--border)",
-  background: "var(--bg)",
-  color: "var(--text)",
-  cursor: "pointer",
-  fontSize: 11,
-};

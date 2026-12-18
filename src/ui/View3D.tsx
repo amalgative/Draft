@@ -13,6 +13,8 @@ import {
   DoubleSide,
   FrontSide,
   Group,
+  LinearFilter,
+  LinearMipmapLinearFilter,
   LineBasicMaterial,
   LineSegments,
   type Material,
@@ -58,6 +60,7 @@ import {
   generateBoxUVs,
   generateProceduralTextureData,
   isProceduralTexturePath,
+  uvScaleForBaseUnit,
   resolveEntityMaterial,
 } from "../engine/render3d/pbrMaterials";
 import { registerRender3DCapture } from "../engine/render3d/renderCapture";
@@ -178,7 +181,7 @@ import { forgetPaneStyle, initPaneStyle } from "../engine/render3d/paneStyle";
 import { ViewCube } from "./ViewCube";
 import { bus } from "../ipc/bus";
 import { activeDocumentOnly } from "../engine/viewport/paneViewGate";
-import { activeDocumentId } from "../state/documents";
+import { activeDocumentId, documentKindOf, unitsOf } from "../state/documents";
 import { ContextMenu } from "./SurfaceMenu";
 import { snapOverrideMenu } from "../commands/snapOverride";
 import { armOverride, consumeOverride, currentOverride } from "../engine/snap/armedOverride";
@@ -761,7 +764,12 @@ export function View3D({
         const gen = generateProceduralTextureData(procKind, 256);
         const pixels =
           role === "bump" ? gen.bump : role === "roughness" ? gen.roughness : gen.diffuse;
-        const dt = configure(new DataTexture(pixels, gen.size, gen.size, RGBAFormat));
+        const dt = new DataTexture(pixels, gen.size, gen.size, RGBAFormat);
+        dt.generateMipmaps = true;
+        dt.minFilter = LinearMipmapLinearFilter;
+        dt.magFilter = LinearFilter;
+        dt.anisotropy = Math.min(8, renderer.capabilities?.getMaxAnisotropy?.() ?? 4);
+        configure(dt);
         textureCache.set(cacheKey, dt);
         return dt;
       }
@@ -854,12 +862,19 @@ export function View3D({
 
     const syncGrid = (h: number) => {
       const d = useSettingsStore.getState().drafting;
+      const rig = getLightingState();
+      // Hide harsh dark lattice/axes during studio presentation renders with environment backdrop + shadow catcher.
+      const hideLatticeForRender =
+        rig.pbrEnabled && rig.environmentBackground && rig.groundPlane;
       // ⚠ `grid3dVisible`, NOT `gridVisible`: this pane's grid is its own switch
       // (GRID3D). Reading the 2D pane's meant that turning the lattice off to
       // read a dense plan also took the ground plane away here, which is not
       // what either gesture means. The AXES stay shared — "where is the origin
       // and which way is Z" is one question about the drawing.
-      const parts = { lattice: d.grid3dVisible, axes: d.axesVisible };
+      const parts = {
+        lattice: d.grid3dVisible && !hideLatticeForRender,
+        axes: d.axesVisible && !hideLatticeForRender,
+      };
       // The lattice is centred on what the camera is LOOKING AT, in the frame's
       // own coordinates — so panning across a site carries the grid with it
       // rather than leaving it behind at the world origin.
@@ -1282,6 +1297,16 @@ export function View3D({
 
       if (shadePerMat && byMat.size > 0) {
         const defaults = { roughness: rig.defaultRoughness, metalness: rig.defaultMetalness };
+        const isBim = documentKindOf(drawing) === "ambd";
+        const baseUnit = unitsOf(drawing).baseUnit;
+        const sceneDiag = extent
+          ? Math.hypot(
+              extent.maxX - extent.minX,
+              extent.maxY - extent.minY,
+              extent.maxZ - extent.minZ,
+            )
+          : 0;
+        const uvScale = uvScaleForBaseUnit(baseUnit, { isBim, extentDiagonal: sceneDiag });
         const addMatMesh = (
           data: FaceMesh,
           pbrMat: MeshStandardMaterial,
@@ -1290,7 +1315,7 @@ export function View3D({
           const geom = new BufferGeometry();
           geom.setAttribute("position", new BufferAttribute(data.positions, 3));
           geom.setAttribute("normal", new BufferAttribute(data.normals, 3));
-          const uvAttr = new BufferAttribute(generateBoxUVs(data.positions, data.normals), 2);
+          const uvAttr = new BufferAttribute(generateBoxUVs(data.positions, data.normals, uvScale), 2);
           geom.setAttribute("uv", uvAttr);
           geom.setAttribute("uv2", uvAttr);
           const m = new Mesh(geom, pbrMat);

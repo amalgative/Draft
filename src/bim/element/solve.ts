@@ -1813,15 +1813,32 @@ function emitFoundation(model: ElementModel, element: Element): EmitResult {
   return { entities, refusal: null };
 }
 
+function closeExtrusionLoop(loop: readonly Point[]): Point[] {
+  if (loop.length < 3) return [...loop];
+  const first = loop[0]!;
+  const last = loop[loop.length - 1]!;
+  if (Math.hypot(last.x - first.x, last.y - first.y) <= 1e-9) return [...loop];
+  return [...loop, { x: first.x, y: first.y }];
+}
+
 function withElementMaterials(
   model: ElementModel,
   element: Element,
   entities: Entity[],
 ): Entity[] {
   const mat = resolveBimMaterialId(model, element);
-  return entities.map((e) =>
-    e.type === "solid" && !e.material ? ({ ...e, material: mat } as Entity) : e,
-  );
+  return entities.map((e) => {
+    if (e.type !== "solid") return e;
+    const primitive =
+      e.primitive.kind === "extrusion"
+        ? { ...e.primitive, loop: closeExtrusionLoop(e.primitive.loop) }
+        : e.primitive;
+    return {
+      ...e,
+      ...(e.material ? {} : { material: mat }),
+      primitive,
+    } as Entity;
+  });
 }
 
 /** Emit one element's geometry with PBR materials attached to generated solids. */
@@ -2044,7 +2061,7 @@ export function regenerate(model: ElementModel, view?: RegenView): RegenResult {
   // ⚠ **Walls are emitted TOGETHER, and that is B6's shape showing through.** A corner is a
   // property of a *pair* of walls, so a per-element loop cannot produce one — which is why
   // this is not simply `for (element of elements) emit(element)`.
-  const walls: WallGeom[] = [];
+  const wallsByLevel = new Map<string, WallGeom[]>();
   for (const element of model.elements()) {
     if (element.category !== "wall") continue;
     const loc = element.location;
@@ -2069,19 +2086,28 @@ export function regenerate(model: ElementModel, view?: RegenView): RegenResult {
       reports.push({ elementId: element.id, reason: refusal });
       continue;
     }
-    walls.push({
+    const levelWalls = wallsByLevel.get(element.level) ?? [];
+    levelWalls.push({
       id: element.id,
       start: loc.start,
       end: loc.end,
       boundaries: offsets,
       functions: layers.map((l) => l.function),
     });
+    wallsByLevel.set(element.level, levelWalls);
   }
 
-  // §4.3's per-junction overrides. ⚠ Read at solve time rather than baked into `WallGeom`:
-  // a junction is derived from the walls, so an override is a lookup against the junction the
-  // solver just found, not a property a wall can carry.
-  const joined = joinWalls(walls, (j) => model.joinOverride(junctionKey(j)) ?? "mitre");
+  // §4.3's per-junction overrides, solved per level so stacked multi-story walls never
+  // collide in 2D join space. ⚠ Read at solve time rather than baked into `WallGeom`.
+  const joined: ReturnType<typeof joinWalls> = { walls: [], junctions: [], failures: [] };
+  const resolveJoin = (j: Parameters<typeof junctionKey>[0]) =>
+    model.joinOverride(junctionKey(j)) ?? "mitre";
+  for (const levelWalls of wallsByLevel.values()) {
+    const res = joinWalls(levelWalls, resolveJoin);
+    joined.walls.push(...res.walls);
+    joined.junctions.push(...res.junctions);
+    joined.failures.push(...res.failures);
+  }
   const elementsById = new Map(model.elements().map((e) => [e.id, e]));
 
   // §5.2's shafts, gathered before the wall loop: a shaft cuts walls it is not hosted in, so
@@ -2135,10 +2161,7 @@ export function regenerate(model: ElementModel, view?: RegenView): RegenResult {
             )
           : pieceSolid(model, element, wall.footprint, key, piece);
         if (solid) {
-          entities.push({
-            ...solid,
-            material: solid.material ?? resolveBimMaterialId(model, element),
-          });
+          entities.push(...withElementMaterials(model, element, [solid]));
         }
       }
     }

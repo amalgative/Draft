@@ -309,7 +309,7 @@ export const PREMISES = [
   {
     of: "minClearance_pocket",
     file: "src/engine/cam/pocketToolpath.ts",
-    snippet: "if (dist(hv, ringPts[i]!) < minClearance * 0.85) return false;",
+    snippet: "const tol = minClearance * 0.85;",
     why: "structural: minClearance is the caller-supplied cutter radius clearance (toolDia * 0.55), so it scales with the cutter rather than being a flat point-coincidence tolerance.",
   },
   {
@@ -391,7 +391,7 @@ export const classify = (rows) => {
     (r.rhs === "joinTol" && r.file.endsWith("engine/cam/kerf.ts") ? ADJUDICATED.joinTol_kerf : null) ??
     (r.rhs === "sp.reach" && r.file.endsWith("scene/regionSelfIntersect.ts") ? ADJUDICATED.reach_selfIntersect : null) ??
     ((r.rhs === "tess" || r.rhs === "onSurface") && r.file.endsWith("io/threeDmBrep.ts") ? ADJUDICATED.brep3dm : null) ??
-    (r.rhs === "minClearance" && r.file.endsWith("engine/cam/pocketToolpath.ts") ? ADJUDICATED.minClearance_pocket : null) ??
+    ((r.rhs === "minClearance" || r.rhs === "tol") && r.file.endsWith("engine/cam/pocketToolpath.ts") ? ADJUDICATED.minClearance_pocket : null) ??
     (r.rhs === "tolerance" && r.file.endsWith("bim/element/inference.ts") ? ADJUDICATED.tolerance_inference : null);
   return {
     band: rows.filter((r) => r.onset !== null && r.onset < 1e8),

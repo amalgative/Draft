@@ -18,6 +18,26 @@ Versions are `X.Y.Z` with a channel suffix: **B**eta, **RC**, **R**elease.
 
 ---
 
+## 0.9.10 — 2026-12-18
+### Added
+
+### Changed
+
+- Rebuilt both the built-in **BIM (`.ambd`)** and **3D / PBR** sample projects as faithful, brick-free **Canal Branch Library** models (board-formed concrete walls & floating precast facade baffles, exposed overhead N–S structural steel roof girders, flat architectural roofs, folded south entry ramp, L-shaped SE gallery wing, and 45° diagonal teal canal waterfront).
+- Cleaned up the BIM sidebar (removed redundant quick-command strip), aligned `BimSpecPanel` into 2-column action grids with dynamic Keynote Legend placement, stacked `RenderPanel` Sun & Shadows toggles with aligned Camera Bookmarks input, and added header dividers + clipped text labels in the Node Graph (`GraphPane`).
+- Upgraded PBR procedural texture UVs to scale automatically by drawing base unit (`mm`, `cm`, `m`, `in`, `ft`, BIM) with mipmapped linear anisotropic filtering, higher ground shadow opacity, and automatic `GRID3D` suppression over Render sky backdrops.
+
+### Fixed
+
+- Closed emitted extrusion loops in `solve.ts` (`closeExtrusionLoop`) so BIM roofs, curtain wall panels, floor slabs, and triangular hip/gable faces emit all side and cap faces cleanly without dropping vertices.
+- Updated `MaterialsPanel` object counts to include ByLayer-inherited entities without altering `Drawing.materialUsage()`.
+- Fixed CAM pocket toolpath island clearance (`ringClearsHoles`) so rectangular pocket rings do not slice across interior circular holes/bosses.
+- Scoped BIM wall joining and room bounding per level and added planar T-junction/crossing splitting in `enclosure.ts` so stacked multi-level models solve with zero false join or room-enclosure errors.
+
+### Removed
+
+---
+
 ## 0.9.9 — 2026-12-17
 ### Added
 

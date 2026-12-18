@@ -78,17 +78,60 @@ function pointInsideLoop(p: Point, loop: readonly PolyVertex[]): boolean {
   return inside;
 }
 
+function pointToSegDist(p: Point, a: Point, b: Point): number {
+  const dx = b.x - a.x;
+  const dy = b.y - a.y;
+  const lenSq = dx * dx + dy * dy;
+  if (lenSq <= 1e-18) return dist(p, a);
+  const t = Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / lenSq));
+  return Math.hypot(p.x - (a.x + t * dx), p.y - (a.y + t * dy));
+}
+
+function segsIntersect(a: Point, b: Point, c: Point, d: Point): boolean {
+  const cross = (p: Point, q: Point, r: Point) =>
+    (q.x - p.x) * (r.y - p.y) - (q.y - p.y) * (r.x - p.x);
+  const d1 = cross(c, d, a);
+  const d2 = cross(c, d, b);
+  const d3 = cross(a, b, c);
+  const d4 = cross(a, b, d);
+  if (((d1 > 0 && d2 < 0) || (d1 < 0 && d2 > 0)) && ((d3 > 0 && d4 < 0) || (d3 < 0 && d4 > 0))) {
+    return true;
+  }
+  if (Math.abs(d1) <= 1e-9 && pointToSegDist(a, c, d) <= 1e-9) return true;
+  if (Math.abs(d2) <= 1e-9 && pointToSegDist(b, c, d) <= 1e-9) return true;
+  if (Math.abs(d3) <= 1e-9 && pointToSegDist(c, a, b) <= 1e-9) return true;
+  if (Math.abs(d4) <= 1e-9 && pointToSegDist(d, a, b) <= 1e-9) return true;
+  return false;
+}
+
 function ringClearsHoles(ring: readonly PolyVertex[], holes: readonly (readonly PolyVertex[])[], minClearance: number): boolean {
   if (holes.length === 0) return true;
   const ringPts = flattenForInside(ring);
+  const nRing = ringPts.length;
+  if (nRing < 2) return true;
+  const tol = minClearance * 0.85;
   for (const h of holes) {
-    // Check sampled perimeter of ring against hole polygon; if any point lies inside a hole, skip that ring.
-    if (ringPts.some((v) => pointInsideLoop(v, h))) return false;
-    // Also check hole perimeter against ring points to avoid encroaching on circular/polygonal islands.
+    // Reject if any ring vertex or edge midpoint lies inside a hole polygon.
+    for (let i = 0; i < nRing; i++) {
+      const a = ringPts[i]!;
+      const b = ringPts[(i + 1) % nRing]!;
+      if (pointInsideLoop(a, h)) return false;
+      const mid = { x: (a.x + b.x) * 0.5, y: (a.y + b.y) * 0.5 };
+      if (pointInsideLoop(mid, h)) return false;
+    }
     const holePts = flattenForInside(h);
-    for (const hv of holePts) {
-      for (let i = 0; i < ringPts.length; i++) {
-        if (dist(hv, ringPts[i]!) < minClearance * 0.85) return false;
+    const nHole = holePts.length;
+    if (nHole < 2) continue;
+    // Reject if any ring edge passes too close to any hole vertex or crosses any hole edge.
+    for (let hi = 0; hi < nHole; hi++) {
+      const h1 = holePts[hi]!;
+      const h2 = holePts[(hi + 1) % nHole]!;
+      for (let ri = 0; ri < nRing; ri++) {
+        const r1 = ringPts[ri]!;
+        const r2 = ringPts[(ri + 1) % nRing]!;
+        if (pointToSegDist(h1, r1, r2) < tol) return false;
+        if (pointToSegDist(r1, h1, h2) < tol) return false;
+        if (segsIntersect(r1, r2, h1, h2)) return false;
       }
     }
   }

@@ -404,7 +404,7 @@ export async function initSampleBimDocument(drawing: Drawing): Promise<void> {
   populateSampleBimModel(model);
   setBimState(drawing, model);
   syncEmitted(drawing, model, "Sample BIM");
-  const { entities } = emitKeynoteLegendEntities(model, { x: 16200, y: 10200 }, 50);
+  const { entities } = emitKeynoteLegendEntities(model, { x: 32600, y: 24000 }, 50);
   for (const ent of entities) drawing.add(ent);
   historyFor(drawing).clear();
   drawing.markSaved();

@@ -18,6 +18,7 @@ import {
 } from "../commands/graph/nodeCommands";
 import {
   BOX_W,
+  HEADER_H,
   PAD_X,
   PAD_Y,
   PARAM_DY,
@@ -201,12 +202,20 @@ export function paintGraph(cv: HTMLCanvasElement, p: Paint): void {
 
     ctx.fillStyle = ink;
     ctx.font = "12px system-ui, sans-serif";
-    ctx.fillText(n.type, place.x + 10, place.y + 17);
+    ctx.fillText(n.type, place.x + 10, place.y + 17, BOX_W - 18);
     ctx.fillStyle = dim;
     ctx.font = "11px ui-monospace, monospace";
-    ctx.fillText(n.id, place.x + 10, place.y + 29);
+    ctx.fillText(n.id, place.x + 10, place.y + 29, BOX_W - 18);
+
+    ctx.strokeStyle = line;
+    ctx.lineWidth = 0.75;
+    ctx.beginPath();
+    ctx.moveTo(place.x, place.y + HEADER_H);
+    ctx.lineTo(place.x + BOX_W, place.y + HEADER_H);
+    ctx.stroke();
 
     ctx.font = "10px system-ui, sans-serif";
+    const maxSocketLabelW = (BOX_W - 22) / 2;
     for (const s of socketsOf(n, place)) {
       const lit =
         p.over?.kind === "socket" && p.over.node === n.id && p.over.socket === s.name;
@@ -216,7 +225,7 @@ export function paintGraph(cv: HTMLCanvasElement, p: Paint): void {
       ctx.fill();
       ctx.fillStyle = dim;
       ctx.textAlign = s.side === "in" ? "left" : "right";
-      ctx.fillText(s.name, s.side === "in" ? s.x + 8 : s.x - 8, s.y + 3);
+      ctx.fillText(s.name, s.side === "in" ? s.x + 8 : s.x - 8, s.y + 3, maxSocketLabelW);
       ctx.textAlign = "left";
     }
 
@@ -227,7 +236,7 @@ export function paintGraph(cv: HTMLCanvasElement, p: Paint): void {
     if (shown) {
       ctx.fillStyle = dim;
       ctx.font = "11px ui-monospace, monospace";
-      ctx.fillText(shown, place.x + 10, place.y + place.h + PARAM_DY);
+      ctx.fillText(shown, place.x + 10, place.y + place.h + PARAM_DY, BOX_W - 10);
     }
   }
 }

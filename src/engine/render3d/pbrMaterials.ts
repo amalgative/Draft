@@ -6,6 +6,7 @@ import {
 } from "../scene/material";
 import type { Entity } from "../scene/entity";
 import type { Drawing } from "../scene/drawing";
+import type { BaseUnit } from "../units/units";
 
 export const PROCEDURAL_TEXTURE_IDS = [
   "wood",
@@ -35,6 +36,33 @@ export const MATERIAL_PRESET_NAMES = [
 ] as const;
 
 export type MaterialPresetName = (typeof MATERIAL_PRESET_NAMES)[number];
+
+/**
+ * Derive world-space box-projection UV scale from the drawing's base unit so
+ * procedural architectural textures (~1.2 m per tile) never appear microscopic
+ * or stretched on millimeter BIM models or meter/inch CAD drawings.
+ */
+export function uvScaleForBaseUnit(
+  baseUnit: BaseUnit,
+  opts?: { isBim?: boolean; extentDiagonal?: number },
+): number {
+  if (opts?.isBim) return 1 / 1200;
+  switch (baseUnit) {
+    case "millimeters":
+      return 1 / 1200;
+    case "centimeters":
+      return 1 / 120;
+    case "meters":
+      return 1 / 1.2;
+    case "inches":
+      return 1 / 48;
+    case "feet":
+      return 1 / 4;
+    case "unitless":
+    default:
+      return (opts?.extentDiagonal ?? 0) > 5000 ? 1 / 1200 : 0.08;
+  }
+}
 
 /**
  * Triplanar box-projection UV generator from world vertex positions & face normals.

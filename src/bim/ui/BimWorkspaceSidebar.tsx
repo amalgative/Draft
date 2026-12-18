@@ -3,7 +3,6 @@ import { t } from "../../i18n/t";
 import { useLanguage } from "../../i18n/useLanguage";
 import type { Drawing } from "../../engine/scene/drawing";
 import type { CommandSession } from "../../commands/session";
-import { registry } from "../../commands/registryCore";
 import { BimElementInspector } from "./BimElementInspector";
 import { BimViewsPanel } from "./BimViewsPanel";
 import { BimIssuesPanel } from "./BimIssuesPanel";
@@ -22,11 +21,6 @@ export default function BimWorkspaceSidebar({
   useLanguage();
   const [tab, setTab] = useState<BimTab>("views");
 
-  const runCmd = (id: string) => {
-    const def = registry.get(id);
-    if (def) void session.run(def).catch(() => {});
-  };
-
   return (
     <aside
       aria-label={t("bim.sidebar.aria")}
@@ -41,58 +35,6 @@ export default function BimWorkspaceSidebar({
         minHeight: 0,
       }}
     >
-      {(tab === "views" || tab === "inspector") && (
-        <div
-          style={{
-            display: "flex",
-            gap: 4,
-            padding: "6px 8px",
-            borderBottom: "1px solid var(--border)",
-            flexWrap: "wrap",
-          }}
-        >
-          {(
-            [
-              ["bim.level", "LEVEL"],
-              ["bim.grid", "GRID"],
-              ["bim.wall", "WALL"],
-              ["bim.door", "DOOR"],
-              ["bim.window", "WINDOW"],
-              ["bim.floor", "FLOOR"],
-              ["bim.column", "COL"],
-              ["bim.beam", "BEAM"],
-              ["bim.brace", "BRACE"],
-              ["bim.foundation", "FND"],
-              ["bim.beamSystem", "BSYS"],
-              ["bim.structural", "STRUCT"],
-              ["bim.section", "SECT"],
-              ["bim.elevation", "ELEV"],
-              ["bim.clash", "CLASH"],
-              ["bim.ifcOut", "IFC"],
-              ["bim.specAudit", "SPEC"],
-              ["bim.keynote", "KEY"],
-            ] as const
-          ).map(([id, label]) => (
-            <button
-              key={id}
-              type="button"
-              onClick={() => runCmd(id)}
-              style={{
-                padding: "2px 6px",
-                fontSize: 10.5,
-                borderRadius: 3,
-                border: "1px solid var(--border)",
-                background: "var(--bg)",
-                color: "var(--text)",
-                cursor: "pointer",
-              }}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
-      )}
-
       <div style={{ display: "flex", borderBottom: "1px solid var(--border)" }} role="tablist">
         {(
           [

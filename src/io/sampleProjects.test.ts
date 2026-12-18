@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { Drawing } from "../engine/scene/drawing";
+import { solidFacesOf, type SolidEntity } from "../engine/scene/entity";
 import { CommandSession } from "../commands/session";
 import { clearCamSetup, getCamSetup } from "../state/camSetupStore";
 import {
@@ -51,14 +52,19 @@ describe("Built-in Sample Projects", () => {
     expect(drawing.modified).toBe(false);
   });
 
-  it("populates pavilion3d with 6 PBR materials, architectural solids, and camera bookmarks", () => {
+  it("populates pavilion3d as L-shaped Canal Library without brick, with CanalWater and bookmarks", () => {
     const drawing = new Drawing("test-pav3d", "Pavilion 3D");
     createdIds.push(drawing.id);
     populateSampleDrawing(drawing, "pavilion3d");
-    expect(drawing.materials().length).toBeGreaterThanOrEqual(6);
-    expect([...drawing.all()].filter((e) => e.type === "solid").length).toBeGreaterThanOrEqual(20);
-    expect(listCameraBookmarks(drawing.id).map((b) => b.name)).toContain("Hero");
-    expect(listCameraBookmarks(drawing.id).map((b) => b.name)).toContain("Courtyard");
+    const mats = drawing.materials().map((m) => m.name);
+    expect(mats).not.toContain("Brick");
+    expect(mats).toEqual(
+      expect.arrayContaining(["Concrete", "BrushedSteel", "Glass", "OakWood", "Marble", "CanalWater"]),
+    );
+    expect([...drawing.all()].filter((e) => e.type === "solid").length).toBeGreaterThanOrEqual(40);
+    expect(listCameraBookmarks(drawing.id).map((b) => b.name)).toEqual(
+      expect.arrayContaining(["Hero", "Courtyard", "Aerial"]),
+    );
   });
 
   it("populates cncPlate with machined plate geometry and persistent CAM setup", () => {
@@ -79,31 +85,46 @@ describe("Built-in Sample Projects", () => {
     clearCamSetup(drawing);
   });
 
-  it("initializes bimStudio with 3 levels, L-wing framing, curtain wall, roofs, stair, rooms, keynotes & legend", async () => {
+  it("initializes bimStudio as L-shaped Canal Library without brick, with flat roofs, girders, ramp & Sheet A101", async () => {
     const drawing = new Drawing("test-bim-smpl", "BIM Studio");
     createdIds.push(drawing.id);
     await initSampleBimDocument(drawing);
     const state = getBimState(drawing);
     expect(state).not.toBeNull();
     const model = state!.model;
+    expect(model.project.name).toBe("Canal Library");
     expect(model.levels().length).toBe(3);
-    expect(model.grids().length).toBe(7);
-    expect(model.elementsOfCategory("wall").length).toBeGreaterThanOrEqual(10);
-    expect(model.elementsOfCategory("curtainWall").length).toBe(1);
+    expect(model.grids().length).toBe(11);
+    for (const type of model.types()) {
+      expect(type.values["material"]).not.toBe("brick");
+    }
+    expect(model.elementsOfCategory("wall").length).toBeGreaterThanOrEqual(15);
+    expect(model.elementsOfCategory("curtainWall").length).toBe(3);
     expect(model.elementsOfCategory("roof").length).toBe(2);
     expect(model.elementsOfCategory("railing").length).toBe(1);
-    expect(model.elementsOfCategory("door").length).toBe(3);
-    expect(model.elementsOfCategory("window").length).toBe(5);
-    expect(model.elementsOfCategory("column").length).toBe(11);
-    expect(model.elementsOfCategory("beam").length).toBe(11);
+    expect(model.elementsOfCategory("ramp").length).toBe(1);
+    expect(model.elementsOfCategory("door").length).toBe(4);
+    expect(model.elementsOfCategory("window").length).toBe(8);
+    expect(model.elementsOfCategory("column").length).toBe(20);
+    expect(model.elementsOfCategory("beam").length).toBeGreaterThanOrEqual(25);
     expect(model.elementsOfCategory("stair").length).toBe(1);
     expect(model.elementsOfCategory("room").length).toBe(4);
     expect(model.spec()?.items.length).toBeGreaterThan(0);
     expect(model.annotations().length).toBe(4);
     expect(model.sheets().some((s) => s.number === "A101")).toBe(true);
     expect([...drawing.all()].some((e) => e.generatedBy === "element:keynote-legend")).toBe(true);
-    const { reports } = syncEmitted(drawing, model, "Verify");
+    for (const roof of model.elementsOfCategory("roof")) {
+      const roofSolids = [...drawing.all()].filter(
+        (e): e is SolidEntity => e.type === "solid" && e.id.startsWith(`${roof.id}:F`),
+      );
+      expect(roofSolids.length).toBeGreaterThanOrEqual(1);
+      for (const rs of roofSolids) {
+        expect(solidFacesOf(rs, 1).length).toBeGreaterThanOrEqual(6);
+      }
+    }
+    const { reports, issues } = syncEmitted(drawing, model, "Verify");
     expect(reports).toEqual([]);
+    expect(issues).toEqual([]);
   });
 
   it("reports clean failure when no document window factory is active, or opens cleanly when registered", async () => {

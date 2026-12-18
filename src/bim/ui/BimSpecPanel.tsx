@@ -3,6 +3,7 @@ import { t } from "../../i18n/t";
 import { failureText } from "../../failureText";
 import { useLanguage } from "../../i18n/useLanguage";
 import type { Drawing } from "../../engine/scene/drawing";
+import { entityBounds } from "../../engine/scene/entity";
 import { Select } from "../../ui/common/Select";
 import { elementOfEmitted } from "../element/solve";
 import { syncEmitted } from "../element/sync";
@@ -204,10 +205,25 @@ export function BimSpecPanel({
       .map((e) => e.id);
     if (stale.length > 0) drawing.remove(stale);
 
+    let maxX = 29000;
+    let maxY = 11400;
+    const ents = [...drawing.modelSpace().all()];
+    if (ents.length > 0) {
+      let modelMaxX = -Infinity;
+      let modelMaxY = -Infinity;
+      for (const e of ents) {
+        const b = entityBounds(e);
+        if (b.maxX > modelMaxX) modelMaxX = b.maxX;
+        if (b.maxY > modelMaxY) modelMaxY = b.maxY;
+      }
+      if (Number.isFinite(modelMaxX)) maxX = Math.max(maxX, Math.round(modelMaxX) + 2200);
+      if (Number.isFinite(modelMaxY)) maxY = Math.round(modelMaxY);
+    }
+
     const activeView = state.model.activeView();
     const { entities, itemCount } = emitKeynoteLegendEntities(
       state.model,
-      { x: 16200, y: 10200 },
+      { x: maxX, y: maxY },
       activeView?.scale ?? 50,
     );
     for (const ent of entities) drawing.add(ent);
@@ -219,29 +235,69 @@ export function BimSpecPanel({
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 6, padding: 8, fontSize: 11.5 }}>
-      <div style={{ display: "flex", gap: 4, flexWrap: "wrap" }}>
-        <button type="button" style={btnStyle} onClick={handleSeedStarter}>
+      <div className="collab-actions collab-actions--2">
+        <button
+          type="button"
+          className="collab-btn collab-btn--primary"
+          title={t("bim.spec.ui.seedStarter")}
+          onClick={handleSeedStarter}
+        >
           {t("bim.spec.ui.seedStarter")}
         </button>
-        <button type="button" style={btnStyle} onClick={handleAddSection}>
+        <button
+          type="button"
+          className="collab-btn"
+          title={t("bim.spec.ui.addSection")}
+          onClick={handleAddSection}
+        >
           {t("bim.spec.ui.addSection")}
         </button>
-        <button type="button" style={btnStyle} onClick={() => runViaSession("bim.specIn")}>
+        <button
+          type="button"
+          className="collab-btn"
+          title={t("bim.spec.ui.importBtn")}
+          onClick={() => runViaSession("bim.specIn")}
+        >
           {t("bim.spec.ui.importBtn")}
         </button>
-        <button type="button" style={btnStyle} onClick={() => runViaSession("bim.specOut")}>
+        <button
+          type="button"
+          className="collab-btn"
+          title={t("bim.spec.ui.exportBtn")}
+          onClick={() => runViaSession("bim.specOut")}
+        >
           {t("bim.spec.ui.exportBtn")}
         </button>
-        <button type="button" style={btnStyle} onClick={() => runViaSession("bim.specPdf")}>
+        <button
+          type="button"
+          className="collab-btn"
+          title={t("bim.spec.ui.pdfBtn")}
+          onClick={() => runViaSession("bim.specPdf")}
+        >
           {t("bim.spec.ui.pdfBtn")}
         </button>
-        <button type="button" style={btnStyle} onClick={handlePlaceLegend}>
+        <button
+          type="button"
+          className="collab-btn collab-btn--primary"
+          title={t("bim.spec.ui.placeLegend")}
+          onClick={handlePlaceLegend}
+        >
           {t("bim.spec.ui.placeLegend")}
         </button>
-        <button type="button" style={btnStyle} onClick={handleDownloadHandoff}>
+        <button
+          type="button"
+          className="collab-btn"
+          title={t("bim.spec.ui.handoffZip")}
+          onClick={handleDownloadHandoff}
+        >
           {t("bim.spec.ui.handoffZip")}
         </button>
-        <button type="button" style={btnStyle} onClick={() => reconcileInputRef.current?.click()}>
+        <button
+          type="button"
+          className="collab-btn"
+          title={t("bim.spec.ui.reconcileBtn")}
+          onClick={() => reconcileInputRef.current?.click()}
+        >
           {t("bim.spec.ui.reconcileBtn")}
         </button>
         <input
@@ -430,7 +486,7 @@ export function BimSpecPanel({
                         },
                       })
                     }
-                    style={{ ...inputStyle, minHeight: 52 }}
+                    style={clauseAreaStyle}
                   />
                   <textarea
                     rows={3}
@@ -446,7 +502,7 @@ export function BimSpecPanel({
                         },
                       })
                     }
-                    style={{ ...inputStyle, minHeight: 52 }}
+                    style={clauseAreaStyle}
                   />
                   <textarea
                     rows={3}
@@ -462,11 +518,16 @@ export function BimSpecPanel({
                         },
                       })
                     }
-                    style={{ ...inputStyle, minHeight: 52 }}
+                    style={clauseAreaStyle}
                   />
                 </>
               )}
-              <button type="button" style={btnStyle} onClick={assignToSelection}>
+              <button
+                type="button"
+                className="collab-btn collab-btn--primary"
+                title={t("bim.spec.ui.assignSelected")}
+                onClick={assignToSelection}
+              >
                 {t("bim.spec.ui.assignSelected")}
               </button>
             </div>
@@ -477,14 +538,20 @@ export function BimSpecPanel({
   );
 }
 
-const btnStyle: React.CSSProperties = {
-  padding: "3px 6px",
+const clauseAreaStyle: React.CSSProperties = {
+  boxSizing: "border-box",
+  minWidth: 0,
+  width: "100%",
+  padding: "4px 6px",
   borderRadius: 3,
   border: "1px solid var(--border)",
   background: "var(--bg)",
   color: "var(--text)",
-  cursor: "pointer",
-  fontSize: 10.5,
+  font: "inherit",
+  fontSize: 11,
+  lineHeight: 1.35,
+  minHeight: 54,
+  resize: "vertical",
 };
 
 const inputStyle: React.CSSProperties = {

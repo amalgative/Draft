@@ -11,7 +11,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { Drawing } from "../../engine/scene/drawing";
 import { defaultLayers } from "../../engine/scene/layer";
-import { DEFAULT_APPEARANCE, makeLine, type SolidEntity } from "../../engine/scene/entity";
+import { DEFAULT_APPEARANCE, makeLine, solidFacesOf, type SolidEntity } from "../../engine/scene/entity";
 import { pt } from "../../engine/geometry/vec";
 import { ElementModel } from "./model";
 import { IdMinter } from "./ids";
@@ -74,7 +74,9 @@ describe("a wall extrudes a body", () => {
     wall("w1", P(0, 0), P(5000, 0));
     const [solid] = solids();
     if (solid.primitive.kind !== "extrusion") throw new Error("not an extrusion");
-    expect(solid.primitive.loop).toHaveLength(4);
+    expect(solid.primitive.loop).toHaveLength(5);
+    expect(solid.primitive.loop[4]).toEqual(solid.primitive.loop[0]);
+    expect(solidFacesOf(solid)).toHaveLength(6);
     // 5000 long × 200 thick, whatever the local frame's origin.
     const xs = solid.primitive.loop.map((p) => p.x);
     const ys = solid.primitive.loop.map((p) => p.y);
@@ -111,7 +113,8 @@ describe("⚠ the body is extruded from the MITRED footprint", () => {
 
     const through = solids().find((s) => s.id === "w1:solid")!;
     if (through.primitive.kind !== "extrusion") throw new Error("not an extrusion");
-    expect(through.primitive.loop).toHaveLength(4);
+    expect(through.primitive.loop).toHaveLength(5);
+    expect(through.primitive.loop[4]).toEqual(through.primitive.loop[0]);
     const xs = through.primitive.loop.map((p) => p.x + through.at.x);
     expect(Math.max(...xs) - Math.min(...xs)).toBeCloseTo(5000);
   });

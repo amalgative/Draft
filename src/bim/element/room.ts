@@ -102,11 +102,12 @@ export function resolveRoom(model: ElementModel, room: Element): RoomGeometry {
     };
   }
 
-  const found = enclosingLoopEdges(model, at, (e) => bounds(e));
+  const sameLevel = (e: Element) => e.level === room.level && bounds(e);
+  const found = enclosingLoopEdges(model, at, sameLevel);
   if (!found) {
     // ⚠ §9.1: *"showing where the gap is"* — a report that says only "not enclosed" leaves the
     // drafter hunting a plan for a 2 mm miss. The nearest dangling wall end is where to look.
-    const gap = wallGaps(model, at, (e) => bounds(e))[0] ?? null;
+    const gap = wallGaps(model, at, sameLevel)[0] ?? null;
     return {
       loop: null,
       area: null,

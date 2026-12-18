@@ -15,7 +15,7 @@ import { makePresetMaterial } from "../engine/render3d/pbrMaterials";
 import { saveCameraBookmark } from "../engine/render3d/cameraBookmarks";
 import { applyLightingPreset, updateLightingState } from "../engine/render3d/lightingRig";
 import type { DocumentKind, WorkspaceModeId } from "../engine/workspaceModes";
-import { newDocument, setDocumentMode } from "../state/documents";
+import { newDocument, setDocumentMode, setUnitsOf, unitsOf } from "../state/documents";
 import { setCamSetup } from "../state/camSetupStore";
 import { useSettingsStore } from "../state/settingsStore";
 import type { StringKey } from "../i18n/catalog";
@@ -143,25 +143,47 @@ function populateArch2d(drawing: Drawing): void {
 }
 
 function populatePavilion3d(drawing: Drawing): void {
-  const lPlinth = ensureSampleLayer(drawing, "PLINTH", "#94a3b8");
+  const lPlinth = ensureSampleLayer(drawing, "CONCRETE", "#94a3b8");
   const lSteel = ensureSampleLayer(drawing, "STEEL", "#cbd5e1");
-  const lTimber = ensureSampleLayer(drawing, "TIMBER", "#d97706");
-  const lMasonry = ensureSampleLayer(drawing, "MASONRY", "#ea580c");
+  const lTimber = ensureSampleLayer(drawing, "INTERIOR", "#d97706");
   const lStone = ensureSampleLayer(drawing, "STONE", "#e2e8f0");
   const lGlass = ensureSampleLayer(drawing, "GLAZING", "#38bdf8");
 
   const matConcrete = makePresetMaterial("Concrete", "mat-sample-concrete");
   const matSteel = makePresetMaterial("BrushedSteel", "mat-sample-steel");
   const matOak = makePresetMaterial("OakWood", "mat-sample-oak");
-  const matBrick = makePresetMaterial("Brick", "mat-sample-brick");
   const matMarble = makePresetMaterial("Marble", "mat-sample-marble");
   const matGlass = makePresetMaterial("Glass", "mat-sample-glass");
+  const waterBase = makePresetMaterial("Glass", "mat-sample-water");
+  const waterColor = { r: 0.06, g: 0.31, b: 0.44, a: 1 };
+  const matWater = {
+    ...waterBase,
+    name: "CanalWater",
+    diffuse: waterColor,
+    ambient: { r: 0.02, g: 0.08, b: 0.12, a: 1 },
+    shine: 242,
+    transparency: 0.16,
+    pbr: waterBase.pbr
+      ? { ...waterBase.pbr, baseColor: waterColor, roughness: 0.05, opacity: 0.84 }
+      : undefined,
+  };
+  const slateBase = makePresetMaterial("Concrete", "mat-sample-slate");
+  const slateColor = { r: 0.15, g: 0.2, b: 0.25, a: 1 };
+  const matSlate = {
+    ...slateBase,
+    name: "BasinSlate",
+    diffuse: slateColor,
+    ambient: { r: 0.05, g: 0.06, b: 0.08, a: 1 },
+    textures: [],
+    pbr: slateBase.pbr ? { ...slateBase.pbr, baseColor: slateColor, roughness: 0.72 } : undefined,
+  };
   drawing.setMaterial(matConcrete);
   drawing.setMaterial(matSteel);
   drawing.setMaterial(matOak);
-  drawing.setMaterial(matBrick);
   drawing.setMaterial(matMarble);
   drawing.setMaterial(matGlass);
+  drawing.setMaterial(matWater);
+  drawing.setMaterial(matSlate);
 
   const boxSolid = (
     id: string,
@@ -173,6 +195,7 @@ function populatePavilion3d(drawing: Drawing): void {
     width: number,
     height: number,
     transparency?: number,
+    rotation = 0,
   ): SolidEntity => ({
     id,
     type: "solid",
@@ -182,87 +205,104 @@ function populatePavilion3d(drawing: Drawing): void {
     ...(transparency !== undefined ? { transparency } : {}),
     at,
     elevation,
-    rotation: 0,
+    rotation,
     primitive: { kind: "box", length, width, height },
   });
 
-  // Architectural courtyard concrete plinth + 3 stepped entrance treads
-  drawing.add(boxSolid("pav-plinth", lPlinth, matConcrete.id, { x: 5500, y: 3800 }, 0, 11000, 7600, 320));
-  drawing.add(boxSolid("pav-step-1", lPlinth, matConcrete.id, { x: 3800, y: -320 }, 0, 3400, 640, 110));
-  drawing.add(boxSolid("pav-step-2", lPlinth, matConcrete.id, { x: 3800, y: -120 }, 110, 3400, 420, 110));
+  // 1. L-shaped Concrete Site Plinth & Plaza (Main N Bar + SE Gallery Pavilion Court)
+  drawing.add(boxSolid("cbl-plinth-n", lPlinth, matConcrete.id, { x: 18800, y: 21800 }, 0, 41200, 14400, 360));
+  drawing.add(boxSolid("cbl-plinth-s", lPlinth, matConcrete.id, { x: 30500, y: 8800 }, 0, 16600, 13000, 360));
 
-  // Reflective glass water basin along south-east terrace apron
-  drawing.add(
-    boxSolid("pav-basin-trim", lStone, matMarble.id, { x: 8600, y: 1200 }, 310, 3400, 1800, 90),
-  );
-  drawing.add(
-    boxSolid("pav-basin-water", lGlass, matGlass.id, { x: 8600, y: 1200 }, 320, 3200, 1600, 70, 0.42),
-  );
+  // 2. 45-degree Diagonal Waterfront Canal & Angled Inlet Flanking the South Plaza
+  const canalRot = -Math.PI / 4;
+  drawing.add(boxSolid("cbl-canal-bed", lPlinth, matSlate.id, { x: 8600, y: 4200 }, 0, 34000, 6200, 100, undefined, canalRot));
+  drawing.add(boxSolid("cbl-canal-water", lGlass, matWater.id, { x: 8600, y: 4200 }, 105, 34000, 6000, 95, 0.16, canalRot));
+  drawing.add(boxSolid("cbl-canal-curb-ne", lPlinth, matConcrete.id, { x: 10940, y: 6540 }, 0, 34000, 460, 360, undefined, canalRot));
+  drawing.add(boxSolid("cbl-canal-curb-sw", lPlinth, matConcrete.id, { x: 6260, y: 1860 }, 0, 34000, 460, 360, undefined, canalRot));
 
-  // 8 BrushedSteel perimeter H-columns (L0 terrace 320 -> roof soffit 3520)
-  const cols: [string, number, number][] = [
-    ["pav-c1", 600, 600],
-    ["pav-c2", 3860, 600],
-    ["pav-c3", 7130, 600],
-    ["pav-c4", 10400, 600],
-    ["pav-c5", 600, 7000],
-    ["pav-c6", 3860, 7000],
-    ["pav-c7", 7130, 7000],
-    ["pav-c8", 10400, 7000],
-  ];
-  for (const [cid, x, y] of cols) {
-    drawing.add(boxSolid(cid, lSteel, matSteel.id, { x, y }, 320, 200, 200, 3200));
+  drawing.add(boxSolid("cbl-inlet-bed", lPlinth, matSlate.id, { x: 19400, y: 7400 }, 0, 9800, 3800, 100, undefined, canalRot));
+  drawing.add(boxSolid("cbl-inlet-water", lGlass, matWater.id, { x: 19400, y: 7400 }, 105, 9600, 3600, 95, 0.16, canalRot));
+  drawing.add(boxSolid("cbl-inlet-curb-e", lPlinth, matConcrete.id, { x: 20850, y: 8850 }, 0, 9800, 380, 360, undefined, canalRot));
+
+  // 3. Main North Bar (X: 0..38000, Y: 16000..27600) — Signature Floating Concrete Facade Baffles & Exposed Overhead Steel Girders
+  const bayXs = [2800, 7800, 12800, 17800, 22800, 27800];
+  bayXs.forEach((bx, i) => {
+    // Floating parallel precast concrete facade baffles along South & North colonnades
+    drawing.add(boxSolid(`cbl-baffle-s-${i}`, lPlinth, matConcrete.id, { x: bx, y: 16000 }, 2200, 2300, 320, 6160));
+    drawing.add(boxSolid(`cbl-baffle-n-${i}`, lPlinth, matConcrete.id, { x: bx, y: 27400 }, 2200, 2300, 320, 6160));
+  });
+
+  // Structural Steel Portal Columns & Exposed Overhead N-S Roof Girders spanning the Main Bar
+  const frameXs = [300, 5300, 10300, 15300, 20300, 25300, 30300];
+  frameXs.forEach((fx, i) => {
+    drawing.add(boxSolid(`cbl-col-s-${i}`, lSteel, matSteel.id, { x: fx, y: 15550 }, 360, 220, 220, 8860));
+    drawing.add(boxSolid(`cbl-col-n-${i}`, lSteel, matSteel.id, { x: fx, y: 27850 }, 360, 220, 220, 8860));
+    drawing.add(boxSolid(`cbl-girder-ns-${i}`, lSteel, matSteel.id, { x: fx, y: 21700 }, 8660, 240, 13100, 620));
+  });
+
+  // Flat Architectural Concrete Roof Deck + Steel Perimeter Fascia Channels
+  drawing.add(boxSolid("cbl-roof-main", lPlinth, matConcrete.id, { x: 19000, y: 21800 }, 8360, 39000, 12000, 280));
+  drawing.add(boxSolid("cbl-fascia-s", lSteel, matSteel.id, { x: 19000, y: 15750 }, 8160, 39200, 180, 480));
+  drawing.add(boxSolid("cbl-fascia-n", lSteel, matSteel.id, { x: 19000, y: 27850 }, 8160, 39200, 180, 480));
+
+  // Recessed Double-Height Curtain Wall Glazing & Steel Mullions behind the Concrete Baffles
+  drawing.add(boxSolid("cbl-cw-south", lGlass, matGlass.id, { x: 15200, y: 16500 }, 360, 30400, 70, 8000, 0.58));
+  drawing.add(boxSolid("cbl-cw-north", lGlass, matGlass.id, { x: 15200, y: 27100 }, 360, 30400, 70, 8000, 0.58));
+  for (let i = 0; i <= 19; i++) {
+    drawing.add(boxSolid(`cbl-mull-s-${i}`, lSteel, matSteel.id, { x: i * 1600, y: 16500 }, 360, 80, 140, 8000));
+  }
+  drawing.add(boxSolid("cbl-transom-s", lSteel, matSteel.id, { x: 15200, y: 16500 }, 4200, 30400, 160, 140));
+
+  // East Concrete Service Core & Elevator Tower + West Architectural Concrete End Wall & Stepped Stair
+  drawing.add(boxSolid("cbl-core-e", lPlinth, matConcrete.id, { x: 38200, y: 21800 }, 360, 340, 11600, 8000));
+  drawing.add(boxSolid("cbl-core-n", lPlinth, matConcrete.id, { x: 34300, y: 27450 }, 360, 7800, 320, 8000));
+  drawing.add(boxSolid("cbl-core-s", lPlinth, matConcrete.id, { x: 34300, y: 16150 }, 360, 7800, 320, 8000));
+  drawing.add(boxSolid("cbl-elev-tower", lPlinth, matConcrete.id, { x: 34200, y: 21000 }, 360, 3600, 3000, 9800));
+  drawing.add(boxSolid("cbl-wall-west", lPlinth, matConcrete.id, { x: -160, y: 21800 }, 360, 320, 11600, 8000));
+  for (let s = 0; s < 8; s++) {
+    drawing.add(boxSolid(`cbl-west-step-${s}`, lPlinth, matConcrete.id, { x: -1200, y: 18400 + s * 520 }, 360 + s * 420, 1600, 520, 420));
   }
 
-  // Steel perimeter ring beams & fascia collar
-  drawing.add(boxSolid("pav-bm-s", lSteel, matSteel.id, { x: 5500, y: 600 }, 3340, 10000, 180, 220));
-  drawing.add(boxSolid("pav-bm-n", lSteel, matSteel.id, { x: 5500, y: 7000 }, 3340, 10000, 180, 220));
-  drawing.add(boxSolid("pav-bm-w", lSteel, matSteel.id, { x: 600, y: 3800 }, 3340, 180, 6400, 220));
-  drawing.add(boxSolid("pav-bm-e", lSteel, matSteel.id, { x: 10400, y: 3800 }, 3340, 180, 6400, 220));
-
-  // Main overhanging OakWood enclosed pavilion roof + exposed pergola canopy rafters over east terrace
-  drawing.add(boxSolid("pav-roof-main", lTimber, matOak.id, { x: 3850, y: 3800 }, 3560, 7300, 8200, 220));
-  for (let i = 0; i < 8; i++) {
-    const ry = 850 + i * 840;
-    drawing.add(boxSolid(`pav-rafter-${i}`, lTimber, matOak.id, { x: 9050, y: ry }, 3560, 3300, 110, 200));
-  }
-
-  // Architectural Brick hearth spine wall + Marble gallery hearth bench
-  drawing.add(boxSolid("pav-hearth-wall", lMasonry, matBrick.id, { x: 2200, y: 5850 }, 320, 3600, 340, 3240));
-  drawing.add(boxSolid("pav-hearth-bench", lStone, matMarble.id, { x: 2200, y: 5350 }, 320, 3200, 560, 440));
-
-  // Translucent mullioned Glass facade screens enclosing gallery core
-  const glassSpans: [string, number, number, number, number][] = [
-    ["pav-gl-s", 4000, 1400, 5200, 60],
-    ["pav-gl-e", 6600, 3800, 60, 4800],
-  ];
-  for (const [gid, gx, gy, gl, gw] of glassSpans) {
-    drawing.add(boxSolid(gid, lGlass, matGlass.id, { x: gx, y: gy }, 320, gl, gw, 3020, 0.62));
-  }
-  // Crisp vertical steel mullions across glass facade
+  // Interior Mezzanine Concrete Deck, Steel Columns, Marble Desk & Subtle Oak Reading Tables
+  drawing.add(boxSolid("cbl-mezz-slab", lPlinth, matConcrete.id, { x: 25600, y: 23400 }, 4200, 21200, 7000, 260));
+  drawing.add(boxSolid("cbl-desk-circ", lStone, matMarble.id, { x: 7600, y: 20400 }, 360, 3600, 900, 960));
   for (let i = 0; i < 4; i++) {
-    drawing.add(boxSolid(`pav-mull-s-${i}`, lSteel, matSteel.id, { x: 1400 + i * 1730, y: 1400 }, 320, 70, 110, 3020));
+    const tx = 13200 + i * 4400;
+    drawing.add(boxSolid(`cbl-read-tbl-${i}`, lTimber, matOak.id, { x: tx, y: 20800 }, 1080, 2600, 1100, 80));
+    drawing.add(boxSolid(`cbl-tbl-leg-${i}`, lSteel, matSteel.id, { x: tx, y: 20800 }, 360, 120, 860, 720));
   }
+
+  // 4. South Forecourt Folded Concrete Ramp & Angled Canal Lookout Spur
+  drawing.add(boxSolid("cbl-ramp-wall", lPlinth, matConcrete.id, { x: 11800, y: 14100 }, 360, 20400, 320, 1420));
+  drawing.add(boxSolid("cbl-ramp-walk", lPlinth, matConcrete.id, { x: 11800, y: 13200 }, 360, 20400, 1600, 780));
+  drawing.add(boxSolid("cbl-ramp-prow", lPlinth, matConcrete.id, { x: 13800, y: 11400 }, 360, 7400, 1400, 860, undefined, -0.44));
+
+  // 5. South Gallery Wing & Sunken Courtyard (X: 24400..36600, Y: 2800..15800) — L-Shaped Plan
+  drawing.add(boxSolid("cbl-gal-wall-e", lPlinth, matConcrete.id, { x: 36600, y: 9300 }, 360, 340, 13000, 4800));
+  drawing.add(boxSolid("cbl-gal-wall-s", lPlinth, matConcrete.id, { x: 30500, y: 2800 }, 360, 12200, 340, 4800));
+  drawing.add(boxSolid("cbl-gal-cw-w", lGlass, matGlass.id, { x: 24400, y: 9300 }, 360, 70, 13000, 4600, 0.58));
+  for (let i = 0; i <= 6; i++) {
+    drawing.add(boxSolid(`cbl-gal-mull-${i}`, lSteel, matSteel.id, { x: 24400, y: 3100 + i * 2000 }, 360, 140, 80, 4600));
+  }
+  drawing.add(boxSolid("cbl-gal-roof", lPlinth, matConcrete.id, { x: 30500, y: 9300 }, 4960, 12800, 13400, 260));
   for (let i = 0; i < 4; i++) {
-    drawing.add(boxSolid(`pav-mull-e-${i}`, lSteel, matSteel.id, { x: 6600, y: 1400 + i * 1600 }, 320, 110, 70, 3020));
+    drawing.add(boxSolid(`cbl-gal-girder-${i}`, lSteel, matSteel.id, { x: 30500, y: 4200 + i * 3400 }, 5220, 13200, 220, 340));
+  }
+  drawing.add(boxSolid("cbl-court-bench-1", lStone, matMarble.id, { x: 29800, y: 7200 }, 360, 3200, 750, 480));
+  drawing.add(boxSolid("cbl-court-bench-2", lStone, matMarble.id, { x: 29800, y: 11200 }, 360, 3200, 750, 480));
+  for (let i = 0; i < 4; i++) {
+    drawing.add(boxSolid(`cbl-bollard-${i}`, lSteel, matSteel.id, { x: 16200 + i * 2400, y: 8600 - i * 1600 }, 360, 110, 110, 960));
   }
 
-  // Interior OakWood gallery table + twin low benches
-  drawing.add(boxSolid("pav-table", lTimber, matOak.id, { x: 3800, y: 3400 }, 960, 2600, 1050, 90));
-  drawing.add(boxSolid("pav-leg-a", lSteel, matSteel.id, { x: 2800, y: 3400 }, 320, 80, 820, 640));
-  drawing.add(boxSolid("pav-leg-b", lSteel, matSteel.id, { x: 4800, y: 3400 }, 320, 80, 820, 640));
-  drawing.add(boxSolid("pav-bench-s", lTimber, matOak.id, { x: 3800, y: 2550 }, 320, 2100, 380, 440));
-  drawing.add(boxSolid("pav-bench-n", lTimber, matOak.id, { x: 3800, y: 4250 }, 320, 2100, 380, 440));
-
-  // Architectural low-angle perspective camera bookmarks
+  // Architectural perspective camera bookmarks framing the L-shaped Canal Branch Library from the South waterfront
   saveCameraBookmark(drawing.id, {
     name: "Hero",
     orbit: {
-      azimuth: 0.72,
-      elevation: 0.24,
+      azimuth: -2.26,
+      elevation: 0.28,
       roll: 0,
-      halfHeight: 5200,
-      target: { x: 5200, y: 3800, z: 1650 },
+      halfHeight: 15200,
+      target: { x: 19500, y: 15200, z: 3600 },
     },
     projection: "perspective",
     fov: 38,
@@ -270,14 +310,26 @@ function populatePavilion3d(drawing: Drawing): void {
   saveCameraBookmark(drawing.id, {
     name: "Courtyard",
     orbit: {
-      azimuth: 1.05,
-      elevation: 0.16,
+      azimuth: -0.92,
+      elevation: 0.24,
       roll: 0,
-      halfHeight: 4200,
-      target: { x: 5600, y: 3400, z: 1500 },
+      halfHeight: 13600,
+      target: { x: 21500, y: 14500, z: 3400 },
     },
     projection: "perspective",
     fov: 40,
+  });
+  saveCameraBookmark(drawing.id, {
+    name: "Aerial",
+    orbit: {
+      azimuth: -1.88,
+      elevation: 0.56,
+      roll: 0,
+      halfHeight: 18400,
+      target: { x: 19500, y: 15000, z: 3000 },
+    },
+    projection: "perspective",
+    fov: 36,
   });
 }
 
@@ -358,9 +410,24 @@ export async function openSampleProject(
   if (!doc) return { ok: false, error: t("file.refuse.openNeedsWindow") };
 
   try {
+    setUnitsOf(doc.drawing, {
+      ...unitsOf(doc.drawing),
+      baseUnit: "millimeters",
+      lengthType: "decimal",
+    });
     if (sample.id === "bimStudio") {
       const { initSampleBimDocument } = await import("../bim/loader");
       await initSampleBimDocument(doc.drawing);
+      useSettingsStore.getState().setDrafting({
+        visualStyle: "shaded",
+        lightingPreset: "daylight",
+      });
+      applyLightingPreset("daylight");
+      updateLightingState({
+        shadowsEnabled: true,
+        groundPlane: true,
+        environmentBackground: true,
+      });
       setDocumentMode(doc.drawing, "bim");
     } else {
       populateSampleDrawing(doc.drawing, sample.id);

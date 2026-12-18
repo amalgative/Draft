@@ -569,4 +569,33 @@ describe("the Properties palette's Material row", () => {
     act(() => root!.render(<MaterialsPanel drawing={new Drawing("x", "X")} />));
     expect(el.textContent).toContain("Ce dessin n'a aucun matériau.");
   });
+
+  it("counts both direct object materials and layer-inherited object materials in the Objects column", () => {
+    const { el } = render("materials", (d) => {
+      d.addLayer({
+        id: "GLASS_LAYER",
+        name: "GLASS_LAYER",
+        color: "#ffffff",
+        lineweight: 0.25,
+        linetype: "Continuous",
+        on: true,
+        frozen: false,
+        locked: false,
+        plot: true,
+        material: "m-glass",
+      });
+      d.add({
+        id: "GL_SOLID",
+        type: "solid",
+        layerId: "GLASS_LAYER",
+        ...DEFAULT_APPEARANCE,
+        at: { x: 0, y: 0 },
+        elevation: 0,
+        rotation: 0,
+        primitive: { kind: "box", length: 10, width: 10, height: 10 },
+      });
+    });
+    const glassRow = rowOf(el, "m-glass");
+    expect(glassRow.lastElementChild?.textContent).toBe("1");
+  });
 });

@@ -137,13 +137,67 @@ export function enclosingLoopEdges(
     edges.push({ from, to, angle: Math.atan2(b.y - a.y, b.x - a.x), elementId });
   };
 
+  const rawSegs: { a: Point; b: Point; elementId: string }[] = [];
+  const candidateMap = new Map<string, Point>();
+  const recordPt = (p: Point) => {
+    const k = nodeKey(p);
+    if (!candidateMap.has(k)) candidateMap.set(k, { x: p.x, y: p.y });
+  };
   for (const wall of boundingElements(model, bounding)) {
     const loc = wall.location;
     if (!loc || loc.kind !== "line") continue;
-    const a = node(loc.start);
-    const b = node(loc.end);
-    addEdge(a, b, wall.id);
-    addEdge(b, a, wall.id);
+    rawSegs.push({ a: loc.start, b: loc.end, elementId: wall.id });
+    recordPt(loc.start);
+    recordPt(loc.end);
+  }
+  // Split at crossing segments as well as T-junction endpoints so interior partitions form closed faces.
+  for (let i = 0; i < rawSegs.length; i++) {
+    const s1 = rawSegs[i]!;
+    const dx1 = s1.b.x - s1.a.x;
+    const dy1 = s1.b.y - s1.a.y;
+    for (let j = i + 1; j < rawSegs.length; j++) {
+      const s2 = rawSegs[j]!;
+      const dx2 = s2.b.x - s2.a.x;
+      const dy2 = s2.b.y - s2.a.y;
+      const det = dx1 * dy2 - dy1 * dx2;
+      if (Math.abs(det) <= 1e-9) continue;
+      const ox = s2.a.x - s1.a.x;
+      const oy = s2.a.y - s1.a.y;
+      const t = (ox * dy2 - oy * dx2) / det;
+      const u = (ox * dy1 - oy * dx1) / det;
+      if (t > 1e-6 && t < 1 - 1e-6 && u > 1e-6 && u < 1 - 1e-6) {
+        recordPt({ x: s1.a.x + t * dx1, y: s1.a.y + t * dy1 });
+      }
+    }
+  }
+  const splitTol = Math.max(JOIN_TOLERANCE, 1e-3);
+  const candidatePts = [...candidateMap.values()];
+  for (const seg of rawSegs) {
+    const dx = seg.b.x - seg.a.x;
+    const dy = seg.b.y - seg.a.y;
+    const lenSq = dx * dx + dy * dy;
+    const len = Math.sqrt(lenSq);
+    if (!(len > splitTol)) continue;
+    const stops: { t: number; idx: number }[] = [
+      { t: 0, idx: node(seg.a) },
+      { t: 1, idx: node(seg.b) },
+    ];
+    for (const p of candidatePts) {
+      const t = ((p.x - seg.a.x) * dx + (p.y - seg.a.y) * dy) / lenSq;
+      if (t * len <= splitTol || (1 - t) * len <= splitTol) continue;
+      const perpDist = Math.abs((p.x - seg.a.x) * dy - (p.y - seg.a.y) * dx) / len;
+      if (perpDist <= splitTol) {
+        stops.push({ t, idx: node(p) });
+      }
+    }
+    stops.sort((x, y) => x.t - y.t);
+    for (let k = 0; k + 1 < stops.length; k++) {
+      const from = stops[k]!.idx;
+      const to = stops[k + 1]!.idx;
+      if (from === to) continue;
+      addEdge(from, to, seg.elementId);
+      addEdge(to, from, seg.elementId);
+    }
   }
   if (!edges.length) return null;
 

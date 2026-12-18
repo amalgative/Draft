@@ -99,6 +99,42 @@ describe("generatePocketToolpath", () => {
       }
     }
 
+    // Rectangular pocket with an off-center hole intersecting only the straight side of inner rings
+    const dRect = new Drawing("h-rect", "RectWithEdgeHole");
+    const lRect = dRect.activeLayer;
+    dRect.add(
+      makePolyline(
+        "rect-part",
+        [
+          { x: 0, y: 0, bulge: 0 },
+          { x: 100, y: 0, bulge: 0 },
+          { x: 100, y: 60, bulge: 0 },
+          { x: 0, y: 60, bulge: 0 },
+        ],
+        true,
+        lRect,
+      ),
+    );
+    dRect.add(makeCircle("edge-hole", pt(50, 42), 5, lRect));
+    const rectPlan = planProfileExport([...dRect.all()], {
+      block: (id) => dRect.block(id),
+      arrayItems: (e) => dRect.arrayItems(e),
+    });
+    const rectPocket = generatePocketToolpath(rectPlan, { toolDiameter: 6, stepover: 0.5 });
+    expect(rectPocket.ringCount).toBeGreaterThan(0);
+    for (const r of rectPocket.rings) {
+      for (let i = 0; i < r.vertices.length; i++) {
+        const a = r.vertices[i]!;
+        const b = r.vertices[(i + 1) % r.vertices.length]!;
+        const dx = b.x - a.x;
+        const dy = b.y - a.y;
+        const lenSq = dx * dx + dy * dy;
+        const t = lenSq > 0 ? Math.max(0, Math.min(1, ((50 - a.x) * dx + (42 - a.y) * dy) / lenSq)) : 0;
+        const dCenter = Math.hypot(50 - (a.x + t * dx), 42 - (a.y + t * dy));
+        expect(dCenter).toBeGreaterThan(5 + 3 * 0.85 - 0.5);
+      }
+    }
+
     expect(() => generatePocketToolpath(plan, { toolDiameter: 0 })).toThrow();
   });
 });

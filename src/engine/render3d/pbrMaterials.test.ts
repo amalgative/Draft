@@ -11,6 +11,7 @@ import {
   MATERIAL_PRESET_NAMES,
   PROCEDURAL_TEXTURE_IDS,
   resolveEntityMaterial,
+  uvScaleForBaseUnit,
 } from "./pbrMaterials";
 
 describe("pbrMaterials", () => {
@@ -133,5 +134,16 @@ describe("pbrMaterials", () => {
     expect(p.emissiveTex?.path).toBe("glow.png");
     expect(p.aoTex?.path).toBe("ao.png");
     expect(p.transparent).toBe(true);
+  });
+
+  it("derives appropriate world-space UV scale from base unit and BIM model flag", () => {
+    expect(uvScaleForBaseUnit("inches", { isBim: true })).toBeCloseTo(1 / 1200);
+    expect(uvScaleForBaseUnit("millimeters")).toBeCloseTo(1 / 1200);
+    expect(uvScaleForBaseUnit("centimeters")).toBeCloseTo(1 / 120);
+    expect(uvScaleForBaseUnit("meters")).toBeCloseTo(1 / 1.2);
+    expect(uvScaleForBaseUnit("inches")).toBeCloseTo(1 / 48);
+    expect(uvScaleForBaseUnit("feet")).toBeCloseTo(1 / 4);
+    expect(uvScaleForBaseUnit("unitless", { extentDiagonal: 24000 })).toBeCloseTo(1 / 1200);
+    expect(uvScaleForBaseUnit("unitless", { extentDiagonal: 120 })).toBeCloseTo(0.08);
   });
 });

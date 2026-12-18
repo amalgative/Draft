@@ -260,6 +260,14 @@ export function unitsOf(drawing: Drawing): UnitSettings {
   return ownUnits.get(drawing) ?? useSettingsStore.getState().units;
 }
 
+/** Set the per-drawing units for `drawing` (and sync the store when `drawing` is active). */
+export function setUnitsOf(drawing: Drawing, units: UnitSettings): void {
+  ownUnits.set(drawing, { ...units });
+  if (drawing === unitsHolder || (!unitsHolder && activeDocument()?.drawing === drawing)) {
+    useSettingsStore.getState().setUnits({ ...units });
+  }
+}
+
 /** Subscribe to the open set or the active document changing. */
 export function subscribeDocuments(fn: () => void): () => void {
   listeners.add(fn);

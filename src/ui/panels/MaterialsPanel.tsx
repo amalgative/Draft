@@ -30,6 +30,7 @@ import {
   attachTexturesPatch,
   duplicateMaterial,
   duplicateName,
+  effectiveMaterial,
   hexToMaterialColor,
   materialColorHex,
   materialDeleteRefusal,
@@ -171,6 +172,19 @@ const SLOT_KEYS: Record<TextureSlot, StringKey> = {
   refraction: "material.slot.refraction",
 };
 
+function effectiveMaterialUsage(drawing: Drawing): Map<string, number> {
+  const counts = new Map<string, number>();
+  const layerOf = (id: string) => drawing.layer(id);
+  const count = (e: Entity) => {
+    const matId = effectiveMaterial(e, layerOf);
+    if (matId !== undefined) counts.set(matId, (counts.get(matId) ?? 0) + 1);
+  };
+  for (const e of drawing.modelSpace().all()) count(e);
+  for (const layout of drawing.layouts()) for (const e of layout.space.all()) count(e);
+  for (const b of drawing.blocks()) for (const e of b.entities) count(e);
+  return counts;
+}
+
 export function MaterialsPanel({
   drawing,
   session,
@@ -194,7 +208,7 @@ export function MaterialsPanel({
   );
 
   const materials = drawing.materials();
-  const usage = drawing.materialUsage();
+  const usage = effectiveMaterialUsage(drawing);
   const materialsFolder = useSettingsStore((s) => s.drafting.materialsFolder);
   const libraryFold = useFold("collapsedMaterialSections", "library");
   const [libraryItems, setLibraryItems] = useState<LibraryMaterialEntry[]>([]);
