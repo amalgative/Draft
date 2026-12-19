@@ -23,6 +23,7 @@ import {
 import {
   getServerAuthConfig,
   getStoredServerSession,
+  isStorageQuotaError,
   httpToWsBase,
   wsToHttpBase,
 } from "../../net/serverAuth";
@@ -577,6 +578,14 @@ export const draftSpaceCommand: CommandDef = {
           break;
       }
     } catch (err) {
+      if (isStorageQuotaError(err)) {
+        ctx.echo(
+          t("draftSpace.echo.quotaExceeded", {
+            detail: err.reason,
+          }),
+        );
+        return;
+      }
       ctx.echo(
         t("draftSpace.echo.failed", {
           detail: errorText(err),

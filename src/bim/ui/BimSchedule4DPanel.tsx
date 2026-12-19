@@ -5,7 +5,10 @@ import type { Drawing } from "../../engine/scene/drawing";
 import { syncEmitted } from "../element/sync";
 import { buildSpecTakeoff } from "../element/specLink";
 import { exportLinks } from "../io/quantityLink";
-import { readScheduleStatusDocument } from "../io/scheduleStatus";
+import { NOT_IN_DOCUMENT, readScheduleStatusDocument } from "../io/scheduleStatus";
+import { SCHEDULE_COLOURS, summarize4DStatus } from "../views/scheduleColour";
+import { elementOfEmitted } from "../element/solve";
+import { Select } from "../../ui/common/Select";
 import {
   getBimState,
   scheduleDateRangeForDoc,
@@ -32,6 +35,7 @@ export function BimSchedule4DPanel({ drawing }: { drawing: Drawing }) {
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [playing, setPlaying] = useState(false);
+  const [speed, setSpeed] = useState<number>(1);
   useEffect(() => subscribeBimState(drawing, () => bump((n) => n + 1)), [drawing]);
 
   const state = getBimState(drawing);
@@ -50,6 +54,7 @@ export function BimSchedule4DPanel({ drawing }: { drawing: Drawing }) {
       return;
     }
     const stepDays = Math.max(1, Math.round(totalDays / 30));
+    const intervalMs = Math.max(120, Math.round(650 / speed));
     const timer = window.setInterval(() => {
       const curState = getBimState(drawing);
       const curDoc = curState?.scheduleStatus;
@@ -68,11 +73,29 @@ export function BimSchedule4DPanel({ drawing }: { drawing: Drawing }) {
         setScheduleScrubDate(drawing, addIsoDays(range.first, nextOffset));
         syncEmitted(drawing, curState.model, "4D Scrub");
       }
-    }, 650);
+    }, intervalMs);
     return () => window.clearInterval(timer);
-  }, [playing, drawing, range?.first, range?.last, totalDays, state]);
+  }, [playing, drawing, range?.first, range?.last, totalDays, state, speed]);
 
   if (!state) return null;
+
+  const summary4d = doc
+    ? summarize4DStatus(state.model, doc, { date: activeDate ?? undefined, colourUnknown: true })
+    : null;
+  const selectByElementIds = (ids: readonly string[]) => {
+    const idSet = new Set(ids);
+    const matching = new Set<string>();
+    for (const ent of drawing.modelSpace().all()) {
+      const owner = elementOfEmitted(ent);
+      if (owner && idSet.has(owner)) matching.add(ent.id);
+    }
+    drawing.setSelection(matching);
+  };
+  const jumpToDay = (nextIso: string) => {
+    setPlaying(false);
+    setScheduleScrubDate(drawing, nextIso);
+    syncEmitted(drawing, state.model, "4D Scrub");
+  };
 
   const handleExportTakeoff = () => {
     const takeoff = buildSpecTakeoff(state.model);
@@ -176,6 +199,67 @@ export function BimSchedule4DPanel({ drawing }: { drawing: Drawing }) {
             />
             {t("bim.schedule4d.colourUnknown")}
           </label>
+          {summary4d && (
+            <div data-testid="bim-4d-analytics" style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+              <div style={{ display: "flex", justifyContent: "space-between", fontSize: 11 }}>
+                <span style={{ fontWeight: 600 }}>{t("bim.schedule4d.progress")}</span>
+                <span>{String(summary4d.percentComplete) + "%"}</span>
+              </div>
+              <div
+                data-testid="bim-4d-progress-bar"
+                style={{
+                  display: "flex",
+                  height: 8,
+                  borderRadius: 4,
+                  overflow: "hidden",
+                  background: "var(--bg)",
+                  border: "1px solid var(--border)",
+                }}
+              >
+                {summary4d.total > 0 && (
+                  <>
+                    <div style={{ flexGrow: summary4d.complete, background: SCHEDULE_COLOURS.complete }} />
+                    <div style={{ flexGrow: summary4d.inProgress, background: SCHEDULE_COLOURS.inProgress }} />
+                    <div style={{ flexGrow: summary4d.notStarted, background: SCHEDULE_COLOURS.notStarted }} />
+                    <div style={{ flexGrow: summary4d.unknown, background: SCHEDULE_COLOURS[NOT_IN_DOCUMENT] }} />
+                  </>
+                )}
+              </div>
+              <div style={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: 4 }}>
+                {(
+                  [
+                    ["complete", t("bim.schedule4d.pill.complete"), summary4d.complete, SCHEDULE_COLOURS.complete],
+                    ["inProgress", t("bim.schedule4d.pill.inProgress"), summary4d.inProgress, SCHEDULE_COLOURS.inProgress],
+                    ["notStarted", t("bim.schedule4d.pill.notStarted"), summary4d.notStarted, SCHEDULE_COLOURS.notStarted],
+                    [NOT_IN_DOCUMENT, t("bim.schedule4d.pill.unknown"), summary4d.unknown, SCHEDULE_COLOURS[NOT_IN_DOCUMENT]],
+                  ] as const
+                ).map(([key, label, count, color]) => (
+                  <button
+                    key={key}
+                    type="button"
+                    data-testid={`bim-4d-pill-${key}`}
+                    onClick={() => selectByElementIds(summary4d.idsByStatus[key])}
+                    style={{
+                      display: "flex",
+                      justifyContent: "space-between",
+                      alignItems: "center",
+                      minWidth: 0,
+                      padding: "3px 6px",
+                      borderRadius: 3,
+                      border: `1px solid ${color}`,
+                      background: "var(--bg)",
+                      color: "var(--text)",
+                      cursor: "pointer",
+                      fontSize: 10.5,
+                    }}
+                  >
+                    <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{label}</span>
+                    <span style={{ fontWeight: 600 }}>{count}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
           {range && (
             <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
               <span style={{ color: "var(--text-dim)", fontSize: 11 }}>
@@ -193,43 +277,75 @@ export function BimSchedule4DPanel({ drawing }: { drawing: Drawing }) {
                 }}
               />
               {totalDays > 0 && (
-                <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-                  <button
-                    type="button"
-                    style={{
-                      padding: "3px 8px",
-                      borderRadius: 3,
-                      border: "1px solid var(--border)",
-                      background: "var(--bg-panel)",
-                      color: "var(--text)",
-                      cursor: "pointer",
-                      fontSize: 11,
-                    }}
-                    onClick={() => {
-                      if (!playing && currentDay >= totalDays) {
-                        setScheduleScrubDate(drawing, range.first);
+                <>
+                  <div style={{ display: "grid", gridTemplateColumns: "repeat(3, minmax(0, 1fr))", gap: 4 }}>
+                    <button type="button" style={transportBtn} onClick={() => jumpToDay(range.first)}>
+                      {t("bim.schedule4d.jumpStart")}
+                    </button>
+                    <button
+                      type="button"
+                      style={transportBtn}
+                      onClick={() => jumpToDay(addIsoDays(range.first, Math.max(0, currentDay - 7)))}
+                    >
+                      -7d
+                    </button>
+                    <button
+                      type="button"
+                      style={transportBtn}
+                      onClick={() => {
+                        if (!playing && currentDay >= totalDays) {
+                          setScheduleScrubDate(drawing, range.first);
+                          syncEmitted(drawing, state.model, "4D Scrub");
+                        }
+                        setPlaying((p) => !p);
+                      }}
+                    >
+                      {playing ? t("bim.schedule4d.pause") : t("bim.schedule4d.play")}
+                    </button>
+                    <button
+                      type="button"
+                      style={transportBtn}
+                      onClick={() => jumpToDay(addIsoDays(range.first, Math.min(totalDays, currentDay + 7)))}
+                    >
+                      +7d
+                    </button>
+                    <button
+                      type="button"
+                      style={transportBtn}
+                      onClick={() => jumpToDay(doc.dataDate ?? range.first)}
+                    >
+                      {t("bim.schedule4d.jumpData")}
+                    </button>
+                    <button type="button" style={transportBtn} onClick={() => jumpToDay(range.last)}>
+                      {t("bim.schedule4d.jumpEnd")}
+                    </button>
+                  </div>
+                  <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr) 72px", gap: 6, alignItems: "center" }}>
+                    <input
+                      type="range"
+                      min={0}
+                      max={totalDays}
+                      value={currentDay}
+                      aria-label={t("bim.schedule4d.scrubTimeline")}
+                      onChange={(e) => {
+                        setPlaying(false);
+                        const offset = Number(e.target.value) || 0;
+                        setScheduleScrubDate(drawing, addIsoDays(range.first, offset));
                         syncEmitted(drawing, state.model, "4D Scrub");
-                      }
-                      setPlaying((p) => !p);
-                    }}
-                  >
-                    {playing ? t("bim.schedule4d.pause") : t("bim.schedule4d.play")}
-                  </button>
-                  <input
-                    type="range"
-                    min={0}
-                    max={totalDays}
-                    value={currentDay}
-                    aria-label={t("bim.schedule4d.scrubTimeline")}
-                    onChange={(e) => {
-                      setPlaying(false);
-                      const offset = Number(e.target.value) || 0;
-                      setScheduleScrubDate(drawing, addIsoDays(range.first, offset));
-                      syncEmitted(drawing, state.model, "4D Scrub");
-                    }}
-                    style={{ flex: 1 }}
-                  />
-                </div>
+                      }}
+                      style={{ minWidth: 0, width: "100%" }}
+                    />
+                    <Select
+                      ariaLabel={t("bim.schedule4d.speed")}
+                      value={String(speed)}
+                      options={["0.5", "1", "2", "4"].map((v) => ({
+                        value: v,
+                        label: `${v}×`,
+                      }))}
+                      onChange={(v) => setSpeed(Number(v) || 1)}
+                    />
+                  </div>
+                </>
               )}
             </div>
           )}
@@ -256,3 +372,14 @@ export function BimSchedule4DPanel({ drawing }: { drawing: Drawing }) {
     </div>
   );
 }
+
+const transportBtn: React.CSSProperties = {
+  minWidth: 0,
+  padding: "3px 4px",
+  borderRadius: 3,
+  border: "1px solid var(--border)",
+  background: "var(--bg-panel)",
+  color: "var(--text)",
+  cursor: "pointer",
+  fontSize: 10.5,
+};

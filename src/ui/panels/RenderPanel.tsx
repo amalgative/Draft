@@ -61,6 +61,12 @@ import { Select } from "../common/Select";
 import { PanelMenu, usePanelMenu } from "./panelMenu";
 import { panelLevelItems } from "./panelLevelMenu";
 import { RenderPreviewModal, type RenderPreviewFrame } from "./RenderPreviewModal";
+import {
+  buildTurntableAngles,
+  sectionBoxForPreset,
+  TURNTABLE_FRAME_OPTIONS,
+  type TurntableFrameCount,
+} from "../../engine/render3d/turntablePlan";
 
 const PRESETS: readonly { readonly id: LightingPresetId; readonly key: StringKey }[] = [
   { id: "draft", key: "renderPanel.preset.draft" },
@@ -78,8 +84,6 @@ const RESOLUTIONS: readonly { readonly id: string; readonly label: string; reado
   { id: "qhd", label: "QHD (2560×1440)", w: 2560, h: 1440 },
   { id: "4k", label: "4K (3840×2160)", w: 3840, h: 2160 },
 ];
-
-const TURNTABLE_ANGLES = [0, 45, 90, 135, 180, 225, 270, 315] as const;
 
 const RENDER_ACTIONS: readonly { readonly id: string; readonly key: StringKey }[] = [
   { id: "view.render", key: "renderPanel.act.render" },
@@ -143,6 +147,7 @@ export function RenderPanel({
   const [resId, setResId] = useState("fhd");
   const [styleMode, setStyleMode] = useState<"pbr" | "clay" | "clayInk" | "technical" | "whiteCard" | "transparent">("pbr");
   const [supersample, setSupersample] = useState<1 | 2 | 4>(1);
+  const [turntableFrames, setTurntableFrames] = useState<TurntableFrameCount>(8);
   const [rendering, setRendering] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [previewFrames, setPreviewFrames] = useState<RenderPreviewFrame[]>([]);
@@ -241,7 +246,7 @@ export function RenderPanel({
     const baseOpts = buildCaptureOpts();
     void (async () => {
       const frames: RenderPreviewFrame[] = [];
-      for (const deg of TURNTABLE_ANGLES) {
+      for (const deg of buildTurntableAngles(turntableFrames)) {
         const bytes = await captureActive3DRender(activeRes.w, activeRes.h, {
           ...(baseOpts ?? {}),
           azimuthDeltaDeg: deg,
@@ -354,13 +359,22 @@ export function RenderPanel({
         >
           {rendering ? t("renderPanel.render.busy") : t("renderPanel.render.now")}
         </button>
-        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 6 }}>
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: 6 }}>
           <button type="button" disabled={rendering || !drawing} style={smallBtn} onClick={handleBatchViews}>
             {t("renderPanel.render.batch")}
           </button>
           <button type="button" disabled={rendering} style={smallBtn} onClick={handleTurntable}>
             {t("renderPanel.render.turntable")}
           </button>
+        </div>
+        <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr) 86px", gap: 6, alignItems: "center" }}>
+          <span style={{ fontSize: 11, color: "var(--text-dim)" }}>{t("renderPanel.turntable.frames")}</span>
+          <Select
+            ariaLabel={t("renderPanel.turntable.frames")}
+            value={String(turntableFrames)}
+            options={TURNTABLE_FRAME_OPTIONS.map((n) => ({ value: String(n), label: String(n) }))}
+            onChange={(v) => setTurntableFrames(Number(v) as TurntableFrameCount)}
+          />
         </div>
         {notice && (
           <div style={{ fontSize: 10.5, color: "var(--text-dim)" }}>{notice}</div>
@@ -892,6 +906,43 @@ export function RenderPanel({
           </div>
           {rig.sectionBox.enabled && (
             <>
+              <div
+                data-testid="render-sectionbox-presets"
+                style={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: 4 }}
+              >
+                <button
+                  type="button"
+                  data-testid="render-sbox-top"
+                  style={smallBtn}
+                  onClick={() => updateLightingState({ sectionBox: { ...sectionBoxForPreset("topHalf"), enabled: true } })}
+                >
+                  {t("renderPanel.sectionBox.presetTop")}
+                </button>
+                <button
+                  type="button"
+                  data-testid="render-sbox-front"
+                  style={smallBtn}
+                  onClick={() => updateLightingState({ sectionBox: { ...sectionBoxForPreset("frontCut"), enabled: true } })}
+                >
+                  {t("renderPanel.sectionBox.presetFront")}
+                </button>
+                <button
+                  type="button"
+                  data-testid="render-sbox-plan"
+                  style={smallBtn}
+                  onClick={() => updateLightingState({ sectionBox: { ...sectionBoxForPreset("planSlice"), enabled: true } })}
+                >
+                  {t("renderPanel.sectionBox.presetPlan")}
+                </button>
+                <button
+                  type="button"
+                  data-testid="render-sbox-right"
+                  style={smallBtn}
+                  onClick={() => updateLightingState({ sectionBox: { ...sectionBoxForPreset("rightCut"), enabled: true } })}
+                >
+                  {t("renderPanel.sectionBox.presetRight")}
+                </button>
+              </div>
               <label style={checkStyle}>
                 <input
                   type="checkbox"

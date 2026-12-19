@@ -197,7 +197,7 @@ export function duplicateCamOperation(
   const copy: CamOperation = {
     ...src,
     id: `cam-op-${opSeq++}`,
-    name: [src.name, "2"].join(" "),
+    name: [src.name, "Copy"].join(" "),
   };
   const next = [...cur.operations];
   next.splice(idx + 1, 0, copy);

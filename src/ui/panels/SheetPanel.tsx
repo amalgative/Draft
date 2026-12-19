@@ -63,6 +63,7 @@ import { PEN_TABLE_AS_DRAWN, PlotStyleTableControls } from "../common/PlotInkCon
 import { plotModelText } from "../plotModelText";
 import { plotTextNow } from "../plotPreviewState";
 import { TitleblockEditorModal } from "./TitleblockEditorModal";
+import { RedlineReviewSection } from "./RedlineReviewSection";
 import {
   buildTitleblockEntities,
   TITLEBLOCK_GENERATED_BY,
@@ -801,6 +802,8 @@ export function SheetPanel({ drawing, session }: { drawing: Drawing; session?: C
           </div>
         )}
       </section>
+
+      <RedlineReviewSection drawing={drawing} />
 
       <div style={{ ...muted, padding: "6px 8px" }}>
         {t("sheetPanel.footer", {

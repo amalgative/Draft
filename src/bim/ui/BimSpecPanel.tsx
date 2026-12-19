@@ -22,7 +22,8 @@ import {
   type SpecAuthoringMode,
 } from "../io/amspec";
 import { createStarterSpecDocument } from "../io/csiStarter";
-import { buildRecordHandoffZip, reconcileIncomingRecordSpec } from "../io/recordHandoff";
+import { buildRecordHandoffZip, computeRecordSpecDiff, applyRecordSpecDiff, type SpecDiffPreview } from "../io/recordHandoff";
+import { SpecReconcileModal } from "./SpecReconcileModal";
 import { registry } from "../../commands/registryCore";
 import {
   getBimState,
@@ -45,6 +46,7 @@ export function BimSpecPanel({
   const [showExcluded, setShowExcluded] = useState(true);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [handoffNotice, setHandoffNotice] = useState<{ kind: "ok" | "err"; message: string } | null>(null);
+  const [reconcilePreview, setReconcilePreview] = useState<SpecDiffPreview | null>(null);
   const reconcileInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => subscribeBimState(drawing, () => bump((n) => n + 1)), [drawing]);
@@ -85,24 +87,12 @@ export function BimSpecPanel({
       const usedSpecIds = new Set(
         auditModelSpecs(state.model).manifest.assigned.map((a) => a.specItemId),
       );
-      const res = reconcileIncomingRecordSpec(spec, text, usedSpecIds);
-      if (res.error || !res.merged || !res.summary) {
-        setHandoffNotice({ kind: "err", message: res.error ?? t("bim.spec.refuse.invalidFormat") });
+      const preview = computeRecordSpecDiff(spec, text, usedSpecIds);
+      if (preview.error || !preview.incomingDoc) {
+        setHandoffNotice({ kind: "err", message: preview.error ?? t("bim.spec.refuse.invalidFormat") });
         return;
       }
-      state.model.setSpec(res.merged);
-      setBimSpecAudit(drawing, auditModelSpecs(state.model).findings);
-      notifyBimState(drawing);
-      syncEmitted(drawing, state.model, "Reconcile Spec");
-      setHandoffNotice({
-        kind: "ok",
-        message: t("bim.spec.ui.reconcileDone", {
-          added: String(res.summary.added),
-          updated: String(res.summary.updated),
-          superseded: String(res.summary.superseded),
-          preserved: String(res.summary.preserved),
-        }),
-      });
+      setReconcilePreview(preview);
     } catch (err) {
       setHandoffNotice({
         kind: "err",
@@ -534,6 +524,30 @@ export function BimSpecPanel({
           )}
         </>
       )}
+      <SpecReconcileModal
+        key={reconcilePreview ? reconcilePreview.entries.length + ":" + (reconcilePreview.entries[0]?.id ?? "") : "closed"}
+        open={reconcilePreview !== null}
+        preview={reconcilePreview}
+        onCancel={() => setReconcilePreview(null)}
+        onApply={(acceptedIds) => {
+          if (!reconcilePreview) return;
+          const applied = applyRecordSpecDiff(spec, reconcilePreview, acceptedIds);
+          state.model.setSpec(applied.merged);
+          setBimSpecAudit(drawing, auditModelSpecs(state.model).findings);
+          notifyBimState(drawing);
+          syncEmitted(drawing, state.model, "Reconcile Spec");
+          setHandoffNotice({
+            kind: "ok",
+            message: t("bim.spec.ui.reconcileDone", {
+              added: String(applied.summary.added),
+              updated: String(applied.summary.updated),
+              superseded: String(applied.summary.superseded),
+              preserved: String(applied.summary.preserved),
+            }),
+          });
+          setReconcilePreview(null);
+        }}
+      />
     </div>
   );
 }

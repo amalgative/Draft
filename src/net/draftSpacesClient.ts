@@ -1,4 +1,4 @@
-import { readJsonResponse, wsToHttpBase, type FetchLike } from "./serverAuth";
+import { readJsonResponse, ServerHttpError, wsToHttpBase, type FetchLike } from "./serverAuth";
 
 /**
  * HTTP client for Amalgative Server `/draft-spaces*` endpoints:
@@ -88,6 +88,23 @@ export type DraftAssetCache = Map<string, CachedDraftAsset>;
 export interface ClientCallOpts {
   readonly fetchFn?: FetchLike;
 }
+
+export interface ResumableUploadProgress {
+  readonly uploadId: string;
+  readonly uploadedBytes: number;
+  readonly totalBytes: number;
+}
+
+export interface UploadAssetOpts extends ClientCallOpts {
+  readonly resumable?: boolean | "auto";
+  readonly chunkThresholdBytes?: number;
+  readonly onProgress?: (progress: ResumableUploadProgress) => void;
+  readonly signal?: AbortSignal;
+}
+
+export const DEFAULT_RESUMABLE_THRESHOLD_BYTES = 4 * 1024 * 1024;
+const DEFAULT_UPLOAD_CHUNK_BYTES = 4 * 1024 * 1024;
+const MAX_OFFSET_RESYNCS = 5;
 
 /** Lowercase SHA-256 hex digest using Web Crypto. */
 export async function sha256Hex(bytes: Uint8Array): Promise<string> {
@@ -271,7 +288,147 @@ export async function getDraftCheckpoint(
   return readJsonResponse<DraftCheckpointResponse>(res);
 }
 
-export async function uploadDraftSpaceAsset(
+function makeAbortError(): Error {
+  const err = new Error("Upload aborted");
+  err.name = "AbortError";
+  return err;
+}
+
+/**
+ * Upload a Draft Space XREF/asset via Amalgative Server v0.2.11+ resumable
+ * chunked uploads (`POST /uploads` -> `PATCH /uploads/:id` with
+ * `X-Upload-Offset` & `409 expectedOffset` recovery -> `POST /uploads/:id/commit`).
+ */
+export async function uploadDraftSpaceAssetResumable(
+  serverUrl: string,
+  spaceId: string,
+  ticket: string,
+  asset: { name: string; bytes: Uint8Array; contentType?: string },
+  opts: UploadAssetOpts = {},
+): Promise<DraftSpaceAsset> {
+  const fetchFn = opts.fetchFn ?? fetch;
+  const base = wsToHttpBase(serverUrl);
+  const contentType = asset.contentType ?? "application/octet-stream";
+  const totalBytes = asset.bytes.byteLength;
+  const sha256 = await sha256Hex(asset.bytes);
+
+  const initRes = await fetchFn(`${base}/uploads`, {
+    method: "POST",
+    headers: { "content-type": "application/json", ...bearer(ticket) },
+    body: JSON.stringify({
+      target: "draft-asset",
+      targetId: spaceId,
+      name: asset.name,
+      contentType,
+      totalBytes,
+      sha256,
+    }),
+    ...(opts.signal ? { signal: opts.signal } : {}),
+  });
+  const initData = await readJsonResponse<{
+    uploadId: string;
+    chunkSize?: number;
+    maxChunkBytes?: number;
+    offset?: number;
+  }>(initRes);
+
+  const uploadId = initData.uploadId;
+  const rawChunk =
+    typeof initData.chunkSize === "number" && Number.isFinite(initData.chunkSize) && initData.chunkSize > 0
+      ? initData.chunkSize
+      : DEFAULT_UPLOAD_CHUNK_BYTES;
+  const chunkSize =
+    typeof initData.maxChunkBytes === "number" && Number.isFinite(initData.maxChunkBytes) && initData.maxChunkBytes > 0
+      ? Math.min(rawChunk, initData.maxChunkBytes)
+      : rawChunk;
+  let offset =
+    typeof initData.offset === "number" && Number.isFinite(initData.offset) && initData.offset >= 0
+      ? initData.offset
+      : 0;
+
+  let resyncs = 0;
+  const encodedId = encodeURIComponent(uploadId);
+
+  while (offset < totalBytes) {
+    if (opts.signal?.aborted) {
+      await fetchFn(`${base}/uploads/${encodedId}`, {
+        method: "DELETE",
+        headers: bearer(ticket),
+      }).catch(() => {});
+      throw makeAbortError();
+    }
+    const end = Math.min(totalBytes, offset + chunkSize);
+    const slice = asset.bytes.slice(offset, end);
+    const patchRes = await fetchFn(`${base}/uploads/${encodedId}`, {
+      method: "PATCH",
+      headers: {
+        ...bearer(ticket),
+        "content-type": "application/octet-stream",
+        "x-upload-offset": String(offset),
+      },
+      body: slice.buffer,
+      ...(opts.signal ? { signal: opts.signal } : {}),
+    });
+
+    if (patchRes.status === 409) {
+      const text = await patchRes.text();
+      let parsed: Record<string, unknown> = {};
+      if (text) {
+        try {
+          const maybe = JSON.parse(text) as unknown;
+          if (maybe && typeof maybe === "object") parsed = maybe as Record<string, unknown>;
+        } catch {
+          parsed = { reason: text };
+        }
+      }
+      const expectedOffset = parsed.expectedOffset;
+      if (
+        typeof expectedOffset === "number" &&
+        Number.isFinite(expectedOffset) &&
+        expectedOffset >= 0 &&
+        expectedOffset <= totalBytes &&
+        resyncs < MAX_OFFSET_RESYNCS
+      ) {
+        offset = expectedOffset;
+        resyncs += 1;
+        continue;
+      }
+      const reason =
+        typeof parsed.reason === "string"
+          ? parsed.reason
+          : typeof parsed.error === "string"
+            ? parsed.error
+            : "offset_mismatch";
+      throw new ServerHttpError(409, reason);
+    }
+
+    const patchData = await readJsonResponse<{ offset?: number }>(patchRes);
+    const nextOffset =
+      typeof patchData?.offset === "number" && Number.isFinite(patchData.offset)
+        ? patchData.offset
+        : end;
+    offset = nextOffset;
+    resyncs = 0;
+    opts.onProgress?.({ uploadId, uploadedBytes: offset, totalBytes });
+  }
+
+  if (opts.signal?.aborted) {
+    await fetchFn(`${base}/uploads/${encodedId}`, {
+      method: "DELETE",
+      headers: bearer(ticket),
+    }).catch(() => {});
+    throw makeAbortError();
+  }
+
+  const commitRes = await fetchFn(`${base}/uploads/${encodedId}/commit`, {
+    method: "POST",
+    headers: bearer(ticket),
+    ...(opts.signal ? { signal: opts.signal } : {}),
+  });
+  return readJsonResponse<DraftSpaceAsset>(commitRes);
+}
+
+async function uploadDraftSpaceAssetLegacy(
   serverUrl: string,
   spaceId: string,
   ticket: string,
@@ -300,6 +457,29 @@ export async function uploadDraftSpaceAsset(
     },
   );
   return readJsonResponse<DraftSpaceAsset>(res);
+}
+
+export async function uploadDraftSpaceAsset(
+  serverUrl: string,
+  spaceId: string,
+  ticket: string,
+  asset: { name: string; bytes: Uint8Array; contentType?: string },
+  opts: UploadAssetOpts = {},
+): Promise<DraftSpaceAsset> {
+  const mode = opts.resumable ?? "auto";
+  const threshold = opts.chunkThresholdBytes ?? DEFAULT_RESUMABLE_THRESHOLD_BYTES;
+  const shouldResumable = mode === true || (mode === "auto" && asset.bytes.byteLength >= threshold);
+  if (shouldResumable) {
+    try {
+      return await uploadDraftSpaceAssetResumable(serverUrl, spaceId, ticket, asset, opts);
+    } catch (err) {
+      if (mode === "auto" && err instanceof ServerHttpError && (err.status === 404 || err.status === 405)) {
+        return uploadDraftSpaceAssetLegacy(serverUrl, spaceId, ticket, asset, opts);
+      }
+      throw err;
+    }
+  }
+  return uploadDraftSpaceAssetLegacy(serverUrl, spaceId, ticket, asset, opts);
 }
 
 export async function fetchDraftSpaceAsset(

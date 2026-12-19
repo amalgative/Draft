@@ -28,10 +28,23 @@ export interface ServerCloudCapabilities {
   readonly mentions?: boolean;
 }
 
+export interface ServerResumableUploadInfo {
+  readonly enabled: boolean;
+  readonly endpoint: string;
+  readonly maxChunkBytes: number;
+}
+
 export interface ServerInfo {
   readonly version: string;
   readonly product?: string;
+  readonly connectUri?: string;
+  readonly resumableUploads?: ServerResumableUploadInfo;
   readonly cloud?: ServerCloudCapabilities;
+}
+
+export interface ParsedConnectUri {
+  readonly serverUrl: string;
+  readonly pkiPath?: string;
 }
 
 export interface ServerAuthSessionInfo {
@@ -67,6 +80,48 @@ export class ServerHttpError extends Error {
     super(message);
     this.name = "ServerHttpError";
   }
+}
+
+/** Parse an `amalgative://connect?url=...[&pki=/pki]` one-click pairing URI. */
+export function parseConnectUri(raw: string): ParsedConnectUri | null {
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    return null;
+  }
+  if (parsed.protocol.toLowerCase() !== "amalgative:") return null;
+  const host = parsed.hostname.toLowerCase();
+  const pathPart = parsed.pathname.replace(/^\/+/, "").toLowerCase();
+  const isConnectTarget =
+    host === "connect" && (pathPart === "" || pathPart === "/");
+  const isSlashConnectTarget = host === "" && pathPart === "connect";
+  if (!isConnectTarget && !isSlashConnectTarget) return null;
+
+  const targetRaw = parsed.searchParams.get("url")?.trim();
+  if (!targetRaw) return null;
+  let targetUrl: URL;
+  try {
+    targetUrl = new URL(targetRaw);
+  } catch {
+    return null;
+  }
+  const proto = targetUrl.protocol.toLowerCase();
+  if (proto !== "http:" && proto !== "https:" && proto !== "ws:" && proto !== "wss:") {
+    return null;
+  }
+  const pkiRaw = parsed.searchParams.get("pki")?.trim();
+  return {
+    serverUrl: wsToHttpBase(targetUrl.toString()),
+    ...(pkiRaw ? { pkiPath: pkiRaw } : {}),
+  };
+}
+
+/** True when an error is an HTTP 413 storage quota rejection from Amalgative Server. */
+export function isStorageQuotaError(err: unknown): err is ServerHttpError {
+  return err instanceof ServerHttpError && err.status === 413;
 }
 
 /** Normalize a WebSocket or HTTP server URL to an HTTP origin/base with no trailing slash. */
@@ -354,6 +409,19 @@ export async function fetchServerInfo(
     if (!raw || typeof raw !== "object") return null;
     const version = typeof raw.version === "string" ? raw.version : "unknown";
     const product = typeof raw.product === "string" ? raw.product : undefined;
+    const connectUri = typeof raw.connectUri === "string" && raw.connectUri.trim() ? raw.connectUri.trim() : undefined;
+    let resumableUploads: ServerResumableUploadInfo | undefined;
+    if (raw.resumableUploads && typeof raw.resumableUploads === "object") {
+      const ru = raw.resumableUploads as Record<string, unknown>;
+      resumableUploads = {
+        enabled: ru.enabled !== false,
+        endpoint: typeof ru.endpoint === "string" && ru.endpoint.trim() ? ru.endpoint.trim() : "/uploads",
+        maxChunkBytes:
+          typeof ru.maxChunkBytes === "number" && Number.isFinite(ru.maxChunkBytes) && ru.maxChunkBytes > 0
+            ? ru.maxChunkBytes
+            : 8 * 1024 * 1024,
+      };
+    }
     const caps = raw.capabilities;
     let cloud: ServerCloudCapabilities | undefined;
     if (caps && typeof caps === "object") {
@@ -373,6 +441,8 @@ export async function fetchServerInfo(
     return {
       version,
       ...(product ? { product } : {}),
+      ...(connectUri ? { connectUri } : {}),
+      ...(resumableUploads ? { resumableUploads } : {}),
       ...(cloud ? { cloud } : {}),
     };
   } catch {

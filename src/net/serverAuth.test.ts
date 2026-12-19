@@ -9,9 +9,11 @@ import {
   getServerAuthSession,
   getStoredServerSession,
   httpToWsBase,
+  isStorageQuotaError,
   listServerAuthSessions,
   logoutOtherServerSessions,
   logoutServerAuth,
+  parseConnectUri,
   setStoredServerSession,
   startEmailAuth,
   startOidcAuth,
@@ -190,5 +192,36 @@ describe("serverAuth HTTP client", () => {
       throw new Error("ECONNREFUSED");
     });
     expect(offline).toBeNull();
+  });
+
+  it("parses v0.2.12 connectUri and resumableUploads metadata, pairing URIs, and 413 quota errors", async () => {
+    const info = await fetchServerInfo("http://lan.example:8080", async () =>
+      jsonRes(200, {
+        version: "0.2.12",
+        connectUri: "amalgative://connect?url=http%3A%2F%2Flan.example%3A8080&pki=%2Fpki",
+        resumableUploads: { enabled: true, endpoint: "/uploads", maxChunkBytes: 8_388_608 },
+      }),
+    );
+    expect(info).toEqual({
+      version: "0.2.12",
+      connectUri: "amalgative://connect?url=http%3A%2F%2Flan.example%3A8080&pki=%2Fpki",
+      resumableUploads: { enabled: true, endpoint: "/uploads", maxChunkBytes: 8_388_608 },
+    });
+
+    expect(parseConnectUri("amalgative://connect?url=wss%3A%2F%2Fsync.example.com%2F&pki=%2Fpki")).toEqual({
+      serverUrl: "https://sync.example.com",
+      pkiPath: "/pki",
+    });
+    expect(parseConnectUri("amalgative://connect?url=http://10.0.0.5:8080")).toEqual({
+      serverUrl: "http://10.0.0.5:8080",
+    });
+    expect(parseConnectUri("https://sync.example.com")).toBeNull();
+    expect(parseConnectUri("amalgative://other?url=http://a.b")).toBeNull();
+    expect(parseConnectUri("amalgative://connect")).toBeNull();
+    expect(parseConnectUri("amalgative://connect?url=javascript:alert(1)")).toBeNull();
+
+    expect(isStorageQuotaError(new ServerHttpError(413, "storage quota exceeded"))).toBe(true);
+    expect(isStorageQuotaError(new ServerHttpError(400, "bad request"))).toBe(false);
+    expect(isStorageQuotaError(new Error("boom"))).toBe(false);
   });
 });

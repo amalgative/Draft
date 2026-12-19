@@ -188,3 +188,50 @@ export function resolveScheduleColouring(
     contestedElementIds: [...contested],
   };
 }
+
+export interface Schedule4DSummary {
+  readonly total: number;
+  readonly complete: number;
+  readonly inProgress: number;
+  readonly notStarted: number;
+  readonly unknown: number;
+  readonly percentComplete: number;
+  readonly idsByStatus: Readonly<Record<ColourStatus, string[]>>;
+}
+
+/** Summarize element counts, completion %, and element IDs grouped by 4D status. */
+export function summarize4DStatus(
+  model: ElementModel,
+  document: ScheduleStatusDocument,
+  options: ScheduleColouringOptions = {},
+): Schedule4DSummary {
+  const colouring = resolveScheduleColouring(model, document, {
+    ...options,
+    colourUnknown: true,
+  });
+  const idsByStatus: Record<ColourStatus, string[]> = {
+    complete: [],
+    inProgress: [],
+    notStarted: [],
+    [NOT_IN_DOCUMENT]: [],
+  };
+  for (const el of model.elements()) {
+    const status = colouring.statuses.get(el.id) ?? NOT_IN_DOCUMENT;
+    idsByStatus[status].push(el.id);
+  }
+  const complete = idsByStatus.complete.length;
+  const inProgress = idsByStatus.inProgress.length;
+  const notStarted = idsByStatus.notStarted.length;
+  const unknown = idsByStatus[NOT_IN_DOCUMENT].length;
+  const total = complete + inProgress + notStarted + unknown;
+  const percentComplete = total > 0 ? Math.round((complete / total) * 100) : 0;
+  return {
+    total,
+    complete,
+    inProgress,
+    notStarted,
+    unknown,
+    percentComplete,
+    idsByStatus,
+  };
+}

@@ -18,12 +18,15 @@ import {
   logoutOtherServerSessions,
   logoutServerAuth,
   onServerAuthChange,
+  parseConnectUri,
   wsToHttpBase,
   type ServerAuthActiveSession,
+  type ServerInfo,
 } from "../../net/serverAuth";
 import { currentPeers, currentShare, onPresenceChange, onShareChange } from "../../commands/version/shareCommands";
 import { PeerRosterSection } from "./collab/PeerRosterSection";
 import { ServerCloudCard } from "./collab/ServerCloudCard";
+import { CloudHubSection } from "./collab/CloudHubSection";
 import { SuiteActivitySection } from "./collab/SuiteActivitySection";
 import { buildRedlineHandoffUrls } from "../../net/redlineClient";
 import { extractParameterPairs, readSequenceSheet } from "../../net/sequenceClient";
@@ -106,6 +109,7 @@ export function CollabPanel({
   useEffect(() => onServerAuthChange(bump), []);
 
   const [sessions, setSessions] = useState<readonly ServerAuthActiveSession[] | null>(null);
+  const [serverInfo, setServerInfo] = useState<ServerInfo | null>(null);
   const [statusError, setStatusError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [seqPreviewBusy, setSeqPreviewBusy] = useState(false);
@@ -123,11 +127,26 @@ export function CollabPanel({
   const space = currentDraftSpace();
   const currentBranch = session.versions.branch();
 
-  const saveServerUrl = () => {
-    const cleaned = serverDraft.trim();
+  const applyServerUrl = (url: string) => {
+    const cleaned = url.trim();
     useSettingsStore.getState().setDrafting({ collabServerUrl: cleaned });
+    setServerDraft(cleaned);
     setSessions(null);
     setStatusError(null);
+  };
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const rawConnect = new URLSearchParams(window.location.search).get("connect");
+    if (!rawConnect) return;
+    const parsed = parseConnectUri(rawConnect);
+    if (parsed) {
+      applyServerUrl(parsed.serverUrl);
+    }
+  }, []);
+
+  const saveServerUrl = () => {
+    applyServerUrl(serverDraft);
   };
 
   const saveDisplayName = () => {
@@ -736,8 +755,21 @@ export function CollabPanel({
       </SectionBox>
 
       <SectionBox title={t("collabPanel.section.serverInfo")}>
-        <ServerCloudCard serverUrl={activeServer} />
+        <ServerCloudCard
+          serverUrl={activeServer}
+          onApplyServerUrl={applyServerUrl}
+          onInfoChange={setServerInfo}
+        />
       </SectionBox>
+
+      {serverInfo?.cloud?.enabled && (
+        <SectionBox title={t("collabPanel.section.cloudHub")}>
+          <CloudHubSection
+            serverUrl={activeServer}
+            token={storedSession?.token ?? null}
+          />
+        </SectionBox>
+      )}
 
       <SectionBox title={t("collabPanel.section.preferences")}>
         <label style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 11 }}>

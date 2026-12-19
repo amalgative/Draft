@@ -13,9 +13,10 @@ import {
   removeDraftSpaceInvite,
   sha256Hex,
   uploadDraftSpaceAsset,
+  uploadDraftSpaceAssetResumable,
   type CachedDraftAsset,
 } from "./draftSpacesClient";
-import type { FetchLike } from "./serverAuth";
+import { ServerHttpError, type FetchLike } from "./serverAuth";
 
 function jsonRes(status: number, body: unknown): Response {
   return new Response(JSON.stringify(body), {
@@ -266,5 +267,146 @@ describe("draftSpacesClient", () => {
       { url: "http://localhost:8080/draft-spaces/sp1/assets/as1", auth: "Bearer tk" },
       { url: "https://cdn.example/presigned/as1?sig=ok", auth: null },
     ]);
+  });
+
+  it("uploads multi-chunk Draft Space assets with 409 expectedOffset recovery", async () => {
+    const payload = new Uint8Array(10);
+    for (let i = 0; i < payload.length; i++) payload[i] = i + 1;
+    const expectedHash = await sha256Hex(payload);
+    let serverBuf = new Uint8Array(0);
+    let injectedConflict = false;
+    const progress: number[] = [];
+
+    const mockFetch: FetchLike = async (input, init) => {
+      const url = String(input);
+      const method = init?.method ?? "GET";
+      if (url.endsWith("/uploads") && method === "POST") {
+        const body = JSON.parse(String(init?.body)) as { sha256: string; totalBytes: number; target: string };
+        expect(body.target).toBe("draft-asset");
+        expect(body.sha256).toBe(expectedHash);
+        expect(body.totalBytes).toBe(10);
+        return jsonRes(201, { uploadId: "upl-1", chunkSize: 4, maxChunkBytes: 8, offset: 0 });
+      }
+      if (url.endsWith("/uploads/upl-1") && method === "PATCH") {
+        const offset = Number(new Headers(init?.headers).get("x-upload-offset"));
+        if (offset === 4 && !injectedConflict) {
+          injectedConflict = true;
+          serverBuf = payload.slice(0, 6);
+          return jsonRes(409, { reason: "offset_mismatch", expectedOffset: 6 });
+        }
+        expect(offset).toBe(serverBuf.byteLength);
+        const chunk = new Uint8Array(init?.body as ArrayBuffer);
+        const merged = new Uint8Array(serverBuf.byteLength + chunk.byteLength);
+        merged.set(serverBuf);
+        merged.set(chunk, serverBuf.byteLength);
+        serverBuf = merged;
+        return jsonRes(200, { uploadId: "upl-1", offset: serverBuf.byteLength, totalBytes: 10 });
+      }
+      if (url.endsWith("/uploads/upl-1/commit") && method === "POST") {
+        expect(serverBuf).toEqual(payload);
+        return jsonRes(201, {
+          spaceId: "sp1",
+          assetId: "as-resumable",
+          name: "site.dxf",
+          contentType: "application/dxf",
+          sha256: expectedHash,
+          bytes: 10,
+          uploadedBy: "ada",
+          uploadedAt: 1,
+        });
+      }
+      return jsonRes(404, { reason: "unexpected" });
+    };
+
+    const asset = await uploadDraftSpaceAssetResumable(
+      "http://localhost:8080",
+      "sp1",
+      "tk",
+      { name: "site.dxf", bytes: payload, contentType: "application/dxf" },
+      { fetchFn: mockFetch, onProgress: (p) => progress.push(p.uploadedBytes) },
+    );
+    expect(asset.assetId).toBe("as-resumable");
+    expect(injectedConflict).toBe(true);
+    expect(progress).toEqual([4, 10]);
+  });
+
+  it("surfaces 413 quota errors without falling back, and falls back to PUT on 404 in auto mode", async () => {
+    const payload = new Uint8Array([1, 2, 3, 4, 5]);
+    const quotaFetch: FetchLike = async (input) => {
+      if (String(input).endsWith("/uploads")) {
+        return jsonRes(413, { reason: "storage quota exceeded (AMED_MAX_STORAGE_MB)" });
+      }
+      throw new Error("should not fall back to PUT on 413");
+    };
+    await expect(
+      uploadDraftSpaceAsset(
+        "http://localhost:8080",
+        "sp1",
+        "tk",
+        { name: "big.bin", bytes: payload },
+        { fetchFn: quotaFetch, chunkThresholdBytes: 2 },
+      ),
+    ).rejects.toMatchObject({ status: 413, name: "ServerHttpError" });
+
+    let sawLegacyPut = false;
+    const oldServerFetch: FetchLike = async (input, init) => {
+      const url = String(input);
+      if (url.endsWith("/uploads")) return jsonRes(404, { reason: "not found" });
+      if (url.includes("/draft-spaces/sp1/assets?") && init?.method === "PUT") {
+        sawLegacyPut = true;
+        return jsonRes(201, {
+          spaceId: "sp1",
+          assetId: "as-legacy",
+          name: "big.bin",
+          contentType: "application/octet-stream",
+          sha256: await sha256Hex(payload),
+          bytes: 5,
+          uploadedBy: "ada",
+          uploadedAt: 1,
+        });
+      }
+      return jsonRes(500, { reason: "unexpected" });
+    };
+    const fallback = await uploadDraftSpaceAsset(
+      "http://localhost:8080",
+      "sp1",
+      "tk",
+      { name: "big.bin", bytes: payload },
+      { fetchFn: oldServerFetch, chunkThresholdBytes: 2 },
+    );
+    expect(sawLegacyPut).toBe(true);
+    expect(fallback.assetId).toBe("as-legacy");
+  });
+
+  it("aborts resumable upload cleanly and sends DELETE /uploads/:id", async () => {
+    const ac = new AbortController();
+    let deleted = false;
+    const payload = new Uint8Array(8);
+    const mockFetch: FetchLike = async (input, init) => {
+      const url = String(input);
+      const method = init?.method ?? "GET";
+      if (url.endsWith("/uploads") && method === "POST") {
+        return jsonRes(201, { uploadId: "upl-abort", chunkSize: 4, offset: 0 });
+      }
+      if (url.endsWith("/uploads/upl-abort") && method === "PATCH") {
+        ac.abort();
+        return jsonRes(200, { uploadId: "upl-abort", offset: 4, totalBytes: 8 });
+      }
+      if (url.endsWith("/uploads/upl-abort") && method === "DELETE") {
+        deleted = true;
+        return jsonRes(200, { deleted: true });
+      }
+      return jsonRes(500, { reason: "unexpected" });
+    };
+    await expect(
+      uploadDraftSpaceAssetResumable(
+        "http://localhost:8080",
+        "sp1",
+        "tk",
+        { name: "cancel.bin", bytes: payload },
+        { fetchFn: mockFetch, signal: ac.signal },
+      ),
+    ).rejects.toSatisfy((e: unknown) => e instanceof Error && e.name === "AbortError" && !(e instanceof ServerHttpError));
+    expect(deleted).toBe(true);
   });
 });

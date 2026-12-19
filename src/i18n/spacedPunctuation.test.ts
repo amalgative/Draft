@@ -84,7 +84,8 @@ describe("⚠⚠ a language that spaces its punctuation does so everywhere", () 
       // backtick before the colon and is still judged.
       const scanned = value
         .replace(/<[^>]*>/g, (d) => " ".repeat(d.length))
-        .replace(/`[^`]*`/g, (d) => "`" + " ".repeat(Math.max(0, d.length - 2)) + "`");
+        .replace(/`[^`]*`/g, (d) => "`" + " ".repeat(Math.max(0, d.length - 2)) + "`")
+        .replace(/\b[a-z][a-z0-9+.-]*:\/\/[^\s"'<>]+/gi, (d) => " ".repeat(d.length));
       for (const m of scanned.matchAll(pattern)) {
         // ⚠ A DIGIT before the mark is a time or a ratio — `11:30`, `1:1` — and
         // takes no space in French either. Anything else is a sentence.

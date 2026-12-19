@@ -8,6 +8,8 @@ import { useSettingsStore } from "../../state/settingsStore";
 import { ALL_SETTING_ACTIONS, ALL_SETTING_ROWS, SETTINGS_TREE } from "../settings/settingsSchema";
 import { recordSuiteActivity, resetSuiteActivityForTests } from "../../net/suiteActivity";
 import { SuiteActivitySection } from "./collab/SuiteActivitySection";
+import { ServerCloudCard } from "./collab/ServerCloudCard";
+import { CloudHubSection } from "./collab/CloudHubSection";
 import { CollabPanel } from "./CollabPanel";
 import { diffSequenceParams, diffSequenceTable } from "../../commands/annotate/sequenceSyncCommand";
 import { Drawing } from "../../engine/scene/drawing";
@@ -181,7 +183,7 @@ describe("Collaboration panel registration & Settings overhaul", () => {
       expect(panel).not.toBeNull();
 
       const fieldRows = panel!.querySelectorAll(".collab-field-row");
-      expect(fieldRows.length).toBe(2);
+      expect(fieldRows.length).toBe(3);
       for (const row of fieldRows) {
         expect(row.querySelector("input.collab-input")).not.toBeNull();
         expect(row.querySelector("button.collab-btn")).not.toBeNull();
@@ -199,6 +201,137 @@ describe("Collaboration panel registration & Settings overhaul", () => {
         expect(btn.classList.contains("btn")).toBe(false);
       }
     } finally {
+      act(() => {
+        root.unmount();
+      });
+      host.remove();
+    }
+  });
+
+  it("renders v0.2.12 pairing link controls on ServerCloudCard and applies valid links", async () => {
+    const origFetch = globalThis.fetch;
+    globalThis.fetch = (async () =>
+      new Response(
+        JSON.stringify({
+          version: "0.2.12",
+          connectUri: "amalgative://connect?url=http%3A%2F%2F10.0.0.9%3A8080",
+          resumableUploads: { enabled: true, endpoint: "/uploads", maxChunkBytes: 8_388_608 },
+          capabilities: { cloud: { enabled: true, provider: "Cloud", projectHub: true, mentions: true } },
+        }),
+        { status: 200, headers: { "content-type": "application/json" } },
+      )) as typeof fetch;
+    const host = document.createElement("div");
+    document.body.appendChild(host);
+    const root = createRoot(host);
+    let applied = "";
+    try {
+      await act(async () => {
+        root.render(
+          createElement(ServerCloudCard, {
+            serverUrl: "http://10.0.0.9:8080",
+            onApplyServerUrl: (url) => {
+              applied = url;
+            },
+          }),
+        );
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+      expect(host.querySelector('[data-testid="server-resumable-badge"]')).not.toBeNull();
+      expect(host.querySelector('[data-testid="server-copy-connect-uri"]')).not.toBeNull();
+
+      const input = host.querySelector<HTMLInputElement>('[data-testid="server-pair-input"]')!;
+      const applyBtn = host.querySelector<HTMLButtonElement>('[data-testid="server-pair-apply"]')!;
+      const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
+      act(() => {
+        setter.call(input, "amalgative://connect?url=https%3A%2F%2Fpaired.example");
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+      act(() => {
+        applyBtn.click();
+      });
+      expect(applied).toBe("https://paired.example");
+    } finally {
+      globalThis.fetch = origFetch;
+      act(() => {
+        root.unmount();
+      });
+      host.remove();
+    }
+  });
+
+  it("renders CloudHubSection projects, live SSE mentions, and mark-read action", async () => {
+    const origFetch = globalThis.fetch;
+    const encoder = new TextEncoder();
+    globalThis.fetch = (async (input: string | URL) => {
+      const url = String(input);
+      if (url.endsWith("/cloud/me")) {
+        return new Response(
+          JSON.stringify({
+            org: { orgId: "o1", slug: "acme", displayName: "Acme Studio", planTier: "pro", subscriptionStatus: "active" },
+            actor: { kind: "user", identity: "ada@acme.example" },
+            projects: [
+              {
+                id: "p1",
+                orgId: "o1",
+                name: "Canal House",
+                createdAt: 1,
+                links: [{ projectId: "p1", kind: "draft_space", resourceId: "sp1", label: "Main BIM", linkedAt: 1 }],
+              },
+            ],
+          }),
+          { status: 200, headers: { "content-type": "application/json" } },
+        );
+      }
+      if (url.includes("/cloud/notifications?unread=1")) {
+        return new Response(JSON.stringify({ notifications: [] }), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        });
+      }
+      if (url.endsWith("/cloud/notifications/stream")) {
+        const stream = new ReadableStream<Uint8Array>({
+          start(controller) {
+            controller.enqueue(encoder.encode('event: connected\ndata: {"recipient":"ada@acme.example","orgId":"o1"}\n\n'));
+            controller.enqueue(
+              encoder.encode(
+                'event: mention\ndata: {"id":"m1","projectId":"p1","recipient":"ada@acme.example","actor":"bob","resourceKind":"draft_space","resourceId":"sp1","excerpt":"@ada check stair","at":5,"readAt":null}\n\n',
+              ),
+            );
+            controller.close();
+          },
+        });
+        return new Response(stream, { status: 200, headers: { "content-type": "text/event-stream" } });
+      }
+      if (url.endsWith("/cloud/notifications/m1/read")) {
+        return new Response(JSON.stringify({ ok: true }), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        });
+      }
+      return new Response("{}", { status: 404 });
+    }) as typeof fetch;
+
+    const host = document.createElement("div");
+    document.body.appendChild(host);
+    const root = createRoot(host);
+    try {
+      await act(async () => {
+        root.render(createElement(CloudHubSection, { serverUrl: "https://cloud.example", token: "ams_t" }));
+        await new Promise((r) => setTimeout(r, 20));
+      });
+      expect(host.querySelector('[data-testid="cloud-hub-org"]')?.textContent).toBe("Acme Studio");
+      expect(host.querySelector('[data-testid="cloud-project-p1"]')?.textContent).toContain("Canal House");
+      expect(host.querySelector('[data-testid="cloud-hub-live"]')).not.toBeNull();
+      expect(host.querySelector('[data-testid="cloud-mention-m1"]')).not.toBeNull();
+
+      await act(async () => {
+        host.querySelector<HTMLButtonElement>('[data-testid="cloud-mark-read-m1"]')!.click();
+        await new Promise((r) => setTimeout(r, 10));
+      });
+      expect(host.querySelector('[data-testid="cloud-mention-m1"]')).toBeNull();
+    } finally {
+      globalThis.fetch = origFetch;
       act(() => {
         root.unmount();
       });

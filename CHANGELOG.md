@@ -18,6 +18,23 @@ Versions are `X.Y.Z` with a channel suffix: **B**eta, **RC**, **R**elease.
 
 ---
 
+## 0.9.15 — 2026-12-19
+### Added
+
+- **Render Studio & CAM depth (Track 2):** one-click **Section Box presets** (`Top Half`, `Front Cut`, `Plan Slice`, `Right Cut`) and selectable **turntable frame count** (`4` / `8` / `12`) in the Render panel; portable `.amtools.json` tool library **Export/Import** and **Duplicate Operation** (`+`) controls in the CAM panel.
+- **Cross-suite workflow studio (Track 3):** Sequence 4D segmented progress bar, clickable status count pills, transport buttons (`Start`, `-7d`, `Play/Pause`, `+7d`, `Data`, `End`), and playback speed selector (`0.5×`–`4×`) in the 4D Schedule panel; visual field-level diff & selective reconcile modal for Record `.amspec` imports; and an in-viewport **Redline Review** overlay mounted in the Sheets panel to focus, resolve/reopen, and toggle visibility of imported markups.
+- **Amalgative Server v0.2.12 & Cloud client integrations:** resumable chunked Draft Space XREF/asset uploads (`POST /uploads`, `PATCH /uploads/:id` with `X-Upload-Offset` and automatic `409 expectedOffset` recovery, `POST /uploads/:id/commit`, and legacy `PUT /assets` fallback on older servers), clear `413` storage quota error reporting (`AMED_MAX_STORAGE_MB`), one-click `amalgative://connect` pairing link copy/apply in the Collaboration panel (plus `?connect=` startup URL handling), and a live **Cloud Hub** section showing org projects, linked resources, and fetch-based SSE `@mention` notifications with mark-as-read.
+- **Real-world file QA (Track 4):** verified CAD (`DWG`/`DXF`), library, `STEP`, `SVG`, `Mesh` (`STL`/`OBJ`), `AI`, and `PDF` importers against real test corpora with zero importer crashes.
+- **Translations:** complete native translations for all 59 new Tracks 2–3 and Server `v0.2.12`/Cloud strings across all 18 preview locales (8,603 catalogue keys, 0 missing across all 21 locales).
+
+### Changed
+
+### Fixed
+
+### Removed
+
+---
+
 ## 0.9.14 — 2026-12-19
 ### Added
 

@@ -1,4 +1,4 @@
-import { useState, useSyncExternalStore } from "react";
+import { useRef, useState, useSyncExternalStore } from "react";
 import { t } from "../../i18n/t";
 import { useLanguage } from "../../i18n/useLanguage";
 import type { StringKey } from "../../i18n/catalog";
@@ -8,6 +8,7 @@ import { registry } from "../../commands/registryCore";
 import { useSettingsStore } from "../../state/settingsStore";
 import {
   addCamOperation,
+  duplicateCamOperation,
   estimateCamSummary,
   getCamSetup,
   moveCamOperation,
@@ -28,7 +29,12 @@ import {
   type CamSimTimeline,
 } from "../../engine/cam/camSimulation";
 import { setCamPreview } from "../../engine/cam/camPreviewStore";
-import { upsertCamTool } from "../../engine/cam/toolLibrary";
+import {
+  mergeToolLibraries,
+  parseToolLibrary,
+  serializeToolLibrary,
+  upsertCamTool,
+} from "../../engine/cam/toolLibrary";
 import { applyCornerOvercuts, type CornerOvercutMode } from "../../engine/cam/dogbone";
 import { buildShopSetupSheetPdf } from "../../engine/cam/setupSheet";
 import { historyFor } from "../../engine/commands/historyFor";
@@ -84,6 +90,7 @@ export function CamPanel({
   const [simTimeline, setSimTimeline] = useState<CamSimTimeline | null>(null);
   const [simOpen, setSimOpen] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
+  const toolImportRef = useRef<HTMLInputElement>(null);
 
   const setup = useSyncExternalStore(
     subscribeCamSetup,
@@ -468,6 +475,73 @@ export function CamPanel({
             {t("camPanel.manageTools")}
           </button>
         </div>
+        <div
+          style={{
+            display: "grid",
+            gridTemplateColumns: "repeat(2, minmax(0, 1fr))",
+            gap: 4,
+            marginBottom: 6,
+          }}
+        >
+          <button
+            type="button"
+            data-testid="cam-tools-export"
+            style={{ ...miniBtn, minWidth: 0 }}
+            onClick={() => {
+              const json = serializeToolLibrary(camTools);
+              try {
+                if (typeof URL !== "undefined" && typeof URL.createObjectURL === "function") {
+                  const blob = new Blob([json], { type: "application/json" });
+                  const url = URL.createObjectURL(blob);
+                  const a = document.createElement("a");
+                  a.href = url;
+                  a.download = "tools.amtools.json";
+                  a.click();
+                  URL.revokeObjectURL(url);
+                }
+              } catch {
+                // Headless/jsdom environments may omit createObjectURL
+              }
+              setNotice(t("camPanel.toolsExported", { count: String(camTools.length) }));
+            }}
+          >
+            {t("camPanel.toolsExport")}
+          </button>
+          <button
+            type="button"
+            data-testid="cam-tools-import"
+            style={{ ...miniBtn, minWidth: 0 }}
+            onClick={() => toolImportRef.current?.click()}
+          >
+            {t("camPanel.toolsImport")}
+          </button>
+          <input
+            ref={toolImportRef}
+            type="file"
+            accept=".json,.amtools.json"
+            style={{ display: "none" }}
+            onChange={(e) => {
+              const file = e.target.files?.[0];
+              e.target.value = "";
+              if (!file) return;
+              void file.text().then((text) => {
+                const parsed = parseToolLibrary(text);
+                if ("error" in parsed) {
+                  setNotice(t("camPanel.toolsImportInvalid"));
+                  return;
+                }
+                const merged = mergeToolLibraries(camTools, parsed.tools);
+                useSettingsStore.getState().setDrafting({ camTools: merged.tools });
+                setNotice(
+                  t("camPanel.toolsImported", {
+                    added: String(merged.added),
+                    updated: String(merged.updated),
+                  }),
+                );
+              });
+            }}
+          />
+        </div>
         <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
           {camTools.length === 0 ? (
             <div style={{ color: "var(--text-dim)", fontSize: 11 }}>{t("camPanel.noTools")}</div>
@@ -588,6 +662,16 @@ export function CamPanel({
                 style={iconBtn}
               >
                 ↓
+              </button>
+              <button
+                type="button"
+                data-testid={`cam-op-duplicate-${op.id}`}
+                aria-label={t("camPanel.op.duplicate")}
+                title={t("camPanel.op.duplicate")}
+                onClick={() => duplicateCamOperation(drawing, op.id)}
+                style={iconBtn}
+              >
+                +
               </button>
               <button
                 type="button"

@@ -1,0 +1,315 @@
+import { useCallback, useEffect, useState } from "react";
+import { t } from "../../../i18n/t";
+import { errorText } from "../../../commands/errorText";
+import {
+  fetchCloudMe,
+  fetchCloudNotifications,
+  markCloudNotificationRead,
+  streamCloudNotifications,
+  type CloudMentionNotification,
+  type CloudOrgSummary,
+  type CloudProjectWithLinks,
+} from "../../../net/cloudClient";
+
+/**
+ * Compact Amalgative Cloud Project Hub & live SSE `@mention` feed (280px-safe).
+ * Shown inside `CollabPanel` when `GET /info` reports `capabilities.cloud.enabled`.
+ */
+export function CloudHubSection({
+  serverUrl,
+  token,
+  onOpenDraftSpace,
+}: {
+  serverUrl: string;
+  token: string | null;
+  onOpenDraftSpace?: (spaceId: string) => void;
+}) {
+  const [org, setOrg] = useState<CloudOrgSummary | null>(null);
+  const [projects, setProjects] = useState<readonly CloudProjectWithLinks[]>([]);
+  const [mentions, setMentions] = useState<readonly CloudMentionNotification[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [liveConnected, setLiveConnected] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const loadSnapshot = useCallback(async () => {
+    if (!token) return;
+    setLoading(true);
+    setError(null);
+    try {
+      const [me, notes] = await Promise.all([
+        fetchCloudMe(serverUrl, token),
+        fetchCloudNotifications(serverUrl, token, { unreadOnly: true }),
+      ]);
+      setOrg(me.org);
+      setProjects(me.projects);
+      setMentions((prev) => {
+        if (prev.length === 0) return notes;
+        const byId = new Map(notes.map((n) => [n.id, n]));
+        const liveOnly = prev.filter((n) => !byId.has(n.id));
+        return [...liveOnly, ...notes];
+      });
+    } catch (err) {
+      setError(t("collabPanel.cloud.error", { detail: errorText(err) }));
+    } finally {
+      setLoading(false);
+    }
+  }, [serverUrl, token]);
+
+  useEffect(() => {
+    if (!token) {
+      setOrg(null);
+      setProjects([]);
+      setMentions([]);
+      setLiveConnected(false);
+      setError(null);
+      return;
+    }
+
+    const controller = new AbortController();
+    void loadSnapshot();
+    void streamCloudNotifications(
+      serverUrl,
+      token,
+      {
+        onConnected: () => setLiveConnected(true),
+        onMention: (note) => {
+          setMentions((prev) => {
+            if (prev.some((existing) => existing.id === note.id)) return prev;
+            return [note, ...prev];
+          });
+        },
+        onError: () => setLiveConnected(false),
+      },
+      { signal: controller.signal },
+    ).catch(() => {});
+
+    return () => {
+      controller.abort();
+      setLiveConnected(false);
+    };
+  }, [serverUrl, token, loadSnapshot]);
+
+  const handleMarkRead = async (id: string) => {
+    if (!token) return;
+    try {
+      const ok = await markCloudNotificationRead(serverUrl, token, id);
+      if (ok) {
+        setMentions((prev) => prev.filter((item) => item.id !== id));
+      }
+    } catch (err) {
+      setError(t("collabPanel.cloud.error", { detail: errorText(err) }));
+    }
+  };
+
+  if (!token) {
+    return (
+      <div data-testid="cloud-hub-signin" style={{ fontSize: 11, color: "var(--text-dim)" }}>
+        {t("collabPanel.cloud.signInRequired")}
+      </div>
+    );
+  }
+
+  return (
+    <div
+      data-testid="cloud-hub-section"
+      style={{ display: "flex", flexDirection: "column", gap: 6, fontSize: 11 }}
+    >
+      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 6 }}>
+        <div style={{ display: "flex", alignItems: "center", gap: 4, minWidth: 0, flexWrap: "wrap" }}>
+          {org && (
+            <span
+              data-testid="cloud-hub-org"
+              style={{
+                fontWeight: 600,
+                color: "var(--text)",
+                overflow: "hidden",
+                textOverflow: "ellipsis",
+                whiteSpace: "nowrap",
+              }}
+            >
+              {org.displayName}
+            </span>
+          )}
+          {org && (
+            <span
+              style={{
+                fontSize: 10,
+                padding: "1px 4px",
+                border: "1px solid var(--border)",
+                borderRadius: 2,
+                color: "var(--text-dim)",
+              }}
+            >
+              {org.planTier}
+            </span>
+          )}
+          {liveConnected && (
+            <span
+              data-testid="cloud-hub-live"
+              style={{
+                fontSize: 10,
+                padding: "1px 4px",
+                border: "1px solid var(--accent)",
+                borderRadius: 2,
+                color: "var(--accent)",
+              }}
+            >
+              {t("collabPanel.cloud.liveConnected")}
+            </span>
+          )}
+        </div>
+        <button
+          type="button"
+          data-testid="cloud-hub-refresh"
+          className="collab-btn collab-btn--inline"
+          disabled={loading}
+          title={t("collabPanel.cloud.refresh")}
+          onClick={() => void loadSnapshot()}
+        >
+          {t("collabPanel.cloud.refresh")}
+        </button>
+      </div>
+
+      {error && (
+        <div style={{ fontSize: 10.5, color: "var(--danger, #e5534b)" }}>{error}</div>
+      )}
+
+      {loading && !org && (
+        <div style={{ fontSize: 10.5, color: "var(--text-dim)" }}>
+          {t("collabPanel.cloud.loading")}
+        </div>
+      )}
+
+      <div style={{ display: "flex", flexDirection: "column", gap: 3 }}>
+        <div style={{ fontSize: 10, fontWeight: 600, color: "var(--text-dim)", textTransform: "uppercase" }}>
+          {t("collabPanel.cloud.projectsHeading")}
+        </div>
+        {projects.length === 0 ? (
+          <div style={{ fontSize: 10.5, color: "var(--text-dim)" }}>
+            {t("collabPanel.cloud.noProjects")}
+          </div>
+        ) : (
+          projects.map((proj) => (
+            <div
+              key={proj.id}
+              data-testid={`cloud-project-${proj.id}`}
+              style={{
+                border: "1px solid var(--border)",
+                borderRadius: 3,
+                padding: "4px 6px",
+                display: "flex",
+                flexDirection: "column",
+                gap: 3,
+                background: "var(--bg)",
+              }}
+            >
+              <div style={{ fontWeight: 600, color: "var(--text)", wordBreak: "break-word" }}>
+                {proj.name}
+              </div>
+              {proj.links.length === 0 ? (
+                <div style={{ fontSize: 10, color: "var(--text-dim)" }}>
+                  {t("collabPanel.cloud.noLinks")}
+                </div>
+              ) : (
+                proj.links.map((link) => {
+                  const linkDisplay = link.label || link.resourceId;
+                  return (
+                    <div
+                      key={`${link.kind}:${link.resourceId}`}
+                      style={{
+                        display: "grid",
+                        gridTemplateColumns: "minmax(0, 1fr) auto",
+                        gap: 4,
+                        alignItems: "center",
+                        fontSize: 10.5,
+                      }}
+                    >
+                      <span
+                        style={{
+                          minWidth: 0,
+                          overflow: "hidden",
+                          textOverflow: "ellipsis",
+                          whiteSpace: "nowrap",
+                          color: "var(--text-dim)",
+                        }}
+                      >
+                        {linkDisplay}
+                      </span>
+                      {link.kind === "draft_space" && onOpenDraftSpace ? (
+                        <button
+                          type="button"
+                          className="collab-btn collab-btn--inline"
+                          onClick={() => onOpenDraftSpace(link.resourceId)}
+                        >
+                          {link.kind}
+                        </button>
+                      ) : (
+                        <span
+                          style={{
+                            fontSize: 9.5,
+                            padding: "0 4px",
+                            border: "1px solid var(--border)",
+                            borderRadius: 2,
+                            color: "var(--text-dim)",
+                          }}
+                        >
+                          {link.kind}
+                        </span>
+                      )}
+                    </div>
+                  );
+                })
+              )}
+            </div>
+          ))
+        )}
+      </div>
+
+      <div style={{ display: "flex", flexDirection: "column", gap: 3 }}>
+        <div style={{ fontSize: 10, fontWeight: 600, color: "var(--text-dim)", textTransform: "uppercase" }}>
+          {t("collabPanel.cloud.mentionsHeading", { count: String(mentions.length) })}
+        </div>
+        <div data-testid="cloud-mentions-list" style={{ display: "flex", flexDirection: "column", gap: 3 }}>
+          {mentions.length === 0 ? (
+            <div style={{ fontSize: 10.5, color: "var(--text-dim)" }}>
+              {t("collabPanel.cloud.noMentions")}
+            </div>
+          ) : (
+            mentions.map((note) => (
+              <div
+                key={note.id}
+                data-testid={`cloud-mention-${note.id}`}
+                style={{
+                  border: "1px solid var(--border)",
+                  borderRadius: 3,
+                  padding: "4px 6px",
+                  display: "flex",
+                  flexDirection: "column",
+                  gap: 3,
+                  background: "var(--bg)",
+                }}
+              >
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 4 }}>
+                  <span style={{ fontWeight: 600, color: "var(--text)", minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                    {note.actor}
+                  </span>
+                  <button
+                    type="button"
+                    data-testid={`cloud-mark-read-${note.id}`}
+                    className="collab-btn collab-btn--inline"
+                    onClick={() => void handleMarkRead(note.id)}
+                  >
+                    {t("collabPanel.cloud.markRead")}
+                  </button>
+                </div>
+                <div style={{ fontSize: 10.5, color: "var(--text-dim)", wordBreak: "break-word" }}>
+                  {note.excerpt}
+                </div>
+              </div>
+            ))
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
