@@ -12,11 +12,14 @@ import { setDocumentMode } from "../../state/documents";
 import { DEFAULT_CAM_STOCK, getCamSetup, setCamSetup } from "../../state/camSetupStore";
 import {
   buildCabinet3DEntities,
+  buildCabinetElevationEntities,
   buildFlatCutListEntities,
   CABINET_PRESETS,
+  computeMillworkHardwareBom,
   cutListToCsv,
   generateCabinetCutList,
   MILLWORK_OWNER,
+  type CabinetSpec,
 } from "../../engine/workspaces/millwork";
 
 export function MillworkPanel({
@@ -28,14 +31,52 @@ export function MillworkPanel({
 }) {
   useLanguage();
   const menu = usePanelMenu();
-  const [presetId, setPresetId] = useState(CABINET_PRESETS[0]!.id);
+  const initialPreset = CABINET_PRESETS[0]!;
+  const [presetId, setPresetId] = useState(initialPreset.id);
+  const [widthRaw, setWidthRaw] = useState(String(initialPreset.width));
+  const [depthRaw, setDepthRaw] = useState(String(initialPreset.depth));
+  const [heightRaw, setHeightRaw] = useState(String(initialPreset.height));
+  const [shelvesRaw, setShelvesRaw] = useState(String(initialPreset.shelfCount));
+  const [doorsRaw, setDoorsRaw] = useState(String(initialPreset.doorCount));
+  const [drawersRaw, setDrawersRaw] = useState(String(initialPreset.drawerCount ?? 0));
   const [sheetW, setSheetW] = useState("2440");
   const [sheetH, setSheetH] = useState("1220");
   const [overcut, setOvercut] = useState<"none" | "dogbone" | "tbone">("none");
   const [notice, setNotice] = useState<string | null>(null);
 
-  const spec = CABINET_PRESETS.find((p) => p.id === presetId) ?? CABINET_PRESETS[0]!;
+  const basePreset = CABINET_PRESETS.find((p) => p.id === presetId) ?? initialPreset;
+  const spec: CabinetSpec = {
+    ...basePreset,
+    width: Math.max(150, Number(widthRaw) || basePreset.width),
+    depth: Math.max(150, Number(depthRaw) || basePreset.depth),
+    height: Math.max(200, Number(heightRaw) || basePreset.height),
+    shelfCount: Math.max(0, Math.floor(Number(shelvesRaw) || 0)),
+    doorCount: Math.max(0, Math.floor(Number(doorsRaw) || 0)),
+    drawerCount: Math.max(0, Math.floor(Number(drawersRaw) || 0)),
+  };
   const parts = generateCabinetCutList(spec);
+  const bom = computeMillworkHardwareBom(spec, parts);
+
+  const selectPreset = (nextId: string) => {
+    setPresetId(nextId);
+    const p = CABINET_PRESETS.find((c) => c.id === nextId);
+    if (!p) return;
+    setWidthRaw(String(p.width));
+    setDepthRaw(String(p.depth));
+    setHeightRaw(String(p.height));
+    setShelvesRaw(String(p.shelfCount));
+    setDoorsRaw(String(p.doorCount));
+    setDrawersRaw(String(p.drawerCount ?? 0));
+  };
+
+  const insertElevation = () => {
+    const prev = [...drawing.modelSpace().all()].filter((e) => e.generatedBy === MILLWORK_OWNER);
+    const next = buildCabinetElevationEntities(spec, drawing.activeLayer);
+    historyFor(drawing).execute(
+      new ModifyEntitiesCommand(drawing, prev, next, t("millwork.elevationInserted")),
+    );
+    setNotice(t("millwork.elevationInserted"));
+  };
 
   const insert3d = () => {
     const prev = [...drawing.modelSpace().all()].filter((e) => e.generatedBy === MILLWORK_OWNER);
@@ -108,10 +149,40 @@ export function MillworkPanel({
         value={presetId}
         ariaLabel={t("millwork.presetLabel")}
         options={CABINET_PRESETS.map((p) => ({ value: p.id, label: p.name }))}
-        onChange={setPresetId}
+        onChange={selectPreset}
       />
 
-      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 6 }}>
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(3, minmax(0, 1fr))", gap: 4 }}>
+        <label style={colStyle}>
+          <span>{t("millwork.widthLabel")}</span>
+          <input type="text" inputMode="decimal" value={widthRaw} onChange={(e) => setWidthRaw(e.target.value)} style={numInput} />
+        </label>
+        <label style={colStyle}>
+          <span>{t("millwork.depthLabel")}</span>
+          <input type="text" inputMode="decimal" value={depthRaw} onChange={(e) => setDepthRaw(e.target.value)} style={numInput} />
+        </label>
+        <label style={colStyle}>
+          <span>{t("millwork.heightLabel")}</span>
+          <input type="text" inputMode="decimal" value={heightRaw} onChange={(e) => setHeightRaw(e.target.value)} style={numInput} />
+        </label>
+      </div>
+
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(3, minmax(0, 1fr))", gap: 4 }}>
+        <label style={colStyle}>
+          <span>{t("millwork.shelvesLabel")}</span>
+          <input type="text" inputMode="numeric" value={shelvesRaw} onChange={(e) => setShelvesRaw(e.target.value)} style={numInput} />
+        </label>
+        <label style={colStyle}>
+          <span>{t("millwork.doorsLabel")}</span>
+          <input type="text" inputMode="numeric" value={doorsRaw} onChange={(e) => setDoorsRaw(e.target.value)} style={numInput} />
+        </label>
+        <label style={colStyle}>
+          <span>{t("millwork.drawersLabel")}</span>
+          <input type="text" inputMode="numeric" value={drawersRaw} onChange={(e) => setDrawersRaw(e.target.value)} style={numInput} />
+        </label>
+      </div>
+
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: 6 }}>
         <label style={colStyle}>
           <span>{t("millwork.sheetW")}</span>
           <input type="text" inputMode="decimal" value={sheetW} onChange={(e) => setSheetW(e.target.value)} style={numInput} />
@@ -137,6 +208,14 @@ export function MillworkPanel({
         <button type="button" style={btnStyle} onClick={insert3d}>
           {t("millwork.insert3d")}
         </button>
+        <button
+          type="button"
+          data-testid="millwork-elevation-btn"
+          style={btnStyle}
+          onClick={insertElevation}
+        >
+          {t("millwork.elevationBtn")}
+        </button>
         <button type="button" style={btnStyle} onClick={insertFlatCutList}>
           {t("millwork.nestBtn")}
         </button>
@@ -152,6 +231,28 @@ export function MillworkPanel({
       </div>
 
       {notice && <div style={{ fontSize: 11, color: "var(--text-dim)" }}>{notice}</div>}
+
+      <div
+        data-testid="millwork-hardware-bom"
+        style={{
+          display: "grid",
+          gridTemplateColumns: "repeat(2, minmax(0, 1fr))",
+          gap: 4,
+          padding: 6,
+          borderRadius: 3,
+          border: "1px solid var(--border)",
+          background: "var(--bg-panel)",
+          fontSize: 11,
+        }}
+      >
+        <span>{t("millwork.bom.hinges")}: {String(bom.cupHinges)}</span>
+        <span>{t("millwork.bom.slides")}: {String(bom.drawerSlidePairs)}</span>
+        <span>{t("millwork.bom.pulls")}: {String(bom.pulls)}</span>
+        <span>{t("millwork.bom.pins")}: {String(bom.shelfPins)}</span>
+        <span style={{ gridColumn: "1 / -1", color: "var(--text-dim)" }}>
+          {t("millwork.bom.edgeBand")}: {String(bom.edgeBandingM)} m
+        </span>
+      </div>
 
       <div style={{ fontSize: 10.5, textTransform: "uppercase", color: "var(--text-dim)" }}>
         {t("millwork.cutListHeading")} ({parts.length})
@@ -185,11 +286,15 @@ const colStyle: React.CSSProperties = {
   display: "flex",
   flexDirection: "column",
   gap: 2,
+  minWidth: 0,
   fontSize: 10.5,
   color: "var(--text-dim)",
 };
 
 const numInput: React.CSSProperties = {
+  width: "100%",
+  minWidth: 0,
+  boxSizing: "border-box",
   padding: "3px 6px",
   borderRadius: 3,
   border: "1px solid var(--border)",

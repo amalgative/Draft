@@ -8,15 +8,19 @@ import { panelLevelItems } from "./panelLevelMenu";
 import { historyFor } from "../../engine/commands/historyFor";
 import { ModifyEntitiesCommand } from "../../engine/commands/entityCommands";
 import {
+  analyzeTopoSlope,
   buildGradingPadEntities,
+  buildSetbackEntities,
   buildTopoEntities,
   buildTopoGrid,
+  buildTopoSurfaceEntity,
   computeCutFill,
   extractContours,
   parseSurveyCsv,
   SAMPLE_TOPO_POINTS,
   SITE_OWNER,
   type CutFillResult,
+  type SlopeAnalysis,
 } from "../../engine/workspaces/siteCivil";
 
 const DEFAULT_CSV = SAMPLE_TOPO_POINTS.map((p) =>
@@ -35,7 +39,14 @@ export function SitePanel({
   const [csvText, setCsvText] = useState(DEFAULT_CSV);
   const [intervalRaw, setIntervalRaw] = useState("0.5");
   const [padElevRaw, setPadElevRaw] = useState("101.8");
+  const [include3dMesh, setInclude3dMesh] = useState(true);
+  const [drawSetbacks, setDrawSetbacks] = useState(true);
+  const [sbFront, setSbFront] = useState("6000");
+  const [sbBack, setSbBack] = useState("3000");
+  const [sbLeft, setSbLeft] = useState("2000");
+  const [sbRight, setSbRight] = useState("2000");
   const [cutFill, setCutFill] = useState<CutFillResult | null>(null);
+  const [slope, setSlope] = useState<SlopeAnalysis | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
   const generateTopo = () => {
@@ -56,12 +67,27 @@ export function SitePanel({
       elevation: padElev,
     };
     const cf = computeCutFill(grid, pad);
+    const sl = analyzeTopoSlope(grid);
     setCutFill(cf);
+    setSlope(sl);
 
     const prev = [...drawing.modelSpace().all()].filter((e) => e.generatedBy === SITE_OWNER);
     const next = [
       ...buildTopoEntities(contours, drawing.activeLayer),
       ...buildGradingPadEntities(pad, cf, drawing.activeLayer),
+      ...(include3dMesh ? [buildTopoSurfaceEntity(grid, drawing.activeLayer)] : []),
+      ...(drawSetbacks
+        ? buildSetbackEntities(
+            { minX: grid.minX, minY: grid.minY, maxX: grid.maxX, maxY: grid.maxY },
+            {
+              front: Math.max(0, Number(sbFront) || 0),
+              back: Math.max(0, Number(sbBack) || 0),
+              left: Math.max(0, Number(sbLeft) || 0),
+              right: Math.max(0, Number(sbRight) || 0),
+            },
+            drawing.activeLayer,
+          )
+        : []),
     ];
     historyFor(drawing).execute(
       new ModifyEntitiesCommand(drawing, prev, next, t("site.topoGenerated")),
@@ -97,7 +123,7 @@ export function SitePanel({
         />
       </label>
 
-      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 6 }}>
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: 6 }}>
         <label style={colStyle}>
           <span>{t("site.intervalLabel")}</span>
           <input type="text" inputMode="decimal" value={intervalRaw} onChange={(e) => setIntervalRaw(e.target.value)} style={numInput} />
@@ -108,7 +134,47 @@ export function SitePanel({
         </label>
       </div>
 
-      <button type="button" style={btnPrimary} onClick={generateTopo}>
+      <div style={{ display: "flex", gap: 10, fontSize: 11 }}>
+        <label style={{ display: "flex", alignItems: "center", gap: 4 }}>
+          <input
+            type="checkbox"
+            checked={include3dMesh}
+            onChange={(e) => setInclude3dMesh(e.target.checked)}
+          />
+          <span>{t("site.mesh3dLabel")}</span>
+        </label>
+        <label style={{ display: "flex", alignItems: "center", gap: 4 }}>
+          <input
+            type="checkbox"
+            checked={drawSetbacks}
+            onChange={(e) => setDrawSetbacks(e.target.checked)}
+          />
+          <span>{t("site.setbacksLabel")}</span>
+        </label>
+      </div>
+
+      {drawSetbacks && (
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: 6 }}>
+          <label style={colStyle}>
+            <span>{t("site.setbackFront")}</span>
+            <input type="text" inputMode="decimal" value={sbFront} onChange={(e) => setSbFront(e.target.value)} style={numInput} />
+          </label>
+          <label style={colStyle}>
+            <span>{t("site.setbackBack")}</span>
+            <input type="text" inputMode="decimal" value={sbBack} onChange={(e) => setSbBack(e.target.value)} style={numInput} />
+          </label>
+          <label style={colStyle}>
+            <span>{t("site.setbackLeft")}</span>
+            <input type="text" inputMode="decimal" value={sbLeft} onChange={(e) => setSbLeft(e.target.value)} style={numInput} />
+          </label>
+          <label style={colStyle}>
+            <span>{t("site.setbackRight")}</span>
+            <input type="text" inputMode="decimal" value={sbRight} onChange={(e) => setSbRight(e.target.value)} style={numInput} />
+          </label>
+        </div>
+      )}
+
+      <button type="button" data-testid="site-generate-btn" style={btnPrimary} onClick={generateTopo}>
         {t("site.generateBtn")}
       </button>
 
@@ -116,9 +182,10 @@ export function SitePanel({
 
       {cutFill && (
         <div
+          data-testid="site-results-card"
           style={{
             display: "grid",
-            gridTemplateColumns: "1fr 1fr",
+            gridTemplateColumns: "repeat(2, minmax(0, 1fr))",
             gap: 4,
             padding: 6,
             borderRadius: 3,
@@ -131,6 +198,12 @@ export function SitePanel({
           <span>{t("site.fillLabel")}: {String(cutFill.fillVolumeM3)}</span>
           <span>{t("site.netLabel")}: {String(cutFill.netVolumeM3)}</span>
           <span>{t("site.areaLabel")}: {String(cutFill.areaM2)}</span>
+          {slope && (
+            <>
+              <span>{t("site.maxSlopeLabel")}: {String(slope.maxSlopePct)}%</span>
+              <span>{t("site.avgSlopeLabel")}: {String(slope.avgSlopePct)}%</span>
+            </>
+          )}
         </div>
       )}
     </div>
@@ -141,11 +214,15 @@ const colStyle: React.CSSProperties = {
   display: "flex",
   flexDirection: "column",
   gap: 2,
+  minWidth: 0,
   fontSize: 10.5,
   color: "var(--text-dim)",
 };
 
 const numInput: React.CSSProperties = {
+  width: "100%",
+  minWidth: 0,
+  boxSizing: "border-box",
   padding: "3px 6px",
   borderRadius: 3,
   border: "1px solid var(--border)",

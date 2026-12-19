@@ -47,6 +47,14 @@ export const TREAD_DEPTH_PARAMETER = "treadDepth";
 export const WIDTH_PARAMETER = "width";
 /** §7.1's explicit rise, for a stair that does not run level to level. */
 export const RISE_PARAMETER = "rise";
+/** Multi-run stair shape parameters (all optional; default is straight). */
+export const STAIR_SHAPES = ["straight", "lShape", "uShape"] as const;
+export type StairShape = (typeof STAIR_SHAPES)[number];
+export const STAIR_SHAPE_PARAMETER = "stairShape";
+export const LANDING_DEPTH_PARAMETER = "landingDepth";
+export const TURN_DIRECTION_PARAMETER = "turnDirection";
+export const WELL_GAP_PARAMETER = "wellGap";
+export const SPLIT_RISER_PARAMETER = "splitRiser";
 
 /**
  * §7.1's *"configurable rule set"*.
@@ -322,4 +330,201 @@ export function resolveStairs(model: ElementModel): {
     issues.push(...checkStair(stair, solved.solution, rules));
   }
   return { byId, issues, refusals };
+}
+
+export interface StairFlight {
+  readonly start: { readonly x: number; readonly y: number };
+  readonly end: { readonly x: number; readonly y: number };
+  readonly dir: { readonly x: number; readonly y: number };
+  readonly normal: { readonly x: number; readonly y: number };
+  readonly bearing: number;
+  readonly baseZ: number;
+  readonly riserCount: number;
+  readonly treadCount: number;
+  readonly riserHeight: number;
+  readonly treadDepth: number;
+  readonly width: number;
+  readonly run: number;
+}
+
+export interface StairLanding {
+  readonly boundary: readonly { readonly x: number; readonly y: number }[];
+  readonly elevationZ: number;
+  readonly thickness: number;
+}
+
+export interface StairGeometry {
+  readonly solution: StairSolution;
+  readonly shape: StairShape;
+  readonly flights: readonly StairFlight[];
+  readonly landings: readonly StairLanding[];
+}
+
+export function solveStairGeometry(
+  model: ElementModel,
+  element: Element,
+): { geometry: StairGeometry } | { refusal: string } {
+  const loc = element.location;
+  if (!loc || loc.kind !== "line") {
+    return { refusal: `Stair ${element.id} has no run line to build from` };
+  }
+  const solved = solveStair(model, element);
+  if ("refusal" in solved) return solved;
+  const s = solved.solution;
+  const baseZ = model.level(element.level)?.elevation ?? 0;
+
+  const dx = loc.end.x - loc.start.x;
+  const dy = loc.end.y - loc.start.y;
+  const len = Math.hypot(dx, dy);
+  if (len < 1e-9) return { refusal: `Stair ${element.id} has zero length` };
+  const d = { x: dx / len, y: dy / len };
+  const n = { x: -d.y, y: d.x };
+  const bearing = Math.atan2(dy, dx);
+  const rawShape = element.parameters[STAIR_SHAPE_PARAMETER];
+  const shape: StairShape =
+    rawShape === "lShape" || rawShape === "uShape" ? rawShape : "straight";
+
+  if (shape === "straight" || s.riserCount < 2) {
+    const run = s.treadCount * s.treadDepth;
+    return {
+      geometry: {
+        solution: s,
+        shape: "straight",
+        flights: [
+          {
+            start: { x: loc.start.x, y: loc.start.y },
+            end: { x: loc.start.x + d.x * run, y: loc.start.y + d.y * run },
+            dir: d,
+            normal: n,
+            bearing,
+            baseZ,
+            riserCount: s.riserCount,
+            treadCount: s.treadCount,
+            riserHeight: s.riserHeight,
+            treadDepth: s.treadDepth,
+            width: s.width,
+            run,
+          },
+        ],
+        landings: [],
+      },
+    };
+  }
+
+  const landingDepth = numberOf(element, LANDING_DEPTH_PARAMETER, s.width);
+  const turnSign = element.parameters[TURN_DIRECTION_PARAMETER] === "right" ? -1 : 1;
+  const wellGap =
+    typeof element.parameters[WELL_GAP_PARAMETER] === "number" &&
+    Number.isFinite(element.parameters[WELL_GAP_PARAMETER]) &&
+    (element.parameters[WELL_GAP_PARAMETER] as number) >= 0
+      ? (element.parameters[WELL_GAP_PARAMETER] as number)
+      : 150;
+  const defaultSplit = Math.max(1, Math.floor(s.riserCount / 2));
+  const rawSplit = element.parameters[SPLIT_RISER_PARAMETER];
+  const r1 = Math.max(
+    1,
+    Math.min(
+      s.riserCount - 1,
+      typeof rawSplit === "number" && Number.isFinite(rawSplit)
+        ? Math.round(rawSplit)
+        : defaultSplit,
+    ),
+  );
+  const r2 = s.riserCount - r1;
+  const t1 = Math.max(1, r1);
+  const t2 = Math.max(1, r2 - 1);
+  const run1 = t1 * s.treadDepth;
+  const run2 = t2 * s.treadDepth;
+  const landingZ = baseZ + r1 * s.riserHeight;
+  const thickness = Math.max(150, s.riserHeight);
+  const half = s.width * 0.5;
+  const at = (along: number, across: number) => ({
+    x: loc.start.x + d.x * along + n.x * across,
+    y: loc.start.y + d.y * along + n.y * across,
+  });
+
+  const f1: StairFlight = {
+    start: { x: loc.start.x, y: loc.start.y },
+    end: at(run1, 0),
+    dir: d,
+    normal: n,
+    bearing,
+    baseZ,
+    riserCount: r1,
+    treadCount: t1,
+    riserHeight: s.riserHeight,
+    treadDepth: s.treadDepth,
+    width: s.width,
+    run: run1,
+  };
+
+  if (shape === "lShape") {
+    const turnDir = { x: n.x * turnSign, y: n.y * turnSign };
+    const turnNormal = { x: -turnDir.y, y: turnDir.x };
+    const landingBoundary = [
+      at(run1, -half),
+      at(run1 + landingDepth, -half),
+      at(run1 + landingDepth, half),
+      at(run1, half),
+    ];
+    const f2Start = at(run1 + landingDepth * 0.5, turnSign * half);
+    const f2: StairFlight = {
+      start: f2Start,
+      end: { x: f2Start.x + turnDir.x * run2, y: f2Start.y + turnDir.y * run2 },
+      dir: turnDir,
+      normal: turnNormal,
+      bearing: Math.atan2(turnDir.y, turnDir.x),
+      baseZ: landingZ,
+      riserCount: r2,
+      treadCount: t2,
+      riserHeight: s.riserHeight,
+      treadDepth: s.treadDepth,
+      width: s.width,
+      run: run2,
+    };
+    return {
+      geometry: {
+        solution: s,
+        shape,
+        flights: [f1, f2],
+        landings: [{ boundary: landingBoundary, elevationZ: landingZ, thickness }],
+      },
+    };
+  }
+
+  // U-shape: wide landing + second flight returning parallel to Flight 1 offset by width + wellGap.
+  const shift = turnSign * (s.width + wellGap);
+  const nearEdge = turnSign > 0 ? -half : -half + shift;
+  const farEdge = turnSign > 0 ? half + shift : half;
+  const landingBoundary = [
+    at(run1, nearEdge),
+    at(run1 + landingDepth, nearEdge),
+    at(run1 + landingDepth, farEdge),
+    at(run1, farEdge),
+  ];
+  const backDir = { x: -d.x, y: -d.y };
+  const backNormal = { x: -backDir.y, y: backDir.x };
+  const f2Start = at(run1, shift);
+  const f2: StairFlight = {
+    start: f2Start,
+    end: { x: f2Start.x + backDir.x * run2, y: f2Start.y + backDir.y * run2 },
+    dir: backDir,
+    normal: backNormal,
+    bearing: Math.atan2(backDir.y, backDir.x),
+    baseZ: landingZ,
+    riserCount: r2,
+    treadCount: t2,
+    riserHeight: s.riserHeight,
+    treadDepth: s.treadDepth,
+    width: s.width,
+    run: run2,
+  };
+  return {
+    geometry: {
+      solution: s,
+      shape,
+      flights: [f1, f2],
+      landings: [{ boundary: landingBoundary, elevationZ: landingZ, thickness }],
+    },
+  };
 }

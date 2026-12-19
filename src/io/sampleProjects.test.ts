@@ -27,18 +27,26 @@ describe("Built-in Sample Projects", () => {
     resetDocuments();
   });
 
-  it("exposes 4 localized sample cards across Drafting, BIM, Render, and CAM", () => {
+  it("exposes 8 localized sample cards across Drafting, BIM, Render, CAM, Coordination, Millwork, Site & MEP", () => {
     expect(SAMPLE_PROJECTS.map((s) => s.id)).toEqual([
       "arch2d",
       "bimStudio",
       "pavilion3d",
       "cncPlate",
+      "coordClash",
+      "millworkKitchen",
+      "siteGrading",
+      "mepRiser",
     ]);
     expect(SAMPLE_PROJECTS.map((s) => s.mode)).toEqual([
       "drafting",
       "bim",
       "render",
       "cam",
+      "coordination",
+      "millwork",
+      "site",
+      "mep",
     ]);
   });
 
@@ -159,5 +167,34 @@ describe("Built-in Sample Projects", () => {
     const s = new CommandSession(d, { onRepaint: () => {}, onPromptChange: () => {}, onEcho: () => {} });
     addDocument({ drawing: d, session: s });
     expect(activeDocument()?.drawing.id).toBe("s-dummy");
+  });
+
+  it("populates coordClash, millworkKitchen, siteGrading, and mepRiser workspace showcase samples", () => {
+    const coord = new Drawing("s-coord", "CoordSample");
+    createdIds.push(coord.id);
+    populateSampleDrawing(coord, "coordClash");
+    expect(coord.modified).toBe(false);
+    expect([...coord.all()].some((e) => e.generatedBy === "workspace:coordination")).toBe(true);
+
+    const mw = new Drawing("s-mw", "MillworkSample");
+    createdIds.push(mw.id);
+    populateSampleDrawing(mw, "millworkKitchen");
+    expect(mw.modified).toBe(false);
+    expect([...mw.all()].some((e) => e.type === "solid")).toBe(true);
+    expect([...mw.all()].some((e) => e.id.includes("mw:elev:"))).toBe(true);
+
+    const site = new Drawing("s-site", "SiteSample");
+    createdIds.push(site.id);
+    populateSampleDrawing(site, "siteGrading");
+    expect(site.modified).toBe(false);
+    expect([...site.all()].some((e) => e.type === "surface")).toBe(true);
+    expect([...site.all()].some((e) => e.id === "site:setback:outline")).toBe(true);
+
+    const mep = new Drawing("s-mep", "MepSample");
+    createdIds.push(mep.id);
+    populateSampleDrawing(mep, "mepRiser");
+    expect(mep.modified).toBe(false);
+    expect([...mep.all()].some((e) => e.id.includes(":fit:"))).toBe(true);
+    expect([...mep.all()].some((e) => e.generatedBy === "workspace:mep")).toBe(true);
   });
 });

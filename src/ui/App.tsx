@@ -149,7 +149,7 @@ import {
 } from "./shell/defaultLayout";
 export { withCurrentPanelConstraints } from "./shell/defaultLayout";
 import { keepActiveTabsVisible } from "./shell/activeTabVisible";
-import { reconcileDocumentPanels, withDocumentArea } from "./shell/documentArea";
+import { reconcileDocumentPanels, START_PANEL, withDocumentArea } from "./shell/documentArea";
 import { BlockLibrariesPanel } from "./panels/BlockLibrariesPanel";
 import { ViewsPanel } from "./panels/ViewsPanel";
 import { BlocksPanel } from "./panels/BlocksPanel";
@@ -1559,6 +1559,10 @@ function Workspace({
     if (!dockApi) return;
     const retitle = () => {
       for (const panel of dockApi.panels) {
+        if (panel.id === START_PANEL) {
+          panel.api.setTitle(t("start.tab"));
+          continue;
+        }
         if (isActivityPanelId(panel.id)) {
           panel.api.setTitle(panelTitleById(panel.id));
           continue;

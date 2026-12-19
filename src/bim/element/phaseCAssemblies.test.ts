@@ -47,7 +47,7 @@ function baseModel(): ElementModel {
 describe("Phase C BIM assemblies, stair/railing 3D polish & live sections", () => {
   it("inserts all architectural and structural assembly presets cleanly", () => {
     const m = baseModel();
-    expect(ARCHITECTURAL_ASSEMBLY_PRESETS.length).toBe(7);
+    expect(ARCHITECTURAL_ASSEMBLY_PRESETS.length).toBe(9);
 
     const wallRes = insertAssemblyPreset(m, "ext-insulated-masonry");
     expect(wallRes.refusal).toBeNull();

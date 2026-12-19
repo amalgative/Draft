@@ -1,20 +1,41 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import type { Drawing } from "../../engine/scene/drawing";
 import type { CommandSession } from "../../commands/session";
+import { bus } from "../../ipc/bus";
 import { t } from "../../i18n/t";
 import { useLanguage } from "../../i18n/useLanguage";
+import { Select } from "../common/Select";
 import { PanelMenu, usePanelMenu } from "./panelMenu";
 import { panelLevelItems } from "./panelLevelMenu";
 import { historyFor } from "../../engine/commands/historyFor";
 import { ModifyEntitiesCommand } from "../../engine/commands/entityCommands";
 import {
   buildClashMarkerEntities,
+  CLASH_STATUS_ORDER,
+  clashFocusBounds,
   COORDINATION_MARKER_OWNER,
   exportClashesBcfJson,
   exportClashesCsv,
+  filterClashes,
+  groupClashesByDisciplinePair,
+  importClashesBcfJson,
   runCoordinationClashCheck,
+  type ClashStatus,
   type CoordinationClash,
 } from "../../engine/workspaces/coordination";
+
+function statusLabel(status: ClashStatus): string {
+  switch (status) {
+    case "open":
+      return t("coordination.status.open");
+    case "reviewed":
+      return t("coordination.status.reviewed");
+    case "resolved":
+      return t("coordination.status.resolved");
+    case "approved":
+      return t("coordination.status.approved");
+  }
+}
 
 export function CoordinationPanel({
   drawing,
@@ -25,10 +46,15 @@ export function CoordinationPanel({
 }) {
   useLanguage();
   const menu = usePanelMenu();
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [clearanceRaw, setClearanceRaw] = useState("25");
   const [includeSame, setIncludeSame] = useState(false);
+  const [statusFilter, setStatusFilter] = useState<ClashStatus | "all">("all");
   const [clashes, setClashes] = useState<CoordinationClash[]>([]);
   const [notice, setNotice] = useState<string | null>(null);
+
+  const groups = groupClashesByDisciplinePair(clashes);
+  const visibleClashes = filterClashes(clashes, { status: statusFilter });
 
   const runCheck = () => {
     const clearanceMm = Number(clearanceRaw.trim());
@@ -38,6 +64,35 @@ export function CoordinationPanel({
     });
     setClashes(found);
     setNotice(t("coordination.summary", { count: String(found.length) }));
+  };
+
+  const locateClash = (c: CoordinationClash) => {
+    const ids = [c.entityAId, c.entityBId].filter((id) => id && drawing.get(id));
+    if (ids.length > 0) drawing.setSelection(ids);
+    bus.emit("view:zoomWindow", clashFocusBounds(c));
+  };
+
+  const cycleStatus = (id: string) => {
+    setClashes((prev) =>
+      prev.map((c) => {
+        if (c.id !== id) return c;
+        const cur = c.status ?? "open";
+        const next = CLASH_STATUS_ORDER[(CLASH_STATUS_ORDER.indexOf(cur) + 1) % CLASH_STATUS_ORDER.length]!;
+        return { ...c, status: next };
+      }),
+    );
+  };
+
+  const handleImportBcf = async (file: File | null) => {
+    if (!file) return;
+    const text = await file.text();
+    const res = importClashesBcfJson(text);
+    if (res.error) {
+      setNotice(t("coordination.importError"));
+      return;
+    }
+    setClashes(res.clashes);
+    setNotice(t("coordination.importedCount", { count: String(res.clashes.length) }));
   };
 
   const applyMarkers = () => {
@@ -130,37 +185,113 @@ export function CoordinationPanel({
         <button
           type="button"
           style={btnStyle}
+          onClick={() => fileInputRef.current?.click()}
+        >
+          {t("coordination.importBcf")}
+        </button>
+        <button
+          type="button"
+          style={btnStyle}
           disabled={clashes.length === 0}
           onClick={() => downloadText("clashes.csv", exportClashesCsv(clashes), "text/csv")}
         >
           {t("coordination.exportCsv")}
         </button>
+        <input
+          ref={fileInputRef}
+          type="file"
+          accept=".json,.bcf.json"
+          style={{ display: "none" }}
+          onChange={(e) => {
+            void handleImportBcf(e.target.files?.[0] ?? null);
+            e.target.value = "";
+          }}
+        />
       </div>
+
+      {clashes.length > 0 && (
+        <Select
+          value={statusFilter}
+          ariaLabel={t("coordination.filterLabel")}
+          options={[
+            { value: "all", label: t("coordination.filter.all") },
+            ...CLASH_STATUS_ORDER.map((st) => ({ value: st, label: statusLabel(st) })),
+          ]}
+          onChange={(v) => setStatusFilter(v as ClashStatus | "all")}
+        />
+      )}
+
+      {groups.length > 0 && (
+        <div
+          data-testid="coord-discipline-groups"
+          style={{ display: "flex", flexWrap: "wrap", gap: 4, fontSize: 10.5 }}
+        >
+          {groups.map((g) => (
+            <span
+              key={g.key}
+              style={{
+                padding: "2px 6px",
+                borderRadius: 3,
+                border: "1px solid var(--border)",
+                background: "var(--bg-panel)",
+              }}
+            >
+              {g.key} ({String(g.clashes.length)})
+            </span>
+          ))}
+        </div>
+      )}
 
       {notice && <div style={{ fontSize: 11, color: "var(--text-dim)" }}>{notice}</div>}
 
       <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-        {clashes.map((c) => (
-          <div
-            key={c.id}
-            style={{
-              padding: "5px 7px",
-              borderRadius: 3,
-              border: "1px solid var(--border)",
-              background: "var(--bg-panel)",
-              fontSize: 11,
-            }}
-          >
-            <div style={{ fontWeight: 600 }}>
-              {c.severity === "hard" ? t("coordination.severity.hard") : t("coordination.severity.clearance")}
-              {" — "}
-              {c.disciplineA} / {c.disciplineB}
+        {visibleClashes.map((c) => {
+          const st = c.status ?? "open";
+          return (
+            <div
+              key={c.id}
+              style={{
+                padding: "5px 7px",
+                borderRadius: 3,
+                border: "1px solid var(--border)",
+                background: "var(--bg-panel)",
+                fontSize: 11,
+                display: "flex",
+                flexDirection: "column",
+                gap: 4,
+              }}
+            >
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 6 }}>
+                <span style={{ fontWeight: 600 }}>
+                  {c.severity === "hard" ? t("coordination.severity.hard") : t("coordination.severity.clearance")}
+                  {" — "}
+                  {c.disciplineA} / {c.disciplineB}
+                </span>
+                <button
+                  type="button"
+                  data-testid={`coord-status-${c.id}`}
+                  style={miniBtnStyle}
+                  onClick={() => cycleStatus(c.id)}
+                >
+                  {statusLabel(st)}
+                </button>
+              </div>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 6 }}>
+                <span style={{ color: "var(--text-dim)" }}>
+                  {c.entityAId} × {c.entityBId}
+                </span>
+                <button
+                  type="button"
+                  data-testid={`coord-locate-${c.id}`}
+                  style={miniBtnStyle}
+                  onClick={() => locateClash(c)}
+                >
+                  {t("coordination.locate")}
+                </button>
+              </div>
             </div>
-            <div style={{ color: "var(--text-dim)" }}>
-              {c.entityAId} × {c.entityBId}
-            </div>
-          </div>
-        ))}
+          );
+        })}
       </div>
     </div>
   );
@@ -199,4 +330,14 @@ const btnPrimary: React.CSSProperties = {
   ...btnStyle,
   borderColor: "var(--accent)",
   fontWeight: 600,
+};
+
+const miniBtnStyle: React.CSSProperties = {
+  padding: "2px 6px",
+  borderRadius: 3,
+  border: "1px solid var(--border)",
+  background: "var(--bg)",
+  color: "var(--text)",
+  cursor: "pointer",
+  fontSize: 10,
 };

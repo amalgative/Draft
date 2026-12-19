@@ -58,6 +58,9 @@ export const BUILT_VIEW_TYPES: ReadonlySet<ViewType> = new Set<ViewType>([
 export const POCHE_STYLES = ["none", "solid", "hatch"] as const;
 export type PocheStyle = (typeof POCHE_STYLES)[number];
 
+export const ROOM_COLOR_SCHEMES = ["none", "byName", "byDepartment", "byArea"] as const;
+export type RoomColorScheme = (typeof ROOM_COLOR_SCHEMES)[number];
+
 /** Default project-level cut pochè (opt-in for legacy/headless models; user projects set firm default). */
 export const DEFAULT_CUT_POCHE: PocheStyle = "none";
 
@@ -301,6 +304,8 @@ export interface View {
   underlayLevelId?: LevelId;
   /** Optional per-view cut pochè override; undefined inherits `ProjectInfo.cutPocheDefault`. */
   pocheStyle?: PocheStyle;
+  /** Optional room color-fill scheme for plan views. */
+  roomColorScheme?: RoomColorScheme;
 }
 
 /** A new view of a type, with §11's defaults. */

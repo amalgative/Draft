@@ -26,7 +26,8 @@ import type { Command } from "../../engine/commands/history";
 import { historyFor } from "../../engine/commands/historyFor";
 import type { Drawing } from "../../engine/scene/drawing";
 import type { Entity } from "../../engine/scene/entity";
-import { elementOfEmitted, regenerate } from "./solve";
+import { elementOfEmitted } from "./solve";
+import { BimRegenCache } from "./regenCache";
 import { applyViewGraphics, resolveView, type ResolvedGraphics } from "../views/query";
 import { resolveScheduleColouring } from "../views/scheduleColour";
 import {
@@ -70,6 +71,22 @@ function existingEmitted(drawing: Drawing): Entity[] {
   return [...drawing.modelSpace().all()].filter(
     (e) => e.generatedBy !== undefined && mine.some((prefix) => e.generatedBy!.startsWith(prefix)),
   );
+}
+
+const regenCaches = new WeakMap<ElementModel, BimRegenCache>();
+
+function regenCacheFor(model: ElementModel): BimRegenCache {
+  let c = regenCaches.get(model);
+  if (!c) {
+    c = new BimRegenCache();
+    regenCaches.set(model, c);
+  }
+  return c;
+}
+
+export function clearBimRegenCache(model: ElementModel): void {
+  regenCaches.get(model)?.clear();
+  regenCaches.delete(model);
 }
 
 /**
@@ -179,7 +196,7 @@ export function syncEmitted(
       ? resolveViewPocheStyle(active, model.project.cutPocheDefault)
       : "none";
 
-  const regen = regenerate(
+  const regen = regenCacheFor(model).regenerateWithCache(
     model,
     active && contents && !contents.refusal
       ? {
@@ -188,6 +205,7 @@ export function syncEmitted(
           visible: new Set(contents.elements.map((e) => e.id)),
           cutRoles: contents.cutRoles,
           pocheStyle: effectivePoche,
+          roomColorScheme: active.roomColorScheme,
         }
       : undefined,
   );

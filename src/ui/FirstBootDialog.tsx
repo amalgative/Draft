@@ -110,7 +110,7 @@ export function FirstBootDialog() {
         role="dialog"
         aria-modal="true"
         aria-label={t("firstBoot.title")}
-        style={{ width: "min(560px, calc(100vw - 32px))" }}
+        style={{ width: "min(600px, calc(100vw - 32px))" }}
         onClick={(e) => e.stopPropagation()}
         onKeyDown={(e) => {
           if (e.key === "Escape") {
@@ -127,7 +127,7 @@ export function FirstBootDialog() {
             {t("firstBoot.subtitle")}
           </p>
 
-          <label className="frow" style={{ display: "grid", gridTemplateColumns: "165px 1fr", alignItems: "center", gap: 10 }}>
+          <label style={{ display: "grid", gridTemplateColumns: "165px 1fr", alignItems: "center", gap: 10 }}>
             <span style={{ fontSize: 12, fontWeight: 500 }}>{t("settings.language.label")}</span>
             <Select
               ariaLabel={t("settings.language.label")}
@@ -137,9 +137,9 @@ export function FirstBootDialog() {
             />
           </label>
 
-          <label className="frow" style={{ display: "grid", gridTemplateColumns: "165px 1fr", alignItems: "center", gap: 10 }}>
+          <label style={{ display: "grid", gridTemplateColumns: "165px 1fr", alignItems: "center", gap: 10 }}>
             <span style={{ fontSize: 12, fontWeight: 500 }}>{t("interface.defaultUnitSystem.label")}</span>
-            <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+            <div style={{ display: "flex", flexDirection: "column", gap: 4, minWidth: 0 }}>
               <Select
                 ariaLabel={t("interface.defaultUnitSystem.label")}
                 value={unitSystem}
@@ -158,7 +158,7 @@ export function FirstBootDialog() {
             </div>
           </label>
 
-          <label className="frow" style={{ display: "grid", gridTemplateColumns: "165px 1fr", alignItems: "center", gap: 10 }}>
+          <label style={{ display: "grid", gridTemplateColumns: "165px 1fr", alignItems: "center", gap: 10 }}>
             <span style={{ fontSize: 12, fontWeight: 500 }}>{t("interface.uiTheme.label")}</span>
             <Select
               ariaLabel={t("interface.uiTheme.label")}
@@ -177,7 +177,7 @@ export function FirstBootDialog() {
             />
           </label>
 
-          <label className="frow" style={{ display: "grid", gridTemplateColumns: "165px 1fr", alignItems: "center", gap: 10 }}>
+          <label style={{ display: "grid", gridTemplateColumns: "165px 1fr", alignItems: "center", gap: 10 }}>
             <span style={{ fontSize: 12, fontWeight: 500 }}>{t("firstBoot.surface.label")}</span>
             <Select
               ariaLabel={t("firstBoot.surface.label")}
@@ -191,7 +191,7 @@ export function FirstBootDialog() {
             />
           </label>
 
-          <label className="frow" style={{ display: "grid", gridTemplateColumns: "165px 1fr", alignItems: "center", gap: 10 }}>
+          <label style={{ display: "grid", gridTemplateColumns: "165px 1fr", alignItems: "center", gap: 10 }}>
             <span style={{ fontSize: 12, fontWeight: 500 }}>{t("3d.vportArrangement.label")}</span>
             <Select
               ariaLabel={t("3d.vportArrangement.label")}

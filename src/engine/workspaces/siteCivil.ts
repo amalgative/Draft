@@ -9,7 +9,9 @@ import {
   makePolyline,
   makeText,
   type Entity,
+  type SurfaceEntity,
 } from "../scene/entity";
+import type { SurfaceFace } from "../scene/surface";
 
 export interface SurveyPoint {
   readonly x: number;
@@ -56,6 +58,13 @@ export interface SetbackSpec {
   readonly back: number;
   readonly left: number;
   readonly right: number;
+}
+
+export interface SlopeAnalysis {
+  readonly maxSlopePct: number;
+  readonly avgSlopePct: number;
+  readonly steepCellPct: number;
+  readonly steepThresholdPct: number;
 }
 
 export const SITE_OWNER = "workspace:site";
@@ -329,4 +338,171 @@ export function computeSetbackEnvelope(
   const maxY = lot.maxY - Math.max(0, setbacks.back);
   if (maxX <= minX || maxY <= minY) return null;
   return { minX, minY, maxX, maxY };
+}
+
+export function analyzeTopoSlope(
+  grid: TopoGrid,
+  steepThresholdPct = 15,
+  zScale = 1000,
+): SlopeAnalysis {
+  const at = (r: number, c: number) => grid.values[r * grid.cols + c]!;
+  let maxSlope = 0;
+  let sumSlope = 0;
+  let steep = 0;
+  let count = 0;
+
+  for (let r = 0; r < grid.rows - 1; r++) {
+    for (let c = 0; c < grid.cols - 1; c++) {
+      const z00 = at(r, c) * zScale;
+      const z10 = at(r, c + 1) * zScale;
+      const z01 = at(r + 1, c) * zScale;
+      const z11 = at(r + 1, c + 1) * zScale;
+      const dzdx = ((z10 - z00) + (z11 - z01)) * 0.5 / (grid.dx || 1);
+      const dzdy = ((z01 - z00) + (z11 - z10)) * 0.5 / (grid.dy || 1);
+      const slopePct = Math.hypot(dzdx, dzdy) * 100;
+      if (slopePct > maxSlope) maxSlope = slopePct;
+      sumSlope += slopePct;
+      if (slopePct >= steepThresholdPct) steep += 1;
+      count += 1;
+    }
+  }
+
+  return {
+    maxSlopePct: Math.round(maxSlope * 10) / 10,
+    avgSlopePct: count > 0 ? Math.round((sumSlope / count) * 10) / 10 : 0,
+    steepCellPct: count > 0 ? Math.round((steep / count) * 1000) / 10 : 0,
+    steepThresholdPct,
+  };
+}
+
+export function buildTopoSurfaceEntity(
+  grid: TopoGrid,
+  layerId: string,
+  opts: { readonly zScale?: number; readonly normalizeBase?: boolean } = {},
+): SurfaceEntity {
+  const zScale = opts.zScale ?? 1000;
+  const normalizeBase = opts.normalizeBase ?? true;
+  let minZ = Infinity;
+  if (normalizeBase) {
+    for (const v of grid.values) {
+      if (v < minZ) minZ = v;
+    }
+  } else {
+    minZ = 0;
+  }
+  if (!Number.isFinite(minZ)) minZ = 0;
+
+  const verts: number[] = [];
+  const tris: number[] = [];
+  const ptAt = (r: number, c: number) => ({
+    x: grid.minX + c * grid.dx,
+    y: grid.minY + r * grid.dy,
+    z: (grid.values[r * grid.cols + c]! - minZ) * zScale,
+  });
+
+  for (let r = 0; r < grid.rows; r++) {
+    for (let c = 0; c < grid.cols; c++) {
+      const p = ptAt(r, c);
+      verts.push(p.x, p.y, p.z);
+    }
+  }
+  for (let r = 0; r < grid.rows - 1; r++) {
+    for (let c = 0; c < grid.cols - 1; c++) {
+      const i0 = r * grid.cols + c;
+      const i1 = i0 + 1;
+      const i2 = i0 + grid.cols + 1;
+      const i3 = i0 + grid.cols;
+      tris.push(i0, i1, i2, i0, i2, i3);
+    }
+  }
+
+  const ring: { x: number; y: number; z: number }[] = [];
+  for (let c = 0; c < grid.cols; c++) ring.push(ptAt(0, c));
+  for (let r = 1; r < grid.rows; r++) ring.push(ptAt(r, grid.cols - 1));
+  for (let c = grid.cols - 2; c >= 0; c--) ring.push(ptAt(grid.rows - 1, c));
+  for (let r = grid.rows - 2; r >= 1; r--) ring.push(ptAt(r, 0));
+
+  const face: SurfaceFace = {
+    faceId: 1,
+    surface: { kind: "topoGrid", cols: grid.cols, rows: grid.rows },
+    mesh: { verts, tris },
+    rings: [ring],
+    worstDeviation: 0,
+    boundaryLimited: false,
+  };
+
+  return {
+    id: "site:topo:surface",
+    type: "surface",
+    layerId,
+    ...DEFAULT_APPEARANCE,
+    color: "#4ade80",
+    at: { x: 0, y: 0 },
+    rotation: 0,
+    faces: [face],
+    file: "SiteTopo",
+    name: "Topo",
+    generatedBy: SITE_OWNER,
+  };
+}
+
+export function buildSetbackEntities(
+  lot: { readonly minX: number; readonly minY: number; readonly maxX: number; readonly maxY: number },
+  setbacks: SetbackSpec,
+  layerId: string,
+): Entity[] {
+  const entities: Entity[] = [
+    {
+      ...makePolyline(
+        "site:lot:outline",
+        [
+          { x: lot.minX, y: lot.minY, bulge: 0 },
+          { x: lot.maxX, y: lot.minY, bulge: 0 },
+          { x: lot.maxX, y: lot.maxY, bulge: 0 },
+          { x: lot.minX, y: lot.maxY, bulge: 0 },
+        ],
+        true,
+        layerId,
+      ),
+      ...DEFAULT_APPEARANCE,
+      color: "#94a3b8",
+      linetype: "DASHED",
+      generatedBy: SITE_OWNER,
+    },
+  ];
+  const env = computeSetbackEnvelope(lot, setbacks);
+  if (env) {
+    const areaM2 = ((env.maxX - env.minX) / 1000) * ((env.maxY - env.minY) / 1000);
+    entities.push({
+      ...makePolyline(
+        "site:setback:outline",
+        [
+          { x: env.minX, y: env.minY, bulge: 0 },
+          { x: env.maxX, y: env.minY, bulge: 0 },
+          { x: env.maxX, y: env.maxY, bulge: 0 },
+          { x: env.minX, y: env.maxY, bulge: 0 },
+        ],
+        true,
+        layerId,
+      ),
+      ...DEFAULT_APPEARANCE,
+      color: "#f97316",
+      linetype: "DASHED",
+      generatedBy: SITE_OWNER,
+    });
+    entities.push({
+      ...makeText(
+        "site:setback:area",
+        { x: (env.minX + env.maxX) * 0.5, y: env.maxY - 400 },
+        `${areaM2.toFixed(1)} m\u00b2`,
+        280,
+        layerId,
+        { hAlign: "center" },
+      ),
+      ...DEFAULT_APPEARANCE,
+      color: "#f97316",
+      generatedBy: SITE_OWNER,
+    });
+  }
+  return entities;
 }

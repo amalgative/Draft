@@ -30,7 +30,7 @@ export function CamSimulatorModal({
   const [progress, setProgress] = useState(0);
   const [playing, setPlaying] = useState(false);
   const [speed, setSpeed] = useState("5");
-  const [viewMode, setViewMode] = useState<"2d" | "3d">("2d");
+  const [viewMode, setViewMode] = useState<"2d" | "3d" | "split">("2d");
   const [showInView3d, setShowInView3d] = useState(false);
   const [canvasTool, setCanvasTool] = useState<"inspect" | "tab" | "start">("inspect");
   const [yawDeg, setYawDeg] = useState(-35);
@@ -38,6 +38,7 @@ export function CamSimulatorModal({
   const dragRef = useRef<{ x: number; y: number; yaw: number; pitch: number } | null>(null);
   const modalRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const canvas3dRef = useRef<HTMLCanvasElement>(null);
   useModalFocus(modalRef, { open });
 
   useEffect(() => {
@@ -108,6 +109,17 @@ export function CamSimulatorModal({
       const hm = buildStockHeightmap(timeline, progress, { maxGrid: 64 });
       renderHeightmapIso2D(ctx, hm, cssW, cssH, yawDeg, pitchDeg);
       return;
+    }
+    if (viewMode === "split") {
+      const c3d = canvas3dRef.current;
+      const ctx3d = c3d?.getContext("2d");
+      if (c3d && ctx3d) {
+        c3d.width = cssW * dpr;
+        c3d.height = cssH * dpr;
+        ctx3d.setTransform(dpr, 0, 0, dpr, 0, 0);
+        const hm = buildStockHeightmap(timeline, progress, { maxGrid: 48 });
+        renderHeightmapIso2D(ctx3d, hm, cssW, cssH, yawDeg, pitchDeg);
+      }
     }
 
     ctx.fillStyle = "#11151d";
@@ -337,8 +349,17 @@ export function CamSimulatorModal({
             >
               {t("camSim.view3d")}
             </button>
+            <button
+              type="button"
+              data-testid="cam-sim-split-btn"
+              aria-pressed={viewMode === "split"}
+              style={{ ...btnStyle, borderColor: viewMode === "split" ? "var(--accent)" : "var(--border)" }}
+              onClick={() => setViewMode("split")}
+            >
+              {t("camSim.viewSplit")}
+            </button>
           </div>
-          {viewMode === "2d" && (onToggleCustomTab || onSetStartFraction) && (
+          {(viewMode === "2d" || viewMode === "split") && (onToggleCustomTab || onSetStartFraction) && (
             <div style={{ display: "flex", gap: 4 }}>
               <button
                 type="button"
@@ -376,36 +397,74 @@ export function CamSimulatorModal({
           </label>
         </div>
 
-        <canvas
-          ref={canvasRef}
-          onClick={handleCanvasClick}
-          onPointerDown={(e) => {
-            if (viewMode !== "3d") return;
-            dragRef.current = { x: e.clientX, y: e.clientY, yaw: yawDeg, pitch: pitchDeg };
-          }}
-          onPointerMove={(e) => {
-            if (viewMode !== "3d" || !dragRef.current) return;
-            setYawDeg(dragRef.current.yaw + (e.clientX - dragRef.current.x) * 0.5);
-            setPitchDeg(Math.max(12, Math.min(78, dragRef.current.pitch + (e.clientY - dragRef.current.y) * 0.4)));
-          }}
-          onPointerUp={() => {
-            dragRef.current = null;
-          }}
-          onPointerLeave={() => {
-            dragRef.current = null;
-          }}
+        <div
           style={{
-            width: "100%",
-            maxWidth: 640,
-            height: "auto",
-            aspectRatio: "640 / 360",
-            borderRadius: 4,
-            border: "1px solid var(--border)",
-            alignSelf: "center",
-            display: "block",
-            cursor: viewMode === "3d" ? "grab" : canvasTool === "inspect" ? "default" : "crosshair",
+            display: viewMode === "split" ? "grid" : "flex",
+            gridTemplateColumns: viewMode === "split" ? "1fr 1fr" : undefined,
+            gap: 8,
+            justifyContent: "center",
           }}
-        />
+        >
+          <canvas
+            ref={canvasRef}
+            onClick={handleCanvasClick}
+            onPointerDown={(e) => {
+              if (viewMode !== "3d") return;
+              dragRef.current = { x: e.clientX, y: e.clientY, yaw: yawDeg, pitch: pitchDeg };
+            }}
+            onPointerMove={(e) => {
+              if (viewMode !== "3d" || !dragRef.current) return;
+              setYawDeg(dragRef.current.yaw + (e.clientX - dragRef.current.x) * 0.5);
+              setPitchDeg(Math.max(12, Math.min(78, dragRef.current.pitch + (e.clientY - dragRef.current.y) * 0.4)));
+            }}
+            onPointerUp={() => {
+              dragRef.current = null;
+            }}
+            onPointerLeave={() => {
+              dragRef.current = null;
+            }}
+            style={{
+              width: "100%",
+              maxWidth: viewMode === "split" ? undefined : 640,
+              height: "auto",
+              aspectRatio: "640 / 360",
+              borderRadius: 4,
+              border: "1px solid var(--border)",
+              alignSelf: "center",
+              display: "block",
+              cursor: viewMode === "3d" ? "grab" : canvasTool === "inspect" ? "default" : "crosshair",
+            }}
+          />
+          {viewMode === "split" && (
+            <canvas
+              ref={canvas3dRef}
+              data-testid="cam-sim-split-3d-canvas"
+              onPointerDown={(e) => {
+                dragRef.current = { x: e.clientX, y: e.clientY, yaw: yawDeg, pitch: pitchDeg };
+              }}
+              onPointerMove={(e) => {
+                if (!dragRef.current) return;
+                setYawDeg(dragRef.current.yaw + (e.clientX - dragRef.current.x) * 0.5);
+                setPitchDeg(Math.max(12, Math.min(78, dragRef.current.pitch + (e.clientY - dragRef.current.y) * 0.4)));
+              }}
+              onPointerUp={() => {
+                dragRef.current = null;
+              }}
+              onPointerLeave={() => {
+                dragRef.current = null;
+              }}
+              style={{
+                width: "100%",
+                height: "auto",
+                aspectRatio: "640 / 360",
+                borderRadius: 4,
+                border: "1px solid var(--border)",
+                display: "block",
+                cursor: "grab",
+              }}
+            />
+          )}
+        </div>
 
         {/* Live DRO Strip */}
         <div

@@ -13,10 +13,12 @@ import {
   DoubleSide,
   FrontSide,
   Group,
+  InstancedMesh,
   LinearFilter,
   LinearMipmapLinearFilter,
   LineBasicMaterial,
   LineSegments,
+  Matrix4,
   type Material,
   Mesh,
   MeshBasicMaterial,
@@ -35,6 +37,10 @@ import {
   WebGLRenderer,
 } from "three";
 import { buildWireframe, silhouetteOf, type Bounds3, type Point3, type Wireframe } from "../engine/render3d/wireframe";
+import {
+  adaptiveTessellationTolerance,
+  partitionInstancedSolids,
+} from "../engine/render3d/batchMesh";
 /**
  * §16.7's lineweight. ⚠ These ship INSIDE the installed three — nothing is added
  * to `package.json`. §16.7's note called the obstacle "a real chunk of code and
@@ -482,6 +488,9 @@ export function View3D({
       // all. No guard in this repo sees a DOM assignment, and the census reads
       // it as `assigned` prose only if it clears the three-word bar.
       host.textContent = t("view3d.noWebGL");
+      host.style.padding = "12px 16px";
+      host.style.color = "var(--text-dim, #9aa0a6)";
+      host.style.fontSize = "12px";
       return;
     }
     renderer.setPixelRatio(window.devicePixelRatio || 1);
@@ -818,6 +827,7 @@ export function View3D({
     let solidMesh: Mesh | null = null;
     let surfaceMesh: Mesh | null = null;
     const customPbrMeshes: { mesh: Mesh; mat: MeshStandardMaterial }[] = [];
+    const instancedMeshes: InstancedMesh[] = [];
     const textureCache = new Map<string, Texture>();
     const pendingTextureLoads = new Set<string>();
     const texLoader = new TextureLoader();
@@ -830,6 +840,11 @@ export function View3D({
         entry.mat.dispose();
       }
       customPbrMeshes.length = 0;
+      for (const im of instancedMeshes) {
+        scene.remove(im);
+        im.geometry.dispose();
+      }
+      instancedMeshes.length = 0;
     };
 
     const resolveThreeTexture = (
@@ -1314,12 +1329,26 @@ export function View3D({
           : blockPartColours(e, (id) => drawing.block(id), (id) => drawing.layer(id), defaults);
       const widthOf = (e: Parameters<typeof hasFaces>[0]) =>
         resolveAppearance(e, drawing.layer(e.layerId), defaults).lineweight;
-      const tolerance = toleranceOf();
+      const baseTolerance = toleranceOf();
 
       // Filtered, because `all()` bypasses the visibility hook that the 2D
       // renderer gets for free through `queryVisible`: a frozen layer's geometry
       // and a CONSUMED profile (§16.11) must be as absent here as they are there.
       const shown = [...drawing.modelSpace().all()].filter((e) => drawing.visible(e));
+      const tolerance = adaptiveTessellationTolerance(shown.length, baseTolerance);
+      const useInstancing = shown.length >= 200;
+      const batch = useInstancing
+        ? partitionInstancedSolids(
+            shown.filter((e) => !selected.has(e.id)),
+            4,
+          )
+        : null;
+      const instancedIdSet = batch && batch.instanced.length > 0
+        ? new Set(batch.instanced.flatMap((g) => g.instances.map((i) => i.id)))
+        : null;
+      const faceSourceAll = instancedIdSet
+        ? shown.filter((e) => !instancedIdSet.has(e.id))
+        : shown;
       const wire = buildWireframe(shown, {
         tolerance,
         colorOf,
@@ -1344,7 +1373,7 @@ export function View3D({
       const unassigned: Entity[] = [];
       const byMat = new Map<string, { sceneMat: SceneMaterial; entities: Entity[] }>();
       if (shadePerMat) {
-        for (const e of shown) {
+        for (const e of faceSourceAll) {
           const mat = !selected.has(e.id) ? resolveEntityMaterial(e, drawing) : null;
           if (!mat) {
             unassigned.push(e);
@@ -1363,7 +1392,7 @@ export function View3D({
         traits.faces === "none"
           ? null
           : byMat.size === 0
-            ? buildFaces(shown, {
+            ? buildFaces(faceSourceAll, {
                 tolerance,
                 colorOf,
                 // ⚠ The same expansion the wireframe uses, or a block draws its
@@ -1416,6 +1445,39 @@ export function View3D({
       surfaceMesh = setFaceMesh(surfaceMesh, faces?.surfaces ?? null, skin);
 
       clearCustomPbrMeshes();
+      if (batch && batch.instanced.length > 0 && traits.faces !== "none") {
+        const tmpMat4 = new Matrix4();
+        for (const grp of batch.instanced) {
+          const proto = {
+            ...grp.prototype,
+            at: { x: 0, y: 0 },
+            rotation: 0,
+            elevation: 0,
+            tilt: undefined,
+          };
+          const pf = buildFaces([proto], {
+            tolerance,
+            colorOf,
+            parts: (e) => drawing.parts3d(e),
+            colouredParts,
+          });
+          if (pf.solids.triangleCount === 0) continue;
+          const geom = new BufferGeometry();
+          geom.setAttribute("position", new BufferAttribute(pf.solids.positions, 3));
+          geom.setAttribute("normal", new BufferAttribute(pf.solids.normals, 3));
+          geom.setAttribute("color", new BufferAttribute(srgbToLinearInPlace(pf.solids.colors), 3));
+          const im = new InstancedMesh(geom, body, grp.instances.length);
+          for (let i = 0; i < grp.instances.length; i++) {
+            tmpMat4.fromArray(grp.matrices, i * 16);
+            im.setMatrixAt(i, tmpMat4);
+          }
+          im.instanceMatrix.needsUpdate = true;
+          im.castShadow = rig.shadowsEnabled;
+          im.receiveShadow = rig.shadowsEnabled;
+          scene.add(im);
+          instancedMeshes.push(im);
+        }
+      }
       let extent = unionBounds3(
         wire.bounds,
         unionBounds3(faces?.solids.bounds ?? null, faces?.surfaces.bounds ?? null),

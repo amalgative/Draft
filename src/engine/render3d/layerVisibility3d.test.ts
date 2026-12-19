@@ -263,7 +263,10 @@ describe("⚠ the 3D pane builds from what `paneBuild` copies", () => {
     expect(code).toMatch(
       /const shown = \[\.\.\.drawing\.modelSpace\(\)\.all\(\)\]\.filter\(\(e\) => drawing\.visible\(e\)\);/,
     );
-    for (const call of ["buildWireframe(shown", "buildFaces(shown"]) {
+    expect(code).toMatch(
+      /const faceSourceAll =[\s\S]*?\?\s*shown\.filter\(\(e\) => !instancedIdSet\.has\(e\.id\)\)\s*:\s*shown;/,
+    );
+    for (const call of ["buildWireframe(shown", "buildFaces(faceSourceAll"]) {
       const at = code.indexOf(call);
       expect(at, `${call} is no longer called in View3D.tsx`).toBeGreaterThan(-1);
       const args = code.slice(at, code.indexOf("});", at));

@@ -40,6 +40,27 @@ export const DEFAULT_SOLAR_STATE: SolarStudyState = {
 export const BACKDROP_MODES = ["theme", "sky", "solid", "gradient"] as const;
 export type BackdropMode = (typeof BACKDROP_MODES)[number];
 
+export const SCENE_LIGHT_KINDS = ["point", "spot", "area"] as const;
+export type SceneLightKind = (typeof SCENE_LIGHT_KINDS)[number];
+
+export interface SceneLightSpec {
+  readonly id: string;
+  readonly name: string;
+  readonly kind: SceneLightKind;
+  readonly enabled: boolean;
+  readonly x: number;
+  readonly y: number;
+  readonly z: number;
+  readonly targetX?: number;
+  readonly targetY?: number;
+  readonly targetZ?: number;
+  readonly color: number;
+  readonly intensity: number;
+  readonly distance: number;
+  readonly angleDeg?: number;
+  readonly decay?: number;
+}
+
 export interface SectionBoxState {
   readonly enabled: boolean;
   readonly minX: number;
@@ -174,6 +195,7 @@ export interface LightingRigState {
   readonly backdropTopColor: number;
   readonly aoEnabled: boolean;
   readonly aoIntensity: number;
+  readonly sceneLights: readonly SceneLightSpec[];
 }
 
 const STUDIO_PHASE2_DEFAULTS = {
@@ -186,6 +208,7 @@ const STUDIO_PHASE2_DEFAULTS = {
   backdropTopColor: 0x0f172a,
   aoEnabled: false,
   aoIntensity: 0.85,
+  sceneLights: [] as readonly SceneLightSpec[],
 };
 
 export const LIGHTING_PRESETS: Record<LightingPresetId, LightingRigState> = {
@@ -613,6 +636,7 @@ export function applyLightingPreset(preset: LightingPresetId): LightingRigState 
     backdropTopColor: currentState.backdropTopColor,
     aoEnabled: currentState.aoEnabled,
     aoIntensity: currentState.aoIntensity,
+    sceneLights: currentState.sceneLights,
   };
   emitLightingState();
   return currentState;
@@ -687,12 +711,63 @@ export function updateLightingState(
   return currentState;
 }
 
+let sceneLightSeq = 1;
+
+export function addSceneLight(
+  kind: SceneLightKind,
+  partial: Partial<SceneLightSpec> = {},
+): SceneLightSpec {
+  const id = partial.id ?? `light-${sceneLightSeq++}`;
+  const spec: SceneLightSpec = {
+    id,
+    name: partial.name ?? `${kind}-${sceneLightSeq - 1}`,
+    kind,
+    enabled: partial.enabled ?? true,
+    x: partial.x ?? 0,
+    y: partial.y ?? 0,
+    z: partial.z ?? 2600,
+    ...(partial.targetX !== undefined ? { targetX: partial.targetX } : {}),
+    ...(partial.targetY !== undefined ? { targetY: partial.targetY } : {}),
+    ...(partial.targetZ !== undefined ? { targetZ: partial.targetZ } : {}),
+    color: partial.color ?? (kind === "spot" ? 0xfff3d6 : 0xffffff),
+    intensity: partial.intensity ?? (kind === "area" ? 18 : 12),
+    distance: partial.distance ?? 15000,
+    ...(kind === "spot" ? { angleDeg: partial.angleDeg ?? 35 } : {}),
+    decay: partial.decay ?? 2,
+  };
+  updateLightingState({ sceneLights: [...currentState.sceneLights, spec] });
+  return spec;
+}
+
+export function updateSceneLight(
+  id: string,
+  patch: Partial<Omit<SceneLightSpec, "id">>,
+): void {
+  updateLightingState({
+    sceneLights: currentState.sceneLights.map((l) =>
+      l.id === id ? { ...l, ...patch } : l,
+    ),
+  });
+}
+
+export function removeSceneLight(id: string): void {
+  updateLightingState({
+    sceneLights: currentState.sceneLights.filter((l) => l.id !== id),
+  });
+}
+
+export function clearSceneLights(): void {
+  updateLightingState({ sceneLights: [] });
+}
+
 export function resetLightingStateForTests(): void {
+  sceneLightSeq = 1;
   currentState = {
     ...LIGHTING_PRESETS.draft,
     clipPlane: { ...DEFAULT_CLIP_PLANE },
     solar: { ...DEFAULT_SOLAR_STATE },
     sectionBox: { ...DEFAULT_SECTION_BOX },
+    sceneLights: [],
   };
   for (const fn of lightingListeners) fn(currentState);
 }

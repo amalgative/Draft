@@ -18,6 +18,28 @@ Versions are `X.Y.Z` with a channel suffix: **B**eta, **RC**, **R**elease.
 
 ---
 
+## 0.9.13 — 2026-12-19
+### Added
+
+- **BIM architectural depth (Phase 1):** curved arc walls and arc-hosted openings, floor/roof slab openings and cross-level shafts, curtain wall doors/windows, L-shaped and U-shaped stairs with landings, room color fill schemes, and schedule click-to-locate.
+- **Plug-in workspace depth (Phase 2):** Coordination BCF import/export, clash status tracking, discipline grouping, and zoom-to-clash locate; Millwork drawer presets, hardware BOM, and 2D cabinet elevation generation; Site 3D topo surface mesh, slope analysis, and setback envelopes; MEP auto-sizing, pressure drop calculation, and elbow/tee fittings.
+- **Performance, Render 3.0 & CAM 3.0 (Phase 3):** instanced 3D mesh batching, incremental BIM regeneration cache, async non-blocking imports, point/spot/area 3D lights, Clay and Clay+Ink looks, 2× supersampled renders, CAM V-carve/chamfer/lead-in/out/ramping, and split 2D/3D simulation.
+- **Samples & translations (Phase 4):** 4 new Start Screen sample projects (`Coordination Clash Bay`, `Millwork Cabinet Run`, `Site Grading & Topo`, `MEP Routing Corridor`) and native translations across all 18 preview locales.
+- **Hardening & interop (Phase 5):** dynamic updater entitlement headers and perpetual-fallback eligibility guard, IFC4 export support for arc-hosted wall openings, floor/roof slab holes, and cross-level shafts, plus cross-suite E2E contract tests and recovery/interop fuzzing.
+
+### Changed
+
+### Fixed
+
+- Right-dock panel horizontal input clipping in the Millwork, Site, and MEP workspaces.
+- Stale `Start` tab title when switching languages live.
+- RTL bidi ordering on `.amdr`/`.ambd` Start Screen badges.
+- Welcome Wizard unit selector truncation and WebGL-unavailable fallback padding.
+
+### Removed
+
+---
+
 ## 0.9.12 — 2026-12-19
 ### Added
 

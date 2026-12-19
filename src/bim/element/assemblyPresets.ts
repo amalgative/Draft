@@ -28,7 +28,9 @@ export type AssemblyPresetId =
   | "entry-storefront-door"
   | "casement-window"
   | "steel-w10-column"
-  | "concrete-pad-footing";
+  | "concrete-pad-footing"
+  | "curved-masonry-wall"
+  | "l-shape-timber-stair";
 
 export interface AssemblyPreset {
   readonly id: AssemblyPresetId;
@@ -142,6 +144,36 @@ export const ARCHITECTURAL_ASSEMBLY_PRESETS: readonly AssemblyPreset[] = [
       [FOUNDATION_THICKNESS_PARAMETER]: 500,
     },
   },
+  {
+    id: "curved-masonry-wall",
+    category: "wall",
+    nameKey: "bim.presets.curvedWall",
+    layers: [
+      { material: BIM_MATERIAL_IDS.wallMasonry, thickness: 100, function: "finish" },
+      { material: BIM_MATERIAL_IDS.concrete, thickness: 150, function: "structure" },
+      { material: BIM_MATERIAL_IDS.wallGypsum, thickness: 25, function: "finish" },
+    ],
+    values: {
+      [LAYERS_PARAMETER]: JSON.stringify([
+        { material: BIM_MATERIAL_IDS.wallMasonry, thickness: 100, function: "finish" },
+        { material: BIM_MATERIAL_IDS.concrete, thickness: 150, function: "structure" },
+        { material: BIM_MATERIAL_IDS.wallGypsum, thickness: 25, function: "finish" },
+      ]),
+      height: 3000,
+    },
+  },
+  {
+    id: "l-shape-timber-stair",
+    category: "stair",
+    nameKey: "bim.presets.lStair",
+    values: {
+      width: 1100,
+      treadDepth: 260,
+      stairShape: "lShape",
+      turnDirection: "left",
+      landingDepth: 1100,
+    },
+  },
 ];
 
 export interface InsertAssemblyResult {
@@ -183,6 +215,51 @@ export function insertAssemblyPreset(
   }
 
   const origin = opts?.origin ?? { x: 0, y: 0 };
+
+  if (preset.id === "curved-masonry-wall") {
+    const el: Element = {
+      id: model.mint(),
+      category: "wall",
+      typeId: type.id,
+      host: { kind: "level", id: level.id },
+      level: level.id,
+      location: {
+        kind: "arc",
+        center: { x: origin.x, y: origin.y },
+        radius: 3600,
+        startAngle: 0,
+        endAngle: Math.PI * 0.5,
+      },
+      parameters: { height: Number(preset.values.height ?? 3000) },
+    };
+    const err = model.addElement(el);
+    return { type, element: err ? null : el, refusal: err };
+  }
+
+  if (preset.id === "l-shape-timber-stair") {
+    const el: Element = {
+      id: model.mint(),
+      category: "stair",
+      typeId: type.id,
+      host: { kind: "level", id: level.id },
+      level: level.id,
+      location: {
+        kind: "line",
+        start: { x: origin.x, y: origin.y },
+        end: { x: origin.x + 2400, y: origin.y },
+      },
+      parameters: {
+        stairShape: "lShape",
+        turnDirection: "left",
+        landingDepth: 1100,
+        width: 1100,
+        treadDepth: 260,
+        rise: 3000,
+      },
+    };
+    const err = model.addElement(el);
+    return { type, element: err ? null : el, refusal: err };
+  }
 
   if (preset.category === "wall") {
     const wallsOnLevel = model.elementsOfCategory("wall").filter((w) => w.level === level.id).length;

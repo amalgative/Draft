@@ -203,7 +203,7 @@ export function StartScreen() {
             >
               <div className="start-workflow-top">
                 <span className="start-workflow-title">{t(m.labelKey as StringKey)}</span>
-                <span className="start-workflow-badge">
+                <span className="start-workflow-badge" dir={m.available ? "ltr" : undefined} style={{ unicodeBidi: "isolate" }}>
                   {m.available ? `.${m.defaultDocKind}` : t("start.comingSoon")}
                 </span>
               </div>
@@ -225,7 +225,7 @@ export function StartScreen() {
             >
               <div className="start-workflow-top">
                 <span className="start-workflow-title">{t(sample.titleKey)}</span>
-                <span className="start-workflow-badge">{sample.badge}</span>
+                <span className="start-workflow-badge" dir="ltr" style={{ unicodeBidi: "isolate" }}>{sample.badge}</span>
               </div>
               <div className="start-workflow-desc">{t(sample.descKey)}</div>
             </button>

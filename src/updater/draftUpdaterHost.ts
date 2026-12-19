@@ -4,6 +4,10 @@ import { hasTauri } from "../ipc/commands";
 import type { UpdaterHost, UpdateOffer } from "./core/host";
 import { installSource } from "../ipc/commands";
 import type { InstallSource } from "./core/host";
+import { VERSION } from "../version";
+import { EULA } from "../licensing/eula";
+import { isOpenLicence } from "../licensing/core/types.ts";
+import { buildUpdaterHeaders, evaluateUpdateEligibility } from "./entitlementFeed";
 
 /**
  * Draft's implementation of the update seam — `updates.md` §11 phase 2/5.
@@ -61,8 +65,21 @@ export const draftUpdaterHost: UpdaterHost = {
 
   async check(): Promise<UpdateOffer | null> {
     if (!hasTauri()) return null;
-    pending = await tauriCheck();
+    const ctx = {
+      product: VERSION.product,
+      version: VERSION.canonical,
+      channel: VERSION.channel,
+      buildReleaseMs: VERSION.releasedOnMs,
+      isOpenLicence: isOpenLicence(EULA),
+    };
+    const headers = buildUpdaterHeaders(ctx);
+    pending = await tauriCheck({ headers });
     if (!pending) return null;
+    const elig = evaluateUpdateEligibility(pending, ctx);
+    if (!elig.eligible) {
+      pending = null;
+      return null;
+    }
     return {
       version: pending.version,
       notes: pending.body ?? null,
@@ -74,15 +91,25 @@ export const draftUpdaterHost: UpdaterHost = {
 
   async download(onProgress) {
     if (!pending) throw new Error("no update has been checked for");
+    const headers = buildUpdaterHeaders({
+      product: VERSION.product,
+      version: VERSION.canonical,
+      channel: VERSION.channel,
+      buildReleaseMs: VERSION.releasedOnMs,
+      isOpenLicence: isOpenLicence(EULA),
+    });
     let done = 0;
     let total: number | null = null;
-    await pending.download((ev) => {
-      if (ev.event === "Started") total = ev.data.contentLength ?? null;
-      else if (ev.event === "Progress") {
-        done += ev.data.chunkLength;
-        onProgress(done, total);
-      } else if (ev.event === "Finished" && total !== null) onProgress(total, total);
-    });
+    await pending.download(
+      (ev) => {
+        if (ev.event === "Started") total = ev.data.contentLength ?? null;
+        else if (ev.event === "Progress") {
+          done += ev.data.chunkLength;
+          onProgress(done, total);
+        } else if (ev.event === "Finished" && total !== null) onProgress(total, total);
+      },
+      { headers },
+    );
   },
 
   /**

@@ -8,16 +8,19 @@ import { registry } from "../../commands/registryCore";
 import { useSettingsStore } from "../../state/settingsStore";
 import { VISUAL_STYLES, visualStyleLabel, type VisualStyle } from "../../engine/render3d/visualStyle";
 import {
+  addSceneLight,
   applyLightingPreset,
   ASPECT_FRAMES,
   BACKDROP_MODES,
   COMPOSITION_GUIDES,
   DEFAULT_SECTION_BOX,
   getLightingState,
+  removeSceneLight,
   SKY_MODES,
   subscribeLightingState,
   TONE_MAPPING_MODES,
   updateLightingState,
+  updateSceneLight,
   type AspectFrame,
   type BackdropMode,
   type ClipAxis,
@@ -138,7 +141,8 @@ export function RenderPanel({
   const [bookmarkName, setBookmarkName] = useState("");
   const [, bumpBookmarks] = useState(0);
   const [resId, setResId] = useState("fhd");
-  const [styleMode, setStyleMode] = useState<"pbr" | "clay" | "technical" | "transparent">("pbr");
+  const [styleMode, setStyleMode] = useState<"pbr" | "clay" | "clayInk" | "technical" | "whiteCard" | "transparent">("pbr");
+  const [supersample, setSupersample] = useState<1 | 2 | 4>(1);
   const [rendering, setRendering] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [previewFrames, setPreviewFrames] = useState<RenderPreviewFrame[]>([]);
@@ -157,10 +161,13 @@ export function RenderPanel({
   };
 
   const buildCaptureOpts = (): RenderCaptureOptions | undefined => {
-    if (styleMode === "clay") return { renderStyle: "clay" };
-    if (styleMode === "technical") return { renderStyle: "technical" };
-    if (styleMode === "transparent") return { transparentBackground: true };
-    return undefined;
+    const ss = supersample > 1 ? { supersample } : {};
+    if (styleMode === "clay") return { renderStyle: "clay", ...ss };
+    if (styleMode === "clayInk") return { renderStyle: "clayInk", ...ss };
+    if (styleMode === "technical") return { renderStyle: "technical", ...ss };
+    if (styleMode === "whiteCard") return { renderStyle: "whiteCard", ...ss };
+    if (styleMode === "transparent") return { transparentBackground: true, ...ss };
+    return supersample > 1 ? ss : undefined;
   };
 
   const activeRes = RESOLUTIONS.find((r) => r.id === resId) ?? RESOLUTIONS[1]!;
@@ -313,12 +320,23 @@ export function RenderPanel({
             options={[
               { value: "pbr", label: t("renderPanel.style.pbr") },
               { value: "clay", label: t("renderPanel.style.clay") },
+              { value: "clayInk", label: t("renderPanel.style.clayInk") },
               { value: "technical", label: t("renderPanel.style.technical") },
+              { value: "whiteCard", label: t("renderPanel.style.whiteCard") },
               { value: "transparent", label: t("renderPanel.style.transparent") },
             ]}
             onChange={(v) => setStyleMode(v as typeof styleMode)}
           />
         </div>
+        <Select
+          ariaLabel={t("renderPanel.render.supersample")}
+          value={String(supersample)}
+          options={([1, 2, 4] as const).map((factor) => ({
+            value: String(factor),
+            label: factor === 1 ? `${factor}×` : `${factor}× SSAA`,
+          }))}
+          onChange={(v) => setSupersample((Number(v) === 4 ? 4 : Number(v) === 2 ? 2 : 1) as 1 | 2 | 4)}
+        />
         <button
           type="button"
           disabled={rendering}
@@ -347,6 +365,89 @@ export function RenderPanel({
         {notice && (
           <div style={{ fontSize: 10.5, color: "var(--text-dim)" }}>{notice}</div>
         )}
+      </div>
+
+      {/* Placeable Interior Scene Lights */}
+      <div data-testid="render-scene-lights" style={cardStyle}>
+        <div style={headingStyle}>{t("renderPanel.section.sceneLights")}</div>
+        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 4 }}>
+          <button
+            type="button"
+            data-testid="render-add-point"
+            style={smallBtn}
+            onClick={() => addSceneLight("point")}
+          >
+            + {t("renderPanel.light.point")}
+          </button>
+          <button
+            type="button"
+            data-testid="render-add-spot"
+            style={smallBtn}
+            onClick={() => addSceneLight("spot")}
+          >
+            + {t("renderPanel.light.spot")}
+          </button>
+          <button
+            type="button"
+            data-testid="render-add-area"
+            style={smallBtn}
+            onClick={() => addSceneLight("area")}
+          >
+            + {t("renderPanel.light.area")}
+          </button>
+        </div>
+        {rig.sceneLights.map((light) => (
+          <div
+            key={light.id}
+            style={{
+              display: "grid",
+              gridTemplateColumns: "auto 1fr 50px 54px auto",
+              alignItems: "center",
+              gap: 4,
+              fontSize: 10.5,
+            }}
+          >
+            <input
+              type="checkbox"
+              checked={light.enabled}
+              aria-label={light.name}
+              onChange={(e) => updateSceneLight(light.id, { enabled: e.target.checked })}
+            />
+            <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+              {light.name}
+            </span>
+            <input
+              type="text"
+              inputMode="decimal"
+              aria-label={`${light.name} ${t("renderPanel.light.intensity")}`}
+              value={String(light.intensity)}
+              onChange={(e) => {
+                const v = Number(e.target.value);
+                if (Number.isFinite(v) && v >= 0) updateSceneLight(light.id, { intensity: v });
+              }}
+              style={{ width: "100%", padding: "2px 4px", fontSize: 10.5, background: "var(--bg)", color: "var(--text)", border: "1px solid var(--border)", borderRadius: 3 }}
+            />
+            <input
+              type="text"
+              inputMode="decimal"
+              aria-label={`${light.name} Z`}
+              value={String(light.z)}
+              onChange={(e) => {
+                const v = Number(e.target.value);
+                if (Number.isFinite(v)) updateSceneLight(light.id, { z: v });
+              }}
+              style={{ width: "100%", padding: "2px 4px", fontSize: 10.5, background: "var(--bg)", color: "var(--text)", border: "1px solid var(--border)", borderRadius: 3 }}
+            />
+            <button
+              type="button"
+              aria-label={t("renderPanel.light.remove")}
+              onClick={() => removeSceneLight(light.id)}
+              style={{ padding: "1px 5px", fontSize: 11, borderRadius: 3, border: "1px solid var(--border)", background: "var(--bg)", color: "var(--text)", cursor: "pointer" }}
+            >
+              ×
+            </button>
+          </div>
+        ))}
       </div>
 
       {/* Saved Look Presets (.amren) */}

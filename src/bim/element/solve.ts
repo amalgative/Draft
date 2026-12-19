@@ -87,9 +87,9 @@ import {
   normalisedBoundary,
 } from "./floor";
 import { resolveRoom, resolveRooms, roomLabel, roomPoint, type RoomGeometry } from "./room";
-import { resolveStairs, solveStair } from "./stair";
+import { resolveStairs, solveStairGeometry } from "./stair";
 import { RAMP_RULES, resolveRamps, solveRamp } from "./ramp";
-import { curtainType, solveCurtainWall } from "./curtainWall";
+import { curtainType, resolveCurtainWallOpenings, solveCurtainWall } from "./curtainWall";
 import {
   alongBay,
   balusterCentres,
@@ -101,7 +101,8 @@ import {
   type RailPoint,
 } from "./railing";
 import { drawnBoundaries, drawsOpeningSymbol, drawsReveals } from "../views/detail";
-import { paperToModel, type DetailLevel, type PocheStyle } from "../views/view";
+import { paperToModel, type DetailLevel, type PocheStyle, type RoomColorScheme } from "../views/view";
+import { resolveRoomFillColor } from "../views/roomScheme";
 import type { ElementCutRole } from "../views/query";
 import { at, subtractIntervals } from "./join/clip";
 import {
@@ -112,6 +113,8 @@ import {
   readWrapping,
   revealLines,
   shaftCuts,
+  slabOpeningLoops,
+  subtractRectangularHoles,
   type OpeningSpan,
 } from "./opening";
 import {
@@ -211,15 +214,13 @@ function emitWall(model: ElementModel, element: Element): EmitResult {
   if (!loc) {
     return { entities: [], refusal: `Wall ${element.id} has no location line to build from` };
   }
+  if (loc.kind === "arc") {
+    return emitArcWall(model, element, "medium", "none", 100);
+  }
   if (loc.kind !== "line") {
-    // ⚠ §4.1 allows an arc location line and this cannot emit one yet. Refused with the
-    // reason rather than faceted, per the note on `EmitResult.refusal`.
     return {
       entities: [],
-      refusal:
-        `Wall ${element.id} has ${loc.kind === "arc" ? "a curved" : "a boundary"} location, ` +
-        `and curved walls are not built yet. It draws nothing rather than ` +
-        `drawing something straight that would measure false.`,
+      refusal: `Wall ${element.id} has a ${loc.kind} location`,
     };
   }
   const n = normalOf(loc.start, loc.end);
@@ -244,6 +245,193 @@ function emitWall(model: ElementModel, element: Element): EmitResult {
     // does so without knowing what an element is.
     generatedBy: key,
   }));
+
+  return { entities, refusal: null };
+}
+
+function normCcwArc(a0: number, a1: number): { startAngle: number; endAngle: number } {
+  const twoPi = Math.PI * 2;
+  const wrap = (a: number) => ((a % twoPi) + twoPi) % twoPi;
+  if (a1 >= a0) return { startAngle: wrap(a0), endAngle: wrap(a1) };
+  return { startAngle: wrap(a1), endAngle: wrap(a0) };
+}
+
+function emitArcWall(
+  model: ElementModel,
+  element: Element,
+  detail: DetailLevel,
+  pocheStyle: PocheStyle,
+  scale: number,
+): EmitResult {
+  const loc = element.location;
+  if (!loc || loc.kind !== "arc") {
+    return { entities: [], refusal: `arc-wall:${element.id}:invalid-loc` };
+  }
+  const sweep = loc.endAngle - loc.startAngle;
+  if (!(loc.radius > 0) || Math.abs(sweep) < 1e-6) {
+    return { entities: [], refusal: `arc-wall:${element.id}:degenerate` };
+  }
+  const { layers } = stackOf(model, element);
+  const alignment = readAlignment(model.type(element.typeId)?.values[ALIGNMENT_PARAMETER] ?? null);
+  const { offsets, refusal } = boundaryOffsets(layers, alignment);
+  if (refusal) return { entities: [], refusal };
+
+  const minOff = Math.min(...offsets);
+  const maxOff = Math.max(...offsets);
+  if (loc.radius + minOff <= 1) {
+    return { entities: [], refusal: `arc-wall:${element.id}:radius-too-small` };
+  }
+
+  const arcLen = Math.abs(sweep) * loc.radius;
+  const baseZ = model.level(element.level)?.elevation ?? 0;
+  const fullHeight = wallHeight(model, element);
+  const key = graphKey("element", element.id);
+  const openings = openingsIn(model, element);
+  const cuts = openings.map((o) => ({ from: o.from, to: o.to }));
+  const normCuts = cuts.map((c) => ({ from: c.from / arcLen, to: c.to / arcLen }));
+  const keepSpans = subtractIntervals(normCuts).map((s) => ({
+    from: s.from * arcLen,
+    to: s.to * arcLen,
+  }));
+  const angleAt = (dist: number) => loc.startAngle + (dist / arcLen) * sweep;
+  const ptAt = (r: number, theta: number): Point => ({
+    x: loc.center.x + Math.cos(theta) * r,
+    y: loc.center.y + Math.sin(theta) * r,
+  });
+
+  const entities: Entity[] = [];
+  const drawn = new Set(drawnBoundaries(layers, detail));
+
+  // Concentric arc boundaries split around hosted openings.
+  offsets.forEach((off, bIdx) => {
+    if (!drawn.has(bIdx)) return;
+    const r = loc.radius + off;
+    keepSpans.forEach((sp, sIdx) => {
+      if (sp.to - sp.from <= 1e-4) return;
+      const { startAngle, endAngle } = normCcwArc(angleAt(sp.from), angleAt(sp.to));
+      const id = keepSpans.length === 1 ? `${element.id}:b${bIdx}` : `${element.id}:b${bIdx}.${sIdx}`;
+      entities.push({
+        ...makeArc(id, { center: loc.center, radius: r, startAngle, endAngle }, EMIT_LAYER),
+        generatedBy: key,
+      });
+    });
+  });
+
+  // Radial end caps.
+  const rIn = loc.radius + minOff;
+  const rOut = loc.radius + maxOff;
+  entities.push({
+    ...makeLine(`${element.id}:e0`, ptAt(rIn, loc.startAngle), ptAt(rOut, loc.startAngle), EMIT_LAYER),
+    generatedBy: key,
+  });
+  entities.push({
+    ...makeLine(`${element.id}:e1`, ptAt(rIn, loc.endAngle), ptAt(rOut, loc.endAngle), EMIT_LAYER),
+    generatedBy: key,
+  });
+
+  // Cut pochè hatches on unobstructed annular wall segments.
+  if (pocheStyle !== "none") {
+    keepSpans.forEach((sp, sIdx) => {
+      if (sp.to - sp.from <= 1e-4) return;
+      const th0 = angleAt(sp.from);
+      const th1 = angleAt(sp.to);
+      const segs = Math.max(6, Math.ceil(Math.abs(th1 - th0) / (Math.PI / 18)));
+      const loop: Point[] = [];
+      for (let i = 0; i <= segs; i++) loop.push(ptAt(rOut, th0 + ((th1 - th0) * i) / segs));
+      for (let i = segs; i >= 0; i--) loop.push(ptAt(rIn, th0 + ((th1 - th0) * i) / segs));
+      const hatch = makePocheHatch(`${element.id}:poche.${sIdx}`, key, loop, pocheStyle, scale);
+      if (hatch) entities.push(hatch);
+    });
+  }
+
+  // Radial jamb lines + opening symbols (door swing / window glazing) at tangent frame.
+  const elementsById = new Map(model.elements().map((el) => [el.id, el]));
+  openings.forEach((op) => {
+    const thA = angleAt(op.from);
+    const thB = angleAt(op.to);
+    entities.push({
+      ...makeLine(`${op.elementId}:j0`, ptAt(rIn, thA), ptAt(rOut, thA), EMIT_LAYER),
+      generatedBy: key,
+    });
+    entities.push({
+      ...makeLine(`${op.elementId}:j1`, ptAt(rIn, thB), ptAt(rOut, thB), EMIT_LAYER),
+      generatedBy: key,
+    });
+    const opEl = elementsById.get(op.elementId);
+    if (!opEl || !drawsOpeningSymbol(detail)) return;
+    const midTheta = angleAt((op.from + op.to) * 0.5);
+    const width = op.to - op.from;
+    const tang = { x: -Math.sin(midTheta), y: Math.cos(midTheta) };
+    const rad = { x: Math.cos(midTheta), y: Math.sin(midTheta) };
+    const facingSign = opEl.parameters[FLIP_FACING_PARAMETER] === true ? -1 : 1;
+    const handFlip = opEl.parameters[FLIP_HAND_PARAMETER] === true;
+    const midC = ptAt(loc.radius, midTheta);
+    const hinge = {
+      x: midC.x + tang.x * (handFlip ? width * 0.5 : -width * 0.5) + rad.x * (facingSign > 0 ? maxOff : minOff),
+      y: midC.y + tang.y * (handFlip ? width * 0.5 : -width * 0.5) + rad.y * (facingSign > 0 ? maxOff : minOff),
+    };
+    if (op.category === "door") {
+      const tip = {
+        x: hinge.x + rad.x * facingSign * width,
+        y: hinge.y + rad.y * facingSign * width,
+      };
+      entities.push({
+        ...makeLine(`${op.elementId}:leaf`, hinge, tip, EMIT_LAYER),
+        generatedBy: key,
+      });
+      const aLeaf = Math.atan2(tip.y - hinge.y, tip.x - hinge.x);
+      const closedDir = handFlip ? -1 : 1;
+      const aClosed = Math.atan2(tang.y * closedDir, tang.x * closedDir);
+      const { startAngle, endAngle } = normCcwArc(
+        Math.min(aLeaf, aClosed),
+        Math.max(aLeaf, aClosed),
+      );
+      entities.push({
+        ...makeArc(
+          `${op.elementId}:swing`,
+          { center: hinge, radius: width, startAngle, endAngle },
+          EMIT_LAYER,
+        ),
+        generatedBy: key,
+      });
+    } else if (op.category === "window") {
+      entities.push({
+        ...makeLine(`${op.elementId}:glaze`, ptAt(loc.radius, thA), ptAt(loc.radius, thB), EMIT_LAYER),
+        generatedBy: key,
+      });
+    }
+  });
+
+  // 3D extruded annular solid pieces (splitting below/above openings).
+  const pieces = solidPieces(openings, arcLen, fullHeight);
+  pieces.forEach((piece, pIdx) => {
+    if (piece.height <= 1e-4 || piece.toT - piece.fromT <= 1e-4) return;
+    const th0 = angleAt(piece.fromT);
+    const th1 = angleAt(piece.toT);
+    const segs = Math.max(8, Math.ceil(Math.abs(th1 - th0) / (Math.PI / 18)));
+    const worldLoop: Point[] = [];
+    for (let i = 0; i <= segs; i++) worldLoop.push(ptAt(rOut, th0 + ((th1 - th0) * i) / segs));
+    for (let i = segs; i >= 0; i--) worldLoop.push(ptAt(rIn, th0 + ((th1 - th0) * i) / segs));
+    const origin = worldLoop[0]!;
+    const solid: SolidEntity = {
+      id: `${element.id}:s${pIdx}`,
+      type: "solid",
+      layerId: EMIT_LAYER,
+      ...DEFAULT_APPEARANCE,
+      at: { x: origin.x, y: origin.y },
+      rotation: 0,
+      primitive: {
+        kind: "extrusion",
+        profileId: key,
+        loop: toLocal(origin, 0, worldLoop),
+        height: piece.height,
+      },
+      generatedBy: key,
+    };
+    const elev = baseZ + piece.base;
+    const placed = elev !== 0 ? { ...solid, elevation: elev } : solid;
+    entities.push(...withElementMaterials(model, element, [placed]));
+  });
 
   return { entities, refusal: null };
 }
@@ -861,7 +1049,30 @@ function emitFloor(model: ElementModel, element: Element): EmitResult {
   }));
 
   const levelBase = model.level(element.level)?.elevation ?? 0;
-  const origin = points[0];
+  const openings = slabOpeningLoops(model, element, levelBase);
+  const holeLoops = openings.map((o) => o.loop);
+  openings.forEach((op, k) => {
+    op.loop.forEach((p, j) => {
+      entities.push({
+        ...makeLine(`${element.id}:op${k}:e${j}`, p, op.loop[(j + 1) % op.loop.length]!, EMIT_LAYER),
+        generatedBy: key,
+      });
+    });
+    if (op.loop.length >= 4) {
+      entities.push({
+        ...makeLine(`${element.id}:op${k}:x0`, op.loop[0]!, op.loop[2]!, EMIT_LAYER),
+        linetype: "DASHED",
+        generatedBy: key,
+      });
+      entities.push({
+        ...makeLine(`${element.id}:op${k}:x1`, op.loop[1]!, op.loop[3]!, EMIT_LAYER),
+        linetype: "DASHED",
+        generatedBy: key,
+      });
+    }
+  });
+
+  const subLoops = holeLoops.length > 0 ? subtractRectangularHoles(points, holeLoops) : [points];
   const layers = floorLayers(model, element);
   const alignment = floorAlignment(model, element);
   const placed = floorLayerOffsets(layers, alignment);
@@ -874,23 +1085,27 @@ function emitFloor(model: ElementModel, element: Element): EmitResult {
   layers.forEach((layer, i) => {
     // Layer `i` runs from `offsets[i]` down to `offsets[i + 1]`, relative to the level.
     const base = placed.offsets[i + 1];
-    const solid: SolidEntity = {
-      id: `${element.id}:L${i}`,
-      type: "solid",
-      layerId: EMIT_LAYER,
-      ...DEFAULT_APPEARANCE,
-      at: { x: origin.x, y: origin.y },
-      rotation: 0,
-      primitive: {
-        kind: "extrusion",
-        profileId: key,
-        loop: toLocal(origin, 0, points),
-        height: layer.thickness,
-      },
-      generatedBy: key,
-    };
     const elevation = levelBase + base;
-    entities.push(elevation !== 0 ? { ...solid, elevation } : solid);
+    subLoops.forEach((sub, pIdx) => {
+      const origin = sub[0]!;
+      const id = holeLoops.length === 0 ? `${element.id}:L${i}` : `${element.id}:L${i}.p${pIdx}`;
+      const solid: SolidEntity = {
+        id,
+        type: "solid",
+        layerId: EMIT_LAYER,
+        ...DEFAULT_APPEARANCE,
+        at: { x: origin.x, y: origin.y },
+        rotation: 0,
+        primitive: {
+          kind: "extrusion",
+          profileId: key,
+          loop: toLocal(origin, 0, sub),
+          height: layer.thickness,
+        },
+        generatedBy: key,
+      };
+      entities.push(elevation !== 0 ? { ...solid, elevation } : solid);
+    });
   });
 
   return { entities, refusal: null };
@@ -906,139 +1121,159 @@ function emitFloor(model: ElementModel, element: Element): EmitResult {
  * setting justifies — which is worse than drawing the flight whole and saying so.
  */
 function emitStair(model: ElementModel, element: Element): EmitResult {
-  const loc = element.location;
-  if (!loc || loc.kind !== "line") {
-    return { entities: [], refusal: `Stair ${element.id} has no run line to build from` };
-  }
-  const solved = solveStair(model, element);
-  if ("refusal" in solved) return { entities: [], refusal: solved.refusal };
-  const { riserHeight, treadCount, treadDepth, width } = solved.solution;
-  const baseZ = model.level(element.level)?.elevation ?? 0;
-
-  const dx = loc.end.x - loc.start.x;
-  const dy = loc.end.y - loc.start.y;
-  const len = Math.hypot(dx, dy);
-  if (len < 1e-9) return { entities: [], refusal: `Stair ${element.id} has zero length` };
-  const d = { x: dx / len, y: dy / len };
-  const n = { x: -d.y, y: d.x };
-  const bearing = Math.atan2(dy, dx);
-  const half = width / 2;
-  const at = (along: number, across: number) => ({
-    x: loc.start.x + d.x * along + n.x * across,
-    y: loc.start.y + d.y * along + n.y * across,
-  });
-
+  const geomRes = solveStairGeometry(model, element);
+  if ("refusal" in geomRes) return { entities: [], refusal: geomRes.refusal };
+  const geom = geomRes.geometry;
   const key = graphKey("element", element.id);
   const line = (id: string, a: Point, b: Point) => ({
     ...makeLine(id, a, b, EMIT_LAYER),
     generatedBy: key,
   });
 
-  // ⚠ The stringers are drawn to the SOLVED run, not to the drawn line's length. They are the
-  // same number when the going came from the line, and differ when a going was typed — and in
-  // that case the solved arithmetic is the truth, which is §7.1's whole claim.
-  const run = treadCount * treadDepth;
-  const entities: Entity[] = [
-    line(`${element.id}:s0`, at(0, half), at(run, half)),
-    line(`${element.id}:s1`, at(0, -half), at(run, -half)),
-  ];
-  // Nosings — one line per tread, the riser positions in plan.
-  for (let i = 1; i <= treadCount; i++) {
-    entities.push(line(`${element.id}:t${i}`, at(i * treadDepth, half), at(i * treadDepth, -half)));
-  }
-  // 3D stepped tread solids + side stringer beams so staircases read crisply in 3D and sections.
-  const treadThickness = Math.max(30, Math.min(50, riserHeight * 0.3));
-  const treadLoop: Point[] = [
-    { x: 0, y: 0 },
-    { x: treadDepth, y: 0 },
-    { x: treadDepth, y: width },
-    { x: 0, y: width },
-  ];
-  const riserLoop: Point[] = [
-    { x: 0, y: 0 },
-    { x: Math.min(25, treadDepth * 0.12), y: 0 },
-    { x: Math.min(25, treadDepth * 0.12), y: width },
-    { x: 0, y: width },
-  ];
-  if (riserHeight > 0 && treadDepth > 0 && width > 0) {
-    for (let i = 0; i < treadCount; i++) {
-      const treadElev = baseZ + i * riserHeight;
-      const treadSolid: SolidEntity = {
-        id: `${element.id}:tread3d-${i}`,
-        type: "solid",
-        layerId: EMIT_LAYER,
-        ...DEFAULT_APPEARANCE,
-        material: BIM_MATERIAL_IDS.wood,
-        at: at(i * treadDepth, -half),
-        rotation: bearing,
-        primitive: {
-          kind: "extrusion",
-          profileId: key,
-          loop: treadLoop,
-          height: riserHeight,
-        },
-        generatedBy: key,
-      };
-      entities.push(treadElev !== 0 ? { ...treadSolid, elevation: treadElev } : treadSolid);
-      if (riserHeight - treadThickness > 1) {
-        const riserSolid: SolidEntity = {
-          id: `${element.id}:riser3d-${i}`,
+  const emitFlight = (
+    f: (typeof geom.flights)[number],
+    prefix: string,
+    includeUpArrow: boolean,
+  ): Entity[] => {
+    const out: Entity[] = [];
+    const half = f.width / 2;
+    const atF = (along: number, across: number) => ({
+      x: f.start.x + f.dir.x * along + f.normal.x * across,
+      y: f.start.y + f.dir.y * along + f.normal.y * across,
+    });
+    out.push(line(`${prefix}s0`, atF(0, half), atF(f.run, half)));
+    out.push(line(`${prefix}s1`, atF(0, -half), atF(f.run, -half)));
+    for (let i = 1; i <= f.treadCount; i++) {
+      out.push(line(`${prefix}t${i}`, atF(i * f.treadDepth, half), atF(i * f.treadDepth, -half)));
+    }
+    const treadThickness = Math.max(30, Math.min(50, f.riserHeight * 0.3));
+    const treadLoop: Point[] = [
+      { x: 0, y: 0 },
+      { x: f.treadDepth, y: 0 },
+      { x: f.treadDepth, y: f.width },
+      { x: 0, y: f.width },
+    ];
+    const riserLoop: Point[] = [
+      { x: 0, y: 0 },
+      { x: Math.min(25, f.treadDepth * 0.12), y: 0 },
+      { x: Math.min(25, f.treadDepth * 0.12), y: f.width },
+      { x: 0, y: f.width },
+    ];
+    if (f.riserHeight > 0 && f.treadDepth > 0 && f.width > 0) {
+      for (let i = 0; i < f.treadCount; i++) {
+        const treadElev = f.baseZ + i * f.riserHeight;
+        const treadSolid: SolidEntity = {
+          id: `${prefix}tread3d-${i}`,
           type: "solid",
           layerId: EMIT_LAYER,
           ...DEFAULT_APPEARANCE,
-          material: BIM_MATERIAL_IDS.concrete,
-          at: at(i * treadDepth, -half),
-          rotation: bearing,
+          material: BIM_MATERIAL_IDS.wood,
+          at: atF(i * f.treadDepth, -half),
+          rotation: f.bearing,
           primitive: {
             kind: "extrusion",
             profileId: key,
-            loop: riserLoop,
-            height: riserHeight - treadThickness,
+            loop: treadLoop,
+            height: f.riserHeight,
           },
           generatedBy: key,
         };
-        entities.push(treadElev !== 0 ? { ...riserSolid, elevation: treadElev } : riserSolid);
+        out.push(treadElev !== 0 ? { ...treadSolid, elevation: treadElev } : treadSolid);
+        if (f.riserHeight - treadThickness > 1) {
+          const riserSolid: SolidEntity = {
+            id: `${prefix}riser3d-${i}`,
+            type: "solid",
+            layerId: EMIT_LAYER,
+            ...DEFAULT_APPEARANCE,
+            material: BIM_MATERIAL_IDS.concrete,
+            at: atF(i * f.treadDepth, -half),
+            rotation: f.bearing,
+            primitive: {
+              kind: "extrusion",
+              profileId: key,
+              loop: riserLoop,
+              height: f.riserHeight - treadThickness,
+            },
+            generatedBy: key,
+          };
+          out.push(treadElev !== 0 ? { ...riserSolid, elevation: treadElev } : riserSolid);
+        }
+      }
+      const totalRise = f.treadCount * f.riserHeight;
+      const slopeLen = Math.hypot(f.run, totalRise);
+      const rake = Math.atan2(totalRise, f.run);
+      const stringerW = 50;
+      const stringerDepth = Math.max(180, f.riserHeight * 1.15);
+      const stringerLoop: Point[] = [
+        { x: -stringerW / 2, y: -stringerDepth * 0.5 },
+        { x: stringerW / 2, y: -stringerDepth * 0.5 },
+        { x: stringerW / 2, y: stringerDepth * 0.35 },
+        { x: -stringerW / 2, y: stringerDepth * 0.35 },
+      ];
+      for (const [suffix, side] of [["strL", -half - stringerW / 2], ["strR", half + stringerW / 2]] as const) {
+        const stringer: SolidEntity = {
+          id: `${prefix}${suffix}`,
+          type: "solid",
+          layerId: EMIT_LAYER,
+          ...DEFAULT_APPEARANCE,
+          material: BIM_MATERIAL_IDS.steel,
+          at: atF(0, side),
+          rotation: Math.atan2(f.normal.y, f.normal.x),
+          tilt: tiltAbout({ x: f.normal.x, y: f.normal.y, z: 0 }, Math.PI / 2 - rake),
+          primitive: {
+            kind: "extrusion",
+            profileId: key,
+            loop: stringerLoop,
+            height: slopeLen,
+          },
+          generatedBy: key,
+        };
+        out.push(f.baseZ !== 0 ? { ...stringer, elevation: f.baseZ } : stringer);
       }
     }
-    // Left and right raking stringer carriages spanning the flight.
-    const totalRise = treadCount * riserHeight;
-    const slopeLen = Math.hypot(run, totalRise);
-    const rake = Math.atan2(totalRise, run);
-    const stringerW = 50;
-    const stringerDepth = Math.max(180, riserHeight * 1.15);
-    const stringerLoop: Point[] = [
-      { x: -stringerW / 2, y: -stringerDepth * 0.5 },
-      { x: stringerW / 2, y: -stringerDepth * 0.5 },
-      { x: stringerW / 2, y: stringerDepth * 0.35 },
-      { x: -stringerW / 2, y: stringerDepth * 0.35 },
-    ];
-    for (const [suffix, side] of [["strL", -half - stringerW / 2], ["strR", half + stringerW / 2]] as const) {
-      const stringer: SolidEntity = {
-        id: `${element.id}:${suffix}`,
-        type: "solid",
-        layerId: EMIT_LAYER,
-        ...DEFAULT_APPEARANCE,
-        material: BIM_MATERIAL_IDS.steel,
-        at: at(0, side),
-        rotation: Math.atan2(n.y, n.x),
-        tilt: tiltAbout({ x: n.x, y: n.y, z: 0 }, Math.PI / 2 - rake),
-        primitive: {
-          kind: "extrusion",
-          profileId: key,
-          loop: stringerLoop,
-          height: slopeLen,
-        },
-        generatedBy: key,
-      };
-      entities.push(baseZ !== 0 ? { ...stringer, elevation: baseZ } : stringer);
+    out.push(line(`${prefix}up`, atF(0, 0), atF(f.run, 0)));
+    if (includeUpArrow) {
+      const head = Math.min(f.treadDepth, half) * 0.6;
+      out.push(line(`${prefix}up.a`, atF(f.run, 0), atF(f.run - head, head * 0.6)));
+      out.push(line(`${prefix}up.b`, atF(f.run, 0), atF(f.run - head, -head * 0.6)));
     }
-  }
-  // §7.1's up arrow: the walking line with a head at the top.
-  entities.push(line(`${element.id}:up`, at(0, 0), at(run, 0)));
-  const head = Math.min(treadDepth, half) * 0.6;
-  entities.push(line(`${element.id}:up.a`, at(run, 0), at(run - head, head * 0.6)));
-  entities.push(line(`${element.id}:up.b`, at(run, 0), at(run - head, -head * 0.6)));
+    return out;
+  };
 
+  if (geom.shape === "straight") {
+    return { entities: emitFlight(geom.flights[0]!, `${element.id}:`, true), refusal: null };
+  }
+
+  const entities: Entity[] = [];
+  geom.flights.forEach((f, idx) => {
+    const isLast = idx === geom.flights.length - 1;
+    entities.push(...emitFlight(f, `${element.id}:f${idx}:`, isLast));
+  });
+  geom.landings.forEach((ld, idx) => {
+    const b = ld.boundary;
+    b.forEach((p, j) => {
+      entities.push(line(`${element.id}:land${idx}:e${j}`, p, b[(j + 1) % b.length]!));
+    });
+    const origin = b[0]!;
+    const slab: SolidEntity = {
+      id: `${element.id}:land${idx}:slab`,
+      type: "solid",
+      layerId: EMIT_LAYER,
+      ...DEFAULT_APPEARANCE,
+      material: BIM_MATERIAL_IDS.concrete,
+      at: { x: origin.x, y: origin.y },
+      rotation: 0,
+      primitive: {
+        kind: "extrusion",
+        profileId: key,
+        loop: toLocal(origin, 0, b as Point[]),
+        height: ld.thickness,
+      },
+      generatedBy: key,
+    };
+    const elev = ld.elevationZ - ld.thickness;
+    entities.push(elev !== 0 ? { ...slab, elevation: elev } : slab);
+  });
   return { entities, refusal: null };
 }
 
@@ -1076,30 +1311,61 @@ function emitRoof(model: ElementModel, element: Element): EmitResult {
     ...(levelBase !== 0 ? { elevation: levelBase } : {}),
   }));
 
+  const roofOpenings = slabOpeningLoops(model, element, levelBase);
+  roofOpenings.forEach((op, k) => {
+    op.loop.forEach((p, j) => {
+      entities.push({
+        ...makeLine(`${element.id}:op${k}:e${j}`, p, op.loop[(j + 1) % op.loop.length]!, EMIT_LAYER),
+        generatedBy: key,
+        ...(levelBase !== 0 ? { elevation: levelBase } : {}),
+      });
+    });
+    if (op.category !== "window" && op.loop.length >= 4) {
+      entities.push({
+        ...makeLine(`${element.id}:op${k}:x0`, op.loop[0]!, op.loop[2]!, EMIT_LAYER),
+        linetype: "DASHED",
+        generatedBy: key,
+        ...(levelBase !== 0 ? { elevation: levelBase } : {}),
+      });
+      entities.push({
+        ...makeLine(`${element.id}:op${k}:x1`, op.loop[1]!, op.loop[3]!, EMIT_LAYER),
+        linetype: "DASHED",
+        generatedBy: key,
+        ...(levelBase !== 0 ? { elevation: levelBase } : {}),
+      });
+    }
+  });
+
   // ⚠ **One tilted extrusion per roof PLANE, not one solid per roof.** A roof is a set of
   // planes meeting at hips, valleys and ridges, and a single body would have no way to carry a
   // different pitch on each — which is §6.2's whole first clause. It also matches the wall's and
   // the floor's discipline: a solid per thing a section would draw separately.
   for (const face of roofFaces(model, element, solved)) {
-    const solid: SolidEntity = {
-      id: `${element.id}:F${face.edge}`,
-      type: "solid",
-      layerId: EMIT_LAYER,
-      ...DEFAULT_APPEARANCE,
-      at: face.at,
-      rotation: face.rotation,
-      // ⚠ About the EAVE, so the plane tips up from the line it rises from. The axis is the
-      // local x after `rotation`, which the engine applies first.
-      tilt: tiltAbout({ x: Math.cos(face.rotation), y: Math.sin(face.rotation), z: 0 }, face.pitch),
-      primitive: {
-        kind: "extrusion",
-        profileId: key,
-        loop: face.loop,
-        height: face.thickness,
-      },
-      generatedBy: key,
-    };
-    entities.push(levelBase !== 0 ? { ...solid, elevation: levelBase } : solid);
+    const faceHoles =
+      Math.abs(face.pitch) < 1e-3 && roofOpenings.length > 0
+        ? roofOpenings.map((op) => toLocal(face.at, face.rotation, op.loop))
+        : [];
+    const faceLoops =
+      faceHoles.length > 0 ? subtractRectangularHoles(face.loop, faceHoles) : [face.loop];
+    faceLoops.forEach((subLoop, pIdx) => {
+      const solid: SolidEntity = {
+        id: faceHoles.length === 0 ? `${element.id}:F${face.edge}` : `${element.id}:F${face.edge}.p${pIdx}`,
+        type: "solid",
+        layerId: EMIT_LAYER,
+        ...DEFAULT_APPEARANCE,
+        at: face.at,
+        rotation: face.rotation,
+        tilt: tiltAbout({ x: Math.cos(face.rotation), y: Math.sin(face.rotation), z: 0 }, face.pitch),
+        primitive: {
+          kind: "extrusion",
+          profileId: key,
+          loop: subLoop,
+          height: face.thickness,
+        },
+        generatedBy: key,
+      };
+      entities.push(levelBase !== 0 ? { ...solid, elevation: levelBase } : solid);
+    });
   }
 
   solved.skeleton.arcs.forEach((arc, i) => {
@@ -1627,8 +1893,73 @@ function emitCurtainWall(model: ElementModel, element: Element): EmitResult {
     entities.push(line(`${element.id}:m${i}`, at(along, half), at(along, -half)));
   });
 
-  // §8's PANELS — one body each, so a takeoff can price them individually (§14).
+  // §8's PANELS — one body each, with hosted door/window/empty panel replacements.
+  const cellOverrides = resolveCurtainWallOpenings(model, element, s);
   s.panels.forEach((p, i) => {
+    const ov = cellOverrides.get(`${p.u},${p.v}`);
+    if (ov?.kind === "empty") return;
+    if (ov?.kind === "door" || ov?.kind === "window") {
+      const fW = Math.min(55, (p.to.along - p.from.along) * 0.12);
+      const frameDepth = Math.max(type.panelThickness + 16, 48);
+      const u0 = p.from.along;
+      const u1 = p.to.along;
+      const v0 = p.from.up;
+      const v1 = p.to.up;
+      const members: Point[][] = [
+        [{ x: u0, y: v0 }, { x: u0 + fW, y: v0 }, { x: u0 + fW, y: v1 }, { x: u0, y: v1 }],
+        [{ x: u1 - fW, y: v0 }, { x: u1, y: v0 }, { x: u1, y: v1 }, { x: u1 - fW, y: v1 }],
+        [{ x: u0 + fW, y: v1 - fW }, { x: u1 - fW, y: v1 - fW }, { x: u1 - fW, y: v1 }, { x: u0 + fW, y: v1 }],
+        [{ x: u0 + fW, y: v0 }, { x: u1 - fW, y: v0 }, { x: u1 - fW, y: v0 + fW }, { x: u0 + fW, y: v0 + fW }],
+      ];
+      members.forEach((loop, mIdx) => {
+        entities.push({
+          ...slab(`${element.id}:p${i}:fr${mIdx}`, loop, frameDepth),
+          material: BIM_MATERIAL_IDS.steel,
+        });
+      });
+      entities.push({
+        ...slab(
+          `${element.id}:p${i}:leaf`,
+          [
+            { x: u0 + fW, y: v0 + fW },
+            { x: u1 - fW, y: v0 + fW },
+            { x: u1 - fW, y: v1 - fW },
+            { x: u0 + fW, y: v1 - fW },
+          ],
+          ov.kind === "door" ? 16 : Math.max(10, type.panelThickness * 0.5),
+        ),
+        material: BIM_MATERIAL_IDS.glass,
+      });
+      if (ov.kind === "door") {
+        const w = u1 - u0;
+        const flipHand = ov.element?.parameters[FLIP_HAND_PARAMETER] === true;
+        const flipFacing = ov.element?.parameters[FLIP_FACING_PARAMETER] === true;
+        const facingSign = flipFacing ? -1 : 1;
+        const hinge = at(flipHand ? u1 : u0, facingSign * half);
+        const tip = at(flipHand ? u1 : u0, facingSign * (half + w));
+        entities.push(line(`${element.id}:p${i}:dleaf`, hinge, tip));
+        const aLeaf = Math.atan2(tip.y - hinge.y, tip.x - hinge.x);
+        const closedDir = flipHand ? -1 : 1;
+        const aClosed = Math.atan2(d.y * closedDir, d.x * closedDir);
+        const { startAngle, endAngle } = normCcwArc(
+          Math.min(aLeaf, aClosed),
+          Math.max(aLeaf, aClosed),
+        );
+        entities.push({
+          ...makeArc(
+            `${element.id}:p${i}:dswing`,
+            { center: hinge, radius: w, startAngle, endAngle },
+            EMIT_LAYER,
+          ),
+          generatedBy: key,
+          ...(levelBase !== 0 ? { elevation: levelBase } : {}),
+        });
+      } else {
+        entities.push(line(`${element.id}:p${i}:wsill`, at(u0, 0), at(u1, 0)));
+      }
+      return;
+    }
+
     entities.push(
       slab(
         `${element.id}:p${i}`,
@@ -2019,28 +2350,45 @@ function emitRoom(
   element: Element,
   resolvedOpt?: RoomGeometry,
   textHeight = 250,
+  roomColorScheme: RoomColorScheme = "none",
 ): EmitResult {
   const resolved = resolvedOpt ?? resolveRoom(model, element);
   const anchor = (resolved.loop ? loopCentroid(resolved.loop) : null) ?? roomPoint(element);
   if (!anchor) return { entities: [], refusal: null };
   const key = graphKey("element", element.id);
+  const out: Entity[] = [];
+  if (roomColorScheme !== "none" && resolved.loop && resolved.loop.length >= 3) {
+    const fillHex = resolveRoomFillColor(element, resolved.area, roomColorScheme);
+    if (fillHex) {
+      const hatch: HatchEntity = {
+        id: `${element.id}:fill`,
+        layerId: EMIT_LAYER,
+        ...DEFAULT_APPEARANCE,
+        color: fillHex,
+        transparency: 0.72,
+        ...makeHatchFields(
+          [],
+          [resolved.loop.map((p) => ({ x: p.x, y: p.y, bulge: 0 }))],
+          { patternName: "SOLID", solidColor: fillHex },
+        ),
+        generatedBy: key,
+      };
+      out.push(hatch);
+    }
+  }
   const areaText =
     resolved.loop && resolved.area !== null
       ? `(${(resolved.area / 1e6).toFixed(1)} m²)`
       : "(not enclosed)";
   const tagText = [roomLabel(element), areaText].join(" ");
-  return {
-    entities: [
-      {
-        ...makeText(`${element.id}:tag`, anchor, tagText, textHeight, EMIT_LAYER, {
-          hAlign: "center",
-          vAlign: "middle",
-        }),
-        generatedBy: key,
-      } as Entity,
-    ],
-    refusal: null,
-  };
+  out.push({
+    ...makeText(`${element.id}:tag`, anchor, tagText, textHeight, EMIT_LAYER, {
+      hAlign: "center",
+      vAlign: "middle",
+    }),
+    generatedBy: key,
+  } as Entity);
+  return { entities: out, refusal: null };
 }
 
 function emitRaw(model: ElementModel, element: Element): EmitResult {
@@ -2107,6 +2455,8 @@ export interface RegenView {
   readonly cutRoles?: ReadonlyMap<string, ElementCutRole>;
   /** Optional resolved cut pochè fill style (print override > view > project default). */
   readonly pocheStyle?: PocheStyle;
+  /** Optional room color-fill scheme for plan views. */
+  readonly roomColorScheme?: RoomColorScheme;
 }
 
 /**
@@ -2209,7 +2559,19 @@ export function regenerate(model: ElementModel, view?: RegenView): RegenResult {
     if (element.category !== "wall") continue;
     const loc = element.location;
     if (!loc || loc.kind !== "line") {
-      // Non-straight walls have no join treatment yet; `emit` reports them individually.
+      if (loc?.kind === "arc") {
+        const arcRes = emitArcWall(
+          model,
+          element,
+          detail,
+          view?.pocheStyle ?? "none",
+          view?.scale ?? 100,
+        );
+        entities.push(...arcRes.entities);
+        if (arcRes.refusal) reports.push({ elementId: element.id, reason: arcRes.refusal });
+        continue;
+      }
+      // Non-straight, non-arc walls report individually.
       const single = emit(model, element);
       if (single.refusal) reports.push({ elementId: element.id, reason: single.refusal });
       continue;
@@ -2405,7 +2767,13 @@ export function regenerate(model: ElementModel, view?: RegenView): RegenResult {
   }
   const roomTextHeight = view?.scale ? paperToModel(2.5, { scale: view.scale }) : 250;
   for (const room of model.elementsOfCategory("room")) {
-    const res = emitRoom(model, room, rooms.byId.get(room.id), roomTextHeight);
+    const res = emitRoom(
+      model,
+      room,
+      rooms.byId.get(room.id),
+      roomTextHeight,
+      view?.roomColorScheme ?? "none",
+    );
     entities.push(...res.entities);
     if (res.refusal) reports.push({ elementId: room.id, reason: res.refusal });
   }

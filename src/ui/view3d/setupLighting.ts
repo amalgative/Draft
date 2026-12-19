@@ -28,9 +28,11 @@ import {
   Plane,
   PlaneGeometry,
   PMREMGenerator,
+  PointLight,
   ReinhardToneMapping,
   Scene,
   ShadowMaterial,
+  SpotLight,
   SRGBColorSpace,
   TextureLoader,
   Vector3,
@@ -86,7 +88,42 @@ export function createLightingController(opts: CreateLightingOptions): LightingC
   groundMesh.visible = false;
   groundMesh.renderOrder = -1;
   groundMesh.position.set(0, 0, -0.05);
-  scene.add(ambient, headlight, hemisphere, fillLight, groundMesh);
+  const sceneLightsGroup = new Group();
+  scene.add(ambient, headlight, hemisphere, fillLight, groundMesh, sceneLightsGroup);
+
+  const syncSceneLights = (rig: LightingRigState) => {
+    while (sceneLightsGroup.children.length > 0) {
+      const child = sceneLightsGroup.children.pop()!;
+      if ("dispose" in child && typeof (child as { dispose?: () => void }).dispose === "function") {
+        (child as { dispose: () => void }).dispose();
+      }
+    }
+    for (const l of rig.sceneLights) {
+      if (!l.enabled) continue;
+      if (l.kind === "spot") {
+        const sp = new SpotLight(
+          l.color,
+          l.intensity,
+          l.distance,
+          ((l.angleDeg ?? 35) * Math.PI) / 180,
+          0.35,
+          l.decay ?? 2,
+        );
+        sp.position.set(l.x, l.y, l.z);
+        sp.target.position.set(l.targetX ?? l.x, l.targetY ?? l.y, l.targetZ ?? 0);
+        sceneLightsGroup.add(sp, sp.target);
+      } else if (l.kind === "area") {
+        // Wide soft interior fill compatible with WebGL without RectAreaLightUniformsLib
+        const al = new PointLight(l.color, l.intensity * 0.85, l.distance * 1.4, 1.4);
+        al.position.set(l.x, l.y, l.z);
+        sceneLightsGroup.add(al);
+      } else {
+        const pl = new PointLight(l.color, l.intensity, l.distance, l.decay ?? 2);
+        pl.position.set(l.x, l.y, l.z);
+        sceneLightsGroup.add(pl);
+      }
+    }
+  };
 
   const sectionPlane = new Plane(new Vector3(0, 0, -1), 0);
   const boxPlanes: Plane[] = [
@@ -559,6 +596,7 @@ export function createLightingController(opts: CreateLightingOptions): LightingC
     }
     renderer.localClippingEnabled = nextPlanes.length > 0;
     activeClipPlanes = nextPlanes;
+    syncSceneLights(rig);
     syncSectionBoxVisuals(rig, bounds);
     for (const m of opts.getClippedMaterials()) {
       m.clippingPlanes = activeClipPlanes;
@@ -577,6 +615,13 @@ export function createLightingController(opts: CreateLightingOptions): LightingC
   const dispose = (): void => {
     clearCaps();
     scene.remove(capGroup);
+    scene.remove(sceneLightsGroup);
+    while (sceneLightsGroup.children.length > 0) {
+      const child = sceneLightsGroup.children.pop()!;
+      if ("dispose" in child && typeof (child as { dispose?: () => void }).dispose === "function") {
+        (child as { dispose: () => void }).dispose();
+      }
+    }
     if (sectionCage) {
       scene.remove(sectionCage);
       sectionCage.geometry.dispose();

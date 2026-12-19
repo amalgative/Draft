@@ -11,6 +11,11 @@ import { generatePocketToolpath } from "./pocketToolpath";
 import { extractDrillHoles, writeDrillGcode } from "./drillToolpath";
 import { writePocketGcode, writeProfileGcode } from "./gcodeExport";
 import { applyHoldingTabs, rotateContourStart } from "./profileTabs";
+import {
+  buildVCarveDepthPasses,
+  computeArcLeadInOut,
+  computeChamferGeometry,
+} from "./vcarveChamfer";
 
 export type CamSimMoveKind = "rapid" | "plunge" | "cut" | "retract";
 
@@ -263,8 +268,17 @@ export function buildCamSimulation(
     }
 
     const allowance = op.stockToLeave && op.stockToLeave > 0 ? op.stockToLeave : 0;
+    const isChamfer = op.kind === "chamfer";
+    const isVCarve = op.kind === "vcarve";
+    const chamferGeom = isChamfer
+      ? computeChamferGeometry(op.chamferWidthMm ?? 1.5, op.vBitAngleDeg ?? 90)
+      : null;
     const kerfSign = op.cutSide === "inside" ? -1 : op.cutSide === "on" ? 0 : 1;
-    const kerfOffset = op.kind === "profile" ? kerfSign * (tool.diameter * 0.5) : 0;
+    const kerfOffset = isChamfer
+      ? kerfSign * (chamferGeom?.radialOffsetMm ?? 0)
+      : op.kind === "profile"
+        ? kerfSign * (tool.diameter * 0.5)
+        : 0;
     const plan = planProfileExport(opEntities, lookups, undefined, kerfOffset + kerfSign * allowance);
     const rawPaths =
       op.kind === "pocket"
@@ -290,44 +304,108 @@ export function buildCamSimulation(
           }).paths
         : rotated;
 
-    for (let p = 1; p <= passCount; p++) {
-      const zCut = -Math.min(depth, p * stepDown);
-      const zPrev = p === 1 ? 0 : -Math.min(depth, (p - 1) * stepDown);
+    if (isVCarve) {
       for (const path of paths) {
         const pts = orientPoints(flattenPolyVertices(path.vertices, path.closed), op);
         if (pts.length < 2) continue;
+        const vPasses = buildVCarveDepthPasses(pts, depth, op.vBitAngleDeg ?? 90, stepDown);
+        if (vPasses.length > maxPasses) maxPasses = vPasses.length;
+        vPasses.forEach((vp, vIdx) => {
+          const lead =
+            op.leadInMode === "arc" || op.leadInMode === "tangent"
+              ? computeArcLeadInOut(
+                  vp.points,
+                  op.leadRadiusMm ?? Math.max(2, tool.diameter),
+                  1,
+                  op.leadInMode === "tangent" ? 2 : 6,
+                )
+              : null;
+          const entryPt = lead && lead.leadIn.length > 0 ? lead.leadIn[0]! : vp.points[0]!;
+          pushMove("rapid", { x: entryPt.x, y: entryPt.y, z: SAFE_Z_MM }, tool, op, vIdx + 1, vPasses.length);
+          pushMove("plunge", { x: entryPt.x, y: entryPt.y, z: vp.z }, tool, op, vIdx + 1, vPasses.length);
+          if (lead) {
+            for (const lp of lead.leadIn.slice(1)) {
+              pushMove("cut", { x: lp.x, y: lp.y, z: vp.z }, tool, op, vIdx + 1, vPasses.length);
+            }
+          }
+          for (const pt of vp.points) {
+            pushMove("cut", { x: pt.x, y: pt.y, z: vp.z }, tool, op, vIdx + 1, vPasses.length);
+          }
+          if (lead) {
+            for (const lp of lead.leadOut) {
+              pushMove("cut", { x: lp.x, y: lp.y, z: vp.z }, tool, op, vIdx + 1, vPasses.length);
+            }
+          }
+          pushMove("retract", { x: cur.x, y: cur.y, z: SAFE_Z_MM }, tool, op, vIdx + 1, vPasses.length);
+        });
+      }
+      continue;
+    }
+
+    const opDepth = isChamfer && chamferGeom ? chamferGeom.depthMm : depth;
+    const opStepDown = Math.max(0.1, Math.min(opDepth, tool.stepDown));
+    const opPassCount = Math.max(1, Math.ceil(opDepth / opStepDown - 1e-9));
+    if (opPassCount > maxPasses) maxPasses = opPassCount;
+
+    for (let p = 1; p <= opPassCount; p++) {
+      const zCut = -Math.min(opDepth, p * opStepDown);
+      const zPrev = p === 1 ? 0 : -Math.min(opDepth, (p - 1) * opStepDown);
+      for (const path of paths) {
+        const pts = orientPoints(flattenPolyVertices(path.vertices, path.closed), op);
+        if (pts.length < 2) continue;
+        const lead =
+          op.leadInMode === "arc" || op.leadInMode === "tangent"
+            ? computeArcLeadInOut(
+                pts,
+                op.leadRadiusMm ?? Math.max(2, tool.diameter),
+                1,
+                op.leadInMode === "tangent" ? 2 : 6,
+              )
+            : null;
         const start = pts[0]!;
-        pushMove("rapid", { x: start.x, y: start.y, z: SAFE_Z_MM }, tool, op, p, passCount);
+        const entry = lead && lead.leadIn.length > 0 ? lead.leadIn[0]! : start;
+        pushMove("rapid", { x: entry.x, y: entry.y, z: SAFE_Z_MM }, tool, op, p, opPassCount);
         if (op.plungeMode === "ramp" && pts.length >= 2) {
-          pushMove("plunge", { x: start.x, y: start.y, z: zPrev }, tool, op, p, passCount);
+          pushMove("plunge", { x: entry.x, y: entry.y, z: zPrev }, tool, op, p, opPassCount);
           const rampPt = pts[1]!;
-          pushMove("plunge", { x: rampPt.x, y: rampPt.y, z: zCut }, tool, op, p, passCount);
-          pushMove("cut", { x: start.x, y: start.y, z: zCut }, tool, op, p, passCount);
+          pushMove("plunge", { x: rampPt.x, y: rampPt.y, z: zCut }, tool, op, p, opPassCount);
+          pushMove("cut", { x: entry.x, y: entry.y, z: zCut }, tool, op, p, opPassCount);
         } else if (op.plungeMode === "helical") {
           const hr = Math.max(0.4, tool.diameter * 0.4);
           const steps = 8;
-          pushMove("plunge", { x: start.x + hr, y: start.y, z: zPrev }, tool, op, p, passCount);
+          pushMove("plunge", { x: entry.x + hr, y: entry.y, z: zPrev }, tool, op, p, opPassCount);
           for (let s = 1; s <= steps; s++) {
             const ang = (s / steps) * Math.PI * 2;
             const zs = zPrev + ((zCut - zPrev) * s) / steps;
             pushMove(
               "plunge",
-              { x: start.x + Math.cos(ang) * hr, y: start.y + Math.sin(ang) * hr, z: zs },
+              { x: entry.x + Math.cos(ang) * hr, y: entry.y + Math.sin(ang) * hr, z: zs },
               tool,
               op,
               p,
-              passCount,
+              opPassCount,
             );
           }
-          pushMove("cut", { x: start.x, y: start.y, z: zCut }, tool, op, p, passCount);
+          pushMove("cut", { x: entry.x, y: entry.y, z: zCut }, tool, op, p, opPassCount);
         } else {
-          pushMove("plunge", { x: start.x, y: start.y, z: zCut }, tool, op, p, passCount);
+          pushMove("plunge", { x: entry.x, y: entry.y, z: zCut }, tool, op, p, opPassCount);
+        }
+        if (lead) {
+          for (const lp of lead.leadIn.slice(1)) {
+            pushMove("cut", { x: lp.x, y: lp.y, z: zCut }, tool, op, p, opPassCount);
+          }
+          pushMove("cut", { x: start.x, y: start.y, z: zCut }, tool, op, p, opPassCount);
         }
         for (let i = 1; i < pts.length; i++) {
           const pt = pts[i]!;
-          pushMove("cut", { x: pt.x, y: pt.y, z: zCut }, tool, op, p, passCount);
+          pushMove("cut", { x: pt.x, y: pt.y, z: zCut }, tool, op, p, opPassCount);
         }
-        pushMove("retract", { x: cur.x, y: cur.y, z: SAFE_Z_MM }, tool, op, p, passCount);
+        if (lead) {
+          for (const lp of lead.leadOut) {
+            pushMove("cut", { x: lp.x, y: lp.y, z: zCut }, tool, op, p, opPassCount);
+          }
+        }
+        pushMove("retract", { x: cur.x, y: cur.y, z: SAFE_Z_MM }, tool, op, p, opPassCount);
       }
     }
 
@@ -470,8 +548,16 @@ export function exportStackGcode(
       chunks.push(res.gcode);
       return;
     }
+    const isChamfer = op.kind === "chamfer";
+    const chamferGeom = isChamfer
+      ? computeChamferGeometry(op.chamferWidthMm ?? 1.5, op.vBitAngleDeg ?? 90)
+      : null;
     const kerfSign = op.cutSide === "inside" ? -1 : op.cutSide === "on" ? 0 : 1;
-    const kerfOffset = op.kind === "profile" ? kerfSign * (tool.diameter * 0.5) : 0;
+    const kerfOffset = isChamfer
+      ? kerfSign * (chamferGeom?.radialOffsetMm ?? 0)
+      : op.kind === "profile"
+        ? kerfSign * (tool.diameter * 0.5)
+        : 0;
     const plan = planProfileExport(opEntities, lookups, undefined, kerfOffset);
     if (op.kind === "pocket") {
       const pocket = generatePocketToolpath(plan, {
@@ -493,13 +579,13 @@ export function exportStackGcode(
     const res = writeProfileGcode(plan, {
       unit,
       post,
-      cutDepth: op.cutDepth,
+      cutDepth: isChamfer && chamferGeom ? chamferGeom.depthMm : op.cutDepth,
       stepDown: tool.stepDown,
       feedRate: tool.feedRate,
       plungeFeed: tool.plungeFeed,
       spindleRpm: tool.spindleRpm,
-      tabCount: op.tabsCount,
-      tabWidth: op.tabsCount > 0 ? Math.max(2, tool.diameter * 2) : 0,
+      tabCount: op.kind === "profile" ? op.tabsCount : 0,
+      tabWidth: op.kind === "profile" && op.tabsCount > 0 ? Math.max(2, tool.diameter * 2) : 0,
     });
     chunks.push(res.gcode);
   });

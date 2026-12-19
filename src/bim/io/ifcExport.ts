@@ -747,13 +747,115 @@ export function exportModelToIfc4(
     exportedCount++;
   }
 
-  // Pass 2: Hosted openings, doors, and windows (IFCRELVOIDSELEMENT + IFCRELFILLSELEMENT)
+  // Pass 2: Hosted openings, doors, windows, slab/roof voids, and cross-level shafts
+  const emitOpeningVoid = (
+    voidKey: string,
+    labelId: string,
+    hostStep: { stepId: number; placeId: number; levelZ: number },
+    openPrism: PrismSpec,
+  ): { openingElemId: number; openPlace: number } | null => {
+    const openShape = buildExtrudedShapeRep(sb, bodySubCtx, [openPrism], hostStep.levelZ);
+    if (!openShape) return null;
+    const openPlace = sb.localPlacement(hostStep.placeId, 0, 0, 0);
+    const openingElemId = sb.add(
+      "IFCOPENINGELEMENT",
+      stepStr(ifcGlobalId(`void:${voidKey}`)),
+      `#${owner}`,
+      stepStr(labelId),
+      "$",
+      "$",
+      `#${openPlace}`,
+      `#${openShape}`,
+      stepStr(labelId),
+      ".OPENING.",
+    );
+    sb.add(
+      "IFCRELVOIDSELEMENT",
+      stepStr(ifcGlobalId(`relvoid:${voidKey}`)),
+      `#${owner}`,
+      "$",
+      "$",
+      `#${hostStep.stepId}`,
+      `#${openingElemId}`,
+    );
+    return { openingElemId, openPlace };
+  };
+
   for (const element of model.elements()) {
-    if (!cutsItsHost(element)) continue;
+    const isShaft = element.category === "opening" && element.parameters["shaft"] === true;
+    if (!cutsItsHost(element) && !isShaft) continue;
+
+    const type = model.type(element.typeId);
+    const width = Number(type?.values[WIDTH_PARAMETER] ?? element.parameters[WIDTH_PARAMETER] ?? 900);
+    const height = Number(type?.values[HEIGHT_PARAMETER] ?? element.parameters[HEIGHT_PARAMETER] ?? 2100);
+    const depth = Number(type?.values["depth"] ?? element.parameters["depth"] ?? width);
+    const sill = Number(element.parameters[SILL_PARAMETER] ?? (element.category === "window" ? 900 : 0));
+
+    // Cross-level shaft opening cutting every intersected floor/roof slab
+    if (isShaft && element.host?.kind !== "element") {
+      const baseZ = model.level(element.level)?.elevation ?? 0;
+      const z0 = baseZ + sill;
+      const z1 = z0 + height;
+      let cx = 0;
+      let cy = 0;
+      let hasCenter = false;
+      if (element.location?.kind === "line") {
+        cx = element.location.start.x;
+        cy = element.location.start.y;
+        hasCenter = true;
+      } else if (element.location?.kind === "boundary" && element.location.points.length >= 3) {
+        for (const p of element.location.points) {
+          cx += p.x;
+          cy += p.y;
+        }
+        cx /= element.location.points.length;
+        cy /= element.location.points.length;
+        hasCenter = true;
+      }
+      if (!hasCenter) continue;
+      const loop: Point[] =
+        element.location?.kind === "boundary" && element.location.points.length >= 3
+          ? element.location.points.map((p) => ({ x: p.x, y: p.y }))
+          : [
+              { x: cx - width / 2, y: cy - depth / 2 },
+              { x: cx + width / 2, y: cy - depth / 2 },
+              { x: cx + width / 2, y: cy + depth / 2 },
+              { x: cx - width / 2, y: cy + depth / 2 },
+            ];
+      let cutAny = false;
+      for (const slab of model.elements()) {
+        if (slab.category !== "floor" && slab.category !== "roof") continue;
+        const slabStep = elementStepById.get(slab.id);
+        if (!slabStep || slab.location?.kind !== "boundary") continue;
+        if (slabStep.levelZ < z0 - 1e-3 || slabStep.levelZ > z1 + 1e-3) continue;
+        let minX = Infinity;
+        let maxX = -Infinity;
+        let minY = Infinity;
+        let maxY = -Infinity;
+        for (const p of slab.location.points) {
+          if (p.x < minX) minX = p.x;
+          if (p.x > maxX) maxX = p.x;
+          if (p.y < minY) minY = p.y;
+          if (p.y > maxY) maxY = p.y;
+        }
+        if (cx < minX - 1 || cx > maxX + 1 || cy < minY - 1 || cy > maxY + 1) continue;
+        const slabThick = Number(model.type(slab.typeId)?.values["thickness"] ?? 200) || 200;
+        const emitted = emitOpeningVoid(
+          `${element.id}:${slab.id}`,
+          `Opening ${element.id}`,
+          slabStep,
+          { worldLoop: loop, baseZ: slabStep.levelZ - slabThick - 20, height: slabThick + 40 },
+        );
+        if (emitted) cutAny = true;
+      }
+      if (cutAny) exportedCount++;
+      continue;
+    }
+
     const hostId = element.host?.kind === "element" ? element.host.id : null;
     const host = hostId ? model.element(hostId) : undefined;
     const hostStep = hostId ? elementStepById.get(hostId) : undefined;
-    if (!host || !hostStep || host.location?.kind !== "line") {
+    if (!host || !hostStep) {
       skippedCount++;
       const msg = t("bim.ifc.lossNoHost", { id: element.id, category: element.category });
       losses.push(msg);
@@ -761,27 +863,72 @@ export function exportModelToIfc4(
       continue;
     }
 
-    const start = host.location.start;
-    const end = host.location.end;
-    const dx = end.x - start.x;
-    const dy = end.y - start.y;
-    const wallLen = Math.hypot(dx, dy);
-    if (wallLen < 1e-6) continue;
+    // Hosted slab/roof opening (floor/roof boundary host)
+    if (host.location?.kind === "boundary") {
+      let loop: Point[] | null = null;
+      if (element.location?.kind === "boundary" && element.location.points.length >= 3) {
+        loop = element.location.points.map((p) => ({ x: p.x, y: p.y }));
+      } else if (element.location?.kind === "line") {
+        const cx = element.location.start.x;
+        const cy = element.location.start.y;
+        loop = [
+          { x: cx - width / 2, y: cy - depth / 2 },
+          { x: cx + width / 2, y: cy - depth / 2 },
+          { x: cx + width / 2, y: cy + depth / 2 },
+          { x: cx - width / 2, y: cy + depth / 2 },
+        ];
+      }
+      if (!loop) continue;
+      const slabThick = Number(model.type(host.typeId)?.values["thickness"] ?? 200) || 200;
+      const emitted = emitOpeningVoid(element.id, `Opening ${element.id}`, hostStep, {
+        worldLoop: loop,
+        baseZ: hostStep.levelZ - slabThick - 20,
+        height: slabThick + 40,
+      });
+      if (emitted) exportedCount++;
+      continue;
+    }
 
-    const type = model.type(element.typeId);
-    const distAlong = Number(element.parameters[DISTANCE_PARAMETER] ?? wallLen / 2);
-    const width = Number(type?.values[WIDTH_PARAMETER] ?? element.parameters[WIDTH_PARAMETER] ?? 900);
-    const height = Number(type?.values[HEIGHT_PARAMETER] ?? element.parameters[HEIGHT_PARAMETER] ?? 2100);
-    const sill = Number(element.parameters[SILL_PARAMETER] ?? (element.category === "window" ? 900 : 0));
+    // Hosted door/window inside straight or curved arc wall (or curtain wall)
+    let cx = 0;
+    let cy = 0;
+    let ux = 1;
+    let uy = 0;
+    if (host.location?.kind === "line") {
+      const dx = host.location.end.x - host.location.start.x;
+      const dy = host.location.end.y - host.location.start.y;
+      const wallLen = Math.hypot(dx, dy);
+      if (wallLen < 1e-6) continue;
+      const distAlong = Number(element.parameters[DISTANCE_PARAMETER] ?? wallLen / 2);
+      ux = dx / wallLen;
+      uy = dy / wallLen;
+      cx = host.location.start.x + ux * distAlong;
+      cy = host.location.start.y + uy * distAlong;
+    } else if (host.location?.kind === "arc") {
+      const loc = host.location;
+      const sweep = loc.endAngle - loc.startAngle;
+      const arcLen = Math.abs(sweep) * loc.radius;
+      if (!(loc.radius > 0) || arcLen < 1e-6) continue;
+      const distAlong = Number(element.parameters[DISTANCE_PARAMETER] ?? arcLen / 2);
+      const theta = loc.startAngle + (distAlong / arcLen) * sweep;
+      const tangentAngle = theta + (sweep >= 0 ? Math.PI / 2 : -Math.PI / 2);
+      ux = Math.cos(tangentAngle);
+      uy = Math.sin(tangentAngle);
+      cx = loc.center.x + Math.cos(theta) * loc.radius;
+      cy = loc.center.y + Math.sin(theta) * loc.radius;
+    } else {
+      skippedCount++;
+      const msg = t("bim.ifc.lossNoHost", { id: element.id, category: element.category });
+      losses.push(msg);
+      issues.push({ kind: "lossyExport", subject: element.id, category: element.category, message: msg });
+      continue;
+    }
+
     const wallThickness = Number(model.type(host.typeId)?.values["thickness"] ?? 200) || 200;
-
-    const cx = start.x + (dx / wallLen) * distAlong;
-    const cy = start.y + (dy / wallLen) * distAlong;
-    const angle = Math.atan2(dy, dx);
-    const tx = (dx / wallLen) * (width / 2);
-    const ty = (dy / wallLen) * (width / 2);
-    const nx = (-dy / wallLen) * (wallThickness / 2 + 20);
-    const ny = (dx / wallLen) * (wallThickness / 2 + 20);
+    const tx = ux * (width / 2);
+    const ty = uy * (width / 2);
+    const nx = -uy * (wallThickness / 2 + 20);
+    const ny = ux * (wallThickness / 2 + 20);
 
     const openPrism: PrismSpec = {
       worldLoop: [
@@ -794,34 +941,13 @@ export function exportModelToIfc4(
       height,
     };
 
-    const openShape = buildExtrudedShapeRep(sb, bodySubCtx, [openPrism], hostStep.levelZ);
-    if (!openShape) continue;
-    const openPlace = sb.localPlacement(hostStep.placeId, 0, 0, 0);
-    const openingElemId = sb.add(
-      "IFCOPENINGELEMENT",
-      stepStr(ifcGlobalId(`void:${element.id}`)),
-      `#${owner}`,
-      stepStr(`Opening ${element.id}`),
-      "$",
-      "$",
-      `#${openPlace}`,
-      `#${openShape}`,
-      stepStr(element.id),
-      ".OPENING.",
-    );
-    sb.add(
-      "IFCRELVOIDSELEMENT",
-      stepStr(ifcGlobalId(`relvoid:${element.id}`)),
-      `#${owner}`,
-      "$",
-      "$",
-      `#${hostStep.stepId}`,
-      `#${openingElemId}`,
-    );
+    const voidRes = emitOpeningVoid(element.id, `Opening ${element.id}`, hostStep, openPrism);
+    if (!voidRes) continue;
+    const { openingElemId, openPlace } = voidRes;
 
     if (element.category === "door" || element.category === "window") {
-      const leafNx = (-dy / wallLen) * 35;
-      const leafNy = (dx / wallLen) * 35;
+      const leafNx = -uy * 35;
+      const leafNy = ux * 35;
       const leafPrism: PrismSpec = {
         worldLoop: [
           { x: cx - tx - leafNx, y: cy - ty - leafNy },
@@ -863,7 +989,6 @@ export function exportModelToIfc4(
       const hostStorey = storeyByLevel.get(host.level) ?? fallbackStorey;
       hostStorey.contained.push(fillId);
       attachCommonPset(fillId, element, cls.pset);
-      void angle;
       void hostedOpenings;
     }
     exportedCount++;

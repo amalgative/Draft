@@ -7,6 +7,11 @@ import type { CameraBookmark } from "../../engine/render3d/cameraBookmarks";
 import type { RenderCaptureOptions } from "../../engine/render3d/renderCapture";
 import {
   Color,
+  EdgesGeometry,
+  Group,
+  LineBasicMaterial,
+  LineSegments,
+  Mesh,
   MeshBasicMaterial,
   MeshStandardMaterial,
   type Camera,
@@ -50,6 +55,8 @@ export async function capture3DViewportPng(
   let restoreBookmark: (() => void) | null = null;
   let restoreAzimuth: (() => void) | null = null;
   let tempMat: Material | null = null;
+  let inkGroup: Group | null = null;
+  let inkMat: LineBasicMaterial | null = null;
   let backgroundModified = false;
 
   try {
@@ -68,6 +75,33 @@ export async function capture3DViewportPng(
       scene.overrideMaterial = tempMat;
       if (!options.transparentBackground) {
         scene.background = new Color(0xdcdde0);
+        backgroundModified = true;
+      }
+    } else if (options?.renderStyle === "clayInk") {
+      tempMat = new MeshStandardMaterial({ color: 0xedeae4, roughness: 0.94, metalness: 0.0 });
+      scene.overrideMaterial = tempMat;
+      inkGroup = new Group();
+      inkMat = new LineBasicMaterial({ color: 0x1e293b });
+      scene.traverse((obj) => {
+        if (obj instanceof Mesh && obj.visible && obj.geometry) {
+          const eg = new EdgesGeometry(obj.geometry, 25);
+          const ls = new LineSegments(eg, inkMat!);
+          ls.matrixAutoUpdate = false;
+          obj.updateMatrixWorld(true);
+          ls.matrix.copy(obj.matrixWorld);
+          inkGroup!.add(ls);
+        }
+      });
+      scene.add(inkGroup);
+      if (!options.transparentBackground) {
+        scene.background = new Color(0xf5f3ef);
+        backgroundModified = true;
+      }
+    } else if (options?.renderStyle === "whiteCard") {
+      tempMat = new MeshStandardMaterial({ color: 0xfafafa, roughness: 0.96, metalness: 0.0 });
+      scene.overrideMaterial = tempMat;
+      if (!options.transparentBackground) {
+        scene.background = new Color(0xffffff);
         backgroundModified = true;
       }
     } else if (options?.renderStyle === "technical") {
@@ -89,13 +123,30 @@ export async function capture3DViewportPng(
       backgroundModified = true;
     }
 
+    const ss = options?.supersample === 4 ? 4 : options?.supersample === 2 ? 2 : 1;
+    const renderW = Math.min(4096, Math.round(capW * ss));
+    const renderH = Math.min(4096, Math.round(capH * ss));
     renderer.setPixelRatio(1);
-    renderer.setSize(capW, capH, false);
-    const capAspect = capH > 0 ? capW / capH : 1;
+    renderer.setSize(renderW, renderH, false);
+    const capAspect = renderH > 0 ? renderW / renderH : 1;
     placeCameras(capAspect);
     renderer.render(scene, activeCamera());
 
-    const dataUrl = renderer.domElement.toDataURL("image/png");
+    let outCanvas: HTMLCanvasElement = renderer.domElement;
+    if (ss > 1 && typeof document !== "undefined") {
+      const ds = document.createElement("canvas");
+      ds.width = capW;
+      ds.height = capH;
+      const ctx = ds.getContext("2d");
+      if (ctx) {
+        ctx.imageSmoothingEnabled = true;
+        ctx.imageSmoothingQuality = "high";
+        ctx.drawImage(renderer.domElement, 0, 0, capW, capH);
+        outCanvas = ds;
+      }
+    }
+
+    const dataUrl = outCanvas.toDataURL("image/png");
     const b64 = dataUrl.split(",")[1];
     if (!b64) return null;
     const bin = atob(b64);
@@ -105,6 +156,14 @@ export async function capture3DViewportPng(
   } catch {
     return null;
   } finally {
+    if (inkGroup) {
+      scene.remove(inkGroup);
+      for (const child of inkGroup.children) {
+        if (child instanceof LineSegments) child.geometry.dispose();
+      }
+      inkGroup = null;
+    }
+    inkMat?.dispose();
     scene.overrideMaterial = prevOverride;
     tempMat?.dispose();
     if (backgroundModified) {

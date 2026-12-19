@@ -110,15 +110,24 @@ export function CamPanel({
         ? "camPanel.op.kind.profile"
         : kind === "pocket"
           ? "camPanel.op.kind.pocket"
-          : "camPanel.op.kind.drill";
+          : kind === "drill"
+            ? "camPanel.op.kind.drill"
+            : kind === "vcarve"
+              ? "camPanel.op.kind.vcarve"
+              : "camPanel.op.kind.chamfer";
     addCamOperation(drawing, {
       kind,
       name: [t(labelKey), setup.operations.length + 1].join(" "),
       enabled: true,
       toolId: activeTool?.id ?? setup.activeToolId,
-      cutDepth: Math.min(setup.stock.thickness, kind === "pocket" ? 4 : 6),
+      cutDepth:
+        kind === "chamfer"
+          ? 1.5
+          : Math.min(setup.stock.thickness, kind === "pocket" ? 4 : kind === "vcarve" ? 3 : 6),
       stepoverPct: activeTool?.stepoverPct ?? 45,
       tabsCount: kind === "profile" ? 4 : 0,
+      ...(kind === "vcarve" || kind === "chamfer" ? { vBitAngleDeg: 90 } : {}),
+      ...(kind === "chamfer" ? { chamferWidthMm: 1.5 } : {}),
     });
   };
 
@@ -512,7 +521,7 @@ export function CamPanel({
             })}
           </span>
         </div>
-        <div style={{ display: "flex", gap: 4 }}>
+        <div style={{ display: "flex", gap: 4, flexWrap: "wrap" }}>
           <button type="button" style={miniBtn} onClick={() => addOp("profile")}>
             + {t("camPanel.op.kind.profile")}
           </button>
@@ -521,6 +530,22 @@ export function CamPanel({
           </button>
           <button type="button" style={miniBtn} onClick={() => addOp("drill")}>
             + {t("camPanel.op.kind.drill")}
+          </button>
+          <button
+            type="button"
+            data-testid="cam-add-vcarve"
+            style={miniBtn}
+            onClick={() => addOp("vcarve")}
+          >
+            + {t("camPanel.op.kind.vcarve")}
+          </button>
+          <button
+            type="button"
+            data-testid="cam-add-chamfer"
+            style={miniBtn}
+            onClick={() => addOp("chamfer")}
+          >
+            + {t("camPanel.op.kind.chamfer")}
           </button>
         </div>
         {setup.operations.map((op, idx) => (
@@ -702,6 +727,76 @@ export function CamPanel({
                 />
               </div>
             )}
+            {(op.kind === "vcarve" || op.kind === "chamfer") && (
+              <div style={{ display: "flex", gap: 6, alignItems: "center", fontSize: 10.5, color: "var(--text-dim)" }}>
+                <span>{t("camPanel.op.vBitAngle")}</span>
+                <input
+                  type="number"
+                  min="30"
+                  max="150"
+                  value={op.vBitAngleDeg ?? 90}
+                  onChange={(e) => {
+                    const v = Number(e.target.value);
+                    if (Number.isFinite(v) && v >= 30 && v <= 150) {
+                      updateCamOperation(drawing, op.id, { vBitAngleDeg: v });
+                    }
+                  }}
+                  style={{ ...numInput, width: 46 }}
+                />
+                {op.kind === "chamfer" && (
+                  <>
+                    <span>{t("camPanel.op.chamferWidth")}</span>
+                    <input
+                      type="number"
+                      step="0.25"
+                      min="0.1"
+                      value={op.chamferWidthMm ?? 1.5}
+                      onChange={(e) => {
+                        const v = Number(e.target.value);
+                        if (Number.isFinite(v) && v > 0) {
+                          updateCamOperation(drawing, op.id, { chamferWidthMm: v });
+                        }
+                      }}
+                      style={{ ...numInput, width: 46 }}
+                    />
+                  </>
+                )}
+              </div>
+            )}
+            <div style={{ display: "flex", gap: 4, alignItems: "center" }}>
+              <button
+                type="button"
+                data-testid={`cam-pick-sel-${op.id}`}
+                style={miniBtn}
+                onClick={() => {
+                  const ids = drawing ? [...drawing.selected] : [];
+                  updateCamOperation(drawing, op.id, {
+                    binding: { kind: "selection", entityIds: ids },
+                  });
+                }}
+              >
+                {t("camPanel.op.pickSelected")}
+                {op.binding?.kind === "selection" ? ` (${String(op.binding.entityIds.length)})` : ""}
+              </button>
+              {op.kind !== "drill" && (
+                <div style={{ flex: 1 }}>
+                  <Select
+                    ariaLabel={t("camPanel.op.leadIn")}
+                    value={op.leadInMode ?? "none"}
+                    options={[
+                      { value: "none", label: t("camPanel.op.leadNone") },
+                      { value: "tangent", label: t("camPanel.op.leadTangent") },
+                      { value: "arc", label: t("camPanel.op.leadArc") },
+                    ]}
+                    onChange={(val) =>
+                      updateCamOperation(drawing, op.id, {
+                        leadInMode: val as "none" | "tangent" | "arc",
+                      })
+                    }
+                  />
+                </div>
+              )}
+            </div>
           </div>
         ))}
       </div>

@@ -158,8 +158,15 @@ const DEFAULTS: Record<string, { width: number; height: number; sill: number }> 
  */
 export function openingsIn(model: ElementModel, wall: Element): OpeningSpan[] {
   const loc = wall.location;
-  if (!loc || loc.kind !== "line") return [];
-  const wallLength = Math.hypot(loc.end.x - loc.start.x, loc.end.y - loc.start.y);
+  if (!loc) return [];
+  let wallLength = 0;
+  if (loc.kind === "line") {
+    wallLength = Math.hypot(loc.end.x - loc.start.x, loc.end.y - loc.start.y);
+  } else if (loc.kind === "arc") {
+    wallLength = Math.abs(loc.endAngle - loc.startAngle) * loc.radius;
+  } else {
+    return [];
+  }
   if (wallLength <= 0) return [];
 
   const spans: OpeningSpan[] = [];
@@ -263,15 +270,219 @@ export function hostedOpenings(model: ElementModel, hostId: string): Element[] {
 export function openingCentre(model: ElementModel, element: Element): Point | null {
   const host = element.host.kind === "element" ? model.element(element.host.id) : undefined;
   const loc = host?.location;
-  if (!host || !loc || loc.kind !== "line") return null;
-  const length = Math.hypot(loc.end.x - loc.start.x, loc.end.y - loc.start.y);
-  if (length <= 0) return null;
-  const centre = numberOf(model, element, DISTANCE_PARAMETER, length / 2);
-  const t = Math.max(0, Math.min(1, centre / length));
-  return {
-    x: loc.start.x + (loc.end.x - loc.start.x) * t,
-    y: loc.start.y + (loc.end.y - loc.start.y) * t,
-  };
+  if (!host || !loc) return null;
+  if (loc.kind === "line") {
+    const length = Math.hypot(loc.end.x - loc.start.x, loc.end.y - loc.start.y);
+    if (length <= 0) return null;
+    const centre = numberOf(model, element, DISTANCE_PARAMETER, length / 2);
+    const t = Math.max(0, Math.min(1, centre / length));
+    return {
+      x: loc.start.x + (loc.end.x - loc.start.x) * t,
+      y: loc.start.y + (loc.end.y - loc.start.y) * t,
+    };
+  }
+  if (loc.kind === "arc") {
+    const sweep = loc.endAngle - loc.startAngle;
+    const length = Math.abs(sweep) * loc.radius;
+    if (length <= 0) return null;
+    const centre = numberOf(model, element, DISTANCE_PARAMETER, length / 2);
+    const t = Math.max(0, Math.min(1, centre / length));
+    const angle = loc.startAngle + t * sweep;
+    return {
+      x: loc.center.x + Math.cos(angle) * loc.radius,
+      y: loc.center.y + Math.sin(angle) * loc.radius,
+    };
+  }
+  return null;
+}
+
+export interface SlabOpeningLoop {
+  readonly id: string;
+  readonly loop: Point[];
+  readonly category: string;
+}
+
+function rectLoopAt(center: Point, width: number, depth: number): Point[] {
+  const hw = width / 2;
+  const hd = depth / 2;
+  return [
+    { x: center.x - hw, y: center.y - hd },
+    { x: center.x + hw, y: center.y - hd },
+    { x: center.x + hw, y: center.y + hd },
+    { x: center.x - hw, y: center.y + hd },
+  ];
+}
+
+function loopOfOpening(model: ElementModel, element: Element): Point[] | null {
+  const loc = element.location;
+  if (loc?.kind === "boundary" && loc.points.length >= 3) {
+    return loc.points.map((p) => ({ x: p.x, y: p.y }));
+  }
+  const width = numberOf(model, element, WIDTH_PARAMETER, 1200);
+  const depth = numberOf(model, element, "depth", width);
+  if (loc?.kind === "line") {
+    return rectLoopAt(loc.start, width, depth);
+  }
+  const centre = openingCentre(model, element);
+  if (centre) {
+    return rectLoopAt(centre, width, depth);
+  }
+  return null;
+}
+
+/**
+ * Collect every floor/roof opening loop hosted in `hostElement`, plus any cross-level
+ * shaft opening whose vertical range spans `hostElevation`.
+ */
+export function slabOpeningLoops(
+  model: ElementModel,
+  hostElement: Element,
+  hostElevation: number,
+): SlabOpeningLoop[] {
+  const out: SlabOpeningLoop[] = [];
+  const hostBox = (() => {
+    if (hostElement.location?.kind !== "boundary") return null;
+    let minX = Infinity;
+    let maxX = -Infinity;
+    let minY = Infinity;
+    let maxY = -Infinity;
+    for (const p of hostElement.location.points) {
+      if (p.x < minX) minX = p.x;
+      if (p.x > maxX) maxX = p.x;
+      if (p.y < minY) minY = p.y;
+      if (p.y > maxY) maxY = p.y;
+    }
+    return Number.isFinite(minX) ? { minX, maxX, minY, maxY } : null;
+  })();
+
+  for (const el of model.elements()) {
+    if (el.category !== "opening" && el.category !== "window") continue;
+    const isDirectHost = el.host.kind === "element" && el.host.id === hostElement.id;
+    let isShaftHit = false;
+    if (!isDirectHost && el.parameters[SHAFT_PARAMETER] === true) {
+      const base = model.level(el.level)?.elevation ?? 0;
+      const sill = numberOf(model, el, SILL_PARAMETER, 0);
+      const height = numberOf(model, el, HEIGHT_PARAMETER, 0);
+      const z0 = base + sill;
+      const z1 = z0 + height;
+      isShaftHit = hostElevation >= z0 - 1e-3 && hostElevation <= z1 + 1e-3;
+    }
+    if (!isDirectHost && !isShaftHit) continue;
+
+    const loop = loopOfOpening(model, el);
+    if (!loop) continue;
+    if (!isDirectHost && hostBox) {
+      const inside = loop.some(
+        (p) =>
+          p.x >= hostBox.minX - 1 &&
+          p.x <= hostBox.maxX + 1 &&
+          p.y >= hostBox.minY - 1 &&
+          p.y <= hostBox.maxY + 1,
+      );
+      if (!inside) continue;
+    }
+    out.push({ id: el.id, loop, category: el.category });
+  }
+  return out.sort((a, b) => a.id.localeCompare(b.id));
+}
+
+function scanlineIntervalsAtY(loop: readonly Point[], y: number): [number, number][] {
+  const xs: number[] = [];
+  for (let i = 0; i < loop.length; i++) {
+    const a = loop[i]!;
+    const b = loop[(i + 1) % loop.length]!;
+    if ((a.y <= y && b.y > y) || (b.y <= y && a.y > y)) {
+      const t = (y - a.y) / (b.y - a.y);
+      xs.push(a.x + t * (b.x - a.x));
+    }
+  }
+  xs.sort((p, q) => p - q);
+  const out: [number, number][] = [];
+  for (let i = 0; i + 1 < xs.length; i += 2) {
+    if (xs[i + 1]! - xs[i]! > 1e-6) out.push([xs[i]!, xs[i + 1]!]);
+  }
+  return out;
+}
+
+function subtractXIntervals(
+  base: readonly [number, number][],
+  cuts: readonly [number, number][],
+): [number, number][] {
+  let current = [...base];
+  for (const [cx0, cx1] of cuts) {
+    const next: [number, number][] = [];
+    for (const [bx0, bx1] of current) {
+      if (cx1 <= bx0 + 1e-6 || cx0 >= bx1 - 1e-6) {
+        next.push([bx0, bx1]);
+        continue;
+      }
+      if (cx0 > bx0 + 1e-6) next.push([bx0, cx0]);
+      if (cx1 < bx1 - 1e-6) next.push([cx1, bx1]);
+    }
+    current = next;
+  }
+  return current;
+}
+
+/**
+ * Decompose a slab polygon minus rectangular/polygonal opening loops into clean,
+ * non-self-intersecting simple polygons for 3D extrusion with real physical holes.
+ */
+export function subtractRectangularHoles(
+  outer: readonly Point[],
+  holes: readonly (readonly Point[])[],
+): Point[][] {
+  if (holes.length === 0) return [outer.map((p) => ({ x: p.x, y: p.y }))];
+
+  let minY = Infinity;
+  let maxY = -Infinity;
+  for (const p of outer) {
+    if (p.y < minY) minY = p.y;
+    if (p.y > maxY) maxY = p.y;
+  }
+  if (!Number.isFinite(minY) || maxY - minY <= 1e-6) {
+    return [outer.map((p) => ({ x: p.x, y: p.y }))];
+  }
+
+  const ySet = new Set<number>([minY, maxY]);
+  for (const p of outer) {
+    if (p.y > minY + 1e-6 && p.y < maxY - 1e-6) ySet.add(p.y);
+  }
+  for (const hole of holes) {
+    for (const p of hole) {
+      if (p.y > minY + 1e-6 && p.y < maxY - 1e-6) ySet.add(p.y);
+    }
+  }
+  const ys = [...ySet].sort((a, b) => a - b);
+  const dedupY: number[] = [];
+  for (const y of ys) {
+    if (dedupY.length === 0 || y - dedupY[dedupY.length - 1]! > 1e-4) dedupY.push(y);
+  }
+
+  const result: Point[][] = [];
+  for (let i = 0; i + 1 < dedupY.length; i++) {
+    const y0 = dedupY[i]!;
+    const y1 = dedupY[i + 1]!;
+    if (y1 - y0 <= 1e-4) continue;
+    const midY = (y0 + y1) * 0.5;
+    const outerSpans = scanlineIntervalsAtY(outer, midY);
+    if (outerSpans.length === 0) continue;
+    const holeSpans: [number, number][] = [];
+    for (const hole of holes) {
+      holeSpans.push(...scanlineIntervalsAtY(hole, midY));
+    }
+    const kept = subtractXIntervals(outerSpans, holeSpans);
+    for (const [x0, x1] of kept) {
+      if (x1 - x0 <= 1e-4) continue;
+      result.push([
+        { x: x0, y: y0 },
+        { x: x1, y: y0 },
+        { x: x1, y: y1 },
+        { x: x0, y: y1 },
+      ]);
+    }
+  }
+  return result.length > 0 ? result : [outer.map((p) => ({ x: p.x, y: p.y }))];
 }
 
 /**

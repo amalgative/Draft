@@ -313,12 +313,15 @@ export class ElementModel {
     if (!this.levelsById.has(element.level)) {
       return `No level "${element.level}" — every element sits on one`;
     }
-    const hostRefusal = this.refuseHost(element.category, element.host);
+    const isShaft =
+      element.category === "opening" &&
+      (element.parameters.shaft === true || type.values.shaft === true);
+    const hostRefusal = this.refuseHost(element.category, element.host, isShaft);
     if (hostRefusal) return hostRefusal;
     return this.refuseAssemblyHosting(element);
   }
 
-  private refuseHost(category: Category, host: HostRef): string | null {
+  private refuseHost(category: Category, host: HostRef, isShaft = false): string | null {
     switch (host.kind) {
       case "level":
         if (!this.levelsById.has(host.id)) return `No level "${host.id}" to host on`;
@@ -334,7 +337,11 @@ export class ElementModel {
         // Phase 1 command need not special-case its way around a Phase 0 gap.
         break;
     }
-    if (ELEMENT_HOSTED.has(category) && host.kind !== "element") {
+    if (
+      ELEMENT_HOSTED.has(category) &&
+      host.kind !== "element" &&
+      !(isShaft && host.kind === "level")
+    ) {
       return `A ${category} is hosted by an element, not by a ${host.kind}`;
     }
     return null;

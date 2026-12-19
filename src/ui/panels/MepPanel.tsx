@@ -12,8 +12,11 @@ import {
   analyzeMepRun,
   buildMepRunEntities,
   checkMepStructuralClearances,
+  MEP_OWNER,
   mepScheduleToCsv,
+  sizeMepConduit,
   type MepRun,
+  type MepSizingResult,
   type MepSystemKind,
 } from "../../engine/workspaces/mepSystems";
 
@@ -58,12 +61,50 @@ export function MepPanel({
   const [system, setSystem] = useState<MepSystemKind>("supplyAir");
   const [sizeRaw, setSizeRaw] = useState("300");
   const [elevRaw, setElevRaw] = useState("2750");
+  const [flowRaw, setFlowRaw] = useState("250");
+  const [slopeRaw, setSlopeRaw] = useState("0");
+  const [sizing, setSizing] = useState<MepSizingResult | null>(null);
   const [runs, setRuns] = useState<MepRun[]>([]);
   const [notice, setNotice] = useState<string | null>(null);
+
+  const handleSystemChange = (nextSys: MepSystemKind) => {
+    setSystem(nextSys);
+    setSizing(null);
+    if (nextSys === "sanitary") setSlopeRaw("2");
+    else setSlopeRaw("0");
+    if (nextSys === "supplyAir" || nextSys === "returnAir") setFlowRaw("250");
+    else setFlowRaw("2");
+  };
+
+  const autoSize = () => {
+    const flowLps = Math.max(0.1, Number(flowRaw) || 1);
+    const res = sizeMepConduit(system, flowLps);
+    setSizing(res);
+    setSizeRaw(String(res.sizeMm));
+    setNotice(
+      t("mep.sizedSummary", {
+        size: String(res.sizeMm),
+        vel: String(res.velocityMps),
+      }),
+    );
+  };
+
+  const clearRuns = () => {
+    const prev = [...drawing.modelSpace().all()].filter((e) => e.generatedBy === MEP_OWNER);
+    if (prev.length > 0) {
+      historyFor(drawing).execute(
+        new ModifyEntitiesCommand(drawing, prev, [], t("mep.cleared")),
+      );
+    }
+    setRuns([]);
+    setNotice(t("mep.cleared"));
+  };
 
   const addSampleRun = () => {
     const sizeMm = Math.max(25, Number(sizeRaw) || 300);
     const z = Number(elevRaw) || 2750;
+    const slopePct = Math.max(0, Number(slopeRaw) || 0);
+    const flowLps = Math.max(0, Number(flowRaw) || 0);
     const idx = runs.length + 1;
     const yOff = (idx - 1) * 900;
     const run: MepRun = {
@@ -73,7 +114,8 @@ export function MepPanel({
       profile: system === "supplyAir" || system === "returnAir" ? "rect" : "round",
       sizeMm,
       heightMm: system === "supplyAir" || system === "returnAir" ? Math.round(sizeMm * 0.6) : sizeMm,
-      slopePct: system === "sanitary" ? 2 : 0,
+      slopePct,
+      ...(flowLps > 0 ? { flowLps } : {}),
       points: [
         { x: 0, y: yOff, z },
         { x: 4500, y: yOff, z },
@@ -118,10 +160,10 @@ export function MepPanel({
         value={system}
         ariaLabel={t("mep.systemLabel")}
         options={SYSTEM_OPTIONS.map((s) => ({ value: s, label: systemLabel(s) }))}
-        onChange={(v) => setSystem(v as MepSystemKind)}
+        onChange={(v) => handleSystemChange(v as MepSystemKind)}
       />
 
-      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 6 }}>
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: 6 }}>
         <label style={colStyle}>
           <span>{t("mep.sizeLabel")}</span>
           <input type="text" inputMode="decimal" value={sizeRaw} onChange={(e) => setSizeRaw(e.target.value)} style={numInput} />
@@ -130,16 +172,39 @@ export function MepPanel({
           <span>{t("mep.elevLabel")}</span>
           <input type="text" inputMode="decimal" value={elevRaw} onChange={(e) => setElevRaw(e.target.value)} style={numInput} />
         </label>
+        <label style={colStyle}>
+          <span>{t("mep.flowLabel")}</span>
+          <input type="text" inputMode="decimal" value={flowRaw} onChange={(e) => setFlowRaw(e.target.value)} style={numInput} />
+        </label>
+        <label style={colStyle}>
+          <span>{t("mep.slopeLabel")}</span>
+          <input type="text" inputMode="decimal" value={slopeRaw} onChange={(e) => setSlopeRaw(e.target.value)} style={numInput} />
+        </label>
       </div>
 
       <div style={{ display: "flex", gap: 6 }}>
-        <button type="button" style={btnPrimary} onClick={addSampleRun}>
+        <button type="button" data-testid="mep-autosize-btn" style={btnStyle} onClick={autoSize}>
+          {t("mep.autoSizeBtn")}
+        </button>
+        <button type="button" data-testid="mep-add-btn" style={btnPrimary} onClick={addSampleRun}>
           {t("mep.addRunBtn")}
         </button>
+      </div>
+
+      <div style={{ display: "flex", gap: 6 }}>
         <button type="button" style={btnStyle} disabled={runs.length === 0} onClick={exportCsv}>
           {t("mep.exportCsv")}
         </button>
+        <button type="button" data-testid="mep-clear-btn" style={btnStyle} disabled={runs.length === 0} onClick={clearRuns}>
+          {t("mep.clearBtn")}
+        </button>
       </div>
+
+      {sizing && (
+        <div style={{ fontSize: 10.5, color: "var(--text-dim)" }}>
+          {t("mep.pressureLabel")}: {String(sizing.pressureDropPaPerM)} Pa/m
+        </div>
+      )}
 
       {notice && <div style={{ fontSize: 11, color: "var(--text-dim)" }}>{notice}</div>}
 
@@ -160,7 +225,9 @@ export function MepPanel({
               }}
             >
               <span>{r.name}</span>
-              <span style={{ color: "var(--text-dim)" }}>{String(info.totalLengthM)}m</span>
+              <span style={{ color: "var(--text-dim)" }}>
+                {String(info.totalLengthM)}m · {String(info.fittingCount)} {t("mep.fittingsLabel")}
+              </span>
             </div>
           );
         })}
@@ -173,11 +240,15 @@ const colStyle: React.CSSProperties = {
   display: "flex",
   flexDirection: "column",
   gap: 2,
+  minWidth: 0,
   fontSize: 10.5,
   color: "var(--text-dim)",
 };
 
 const numInput: React.CSSProperties = {
+  width: "100%",
+  minWidth: 0,
+  boxSizing: "border-box",
   padding: "3px 6px",
   borderRadius: 3,
   border: "1px solid var(--border)",

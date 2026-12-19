@@ -25,6 +25,7 @@ import {
   DETAIL_LEVELS,
   ELEVATION_DIRECTIONS,
   POCHE_STYLES,
+  ROOM_COLOR_SCHEMES,
   VIEW_TYPES,
   type View,
   type ViewFilter,
@@ -358,6 +359,7 @@ export const ViewSchema = z.object({
     .optional(),
   underlayLevelId: z.string().optional(),
   pocheStyle: z.enum(POCHE_STYLES).optional(),
+  roomColorScheme: z.enum(ROOM_COLOR_SCHEMES).optional(),
 });
 
 /**

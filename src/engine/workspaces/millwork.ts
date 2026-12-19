@@ -6,6 +6,7 @@
 
 import {
   DEFAULT_APPEARANCE,
+  makeLine,
   makePolyline,
   makeText,
   type Entity,
@@ -27,6 +28,15 @@ export interface CabinetSpec {
   readonly toeKickHeight: number;
   readonly shelfCount: number;
   readonly doorCount: number;
+  readonly drawerCount?: number;
+}
+
+export interface MillworkHardwareBom {
+  readonly cupHinges: number;
+  readonly drawerSlidePairs: number;
+  readonly pulls: number;
+  readonly shelfPins: number;
+  readonly edgeBandingM: number;
 }
 
 export interface CabinetPart {
@@ -94,6 +104,34 @@ export const CABINET_PRESETS: readonly CabinetSpec[] = [
     toeKickHeight: 100,
     shelfCount: 4,
     doorCount: 1,
+  },
+  {
+    id: "drawer-base-600",
+    name: "Drawer Bank 600",
+    kind: "base",
+    width: 600,
+    depth: 600,
+    height: 870,
+    panelThickness: 18,
+    backThickness: 6,
+    toeKickHeight: 100,
+    shelfCount: 0,
+    doorCount: 0,
+    drawerCount: 4,
+  },
+  {
+    id: "vanity-900",
+    name: "Vanity Base 900",
+    kind: "base",
+    width: 900,
+    depth: 520,
+    height: 840,
+    panelThickness: 18,
+    backThickness: 6,
+    toeKickHeight: 100,
+    shelfCount: 1,
+    doorCount: 2,
+    drawerCount: 1,
   },
 ];
 
@@ -168,8 +206,16 @@ export function generateCabinetCutList(spec: CabinetSpec): CabinetPart[] {
       edgeBanding: "None",
     });
   }
+  const drawers = Math.max(0, Math.floor(spec.drawerCount ?? 0));
+  const gap = 3;
+  const drawerBankH =
+    drawers > 0
+      ? spec.doorCount > 0
+        ? Math.min(boxH * 0.5, drawers * 150)
+        : boxH - gap
+      : 0;
   if (spec.doorCount > 0) {
-    const gap = 3;
+    const doorAreaH = Math.max(80, boxH - drawerBankH - gap * 2);
     const doorW = Math.max(
       40,
       (spec.width - gap * (spec.doorCount + 1)) / spec.doorCount,
@@ -178,14 +224,86 @@ export function generateCabinetCutList(spec: CabinetSpec): CabinetPart[] {
       id: "door",
       name: "Door Leaf",
       material: "Finish Ply 18mm",
-      length: boxH - gap * 2,
+      length: Math.round(doorAreaH * 10) / 10,
       width: Math.round(doorW * 10) / 10,
       thickness: t,
       quantity: spec.doorCount,
       edgeBanding: "All 4",
     });
   }
+  if (drawers > 0) {
+    const frontH = Math.max(60, (drawerBankH - gap * drawers) / drawers);
+    const boxSideLen = Math.max(150, spec.depth - 70);
+    const boxHInner = Math.max(60, frontH - 35);
+    const boxFbW = Math.max(40, innerW - 26 - 2 * 12);
+    parts.push({
+      id: "drawer-front",
+      name: "Drawer Front",
+      material: "Finish Ply 18mm",
+      length: Math.round(frontH * 10) / 10,
+      width: Math.max(40, spec.width - gap * 2),
+      thickness: t,
+      quantity: drawers,
+      edgeBanding: "All 4",
+    });
+    parts.push({
+      id: "drawer-side",
+      name: "Drawer Side",
+      material: "Birch Ply 12mm",
+      length: boxSideLen,
+      width: Math.round(boxHInner * 10) / 10,
+      thickness: 12,
+      quantity: drawers * 2,
+      edgeBanding: "Front",
+    });
+    parts.push({
+      id: "drawer-fb",
+      name: "Drawer Box",
+      material: "Birch Ply 12mm",
+      length: boxFbW,
+      width: Math.round(boxHInner * 10) / 10,
+      thickness: 12,
+      quantity: drawers * 2,
+      edgeBanding: "Front",
+    });
+    parts.push({
+      id: "drawer-bottom",
+      name: "Drawer Bottom",
+      material: `MDF ${bt}mm`,
+      length: boxFbW + 12,
+      width: boxSideLen - 12,
+      thickness: bt,
+      quantity: drawers,
+      edgeBanding: "None",
+    });
+  }
   return parts;
+}
+
+export function computeMillworkHardwareBom(
+  spec: CabinetSpec,
+  parts?: readonly CabinetPart[],
+): MillworkHardwareBom {
+  const boxH = Math.max(100, spec.height - spec.toeKickHeight);
+  const drawers = Math.max(0, Math.floor(spec.drawerCount ?? 0));
+  const doors = Math.max(0, Math.floor(spec.doorCount));
+  const shelves = Math.max(0, Math.floor(spec.shelfCount));
+  const resolvedParts = parts ?? generateCabinetCutList(spec);
+  let edgeMm = 0;
+  for (const p of resolvedParts) {
+    if (p.edgeBanding === "Front") {
+      edgeMm += p.length * p.quantity;
+    } else if (p.edgeBanding === "All 4") {
+      edgeMm += 2 * (p.length + p.width) * p.quantity;
+    }
+  }
+  return {
+    cupHinges: (boxH > 1200 ? 3 : 2) * doors,
+    drawerSlidePairs: drawers,
+    pulls: doors + drawers,
+    shelfPins: shelves * 4,
+    edgeBandingM: Math.round((edgeMm / 1000) * 100) / 100,
+  };
 }
 
 function boxSolid(
@@ -262,18 +380,178 @@ export function buildCabinet3DEntities(
     );
   }
 
+  const drawers = Math.max(0, Math.floor(spec.drawerCount ?? 0));
+  const gap = 3;
+  const drawerBankH =
+    drawers > 0
+      ? spec.doorCount > 0
+        ? Math.min(boxH * 0.5, drawers * 150)
+        : boxH - gap
+      : 0;
   if (spec.doorCount > 0) {
-    const gap = 3;
+    const doorH = Math.max(80, boxH - drawerBankH - gap * 2);
     const doorW = (spec.width - gap * (spec.doorCount + 1)) / spec.doorCount;
     for (let i = 0; i < spec.doorCount; i++) {
       const dx = ox + gap + i * (doorW + gap);
       out.push(
-        boxSolid(`mw:${spec.id}:door${i}`, layerId, dx, oy - t - 2, z0 + gap, doorW, t, boxH - 2 * gap),
+        boxSolid(`mw:${spec.id}:door${i}`, layerId, dx, oy - t - 2, z0 + gap, doorW, t, doorH),
+      );
+    }
+  }
+  if (drawers > 0) {
+    const frontH = Math.max(60, (drawerBankH - gap * drawers) / drawers);
+    const startZ = z0 + boxH - drawerBankH;
+    for (let i = 0; i < drawers; i++) {
+      const dz = startZ + i * (frontH + gap);
+      out.push(
+        boxSolid(
+          `mw:${spec.id}:drawer${i}`,
+          layerId,
+          ox + gap,
+          oy - t - 2,
+          dz,
+          Math.max(40, spec.width - gap * 2),
+          t,
+          frontH,
+        ),
       );
     }
   }
 
   return out;
+}
+
+export function buildCabinetElevationEntities(
+  spec: CabinetSpec,
+  layerId: string,
+  origin: { readonly x: number; readonly y: number } = { x: 0, y: 0 },
+): Entity[] {
+  const ox = origin.x;
+  const oy = origin.y;
+  const w = Math.max(100, spec.width);
+  const h = Math.max(150, spec.height);
+  const tk = Math.max(0, Math.min(h * 0.4, spec.toeKickHeight));
+  const boxH = h - tk;
+  const z0 = oy + tk;
+  const gap = 3;
+  const entities: Entity[] = [];
+
+  const rect = (id: string, x0: number, y0: number, rw: number, rh: number, color: string, linetype?: string) => {
+    entities.push({
+      ...makePolyline(
+        id,
+        [
+          { x: x0, y: y0, bulge: 0 },
+          { x: x0 + rw, y: y0, bulge: 0 },
+          { x: x0 + rw, y: y0 + rh, bulge: 0 },
+          { x: x0, y: y0 + rh, bulge: 0 },
+        ],
+        true,
+        layerId,
+      ),
+      ...DEFAULT_APPEARANCE,
+      color,
+      ...(linetype ? { linetype } : {}),
+      generatedBy: MILLWORK_OWNER,
+    });
+  };
+
+  // Outer carcass + toe kick line
+  rect(`mw:elev:${spec.id}:outer`, ox, oy, w, h, "#e2e8f0");
+  if (tk > 0) {
+    entities.push({
+      ...makeLine(`mw:elev:${spec.id}:tk`, { x: ox, y: z0 }, { x: ox + w, y: z0 }, layerId),
+      ...DEFAULT_APPEARANCE,
+      color: "#94a3b8",
+      generatedBy: MILLWORK_OWNER,
+    });
+  }
+
+  // Internal dashed shelves
+  for (let i = 1; i <= spec.shelfCount; i++) {
+    const sy = z0 + (boxH * i) / (spec.shelfCount + 1);
+    entities.push({
+      ...makeLine(
+        `mw:elev:${spec.id}:shelf:${i}`,
+        { x: ox + spec.panelThickness, y: sy },
+        { x: ox + w - spec.panelThickness, y: sy },
+        layerId,
+      ),
+      ...DEFAULT_APPEARANCE,
+      color: "#64748b",
+      linetype: "DASHED",
+      generatedBy: MILLWORK_OWNER,
+    });
+  }
+
+  const drawers = Math.max(0, Math.floor(spec.drawerCount ?? 0));
+  const drawerBankH =
+    drawers > 0 ? (spec.doorCount > 0 ? Math.min(boxH * 0.5, drawers * 150) : boxH - gap) : 0;
+
+  // Doors with European dashed swing V
+  if (spec.doorCount > 0) {
+    const doorH = Math.max(80, boxH - drawerBankH - gap * 2);
+    const doorW = (w - gap * (spec.doorCount + 1)) / spec.doorCount;
+    for (let i = 0; i < spec.doorCount; i++) {
+      const dx = ox + gap + i * (doorW + gap);
+      const dy = z0 + gap;
+      rect(`mw:elev:${spec.id}:door:${i}`, dx, dy, doorW, doorH, "#38bdf8");
+      const hingeRight = spec.doorCount > 1 && i >= Math.ceil(spec.doorCount / 2);
+      const hx = hingeRight ? dx + doorW : dx;
+      const lx = hingeRight ? dx : dx + doorW;
+      entities.push({
+        ...makeLine(
+          `mw:elev:${spec.id}:swing:${i}:a`,
+          { x: hx, y: dy },
+          { x: lx, y: dy + doorH * 0.5 },
+          layerId,
+        ),
+        ...DEFAULT_APPEARANCE,
+        color: "#0ea5e9",
+        linetype: "DASHED",
+        generatedBy: MILLWORK_OWNER,
+      });
+      entities.push({
+        ...makeLine(
+          `mw:elev:${spec.id}:swing:${i}:b`,
+          { x: hx, y: dy + doorH },
+          { x: lx, y: dy + doorH * 0.5 },
+          layerId,
+        ),
+        ...DEFAULT_APPEARANCE,
+        color: "#0ea5e9",
+        linetype: "DASHED",
+        generatedBy: MILLWORK_OWNER,
+      });
+    }
+  }
+
+  // Drawers
+  if (drawers > 0) {
+    const frontH = Math.max(60, (drawerBankH - gap * drawers) / drawers);
+    const startY = z0 + boxH - drawerBankH;
+    for (let i = 0; i < drawers; i++) {
+      const dy = startY + i * (frontH + gap);
+      rect(`mw:elev:${spec.id}:drawer:${i}`, ox + gap, dy, Math.max(40, w - gap * 2), frontH, "#f59e0b");
+    }
+  }
+
+  // Overall W×H callout
+  entities.push({
+    ...makeText(
+      `mw:elev:${spec.id}:dim`,
+      { x: ox + w * 0.5, y: oy - 65 },
+      `${spec.width}\u00d7${spec.height}`,
+      36,
+      layerId,
+      { hAlign: "center" },
+    ),
+    ...DEFAULT_APPEARANCE,
+    color: "#cbd5e1",
+    generatedBy: MILLWORK_OWNER,
+  });
+
+  return entities;
 }
 
 export interface FlatCutListOptions {

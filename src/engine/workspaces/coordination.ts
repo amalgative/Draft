@@ -5,6 +5,7 @@
  */
 
 import type { Drawing } from "../scene/drawing";
+import type { Bounds } from "../viewport/camera";
 import {
   DEFAULT_APPEARANCE,
   makeCircle,
@@ -22,6 +23,23 @@ export type CoordinationDiscipline =
   | "other";
 
 export type ClashSeverity = "hard" | "clearance";
+
+export type ClashStatus = "open" | "reviewed" | "resolved" | "approved";
+
+export const CLASH_STATUS_ORDER: readonly ClashStatus[] = [
+  "open",
+  "reviewed",
+  "resolved",
+  "approved",
+];
+
+const VALID_DISCIPLINES: ReadonlySet<string> = new Set([
+  "architecture",
+  "structure",
+  "mep",
+  "site",
+  "other",
+]);
 
 export interface Box3 {
   readonly minX: number;
@@ -42,6 +60,18 @@ export interface CoordinationClash {
   readonly center: { readonly x: number; readonly y: number; readonly z: number };
   readonly overlapVolume: number;
   readonly penetrationMm: number;
+  readonly status?: ClashStatus;
+  readonly note?: string;
+}
+
+export interface ClashDisciplineGroup {
+  readonly key: string;
+  readonly disciplineA: CoordinationDiscipline;
+  readonly disciplineB: CoordinationDiscipline;
+  readonly hardCount: number;
+  readonly clearanceCount: number;
+  readonly openCount: number;
+  readonly clashes: readonly CoordinationClash[];
 }
 
 export interface CoordinationCheckOptions {
@@ -217,6 +247,7 @@ export function runCoordinationClashCheck(
           center: hard.center,
           overlapVolume: hard.volume,
           penetrationMm: hard.minPenetration,
+          status: "open",
         });
         continue;
       }
@@ -234,6 +265,7 @@ export function runCoordinationClashCheck(
             center: soft.center,
             overlapVolume: soft.volume,
             penetrationMm: soft.minPenetration,
+            status: "open",
           });
         }
       }
@@ -289,6 +321,105 @@ export function buildClashMarkerEntities(
   return out;
 }
 
+export function groupClashesByDisciplinePair(
+  clashes: readonly CoordinationClash[],
+): ClashDisciplineGroup[] {
+  const map = new Map<
+    string,
+    {
+      disciplineA: CoordinationDiscipline;
+      disciplineB: CoordinationDiscipline;
+      hardCount: number;
+      clearanceCount: number;
+      openCount: number;
+      clashes: CoordinationClash[];
+    }
+  >();
+  for (const c of clashes) {
+    const [dA, dB] =
+      c.disciplineA.localeCompare(c.disciplineB) <= 0
+        ? [c.disciplineA, c.disciplineB]
+        : [c.disciplineB, c.disciplineA];
+    const key = `${dA}\u2194${dB}`;
+    let entry = map.get(key);
+    if (!entry) {
+      entry = {
+        disciplineA: dA,
+        disciplineB: dB,
+        hardCount: 0,
+        clearanceCount: 0,
+        openCount: 0,
+        clashes: [],
+      };
+      map.set(key, entry);
+    }
+    if (c.severity === "hard") entry.hardCount += 1;
+    else entry.clearanceCount += 1;
+    if ((c.status ?? "open") === "open") entry.openCount += 1;
+    entry.clashes.push(c);
+  }
+  return [...map.entries()]
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([key, v]) => ({ key, ...v }));
+}
+
+export function filterClashes(
+  clashes: readonly CoordinationClash[],
+  filter: {
+    readonly status?: ClashStatus | "all";
+    readonly severity?: ClashSeverity | "all";
+    readonly pairKey?: string | "all";
+  },
+): CoordinationClash[] {
+  return clashes.filter((c) => {
+    if (filter.status && filter.status !== "all" && (c.status ?? "open") !== filter.status) {
+      return false;
+    }
+    if (filter.severity && filter.severity !== "all" && c.severity !== filter.severity) {
+      return false;
+    }
+    if (filter.pairKey && filter.pairKey !== "all") {
+      const [dA, dB] =
+        c.disciplineA.localeCompare(c.disciplineB) <= 0
+          ? [c.disciplineA, c.disciplineB]
+          : [c.disciplineB, c.disciplineA];
+      if (`${dA}\u2194${dB}` !== filter.pairKey) return false;
+    }
+    return true;
+  });
+}
+
+export function clashFocusBounds(clash: CoordinationClash, padMm = 1200): Bounds {
+  const pad = Math.max(100, padMm);
+  return {
+    minX: clash.center.x - pad,
+    minY: clash.center.y - pad,
+    maxX: clash.center.x + pad,
+    maxY: clash.center.y + pad,
+  };
+}
+
+function statusToBcf(status: ClashStatus | undefined): string {
+  switch (status ?? "open") {
+    case "reviewed":
+      return "InProgress";
+    case "resolved":
+      return "Resolved";
+    case "approved":
+      return "Closed";
+    default:
+      return "Open";
+  }
+}
+
+function statusFromBcf(raw: unknown): ClashStatus {
+  const s = String(raw ?? "").toLowerCase();
+  if (s === "inprogress" || s === "reviewed") return "reviewed";
+  if (s === "resolved") return "resolved";
+  if (s === "closed" || s === "approved") return "approved";
+  return "open";
+}
+
 export function exportClashesBcfJson(
   clashes: readonly CoordinationClash[],
   projectName = "Amalgative Draft",
@@ -301,16 +432,81 @@ export function exportClashesBcfJson(
     topics: clashes.map((c) => ({
       guid: c.id,
       topicType: c.severity === "hard" ? "Clash" : "Clearance",
-      topicStatus: "Open",
+      topicStatus: statusToBcf(c.status),
       title: [c.disciplineA, c.disciplineB, c.severity].join(" / "),
       description: [c.entityAId, c.entityBId, String(Math.round(c.overlapVolume))].join(" | "),
       referenceIds: [c.entityAId, c.entityBId],
+      disciplineA: c.disciplineA,
+      disciplineB: c.disciplineB,
+      penetrationMm: c.penetrationMm,
+      overlapVolume: c.overlapVolume,
+      ...(c.note ? { note: c.note } : {}),
       viewpoint: {
         cameraTarget: c.center,
       },
     })),
   };
   return JSON.stringify(payload, null, 2);
+}
+
+export function importClashesBcfJson(jsonText: string): {
+  clashes: CoordinationClash[];
+  error?: string;
+} {
+  try {
+    const parsed = JSON.parse(jsonText) as Record<string, unknown>;
+    if (!parsed || typeof parsed !== "object" || !Array.isArray(parsed.topics)) {
+      return { clashes: [], error: "invalid-bcf-json" };
+    }
+    const out: CoordinationClash[] = [];
+    for (let i = 0; i < parsed.topics.length; i++) {
+      const topic = parsed.topics[i] as Record<string, unknown> | null;
+      if (!topic || typeof topic !== "object") continue;
+      const refs = Array.isArray(topic.referenceIds) ? topic.referenceIds : [];
+      const vp = topic.viewpoint as Record<string, unknown> | undefined;
+      const tgt = vp?.cameraTarget as Record<string, unknown> | undefined;
+      const x = Number(tgt?.x ?? 0);
+      const y = Number(tgt?.y ?? 0);
+      const z = Number(tgt?.z ?? 0);
+      const rawType = String(topic.topicType ?? "").toLowerCase();
+      const dA = String(topic.disciplineA ?? "");
+      const dB = String(topic.disciplineB ?? "");
+      const rawTitle = String(topic.title ?? "").split("/").map((s) => s.trim().toLowerCase());
+      const discA: CoordinationDiscipline = VALID_DISCIPLINES.has(dA)
+        ? (dA as CoordinationDiscipline)
+        : VALID_DISCIPLINES.has(rawTitle[0] ?? "")
+          ? (rawTitle[0] as CoordinationDiscipline)
+          : "other";
+      const discB: CoordinationDiscipline = VALID_DISCIPLINES.has(dB)
+        ? (dB as CoordinationDiscipline)
+        : VALID_DISCIPLINES.has(rawTitle[1] ?? "")
+          ? (rawTitle[1] as CoordinationDiscipline)
+          : "other";
+      const descParts = String(topic.description ?? "").split("|").map((s) => s.trim());
+      const vol = Number(topic.overlapVolume ?? descParts[2] ?? 0);
+      const pen = Number(topic.penetrationMm ?? 0);
+      out.push({
+        id: typeof topic.guid === "string" && topic.guid ? topic.guid : `clash-import-${i + 1}`,
+        entityAId: String(refs[0] ?? descParts[0] ?? ""),
+        entityBId: String(refs[1] ?? descParts[1] ?? ""),
+        disciplineA: discA,
+        disciplineB: discB,
+        severity: rawType === "clearance" ? "clearance" : "hard",
+        center: {
+          x: Number.isFinite(x) ? x : 0,
+          y: Number.isFinite(y) ? y : 0,
+          z: Number.isFinite(z) ? z : 0,
+        },
+        overlapVolume: Number.isFinite(vol) ? vol : 0,
+        penetrationMm: Number.isFinite(pen) ? pen : 0,
+        status: statusFromBcf(topic.topicStatus),
+        ...(typeof topic.note === "string" && topic.note ? { note: topic.note } : {}),
+      });
+    }
+    return { clashes: out };
+  } catch {
+    return { clashes: [], error: "invalid-bcf-json" };
+  }
 }
 
 export function exportClashesCsv(clashes: readonly CoordinationClash[]): string {

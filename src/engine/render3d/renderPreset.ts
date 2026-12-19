@@ -2,12 +2,15 @@ import {
   applyLightingPreset,
   BACKDROP_MODES,
   LIGHTING_PRESET_IDS,
+  SCENE_LIGHT_KINDS,
   SKY_MODES,
   TONE_MAPPING_MODES,
   updateLightingState,
   type BackdropMode,
   type LightingPresetId,
   type LightingRigState,
+  type SceneLightKind,
+  type SceneLightSpec,
   type SkyMode,
   type SolarStudyState,
   type ToneMappingMode,
@@ -40,6 +43,7 @@ export interface RenderPreset {
   readonly backdropTopColor?: number;
   readonly aoEnabled?: boolean;
   readonly aoIntensity?: number;
+  readonly sceneLights?: readonly SceneLightSpec[];
 }
 
 export function buildRenderPreset(
@@ -71,6 +75,7 @@ export function buildRenderPreset(
     backdropTopColor: rig.backdropTopColor,
     aoEnabled: rig.aoEnabled,
     aoIntensity: rig.aoIntensity,
+    sceneLights: rig.sceneLights.map((l) => ({ ...l })),
   };
 }
 
@@ -158,6 +163,35 @@ export function parseRenderPreset(
       ...(typeof obj.aoIntensity === "number" && Number.isFinite(obj.aoIntensity)
         ? { aoIntensity: obj.aoIntensity }
         : {}),
+      ...(Array.isArray(obj.sceneLights)
+        ? {
+            sceneLights: obj.sceneLights
+              .filter(
+                (l): l is Record<string, unknown> =>
+                  Boolean(l) &&
+                  typeof l === "object" &&
+                  typeof (l as Record<string, unknown>).id === "string" &&
+                  SCENE_LIGHT_KINDS.includes((l as Record<string, unknown>).kind as SceneLightKind),
+              )
+              .map((l) => ({
+                id: String(l.id),
+                name: typeof l.name === "string" ? l.name : String(l.id),
+                kind: l.kind as SceneLightKind,
+                enabled: l.enabled !== false,
+                x: num(l.x, 0),
+                y: num(l.y, 0),
+                z: num(l.z, 2600),
+                ...(typeof l.targetX === "number" ? { targetX: l.targetX } : {}),
+                ...(typeof l.targetY === "number" ? { targetY: l.targetY } : {}),
+                ...(typeof l.targetZ === "number" ? { targetZ: l.targetZ } : {}),
+                color: num(l.color, 0xffffff),
+                intensity: num(l.intensity, 12),
+                distance: num(l.distance, 15000),
+                ...(typeof l.angleDeg === "number" ? { angleDeg: l.angleDeg } : {}),
+                ...(typeof l.decay === "number" ? { decay: l.decay } : {}),
+              })),
+          }
+        : {}),
     },
   };
 }
@@ -184,5 +218,6 @@ export function applyRenderPreset(preset: RenderPreset): LightingRigState {
     ...(preset.backdropTopColor !== undefined ? { backdropTopColor: preset.backdropTopColor } : {}),
     ...(preset.aoEnabled !== undefined ? { aoEnabled: preset.aoEnabled } : {}),
     ...(preset.aoIntensity !== undefined ? { aoIntensity: preset.aoIntensity } : {}),
+    ...(preset.sceneLights !== undefined ? { sceneLights: preset.sceneLights.map((l) => ({ ...l })) } : {}),
   });
 }

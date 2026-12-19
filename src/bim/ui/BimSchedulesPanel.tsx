@@ -8,6 +8,8 @@ import { historyFor } from "../../engine/commands/historyFor";
 import { ModifyEntitiesCommand } from "../../engine/commands/entityCommands";
 import { makeTable, withCells } from "../../commands/draw/tableCommands";
 import { Select } from "../../ui/common/Select";
+import { bus } from "../../ipc/bus";
+import { elementOfEmitted } from "../element/solve";
 import { resolveRoom } from "../element/room";
 import { syncEmitted } from "../element/sync";
 import { getBimState, notifyBimState, subscribeBimState } from "../state/bimDocumentStore";
@@ -156,6 +158,38 @@ export function BimSchedulesPanel({ drawing }: { drawing: Drawing }) {
   }, [state, preset, itemize]);
 
   if (!state || !tableData) return null;
+
+  const locateRow = (elementIds: readonly string[]) => {
+    const want = new Set(elementIds);
+    const ids: string[] = [];
+    let minX = Infinity;
+    let minY = Infinity;
+    let maxX = -Infinity;
+    let maxY = -Infinity;
+    for (const ent of drawing.modelSpace().all()) {
+      const owner = elementOfEmitted(ent);
+      if (!owner || !want.has(owner)) continue;
+      ids.push(ent.id);
+      const b = entityBounds(ent);
+      if (!b) continue;
+      if (b.minX < minX) minX = b.minX;
+      if (b.minY < minY) minY = b.minY;
+      if (b.maxX > maxX) maxX = b.maxX;
+      if (b.maxY > maxY) maxY = b.maxY;
+    }
+    if (ids.length === 0) return;
+    drawing.setSelection(ids);
+    if (Number.isFinite(minX)) {
+      const padX = Math.max(400, (maxX - minX) * 0.25);
+      const padY = Math.max(400, (maxY - minY) * 0.25);
+      bus.emit("view:zoomWindow", {
+        minX: minX - padX,
+        minY: minY - padY,
+        maxX: maxX + padX,
+        maxY: maxY + padY,
+      });
+    }
+  };
 
   const commitCellEdit = (row: ScheduleRow, colKey: string, nextRaw: string) => {
     setEditing(null);
@@ -336,6 +370,7 @@ export function BimSchedulesPanel({ drawing }: { drawing: Drawing }) {
                     {h}
                   </th>
                 ))}
+                <th style={{ width: 28, padding: "4px 4px", borderBottom: "1px solid var(--border)" }} />
               </tr>
             </thead>
             <tbody>
@@ -396,6 +431,26 @@ export function BimSchedulesPanel({ drawing }: { drawing: Drawing }) {
                         </td>
                       );
                     })}
+                    <td style={{ padding: "2px 4px", textAlign: "center" }}>
+                      <button
+                        type="button"
+                        data-testid={`schedule-locate-${rIdx}`}
+                        title={t("bim.schedule.locate")}
+                        aria-label={t("bim.schedule.locate")}
+                        onClick={() => locateRow(entry.row.elementIds)}
+                        style={{
+                          padding: "1px 5px",
+                          fontSize: 10,
+                          borderRadius: 2,
+                          border: "1px solid var(--border)",
+                          background: "var(--bg-panel)",
+                          color: "var(--text)",
+                          cursor: "pointer",
+                        }}
+                      >
+                        ⌖
+                      </button>
+                    </td>
                   </tr>
                 );
               })}

@@ -20,12 +20,21 @@ import {
   DEFAULT_RCP_VIEW_RANGE,
   DETAIL_LEVELS,
   makeView,
+  paperToModel,
   POCHE_STYLES,
+  ROOM_COLOR_SCHEMES,
   type BimViewTemplateId,
   type DetailLevel,
   type PocheStyle,
+  type RoomColorScheme,
   type ViewRange,
 } from "../views/view";
+import {
+  buildRoomLegendEntities,
+  collectRoomLegendEntries,
+  ROOM_LEGEND_OWNER,
+} from "../views/roomScheme";
+import { resolveRooms } from "../element/room";
 import { publishSheet, publishSheetSet } from "../views/publish";
 import { createGridChain, createWallOpeningChain, equalizeChain, tagAllInView } from "../views/dimTools";
 import { elementOfEmitted } from "../element/solve";
@@ -552,6 +561,61 @@ export function BimViewsPanel({ drawing }: { drawing: Drawing }) {
                   }}
                 />
               </div>
+            </div>
+            <div style={{ display: "flex", alignItems: "center", gap: 4 }}>
+              <span style={{ fontSize: 11, color: "var(--text-dim)", whiteSpace: "nowrap" }}>
+                {t("bim.views.roomScheme.label")}
+              </span>
+              <div style={{ flex: 1, minWidth: 0 }}>
+                <Select
+                  value={active.roomColorScheme ?? "none"}
+                  ariaLabel={t("bim.views.roomScheme.label")}
+                  options={ROOM_COLOR_SCHEMES.map((sc) => ({
+                    value: sc,
+                    label: t(
+                      sc === "none"
+                        ? "bim.views.roomScheme.none"
+                        : sc === "byName"
+                          ? "bim.views.roomScheme.byName"
+                          : sc === "byDepartment"
+                            ? "bim.views.roomScheme.byDepartment"
+                            : "bim.views.roomScheme.byArea",
+                    ),
+                  }))}
+                  onChange={(val) => {
+                    active.roomColorScheme = val as RoomColorScheme;
+                    notifyBimState(drawing);
+                    syncEmitted(drawing, state.model, "RoomColorScheme");
+                  }}
+                />
+              </div>
+              <button
+                type="button"
+                style={{ ...smallBtn, flexShrink: 0 }}
+                disabled={(active.roomColorScheme ?? "none") === "none"}
+                onClick={() => {
+                  const sc = active.roomColorScheme ?? "none";
+                  if (sc === "none") return;
+                  const roomsRes = resolveRooms(state.model);
+                  const entries = collectRoomLegendEntries(state.model, roomsRes.byId, sc);
+                  const textH = paperToModel(2.5, { scale: active.scale });
+                  const prev = [...drawing.modelSpace().all()].filter(
+                    (e) => e.generatedBy === ROOM_LEGEND_OWNER,
+                  );
+                  const next = buildRoomLegendEntities(
+                    entries,
+                    { x: 0, y: -2000 },
+                    textH,
+                    drawing.activeLayer,
+                    t("bim.views.roomScheme.legendTitle"),
+                  );
+                  historyFor(drawing).execute(
+                    new ModifyEntitiesCommand(drawing, prev, next, t("bim.views.roomScheme.placeLegend")),
+                  );
+                }}
+              >
+                {t("bim.views.roomScheme.placeLegend")}
+              </button>
             </div>
             <svg
               data-testid="bim-view-range-diagram"

@@ -324,6 +324,76 @@ export function solveCurtainWall(
   return { solution: { length, height, uLines, vLines, panels, mullions } };
 }
 
+export interface CurtainWallCellOverride {
+  readonly kind: "door" | "window" | "empty";
+  readonly element?: Element;
+}
+
+/**
+ * Resolve per-cell door, window, or empty panel overrides on a curtain wall, combining
+ * explicit `panelTypes` JSON overrides with hosted `door`/`window` elements.
+ */
+export function resolveCurtainWallOpenings(
+  model: ElementModel,
+  curtainWall: Element,
+  solution: CurtainWallSolution,
+): Map<string, CurtainWallCellOverride> {
+  const out = new Map<string, CurtainWallCellOverride>();
+  for (const panel of solution.panels) {
+    const key = `${panel.u},${panel.v}`;
+    const lower = panel.typeName.trim().toLowerCase();
+    if (lower === "door") out.set(key, { kind: "door" });
+    else if (lower === "window") out.set(key, { kind: "window" });
+    else if (lower === "empty") out.set(key, { kind: "empty" });
+  }
+
+  for (const el of model.elements()) {
+    if (el.host.kind !== "element" || el.host.id !== curtainWall.id) continue;
+    if (el.category !== "door" && el.category !== "window") continue;
+    if (solution.panels.length === 0) continue;
+
+    const pu = el.parameters.panelU;
+    const pv = el.parameters.panelV;
+    let chosen: CurtainPanel | undefined;
+    if (typeof pu === "number" && typeof pv === "number") {
+      const ui = Math.round(pu);
+      const vi = Math.round(pv);
+      chosen = solution.panels.find((p) => p.u === ui && p.v === vi);
+    }
+    if (!chosen) {
+      const dist =
+        typeof el.parameters.distance === "number" && Number.isFinite(el.parameters.distance)
+          ? el.parameters.distance
+          : solution.length * 0.5;
+      const sill =
+        typeof el.parameters.sillHeight === "number" && Number.isFinite(el.parameters.sillHeight)
+          ? el.parameters.sillHeight
+          : el.category === "door"
+            ? 0
+            : 900;
+      const targetUp = sill + 500;
+      let bestDist = Infinity;
+      for (const p of solution.panels) {
+        const cu = (p.from.along + p.to.along) * 0.5;
+        const cv = (p.from.up + p.to.up) * 0.5;
+        const d = Math.hypot(cu - dist, cv - targetUp);
+        if (d < bestDist) {
+          bestDist = d;
+          chosen = p;
+        }
+      }
+    }
+    if (chosen) {
+      out.set(`${chosen.u},${chosen.v}`, {
+        kind: el.category,
+        element: el,
+      });
+    }
+  }
+
+  return out;
+}
+
 /**
  * §14's quantities, by panel type and by mullion direction (§8's *"schedule and quantify
  * individually"*).

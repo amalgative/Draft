@@ -32,7 +32,7 @@ import type { Element } from "./element";
 import type { ElementModel } from "./model";
 import type { Parameters, ParameterValue } from "./parameter";
 import { normalisedBoundary } from "./floor";
-import { solveStair } from "./stair";
+import { solveStair, solveStairGeometry } from "./stair";
 import { solveRamp } from "./ramp";
 
 /** Top of the handrail above the walking surface. Type-level — it is what the type IS. */
@@ -398,6 +398,37 @@ function alongFlight(
   if (!loc || loc.kind !== "line") {
     return { refusal: `Railing ${element.id}: its ${host.category} has no run line to follow.` };
   }
+  const side = readRailingSide(element.parameters[RAILING_SIDE_PARAMETER]);
+
+  // Multi-run stairs (L-shape / U-shape) emit continuous 3D paths across flights & landings.
+  if (host.category === "stair") {
+    const geomRes = solveStairGeometry(model, host);
+    if ("refusal" in geomRes) return { refusal: geomRes.refusal };
+    const geom = geomRes.geometry;
+    if (geom.shape !== "straight" && geom.flights.length > 1) {
+      const half = geom.solution.width / 2;
+      const offsets = side === "both" ? [half, -half] : side === "right" ? [-half] : [half];
+      return {
+        paths: offsets.map((across) => {
+          const pts: RailPoint[] = [];
+          geom.flights.forEach((f) => {
+            pts.push({
+              x: f.start.x + f.normal.x * across,
+              y: f.start.y + f.normal.y * across,
+              z: f.baseZ,
+            });
+            pts.push({
+              x: f.end.x + f.normal.x * across,
+              y: f.end.y + f.normal.y * across,
+              z: f.baseZ + f.riserCount * f.riserHeight,
+            });
+          });
+          return { closed: false, points: pts };
+        }),
+      };
+    }
+  }
+
   const solved = host.category === "stair" ? solveStair(model, host) : solveRamp(model, host);
   if ("refusal" in solved) {
     // ⚠ Passed through rather than reworded. The stair already says *why* its rise is undecided
@@ -419,7 +450,6 @@ function alongFlight(
   const n = { x: -d.y, y: d.x };
   const half = s.width / 2;
 
-  const side = readRailingSide(element.parameters[RAILING_SIDE_PARAMETER]);
   const offsets = side === "both" ? [half, -half] : side === "right" ? [-half] : [half];
   return {
     paths: offsets.map((across) => ({

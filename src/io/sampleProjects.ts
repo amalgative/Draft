@@ -17,6 +17,26 @@ import { makePresetMaterial } from "../engine/render3d/pbrMaterials";
 import { saveCameraBookmark } from "../engine/render3d/cameraBookmarks";
 import { tiltAbout } from "../engine/scene/solid";
 import { applyLightingPreset, updateLightingState } from "../engine/render3d/lightingRig";
+import {
+  buildClashMarkerEntities,
+  runCoordinationClashCheck,
+} from "../engine/workspaces/coordination";
+import {
+  buildCabinet3DEntities,
+  buildCabinetElevationEntities,
+  CABINET_PRESETS,
+} from "../engine/workspaces/millwork";
+import {
+  buildGradingPadEntities,
+  buildSetbackEntities,
+  buildTopoEntities,
+  buildTopoGrid,
+  buildTopoSurfaceEntity,
+  computeCutFill,
+  extractContours,
+  SAMPLE_TOPO_POINTS,
+} from "../engine/workspaces/siteCivil";
+import { buildMepRunEntities, type MepRun } from "../engine/workspaces/mepSystems";
 import type { DocumentKind, WorkspaceModeId } from "../engine/workspaceModes";
 import { newDocument, setDocumentMode, setUnitsOf, unitsOf } from "../state/documents";
 import { setCamSetup } from "../state/camSetupStore";
@@ -25,7 +45,15 @@ import type { StringKey } from "../i18n/catalog";
 import { t } from "../i18n/t";
 import { failureText } from "../failureText";
 
-export type SampleProjectId = "arch2d" | "bimStudio" | "pavilion3d" | "cncPlate";
+export type SampleProjectId =
+  | "arch2d"
+  | "bimStudio"
+  | "pavilion3d"
+  | "cncPlate"
+  | "coordClash"
+  | "millworkKitchen"
+  | "siteGrading"
+  | "mepRiser";
 
 export interface SampleProjectDef {
   readonly id: SampleProjectId;
@@ -68,6 +96,38 @@ export const SAMPLE_PROJECTS: readonly SampleProjectDef[] = [
     badge: "CAM",
     titleKey: "start.sample.cncPlate.title",
     descKey: "start.sample.cncPlate.desc",
+  },
+  {
+    id: "coordClash",
+    mode: "coordination",
+    docKind: "amdr",
+    badge: "BCF / 3D",
+    titleKey: "start.sample.coordClash.title",
+    descKey: "start.sample.coordClash.desc",
+  },
+  {
+    id: "millworkKitchen",
+    mode: "millwork",
+    docKind: "amdr",
+    badge: "Shop",
+    titleKey: "start.sample.millworkKitchen.title",
+    descKey: "start.sample.millworkKitchen.desc",
+  },
+  {
+    id: "siteGrading",
+    mode: "site",
+    docKind: "amdr",
+    badge: "Topo / 3D",
+    titleKey: "start.sample.siteGrading.title",
+    descKey: "start.sample.siteGrading.desc",
+  },
+  {
+    id: "mepRiser",
+    mode: "mep",
+    docKind: "amdr",
+    badge: "MEP / 3D",
+    titleKey: "start.sample.mepRiser.title",
+    descKey: "start.sample.mepRiser.desc",
   },
 ] as const;
 
@@ -630,17 +690,216 @@ function populateCncPlate(drawing: Drawing): void {
   });
 }
 
+function makeSampleSolidBox(
+  id: string,
+  layerId: string,
+  x: number,
+  y: number,
+  z: number,
+  dx: number,
+  dy: number,
+  dz: number,
+  color?: string,
+): SolidEntity {
+  const s: SolidEntity = {
+    id,
+    type: "solid",
+    layerId,
+    ...DEFAULT_APPEARANCE,
+    ...(color ? { color } : {}),
+    at: { x, y },
+    rotation: 0,
+    ...(z !== 0 ? { elevation: z } : {}),
+    primitive: {
+      kind: "extrusion",
+      profileId: id,
+      loop: [
+        { x: 0, y: 0 },
+        { x: dx, y: 0 },
+        { x: dx, y: dy },
+        { x: 0, y: dy },
+      ],
+      height: dz,
+    },
+  };
+  return s;
+}
+
+function populateCoordClash(drawing: Drawing): void {
+  const lCols = ensureSampleLayer(drawing, "S-COLS", "#60a5fa");
+  const lBeam = ensureSampleLayer(drawing, "S-BEAM", "#93c5fd");
+  const lDuct = ensureSampleLayer(drawing, "M-DUCT", "#38bdf8");
+  const lPipe = ensureSampleLayer(drawing, "M-PIPE", "#22c55e");
+  const lWall = ensureSampleLayer(drawing, "A-WALL", "#cbd5e1");
+  const lCoord = ensureSampleLayer(drawing, "COORD", "#ef4444");
+
+  // 4 structural bay columns (6000 × 4500 mm)
+  const colPts: [number, number][] = [
+    [0, 0],
+    [6000, 0],
+    [0, 4500],
+    [6000, 4500],
+  ];
+  colPts.forEach(([x, y], i) => {
+    drawing.add(makeSampleSolidBox(`cc-col-${i + 1}`, lCols, x - 200, y - 200, 0, 400, 400, 3400));
+  });
+  // 2 overhead steel girders
+  drawing.add(makeSampleSolidBox("cc-beam-1", lBeam, 0, -150, 2750, 6000, 300, 450));
+  drawing.add(makeSampleSolidBox("cc-beam-2", lBeam, 0, 4350, 2750, 6000, 300, 450));
+  // Architectural partition wall
+  drawing.add(makeSampleSolidBox("cc-wall-1", lWall, 2900, 0, 0, 200, 4500, 3000));
+  // Clashing HVAC duct & domestic water pipe
+  drawing.add(makeSampleSolidBox("cc-duct-1", lDuct, -400, 1200, 2650, 6800, 500, 320));
+  drawing.add(makeSampleSolidBox("cc-pipe-1", lPipe, 1800, -400, 2850, 120, 5300, 120));
+  drawing.add(makeSampleSolidBox("cc-duct-2", lDuct, 5600, -300, 2500, 450, 5100, 350));
+
+  const clashes = runCoordinationClashCheck(drawing, { clearanceMm: 50 });
+  for (const m of buildClashMarkerEntities(clashes, lCoord, 280)) {
+    drawing.add(m);
+  }
+}
+
+function populateMillworkKitchen(drawing: Drawing): void {
+  const lCab = ensureSampleLayer(drawing, "CABINET-3D", "#d97706");
+  const lElev = ensureSampleLayer(drawing, "SHOP-ELEV", "#38bdf8");
+
+  const base900 = CABINET_PRESETS.find((p) => p.id === "base-900") ?? CABINET_PRESETS[0]!;
+  const drawer600 = CABINET_PRESETS.find((p) => p.id === "drawer-base-600") ?? CABINET_PRESETS[0]!;
+  const upper750 = CABINET_PRESETS.find((p) => p.id === "wall-750") ?? CABINET_PRESETS[0]!;
+  const vanity900 = CABINET_PRESETS.find((p) => p.id === "vanity-900") ?? CABINET_PRESETS[0]!;
+
+  for (const s of buildCabinet3DEntities(base900, lCab, { x: 0, y: 0 })) {
+    drawing.add(s);
+  }
+  for (const s of buildCabinet3DEntities(drawer600, lCab, { x: 920, y: 0 })) {
+    drawing.add(s);
+  }
+  for (const s of buildCabinet3DEntities(upper750, lCab, { x: 0, y: 280 })) {
+    drawing.add({ ...s, elevation: (s.elevation ?? 0) + 1400 });
+  }
+  for (const e of buildCabinetElevationEntities(vanity900, lElev, { x: 0, y: -1800 })) {
+    drawing.add(e);
+  }
+}
+
+function populateSiteGrading(drawing: Drawing): void {
+  const lTopo = ensureSampleLayer(drawing, "SITE-TOPO", "#22c55e");
+  const lPad = ensureSampleLayer(drawing, "SITE-PAD", "#eab308");
+  const lSetback = ensureSampleLayer(drawing, "SITE-SETBACK", "#f97316");
+
+  const grid = buildTopoGrid(SAMPLE_TOPO_POINTS, 20);
+  const contours = extractContours(grid, 0.5, 5);
+  for (const e of buildTopoEntities(contours, lTopo)) {
+    drawing.add(e);
+  }
+  drawing.add(buildTopoSurfaceEntity(grid, lTopo));
+
+  const pad = {
+    minX: 7500,
+    minY: 5000,
+    maxX: 22500,
+    maxY: 15000,
+    elevation: 101.8,
+  };
+  const cf = computeCutFill(grid, pad);
+  for (const e of buildGradingPadEntities(pad, cf, lPad)) {
+    drawing.add(e);
+  }
+  for (const e of buildSetbackEntities(
+    { minX: grid.minX, minY: grid.minY, maxX: grid.maxX, maxY: grid.maxY },
+    { front: 4000, back: 2500, left: 2000, right: 2000 },
+    lSetback,
+  )) {
+    drawing.add(e);
+  }
+}
+
+function populateMepRiser(drawing: Drawing): void {
+  const lBeam = ensureSampleLayer(drawing, "S-BEAM", "#94a3b8");
+  const lHvac = ensureSampleLayer(drawing, "M-HVAC", "#38bdf8");
+  const lDom = ensureSampleLayer(drawing, "P-DOM", "#3b82f6");
+  const lSan = ensureSampleLayer(drawing, "P-SAN", "#22c55e");
+
+  drawing.add(makeSampleSolidBox("mep-bm-1", lBeam, 2200, -400, 2950, 350, 5800, 400));
+  drawing.add(makeSampleSolidBox("mep-bm-2", lBeam, 5200, -400, 2950, 350, 5800, 400));
+
+  const runs: { layer: string; run: MepRun }[] = [
+    {
+      layer: lHvac,
+      run: {
+        id: "sa-main",
+        name: "Supply-Main",
+        system: "supplyAir",
+        profile: "rect",
+        sizeMm: 400,
+        heightMm: 250,
+        flowLps: 420,
+        points: [
+          { x: 0, y: 800, z: 2650 },
+          { x: 4200, y: 800, z: 2650 },
+          { x: 4200, y: 3800, z: 2650 },
+          { x: 6400, y: 3800, z: 2650 },
+        ],
+      },
+    },
+    {
+      layer: lDom,
+      run: {
+        id: "cw-branch",
+        name: "CW-Branch",
+        system: "coldWater",
+        profile: "round",
+        sizeMm: 80,
+        flowLps: 3.5,
+        points: [
+          { x: 0, y: 2000, z: 2750 },
+          { x: 3400, y: 2000, z: 2750 },
+          { x: 3400, y: 4600, z: 2750 },
+        ],
+      },
+    },
+    {
+      layer: lSan,
+      run: {
+        id: "san-drain",
+        name: "SAN-1",
+        system: "sanitary",
+        profile: "round",
+        sizeMm: 100,
+        slopePct: 2,
+        points: [
+          { x: 400, y: 3200, z: 2400 },
+          { x: 6000, y: 3200, z: 2288 },
+        ],
+      },
+    },
+  ];
+  for (const { layer, run } of runs) {
+    for (const e of buildMepRunEntities(run, layer)) {
+      drawing.add(e);
+    }
+  }
+}
+
 /** Populate an existing empty `Drawing` with one of the non-BIM built-in samples. */
 export function populateSampleDrawing(
   drawing: Drawing,
-  kind: "arch2d" | "pavilion3d" | "cncPlate",
+  kind: Exclude<SampleProjectId, "bimStudio">,
 ): void {
   if (kind === "arch2d") {
     populateArch2d(drawing);
   } else if (kind === "pavilion3d") {
     populatePavilion3d(drawing);
-  } else {
+  } else if (kind === "cncPlate") {
     populateCncPlate(drawing);
+  } else if (kind === "coordClash") {
+    populateCoordClash(drawing);
+  } else if (kind === "millworkKitchen") {
+    populateMillworkKitchen(drawing);
+  } else if (kind === "siteGrading") {
+    populateSiteGrading(drawing);
+  } else {
+    populateMepRiser(drawing);
   }
   drawing.markSaved();
 }

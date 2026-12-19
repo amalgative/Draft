@@ -10,7 +10,7 @@ export interface CamStock {
   readonly origin: "bottomLeft" | "center";
 }
 
-export type CamOperationKind = "profile" | "pocket" | "drill";
+export type CamOperationKind = "profile" | "pocket" | "drill" | "vcarve" | "chamfer";
 
 export type CamOperationBinding =
   | { readonly kind: "all" }
@@ -33,6 +33,10 @@ export interface CamOperation {
   readonly stockToLeave?: number;
   readonly customTabFractions?: readonly number[];
   readonly startFraction?: number;
+  readonly leadInMode?: "none" | "tangent" | "arc";
+  readonly leadRadiusMm?: number;
+  readonly vBitAngleDeg?: number;
+  readonly chamferWidthMm?: number;
 }
 
 export interface CamSetupState {
@@ -240,7 +244,16 @@ export function estimateCamSummary(
     const stepDown = Math.max(0.2, tool?.stepDown ?? 2);
     const feed = Math.max(60, tool?.feedRate ?? 700);
     const passes = Math.max(1, Math.ceil(op.cutDepth / stepDown));
-    const factor = op.kind === "pocket" ? 2.4 : op.kind === "drill" ? 0.25 : 1;
+    const factor =
+      op.kind === "pocket"
+        ? 2.4
+        : op.kind === "drill"
+          ? 0.25
+          : op.kind === "chamfer"
+            ? 0.85
+            : op.kind === "vcarve"
+              ? 1.15
+              : 1;
     totalMinutes += (basePath * passes * factor) / feed;
   }
   return {

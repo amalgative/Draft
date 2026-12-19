@@ -49,16 +49,28 @@ export interface MepRun {
   readonly sizeMm: number;
   readonly heightMm?: number;
   readonly slopePct?: number;
+  readonly flowLps?: number;
   readonly points: readonly MepPoint3[];
 }
 
 export interface MepRunAnalysis {
   readonly id: string;
   readonly segmentCount: number;
+  readonly fittingCount: number;
   readonly totalLengthMm: number;
   readonly totalLengthM: number;
   readonly crossSectionM2: number;
   readonly estElevationDropMm: number;
+  readonly velocityMps?: number;
+}
+
+export interface MepSizingResult {
+  readonly system: MepSystemKind;
+  readonly profile: "round" | "rect";
+  readonly sizeMm: number;
+  readonly heightMm: number;
+  readonly velocityMps: number;
+  readonly pressureDropPaPerM: number;
 }
 
 export interface MepClearanceIssue {
@@ -68,6 +80,93 @@ export interface MepClearanceIssue {
 }
 
 export const MEP_OWNER = "workspace:mep";
+
+const STD_DUCT_MM = [100, 125, 150, 200, 250, 300, 350, 400, 450, 500, 600];
+const STD_PIPE_MM = [15, 20, 25, 32, 40, 50, 65, 80, 100, 150, 200];
+const STD_CONDUIT_MM = [20, 25, 32, 40, 50, 63, 75, 100];
+
+export function sizeMepConduit(
+  system: MepSystemKind,
+  flowLps: number,
+  targetVelocityMps?: number,
+): MepSizingResult {
+  const qLps = Math.max(0.05, flowLps);
+  const qM3s = qLps / 1000;
+  if (system === "electrical") {
+    const idx = Math.min(
+      STD_CONDUIT_MM.length - 1,
+      Math.max(0, Math.floor(Math.log2(Math.max(1, qLps)))),
+    );
+    const d = STD_CONDUIT_MM[idx]!;
+    return {
+      system,
+      profile: "round",
+      sizeMm: d,
+      heightMm: d,
+      velocityMps: 0,
+      pressureDropPaPerM: 0,
+    };
+  }
+  const isAir = system === "supplyAir" || system === "returnAir";
+  const vTarget = Math.max(0.2, targetVelocityMps ?? (isAir ? 5.0 : 1.5));
+  const areaReq = qM3s / vTarget;
+  if (isAir) {
+    // Rectangular duct: target W x 0.6W -> area = 0.6 * W^2
+    const rawW = Math.sqrt(areaReq / 0.6) * 1000;
+    const sizeMm = STD_DUCT_MM.find((s) => s >= rawW) ?? STD_DUCT_MM[STD_DUCT_MM.length - 1]!;
+    const heightMm = Math.max(100, Math.round((sizeMm * 0.6) / 50) * 50);
+    const wM = sizeMm / 1000;
+    const hM = heightMm / 1000;
+    const area = wM * hM;
+    const vel = qM3s / area;
+    const dh = (2 * wM * hM) / (wM + hM);
+    const dp = 0.02 * (1 / dh) * 1.2 * vel * vel * 0.5;
+    return {
+      system,
+      profile: "rect",
+      sizeMm,
+      heightMm,
+      velocityMps: Math.round(vel * 100) / 100,
+      pressureDropPaPerM: Math.round(dp * 100) / 100,
+    };
+  }
+  const rawD = Math.sqrt((4 * areaReq) / Math.PI) * 1000;
+  const sizeMm = STD_PIPE_MM.find((s) => s >= rawD) ?? STD_PIPE_MM[STD_PIPE_MM.length - 1]!;
+  const dM = sizeMm / 1000;
+  const area = Math.PI * (dM * 0.5) ** 2;
+  const vel = qM3s / area;
+  const dp = 0.025 * (1 / dM) * 1000 * vel * vel * 0.5;
+  return {
+    system,
+    profile: "round",
+    sizeMm,
+    heightMm: sizeMm,
+    velocityMps: Math.round(vel * 100) / 100,
+    pressureDropPaPerM: Math.round(dp * 100) / 100,
+  };
+}
+
+function countFittings(points: readonly MepPoint3[]): number {
+  let count = 0;
+  const cosThreshold = Math.cos((5 * Math.PI) / 180);
+  for (let i = 1; i + 1 < points.length; i++) {
+    const a = points[i - 1]!;
+    const b = points[i]!;
+    const c = points[i + 1]!;
+    const v1x = b.x - a.x;
+    const v1y = b.y - a.y;
+    const v1z = b.z - a.z;
+    const v2x = c.x - b.x;
+    const v2y = c.y - b.y;
+    const v2z = c.z - b.z;
+    const l1 = Math.hypot(v1x, v1y, v1z);
+    const l2 = Math.hypot(v2x, v2y, v2z);
+    if (l1 < 1e-6 || l2 < 1e-6) continue;
+    const dot = (v1x * v2x + v1y * v2y + v1z * v2z) / (l1 * l2);
+    if (dot < cosThreshold) count += 1;
+  }
+  return count;
+}
 
 export function analyzeMepRun(run: MepRun): MepRunAnalysis {
   let len = 0;
@@ -80,13 +179,19 @@ export function analyzeMepRun(run: MepRun): MepRunAnalysis {
   const hM = Math.max(0.01, (run.heightMm ?? run.sizeMm) / 1000);
   const area = run.profile === "round" ? Math.PI * (sizeM * 0.5) ** 2 : sizeM * hM;
   const drop = ((run.slopePct ?? 0) / 100) * len;
+  const vel =
+    run.flowLps !== undefined && run.flowLps > 0
+      ? Math.round((run.flowLps / 1000 / area) * 100) / 100
+      : undefined;
   return {
     id: run.id,
     segmentCount: Math.max(0, run.points.length - 1),
+    fittingCount: countFittings(run.points),
     totalLengthMm: Math.round(len),
     totalLengthM: Math.round((len / 1000) * 100) / 100,
     crossSectionM2: Math.round(area * 10000) / 10000,
     estElevationDropMm: Math.round(drop * 10) / 10,
+    ...(vel !== undefined ? { velocityMps: vel } : {}),
   };
 }
 
@@ -160,6 +265,36 @@ export function buildMepRunEntities(run: MepRun, layerId: string): Entity[] {
     }
   }
 
+  // 3D elbow/bend fittings at interior vertices
+  for (let i = 1; i + 1 < run.points.length; i++) {
+    const p = run.points[i]!;
+    const fw = w * 1.15;
+    const fh = h * 1.15;
+    const fit: SolidEntity = {
+      id: `mep:${run.id}:fit:${i}`,
+      type: "solid",
+      layerId,
+      ...DEFAULT_APPEARANCE,
+      color,
+      at: { x: p.x, y: p.y },
+      rotation: 0,
+      primitive: {
+        kind: "extrusion",
+        profileId: `mep:${run.id}:fit`,
+        loop: [
+          { x: -fw * 0.5, y: -fw * 0.5 },
+          { x: fw * 0.5, y: -fw * 0.5 },
+          { x: fw * 0.5, y: fw * 0.5 },
+          { x: -fw * 0.5, y: fw * 0.5 },
+        ],
+        height: fh,
+      },
+      generatedBy: MEP_OWNER,
+    };
+    const fz = p.z - fh * 0.5;
+    entities.push(fz !== 0 ? { ...fit, elevation: fz } : fit);
+  }
+
   return entities;
 }
 
@@ -212,16 +347,18 @@ export function checkMepStructuralClearances(
       for (let i = 0; i + 1 < run.points.length; i++) {
         const a = run.points[i]!;
         const b = run.points[i + 1]!;
-        const mid = {
-          x: (a.x + b.x) * 0.5,
-          y: (a.y + b.y) * 0.5,
-          z: (a.z + b.z) * 0.5,
-        };
-        const dx = Math.max(box.minX - mid.x, 0, mid.x - box.maxX);
-        const dy = Math.max(box.minY - mid.y, 0, mid.y - box.maxY);
-        const dz = Math.max(box.minZ - mid.z, 0, mid.z - box.maxZ);
-        const d = Math.hypot(dx, dy, dz) - r;
-        if (d < bestDist) bestDist = d;
+        for (const t of [0, 0.25, 0.5, 0.75, 1]) {
+          const sample = {
+            x: a.x + (b.x - a.x) * t,
+            y: a.y + (b.y - a.y) * t,
+            z: a.z + (b.z - a.z) * t,
+          };
+          const dx = Math.max(box.minX - sample.x, 0, sample.x - box.maxX);
+          const dy = Math.max(box.minY - sample.y, 0, sample.y - box.maxY);
+          const dz = Math.max(box.minZ - sample.z, 0, sample.z - box.maxZ);
+          const d = Math.hypot(dx, dy, dz) - r;
+          if (d < bestDist) bestDist = d;
+        }
       }
       if (bestDist < minClearanceMm) {
         issues.push({
@@ -237,7 +374,7 @@ export function checkMepStructuralClearances(
 }
 
 export function mepScheduleToCsv(runs: readonly MepRun[]): string {
-  const header = "id,name,system,profile,sizeMm,heightMm,segments,lengthM,dropMm";
+  const header = "id,name,system,profile,sizeMm,heightMm,segments,lengthM,dropMm,fittings";
   const rows = runs.map((r) => {
     const a = analyzeMepRun(r);
     return [
@@ -250,6 +387,7 @@ export function mepScheduleToCsv(runs: readonly MepRun[]): string {
       a.segmentCount,
       a.totalLengthM,
       a.estElevationDropMm,
+      a.fittingCount,
     ].join(",");
   });
   return [header, ...rows].join("\n");
