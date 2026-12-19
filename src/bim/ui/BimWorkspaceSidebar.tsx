@@ -9,8 +9,9 @@ import { BimIssuesPanel } from "./BimIssuesPanel";
 import { BimSchedule4DPanel } from "./BimSchedule4DPanel";
 import { BimSchedulesPanel } from "./BimSchedulesPanel";
 import { BimSpecPanel } from "./BimSpecPanel";
+import { BimFamiliesPanel } from "./BimFamiliesPanel";
 
-type BimTab = "inspector" | "views" | "schedules" | "issues" | "specs" | "schedule4d";
+type BimTab = "inspector" | "views" | "families" | "schedules" | "issues" | "specs" | "schedule4d";
 
 export default function BimWorkspaceSidebar({
   drawing,
@@ -40,6 +41,7 @@ export default function BimWorkspaceSidebar({
         {(
           [
             ["views", t("bim.tab.views")],
+            ["families", t("bim.tab.families")],
             ["inspector", t("bim.tab.inspector")],
             ["schedules", t("bim.tab.schedules")],
             ["issues", t("bim.tab.issues")],
@@ -72,6 +74,7 @@ export default function BimWorkspaceSidebar({
 
       <div style={{ flex: 1, overflowY: "auto", minHeight: 0 }}>
         {tab === "views" && <BimViewsPanel drawing={drawing} />}
+        {tab === "families" && <BimFamiliesPanel drawing={drawing} />}
         {tab === "inspector" && <BimElementInspector drawing={drawing} session={session} />}
         {tab === "schedules" && <BimSchedulesPanel drawing={drawing} />}
         {tab === "issues" && <BimIssuesPanel drawing={drawing} />}

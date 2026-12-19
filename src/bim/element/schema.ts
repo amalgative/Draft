@@ -360,6 +360,28 @@ export const ViewSchema = z.object({
   underlayLevelId: z.string().optional(),
   pocheStyle: z.enum(POCHE_STYLES).optional(),
   roomColorScheme: z.enum(ROOM_COLOR_SCHEMES).optional(),
+  cropBox: z
+    .object({
+      minX: z.number().finite(),
+      minY: z.number().finite(),
+      maxX: z.number().finite(),
+      maxY: z.number().finite(),
+    })
+    .optional(),
+  parentViewId: z.string().min(1).optional(),
+  designOptionOverrides: z.record(z.string(), z.string()).optional(),
+});
+
+export const DesignOptionSchema = z.object({
+  id: z.string().min(1),
+  name: z.string().min(1),
+});
+
+export const DesignOptionSetSchema = z.object({
+  id: z.string().min(1),
+  name: z.string().min(1),
+  primaryOptionId: z.string().min(1),
+  options: z.array(DesignOptionSchema),
 });
 
 /**

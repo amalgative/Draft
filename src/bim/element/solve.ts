@@ -43,6 +43,7 @@ import { makeHatchFields } from "../../engine/scene/hatch";
 import { tiltAbout, toLocal } from "../../engine/scene/solid";
 import { columnAt, columnExtent, columnSection } from "./column";
 import { beamRun, beamSection, beamSoffit } from "./beam";
+import { emitFamilyEntities } from "./family";
 import { beamSystemRuns, isBeamSystem } from "./beamSystem";
 import { braceRun, braceSection } from "./brace";
 import { resolveFoundation } from "./foundation";
@@ -2376,13 +2377,28 @@ function emitRoom(
       out.push(hatch);
     }
   }
+  const ox =
+    typeof element.parameters["tagOffsetX"] === "number" && Number.isFinite(element.parameters["tagOffsetX"])
+      ? (element.parameters["tagOffsetX"] as number)
+      : 0;
+  const oy =
+    typeof element.parameters["tagOffsetY"] === "number" && Number.isFinite(element.parameters["tagOffsetY"])
+      ? (element.parameters["tagOffsetY"] as number)
+      : 0;
+  const tagPos = { x: anchor.x + ox, y: anchor.y + oy };
+  if (Math.hypot(ox, oy) > 50) {
+    out.push({
+      ...makeLine(`${element.id}:tagLeader`, anchor, tagPos, EMIT_LAYER),
+      generatedBy: key,
+    } as Entity);
+  }
   const areaText =
     resolved.loop && resolved.area !== null
       ? `(${(resolved.area / 1e6).toFixed(1)} m²)`
       : "(not enclosed)";
   const tagText = [roomLabel(element), areaText].join(" ");
   out.push({
-    ...makeText(`${element.id}:tag`, anchor, tagText, textHeight, EMIT_LAYER, {
+    ...makeText(`${element.id}:tag`, tagPos, tagText, textHeight, EMIT_LAYER, {
       hAlign: "center",
       vAlign: "middle",
     }),
@@ -2423,6 +2439,8 @@ function emitRaw(model: ElementModel, element: Element): EmitResult {
       return emitFoundation(model, element);
     case "room":
       return emitRoom(model, element);
+    case "genericModel":
+      return emitFamilyEntities(model, element);
     default:
       // ⚠ Not a failure and not reported: most categories are simply not built yet, and
       // an issue per unbuilt category would fill §0.6's panel with the roadmap.

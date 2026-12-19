@@ -23,16 +23,16 @@ export type Channel = "dev" | "beta" | "rc" | "release";
 export const VERSION = {
   product: "Amalgative Draft",
   /** Numeric only - what the OS installer sees. */
-  version: "0.9.13",
+  version: "0.9.14",
   channel: "release" as Channel,
   counter: 1,
   /** Sorts correctly, feeds tooling: "0.5.0-beta.1". */
-  canonical: "0.9.13",
+  canonical: "0.9.14",
   /** What a human quotes: "0.5.0 B1". */
-  display: "0.9.13 R",
+  display: "0.9.14 R",
   /** Bug reports. A trailing + on the commit means the tree was dirty. */
-  full: "Amalgative Draft 0.9.13 R (8b7deafa+, 2026-12-19)",
-  commit: "8b7deafa",
+  full: "Amalgative Draft 0.9.14 R (96ff8818+, 2026-12-19)",
+  commit: "96ff8818",
   dirty: true,
   /** Release date, epoch ms. Gates update entitlement - see versioning.md. */
   releasedOnMs: 1797638400000,

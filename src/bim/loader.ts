@@ -1,4 +1,4 @@
-import { tPlural } from "../i18n/t";
+import { t, tPlural } from "../i18n/t";
 import {
   bimClashCommand,
   bimDwgSheetCommand,
@@ -50,13 +50,17 @@ import {
   windowCommand,
 } from "./commands/wallCommands";
 import {
+  attachRoofCommand,
   ceilingCommand,
+  componentCommand,
   curtainWallCommand,
+  detachRoofCommand,
   floorCommand,
   massCommand,
   railingCommand,
   rampCommand,
   roofCommand,
+  roofTrimCommand,
   roomCommand,
   stairCommand,
 } from "./commands/archCommands";
@@ -71,7 +75,10 @@ import {
 import { applyLock, inferAt, type Inference } from "./element/inference";
 import {
   bimGripsForSelection,
+  dragArcWallEnd,
+  dragArcWallRadius,
   dragLinearEnd,
+  dragRoomTag,
   dragWallEnd,
   grabAt,
   movePointElement,
@@ -82,8 +89,11 @@ import {
 } from "./element/gesture";
 import { applyListeningDim, computeListeningDims } from "./element/listeningDims";
 import {
+  bimCalloutCommand,
   bimDemolishCommand,
+  bimDesignOptionCommand,
   bimDimCommand,
+  bimLegendCommand,
   bimPhaseCommand,
   bimPlaceViewCommand,
   bimPublishCommand,
@@ -105,6 +115,9 @@ const BIM_COMMANDS = [
   joinCommand,
   floorCommand,
   roofCommand,
+  attachRoofCommand,
+  detachRoofCommand,
+  roofTrimCommand,
   ceilingCommand,
   roomCommand,
   stairCommand,
@@ -112,6 +125,7 @@ const BIM_COMMANDS = [
   railingCommand,
   curtainWallCommand,
   massCommand,
+  componentCommand,
   columnCommand,
   beamCommand,
   braceCommand,
@@ -129,6 +143,9 @@ const BIM_COMMANDS = [
   bimTagAllCommand,
   bimSectionCommand,
   bimElevationCommand,
+  bimCalloutCommand,
+  bimLegendCommand,
+  bimDesignOptionCommand,
   bimClashCommand,
   ifcOutCommand,
   ifcInCommand,
@@ -275,6 +292,21 @@ const bimCanvasHooks: BimCanvasHooks = {
       if ("refused" in res) return { label: "", typeWarning: null, refused: res.refused };
       return res.feedback;
     }
+    if (grab.kind === "arcEnd") {
+      const res = dragArcWallEnd(state.model, grab, world, { preview: true });
+      if ("refused" in res) return { label: "", typeWarning: null, refused: res.refused };
+      return res.feedback;
+    }
+    if (grab.kind === "arcRadius") {
+      const res = dragArcWallRadius(state.model, grab, world, { preview: true });
+      if ("refused" in res) return { label: "", typeWarning: null, refused: res.refused };
+      return res.feedback;
+    }
+    if (grab.kind === "roomTag") {
+      const res = dragRoomTag(state.model, grab, world, { preview: true });
+      if ("refused" in res) return { label: "", typeWarning: null, refused: res.refused };
+      return res.feedback;
+    }
     const res = pushMassFace(state.model, grab, world, { preview: true });
     if ("refused" in res) return { label: "", typeWarning: null, refused: res.refused };
     return res.feedback;
@@ -327,6 +359,33 @@ const bimCanvasHooks: BimCanvasHooks = {
         return false;
       }
       syncEmitted(drawing, state.model, "Drag Member");
+      return true;
+    }
+    if (grab.kind === "arcEnd") {
+      const res = dragArcWallEnd(state.model, grab, world);
+      if ("refused" in res) {
+        echo(res.refused, "error");
+        return false;
+      }
+      syncEmitted(drawing, state.model, t("bim.gesture.label.arcLength", { from: 0, to: 0 }));
+      return true;
+    }
+    if (grab.kind === "arcRadius") {
+      const res = dragArcWallRadius(state.model, grab, world);
+      if ("refused" in res) {
+        echo(res.refused, "error");
+        return false;
+      }
+      syncEmitted(drawing, state.model, t("bim.gesture.label.arcRadius", { from: 0, to: 0 }));
+      return true;
+    }
+    if (grab.kind === "roomTag") {
+      const res = dragRoomTag(state.model, grab, world);
+      if ("refused" in res) {
+        echo(res.refused, "error");
+        return false;
+      }
+      syncEmitted(drawing, state.model, t("bim.inspector.resetRoomTag"));
       return true;
     }
     const res = pushMassFace(state.model, grab, world);

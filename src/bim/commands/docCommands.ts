@@ -3,7 +3,11 @@ import type { CommandDef } from "../../commands/types";
 import { pickSavePdf, writeFileBytes } from "../../ipc/commands";
 import { elementOfEmitted } from "../element/solve";
 import { makeView } from "../views/view";
+import { createCalloutView } from "../views/cdMarkers";
+import { emitDoorWindowLegend, emitWallAssemblyLegend } from "../views/legends";
 import { PHASE_DEMOLISHED_PARAMETER } from "../element/phase";
+import { historyFor } from "../../engine/commands/historyFor";
+import { ModifyEntitiesCommand } from "../../engine/commands/entityCommands";
 import { makeSheet, TITLEBLOCK_FIELDS, type Titleblock } from "../views/sheet";
 import { publishSheet, publishSheetSet } from "../views/publish";
 import { createGridChain, createWallFaceDimension, createWallOpeningChain, equalizeChain, tagAllInView } from "../views/dimTools";
@@ -320,5 +324,100 @@ export const bimTagAllCommand: CommandDef = {
     const res = tagAllInView(state.model, view, cats);
     if (res.created.length > 0) finishBimSync(ctx, state, "Tag All");
     ctx.echo(t("bim.tagAll.created", { count: String(res.created.length) }));
+  },
+};
+
+export const bimCalloutCommand: CommandDef = {
+  id: "bim.callout",
+  title: "BIM Callout",
+  aliases: ["callout", "bimcallout"],
+  docKinds: ["ambd"],
+  async run(ctx) {
+    const state = requireBimState(ctx);
+    if (!state) return;
+    const parent = state.model.activeView();
+    if (!parent || (parent.type !== "plan" && parent.type !== "reflectedCeilingPlan")) {
+      ctx.echo(t("bim.dim.needPlan"), "error");
+      return;
+    }
+    const p1 = await ctx.getPoint({ prompt: t("bim.callout.promptCorner1") });
+    if (p1.kind !== "point") return;
+    const p2 = await ctx.getPoint({ prompt: t("bim.callout.promptCorner2"), basePoint: p1.point });
+    if (p2.kind !== "point") return;
+    const nameRes = await ctx.getString({
+      prompt: t("bim.prompt.viewName"),
+      defaultValue: t("bim.callout.defaultName"),
+    });
+    const name = nameRes.kind === "string" && nameRes.value.trim() ? nameRes.value.trim() : t("bim.callout.defaultName");
+    const callout = createCalloutView(state.model, parent, name, {
+      minX: p1.point.x,
+      minY: p1.point.y,
+      maxX: p2.point.x,
+      maxY: p2.point.y,
+    });
+    state.model.setActiveView(callout.id);
+    finishBimSync(ctx, state, t("cmd.bim.callout.title"));
+    ctx.echo(t("bim.callout.created", { name: callout.name }));
+  },
+};
+
+export const bimLegendCommand: CommandDef = {
+  id: "bim.legend",
+  title: "BIM Legend",
+  aliases: ["bimlegend", "doorlegend", "walllegend"],
+  docKinds: ["ambd"],
+  async run(ctx) {
+    const state = requireBimState(ctx);
+    if (!state) return;
+    const kindRes = await ctx.getString({
+      prompt: t("bim.legend.promptKind"),
+      defaultValue: "openings",
+    });
+    if (kindRes.kind !== "string") return;
+    const pt = await ctx.getPoint({ prompt: t("bim.prompt.startPoint") });
+    if (pt.kind !== "point") return;
+    const raw = kindRes.value.trim().toLowerCase();
+    const entities =
+      raw === "walls" || raw === "wall"
+        ? emitWallAssemblyLegend(state.model, pt.point)
+        : emitDoorWindowLegend(state.model, pt.point);
+    if (entities.length === 0) {
+      ctx.echo(t("bim.legend.empty"), "error");
+      return;
+    }
+    historyFor(ctx.drawing).execute(
+      new ModifyEntitiesCommand(ctx.drawing, [], entities, t("cmd.bim.legend.title")),
+    );
+    ctx.echo(t("bim.legend.created", { count: String(entities.length) }));
+  },
+};
+
+export const bimDesignOptionCommand: CommandDef = {
+  id: "bim.designOption",
+  title: "Design Options",
+  aliases: ["designoption", "bimoption"],
+  docKinds: ["ambd"],
+  async run(ctx) {
+    const state = requireBimState(ctx);
+    if (!state) return;
+    const nameRes = await ctx.getString({
+      prompt: t("bim.options.promptSetName"),
+      defaultValue: t("bim.options.defaultSetName"),
+    });
+    if (nameRes.kind !== "string" || !nameRes.value.trim()) return;
+    const optAId = state.model.mint();
+    const optBId = state.model.mint();
+    const setId = state.model.mint();
+    state.model.addDesignOptionSet({
+      id: setId,
+      name: nameRes.value.trim(),
+      primaryOptionId: optAId,
+      options: [
+        { id: optAId, name: t("bim.options.optionA") },
+        { id: optBId, name: t("bim.options.optionB") },
+      ],
+    });
+    finishBimSync(ctx, state, t("cmd.bim.designOption.title"));
+    ctx.echo(t("bim.options.created", { name: nameRes.value.trim() }));
   },
 };

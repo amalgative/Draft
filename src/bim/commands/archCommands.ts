@@ -3,6 +3,10 @@ import type { Point } from "../../engine/geometry/vec";
 import type { CommandDef } from "../../commands/types";
 import type { Element } from "../element/element";
 import { LAYERS_PARAMETER } from "../element/wallType";
+import { elementOfEmitted } from "../element/solve";
+import { addRoofTrimAllEdges, attachWallsToRoof, detachWallsFromRoof } from "../element/roofPresets";
+import { BIM_FAMILY_CATALOG, placeFamilyComponent } from "../element/family";
+import type { TrimKind } from "../element/roof/trim";
 import { echoBimRefusal, finishBimSync, ensureDefaultElementType, requireBimLevel, requireBimState } from "./bimContext";
 
 async function pickClosedLoop(ctx: Parameters<CommandDef["run"]>[0]): Promise<Point[] | null> {
@@ -199,5 +203,125 @@ export const massCommand: CommandDef = {
     }
     finishBimSync(ctx, state, "Mass");
     ctx.echo(t("bim.echo.elementPlaced", { name: "Mass" }));
+  },
+};
+
+export const attachRoofCommand: CommandDef = {
+  id: "bim.attachRoof",
+  title: "Attach Wall to Roof",
+  aliases: ["attachroof"],
+  docKinds: ["ambd"],
+  async run(ctx) {
+    const state = requireBimState(ctx);
+    if (!state) return;
+    const roofs = state.model.elementsOfCategory("roof");
+    if (!roofs.length) {
+      ctx.echo(t("bim.roof.refuse.noRoof"), "error");
+      return;
+    }
+    const sel = await ctx.getSelection({ prompt: t("prompt.selectObjects"), useExisting: true });
+    if (sel.kind !== "selection") return;
+    const wallIds: string[] = [];
+    let roofId: string | null = null;
+    for (const id of sel.ids) {
+      const entity = ctx.drawing.get(id);
+      const ownerId = entity ? elementOfEmitted(entity) : null;
+      const el = ownerId ? state.model.element(ownerId) : undefined;
+      if (!el) continue;
+      if (el.category === "wall" && !wallIds.includes(el.id)) wallIds.push(el.id);
+      if (el.category === "roof" && !roofId) roofId = el.id;
+    }
+    if (!roofId) roofId = roofs[0]!.id;
+    if (!wallIds.length) {
+      ctx.echo(t("bim.roof.refuse.noWalls"), "error");
+      return;
+    }
+    const count = attachWallsToRoof(state.model, wallIds, roofId);
+    if (count > 0) finishBimSync(ctx, state, t("cmd.bim.attachRoof.title"));
+    ctx.echo(t("bim.roof.echo.attached", { count: String(count) }));
+  },
+};
+
+export const detachRoofCommand: CommandDef = {
+  id: "bim.detachRoof",
+  title: "Detach Wall from Roof",
+  aliases: ["detachroof"],
+  docKinds: ["ambd"],
+  async run(ctx) {
+    const state = requireBimState(ctx);
+    if (!state) return;
+    const sel = await ctx.getSelection({ prompt: t("prompt.selectObjects"), useExisting: true });
+    if (sel.kind !== "selection") return;
+    const wallIds: string[] = [];
+    for (const id of sel.ids) {
+      const entity = ctx.drawing.get(id);
+      const ownerId = entity ? elementOfEmitted(entity) : null;
+      const el = ownerId ? state.model.element(ownerId) : undefined;
+      if (el?.category === "wall" && !wallIds.includes(el.id)) wallIds.push(el.id);
+    }
+    const count = detachWallsFromRoof(state.model, wallIds);
+    if (count > 0) finishBimSync(ctx, state, t("cmd.bim.detachRoof.title"));
+    ctx.echo(t("bim.roof.echo.detached", { count: String(count) }));
+  },
+};
+
+export const roofTrimCommand: CommandDef = {
+  id: "bim.roofTrim",
+  title: "Roof Trim",
+  aliases: ["rooftrim", "fascia", "gutter"],
+  docKinds: ["ambd"],
+  async run(ctx) {
+    const state = requireBimState(ctx);
+    if (!state) return;
+    const roofs = state.model.elementsOfCategory("roof");
+    if (!roofs.length) {
+      ctx.echo(t("bim.roof.refuse.noRoof"), "error");
+      return;
+    }
+    let targetRoof = roofs[0]!;
+    for (const id of ctx.drawing.selected) {
+      const entity = ctx.drawing.get(id);
+      const ownerId = entity ? elementOfEmitted(entity) : null;
+      const el = ownerId ? state.model.element(ownerId) : undefined;
+      if (el?.category === "roof") {
+        targetRoof = el;
+        break;
+      }
+    }
+    const kindRes = await ctx.getString({
+      prompt: t("bim.roof.prompt.trimKind"),
+      defaultValue: "fascia",
+    });
+    const rawKind = kindRes.kind === "string" ? kindRes.value.trim().toLowerCase() : "fascia";
+    const kind: TrimKind =
+      rawKind === "gutter" ? "gutter" : rawKind === "soffit" ? "soffit" : "fascia";
+    const added = addRoofTrimAllEdges(state.model, targetRoof, kind);
+    if (added > 0) finishBimSync(ctx, state, t("cmd.bim.roofTrim.title"));
+    ctx.echo(t("bim.roof.echo.trimAdded", { count: String(added), kind }));
+  },
+};
+
+export const componentCommand: CommandDef = {
+  id: "bim.component",
+  title: "Component",
+  aliases: ["component", "cm", "bimcomponent"],
+  docKinds: ["ambd"],
+  async run(ctx) {
+    const state = requireBimState(ctx);
+    if (!state) return;
+    const idRes = await ctx.getString({
+      prompt: t("bim.families.promptFamily"),
+      defaultValue: BIM_FAMILY_CATALOG[0]!.id,
+    });
+    if (idRes.kind !== "string" || !idRes.value.trim()) return;
+    const pt = await ctx.getPoint({ prompt: t("bim.prompt.startPoint") });
+    if (pt.kind !== "point") return;
+    const res = placeFamilyComponent(state.model, idRes.value.trim(), pt.point);
+    if ("refused" in res) {
+      echoBimRefusal(ctx, res.refused);
+      return;
+    }
+    finishBimSync(ctx, state, t("cmd.bim.component.title"));
+    ctx.echo(t("bim.echo.elementPlaced", { name: idRes.value.trim() }));
   },
 };

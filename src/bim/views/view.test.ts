@@ -116,9 +116,21 @@ describe("a view is a QUERY, and holds no geometry (B7, §11.1)", () => {
   });
 
   it("refuses a view type it cannot resolve, BY NAME (§11.2)", () => {
-    const callout = makeView("v3", "Callout 1", "callout");
-    expect(viewRefusal(callout)).toContain("callout");
-    expect(resolveView(model, callout, [], viewRefusal(callout)).elements).toEqual([]);
+    const drafting = makeView("v3", "Detail Draft 1", "draftingView");
+    expect(viewRefusal(drafting)).toContain("draftingView");
+    expect(resolveView(model, drafting, [], viewRefusal(drafting)).elements).toEqual([]);
+  });
+
+  it("accepts a callout view with a level and cropBox, and refuses one without", () => {
+    const bare = makeView("v3b", "Callout Bare", "callout");
+    expect(viewRefusal(bare)).toContain("level");
+    const noCrop = makeView("v3c", "Callout No Crop", "callout", ground);
+    expect(viewRefusal(noCrop)).toContain("crop");
+    const valid = makeView("v3d", "Callout Valid", "callout", ground);
+    valid.cropBox = { minX: 0, minY: 0, maxX: 2000, maxY: 2000 };
+    expect(viewRefusal(valid)).toBeNull();
+    expect(valid.detailLevel).toBe("fine");
+    expect(valid.scale).toBe(20);
   });
 
   it("refuses a plan with no level to cut", () => {

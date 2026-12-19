@@ -37,6 +37,7 @@ import {
 } from "../state/bimDocumentStore";
 import { resolveViewPocheStyle, viewRefusal } from "../views/view";
 import { annotateView } from "../views/annotate";
+import { CD_MARKERS_OWNER, emitCdPlanMarkers } from "../views/cdMarkers";
 import { projectBimSectionOrElevation } from "../views/sectionView";
 import { ensureBimMaterialsOnDrawing, scheduleStatusMaterialId } from "./materials";
 import { NOT_IN_DOCUMENT, type ColourStatus } from "../io/scheduleStatus";
@@ -69,7 +70,9 @@ export interface SyncResult {
 function existingEmitted(drawing: Drawing): Entity[] {
   const mine = Object.values(GRAPH_NS).map((ns) => `${ns}:`);
   return [...drawing.modelSpace().all()].filter(
-    (e) => e.generatedBy !== undefined && mine.some((prefix) => e.generatedBy!.startsWith(prefix)),
+    (e) =>
+      e.generatedBy !== undefined &&
+      (e.generatedBy === CD_MARKERS_OWNER || mine.some((prefix) => e.generatedBy!.startsWith(prefix))),
   );
 }
 
@@ -192,7 +195,7 @@ export function syncEmitted(
     !contents.refusal;
 
   const effectivePoche =
-    active && (active.type === "plan" || active.type === "reflectedCeilingPlan")
+    active && (active.type === "plan" || active.type === "reflectedCeilingPlan" || active.type === "callout")
       ? resolveViewPocheStyle(active, model.project.cutPocheDefault)
       : "none";
 
@@ -243,6 +246,8 @@ export function syncEmitted(
     const annotated = annotateView(model, active);
     after.push(...annotated.entities);
     issues.push(...annotated.issues);
+    const markers = emitCdPlanMarkers(model, active);
+    after.push(...markers);
   }
 
   // ⚠ **Published on every regeneration, replacing the previous set** — B17's "derived, like a

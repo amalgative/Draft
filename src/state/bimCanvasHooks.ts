@@ -14,7 +14,16 @@ export interface BimInferenceResult {
 }
 
 export interface BimGestureHandle {
-  readonly kind: "end" | "face" | "massFace" | "openingSlide" | "pointMove" | "linearEnd";
+  readonly kind:
+    | "end"
+    | "face"
+    | "massFace"
+    | "openingSlide"
+    | "pointMove"
+    | "linearEnd"
+    | "arcEnd"
+    | "arcRadius"
+    | "roomTag";
   readonly elementId: string;
   readonly meta: unknown;
 }

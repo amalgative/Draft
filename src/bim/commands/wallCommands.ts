@@ -118,7 +118,7 @@ async function runHostedOpening(
 
   const walls = state.model
     .elementsOfCategory("wall")
-    .filter((w) => w.location?.kind === "line");
+    .filter((w) => w.location?.kind === "line" || w.location?.kind === "arc");
   if (!walls.length) {
     ctx.echo(t("bim.refuse.noHostWall"), "error");
     return;
@@ -129,20 +129,46 @@ async function runHostedOpening(
   let bestGap = Infinity;
   for (const w of walls) {
     const loc = w.location;
-    if (loc?.kind !== "line") continue;
-    const { start, end } = loc;
-    const dx = end.x - start.x;
-    const dy = end.y - start.y;
-    const len = Math.hypot(dx, dy);
-    if (len < 1e-6) continue;
-    const u = Math.max(0, Math.min(1, ((pick.point.x - start.x) * dx + (pick.point.y - start.y) * dy) / (len * len)));
-    const px = start.x + dx * u;
-    const py = start.y + dy * u;
-    const d = Math.hypot(px - pick.point.x, py - pick.point.y);
-    if (d < bestGap) {
-      bestGap = d;
-      bestWall = w;
-      bestDistMm = u * len;
+    if (loc?.kind === "line") {
+      const { start, end } = loc;
+      const dx = end.x - start.x;
+      const dy = end.y - start.y;
+      const len = Math.hypot(dx, dy);
+      if (len < 1e-6) continue;
+      const u = Math.max(0, Math.min(1, ((pick.point.x - start.x) * dx + (pick.point.y - start.y) * dy) / (len * len)));
+      const px = start.x + dx * u;
+      const py = start.y + dy * u;
+      const d = Math.hypot(px - pick.point.x, py - pick.point.y);
+      if (d < bestGap) {
+        bestGap = d;
+        bestWall = w;
+        bestDistMm = u * len;
+      }
+      continue;
+    }
+    if (loc?.kind === "arc") {
+      const { center, radius, startAngle, endAngle } = loc;
+      const sweep = endAngle - startAngle;
+      const absSweep = Math.abs(sweep);
+      if (!(radius > 0) || absSweep < 1e-6) continue;
+      const rawAngle = Math.atan2(pick.point.y - center.y, pick.point.x - center.x);
+      let delta = sweep > 0 ? rawAngle - startAngle : startAngle - rawAngle;
+      delta = ((delta % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2);
+      const u =
+        delta <= absSweep
+          ? delta / absSweep
+          : delta - absSweep < Math.PI * 2 - delta
+            ? 1
+            : 0;
+      const theta = startAngle + u * sweep;
+      const px = center.x + Math.cos(theta) * radius;
+      const py = center.y + Math.sin(theta) * radius;
+      const d = Math.hypot(px - pick.point.x, py - pick.point.y);
+      if (d < bestGap) {
+        bestGap = d;
+        bestWall = w;
+        bestDistMm = u * absSweep * radius;
+      }
     }
   }
   if (!bestWall) return;

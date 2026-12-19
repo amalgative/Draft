@@ -57,7 +57,13 @@ export type WallGrab =
   /** Drag a boundary corner vertex of a floor, roof, ceiling, or slab foundation. */
   | { readonly kind: "pointMove"; readonly elementId: string; readonly vertexIndex: number }
   /** Drag either end of a structural beam or brace. */
-  | { readonly kind: "linearEnd"; readonly elementId: string; readonly at: "start" | "end" };
+  | { readonly kind: "linearEnd"; readonly elementId: string; readonly at: "start" | "end" }
+  /** Drag start or end angle of a curved arc wall. */
+  | { readonly kind: "arcEnd"; readonly elementId: string; readonly at: "start" | "end" }
+  /** Drag radius of a curved arc wall. */
+  | { readonly kind: "arcRadius"; readonly elementId: string }
+  /** Drag a room tag offset (adds a leader line when offset > 50 mm). */
+  | { readonly kind: "roomTag"; readonly elementId: string };
 
 export type BimGrab = WallGrab;
 
@@ -68,25 +74,100 @@ export interface BimGripVisual {
   readonly elementId: string;
 }
 
+export const ROOM_TAG_OFFSET_X_PARAMETER = "tagOffsetX";
+export const ROOM_TAG_OFFSET_Y_PARAMETER = "tagOffsetY";
+
+function arcPointAt(center: Point, radius: number, angle: number): Point {
+  return { x: center.x + Math.cos(angle) * radius, y: center.y + Math.sin(angle) * radius };
+}
+
+function projectOntoArc(
+  world: Point,
+  center: Point,
+  startAngle: number,
+  endAngle: number,
+): { distAlong: number; arcLen: number; t: number; point: Point; radius?: number } {
+  const sweep = endAngle - startAngle;
+  const rawAngle = Math.atan2(world.y - center.y, world.x - center.x);
+  const absSweep = Math.abs(sweep);
+  if (absSweep < 1e-6) return { distAlong: 0, arcLen: 0, t: 0, point: center };
+  // Measure positive delta in sweep direction modulo 2*PI
+  let delta = sweep > 0 ? rawAngle - startAngle : startAngle - rawAngle;
+  delta = ((delta % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2);
+  let t: number;
+  if (delta <= absSweep) {
+    t = delta / absSweep;
+  } else {
+    const distToEnd = delta - absSweep;
+    const distToStart = Math.PI * 2 - delta;
+    t = distToEnd < distToStart ? 1 : 0;
+  }
+  const theta = startAngle + t * sweep;
+  return { distAlong: t, arcLen: absSweep, t, point: { x: Math.cos(theta), y: Math.sin(theta) } };
+}
+
+function roomTagAnchor(element: Element): Point | null {
+  const loc = element.location;
+  let base: Point | null = null;
+  if (loc?.kind === "line") base = loc.start;
+  else if (loc?.kind === "boundary" && loc.points.length > 0) {
+    let sx = 0;
+    let sy = 0;
+    for (const p of loc.points) {
+      sx += p.x;
+      sy += p.y;
+    }
+    base = { x: sx / loc.points.length, y: sy / loc.points.length };
+  }
+  if (!base) return null;
+  const ox = typeof element.parameters[ROOM_TAG_OFFSET_X_PARAMETER] === "number"
+    ? (element.parameters[ROOM_TAG_OFFSET_X_PARAMETER] as number)
+    : 0;
+  const oy = typeof element.parameters[ROOM_TAG_OFFSET_Y_PARAMETER] === "number"
+    ? (element.parameters[ROOM_TAG_OFFSET_Y_PARAMETER] as number)
+    : 0;
+  return { x: base.x + ox, y: base.y + oy };
+}
+
 function openingWorldPoint(model: ElementModel, opening: Element): { point: Point; wallId: string; centre: number; width: number; wallLen: number } | null {
   if (opening.host.kind !== "element") return null;
   const hostWall = model.element(opening.host.id);
-  if (!hostWall || hostWall.category !== "wall" || hostWall.location?.kind !== "line") return null;
-  const { start, end } = hostWall.location;
-  const wallLen = Math.hypot(end.x - start.x, end.y - start.y);
-  if (wallLen <= 1e-6) return null;
+  if (!hostWall || hostWall.category !== "wall" || !hostWall.location) return null;
   const rawW = opening.parameters[WIDTH_PARAMETER] ?? model.type(opening.typeId)?.values[WIDTH_PARAMETER];
   const width = typeof rawW === "number" && Number.isFinite(rawW) ? rawW : opening.category === "window" ? 1200 : 900;
-  const rawD = opening.parameters[DISTANCE_PARAMETER] ?? model.type(opening.typeId)?.values[DISTANCE_PARAMETER];
-  const centre = typeof rawD === "number" && Number.isFinite(rawD) ? rawD : wallLen / 2;
-  const paramT = Math.max(0, Math.min(1, centre / wallLen));
-  return {
-    point: { x: start.x + (end.x - start.x) * paramT, y: start.y + (end.y - start.y) * paramT },
-    wallId: hostWall.id,
-    centre,
-    width,
-    wallLen,
-  };
+  if (hostWall.location.kind === "line") {
+    const { start, end } = hostWall.location;
+    const wallLen = Math.hypot(end.x - start.x, end.y - start.y);
+    if (wallLen <= 1e-6) return null;
+    const rawD = opening.parameters[DISTANCE_PARAMETER] ?? model.type(opening.typeId)?.values[DISTANCE_PARAMETER];
+    const centre = typeof rawD === "number" && Number.isFinite(rawD) ? rawD : wallLen / 2;
+    const paramT = Math.max(0, Math.min(1, centre / wallLen));
+    return {
+      point: { x: start.x + (end.x - start.x) * paramT, y: start.y + (end.y - start.y) * paramT },
+      wallId: hostWall.id,
+      centre,
+      width,
+      wallLen,
+    };
+  }
+  if (hostWall.location.kind === "arc") {
+    const { center, radius, startAngle, endAngle } = hostWall.location;
+    const sweep = endAngle - startAngle;
+    const wallLen = Math.abs(sweep) * radius;
+    if (!(radius > 0) || wallLen <= 1e-6) return null;
+    const rawD = opening.parameters[DISTANCE_PARAMETER] ?? model.type(opening.typeId)?.values[DISTANCE_PARAMETER];
+    const centre = typeof rawD === "number" && Number.isFinite(rawD) ? rawD : wallLen / 2;
+    const paramT = Math.max(0, Math.min(1, centre / wallLen));
+    const theta = startAngle + paramT * sweep;
+    return {
+      point: arcPointAt(center, radius, theta),
+      wallId: hostWall.id,
+      centre,
+      width,
+      wallLen,
+    };
+  }
+  return null;
 }
 
 /**
@@ -119,17 +200,48 @@ export function grabAt(
   }
   if (best) return best.grab;
 
-  // 2. Wall endpoints
+  // 2. Wall endpoints (straight and arc walls) + arc wall mid-radius handle
   for (const element of model.elements()) {
     if (element.category !== "wall") continue;
     const loc = element.location;
-    if (!loc || loc.kind !== "line") continue;
-
-    for (const at of ["start", "end"] as const) {
-      const d = dist(world, loc[at]);
-      if (d <= tolerance && (!best || d < best.distance)) {
-        best = { grab: { kind: "end", elementId: element.id, at }, distance: d };
+    if (!loc) continue;
+    if (loc.kind === "line") {
+      for (const at of ["start", "end"] as const) {
+        const d = dist(world, loc[at]);
+        if (d <= tolerance && (!best || d < best.distance)) {
+          best = { grab: { kind: "end", elementId: element.id, at }, distance: d };
+        }
       }
+      continue;
+    }
+    if (loc.kind === "arc") {
+      const startPt = arcPointAt(loc.center, loc.radius, loc.startAngle);
+      const endPt = arcPointAt(loc.center, loc.radius, loc.endAngle);
+      const midPt = arcPointAt(loc.center, loc.radius, (loc.startAngle + loc.endAngle) / 2);
+      const dStart = dist(world, startPt);
+      if (dStart <= tolerance && (!best || dStart < best.distance)) {
+        best = { grab: { kind: "arcEnd", elementId: element.id, at: "start" }, distance: dStart };
+      }
+      const dEnd = dist(world, endPt);
+      if (dEnd <= tolerance && (!best || dEnd < best.distance)) {
+        best = { grab: { kind: "arcEnd", elementId: element.id, at: "end" }, distance: dEnd };
+      }
+      const dMid = dist(world, midPt);
+      if (dMid <= tolerance && (!best || dMid < best.distance)) {
+        best = { grab: { kind: "arcRadius", elementId: element.id }, distance: dMid };
+      }
+    }
+  }
+  if (best) return best.grab;
+
+  // 2b. Room tag drag handle
+  for (const element of model.elements()) {
+    if (element.category !== "room") continue;
+    const tagPt = roomTagAnchor(element);
+    if (!tagPt) continue;
+    const d = dist(world, tagPt);
+    if (d <= tolerance && (!best || d < best.distance)) {
+      best = { grab: { kind: "roomTag", elementId: element.id }, distance: d };
     }
   }
   if (best) return best.grab;
@@ -430,11 +542,21 @@ export function slideOpening(
     return { refused: t("bim.gesture.refuse.openingHost") };
   }
   const wall = model.element(info.wallId)!;
-  const loc = wall.location as { kind: "line"; start: Point; end: Point };
-  const dx = loc.end.x - loc.start.x;
-  const dy = loc.end.y - loc.start.y;
-  const len = Math.hypot(dx, dy);
-  const rawAlong = ((world.x - loc.start.x) * dx + (world.y - loc.start.y) * dy) / len;
+  const loc = wall.location;
+  let len = 0;
+  let rawAlong = 0;
+  if (loc?.kind === "line") {
+    const dx = loc.end.x - loc.start.x;
+    const dy = loc.end.y - loc.start.y;
+    len = Math.hypot(dx, dy);
+    rawAlong = ((world.x - loc.start.x) * dx + (world.y - loc.start.y) * dy) / len;
+  } else if (loc?.kind === "arc") {
+    const proj = projectOntoArc(world, loc.center, loc.startAngle, loc.endAngle);
+    len = proj.arcLen * loc.radius;
+    rawAlong = proj.t * len;
+  } else {
+    return { refused: t("bim.gesture.refuse.openingHost") };
+  }
   const minMargin = Math.min(len * 0.45, info.width / 2 + 50);
   const next = Math.round(Math.max(minMargin, Math.min(len - minMargin, rawAlong)));
 
@@ -445,6 +567,101 @@ export function slideOpening(
   if (opts.preview) return { feedback, distance: next };
   opening.parameters[DISTANCE_PARAMETER] = next;
   return { feedback, distance: next };
+}
+
+/** Drag either endpoint angle of a curved arc wall. */
+export function dragArcWallEnd(
+  model: ElementModel,
+  grab: Extract<WallGrab, { kind: "arcEnd" }>,
+  to: Point,
+  opts: { preview?: boolean } = {},
+): { feedback: GestureFeedback } | { refused: string } {
+  const element = model.element(grab.elementId);
+  const loc = element?.location;
+  if (!element || !loc || loc.kind !== "arc") {
+    return { refused: t("bim.gesture.refuse.arcMissing") };
+  }
+  const nextAngle = Math.atan2(to.y - loc.center.y, to.x - loc.center.x);
+  const nextStart = grab.at === "start" ? nextAngle : loc.startAngle;
+  const nextEnd = grab.at === "end" ? nextAngle : loc.endAngle;
+  const beforeLen = Math.abs(loc.endAngle - loc.startAngle) * loc.radius;
+  const sweep = nextEnd - nextStart;
+  if (Math.abs(sweep) < 0.02) {
+    return { refused: t("bim.gesture.refuse.arcCollapsed") };
+  }
+  const afterLen = Math.abs(sweep) * loc.radius;
+  const feedback: GestureFeedback = {
+    label: t("bim.gesture.label.arcLength", {
+      from: Math.round(beforeLen),
+      to: Math.round(afterLen),
+    }),
+    typeWarning: null,
+  };
+  if (opts.preview) return { feedback };
+  element.location = { ...loc, startAngle: nextStart, endAngle: nextEnd };
+  return { feedback };
+}
+
+/** Drag radius of a curved arc wall. */
+export function dragArcWallRadius(
+  model: ElementModel,
+  grab: Extract<WallGrab, { kind: "arcRadius" }>,
+  to: Point,
+  opts: { preview?: boolean } = {},
+): { feedback: GestureFeedback; radius: number } | { refused: string } {
+  const element = model.element(grab.elementId);
+  const loc = element?.location;
+  if (!element || !loc || loc.kind !== "arc") {
+    return { refused: t("bim.gesture.refuse.arcMissing") };
+  }
+  const minRadius = Math.max(150, wallHalfThickness(model, element) + 50);
+  const nextRadius = Math.round(Math.max(minRadius, dist(loc.center, to)));
+  const feedback: GestureFeedback = {
+    label: t("bim.gesture.label.arcRadius", {
+      from: Math.round(loc.radius),
+      to: nextRadius,
+    }),
+    typeWarning: null,
+  };
+  if (opts.preview) return { feedback, radius: nextRadius };
+  element.location = { ...loc, radius: nextRadius };
+  return { feedback, radius: nextRadius };
+}
+
+/** Drag a room's tag offset relative to its room anchor point. */
+export function dragRoomTag(
+  model: ElementModel,
+  grab: Extract<WallGrab, { kind: "roomTag" }>,
+  to: Point,
+  opts: { preview?: boolean } = {},
+): { feedback: GestureFeedback; offsetX: number; offsetY: number } | { refused: string } {
+  const element = model.element(grab.elementId);
+  if (!element || element.category !== "room" || !element.location) {
+    return { refused: t("bim.gesture.refuse.roomMissing") };
+  }
+  const loc = element.location;
+  let base: Point | null = null;
+  if (loc.kind === "line") base = loc.start;
+  else if (loc.kind === "boundary" && loc.points.length > 0) {
+    let sx = 0;
+    let sy = 0;
+    for (const p of loc.points) {
+      sx += p.x;
+      sy += p.y;
+    }
+    base = { x: sx / loc.points.length, y: sy / loc.points.length };
+  }
+  if (!base) return { refused: t("bim.gesture.refuse.roomMissing") };
+  const offsetX = Math.round(to.x - base.x);
+  const offsetY = Math.round(to.y - base.y);
+  const feedback: GestureFeedback = {
+    label: t("bim.gesture.label.roomTag", { x: offsetX, y: offsetY }),
+    typeWarning: null,
+  };
+  if (opts.preview) return { feedback, offsetX, offsetY };
+  element.parameters[ROOM_TAG_OFFSET_X_PARAMETER] = offsetX;
+  element.parameters[ROOM_TAG_OFFSET_Y_PARAMETER] = offsetY;
+  return { feedback, offsetX, offsetY };
 }
 
 function memberEndpoints(
@@ -568,6 +785,22 @@ export function bimGripsForSelection(
           shape: "diamond",
           elementId: id,
         });
+      }
+      continue;
+    }
+    if (el.category === "wall" && el.location?.kind === "arc") {
+      const { center, radius, startAngle, endAngle } = el.location;
+      out.push(
+        { point: arcPointAt(center, radius, startAngle), kind: "arcEnd", shape: "square", elementId: id },
+        { point: arcPointAt(center, radius, endAngle), kind: "arcEnd", shape: "square", elementId: id },
+        { point: arcPointAt(center, radius, (startAngle + endAngle) / 2), kind: "arcRadius", shape: "diamond", elementId: id },
+      );
+      continue;
+    }
+    if (el.category === "room") {
+      const tagPt = roomTagAnchor(el);
+      if (tagPt) {
+        out.push({ point: tagPt, kind: "roomTag", shape: "diamond", elementId: id });
       }
       continue;
     }

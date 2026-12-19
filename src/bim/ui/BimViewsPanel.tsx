@@ -37,6 +37,13 @@ import {
 import { resolveRooms } from "../element/room";
 import { publishSheet, publishSheetSet } from "../views/publish";
 import { createGridChain, createWallOpeningChain, equalizeChain, tagAllInView } from "../views/dimTools";
+import { createCalloutView } from "../views/cdMarkers";
+import {
+  emitDoorWindowLegend,
+  emitWallAssemblyLegend,
+  OPENING_LEGEND_OWNER,
+  WALL_LEGEND_OWNER,
+} from "../views/legends";
 import { elementOfEmitted } from "../element/solve";
 import {
   ARCHITECTURAL_ASSEMBLY_PRESETS,
@@ -81,6 +88,8 @@ export function BimViewsPanel({ drawing }: { drawing: Drawing }) {
   const [publishingSet, setPublishingSet] = useState(false);
   const [presetId, setPresetId] = useState<AssemblyPresetId>("ext-insulated-masonry");
   const [presetNotice, setPresetNotice] = useState<string | null>(null);
+  const [newPhaseName, setNewPhaseName] = useState<string>("");
+  const [newOptionSetName, setNewOptionSetName] = useState<string>("");
 
   useEffect(() => subscribeBimState(drawing, () => bump((n) => n + 1)), [drawing]);
   useEffect(() => bus.on("view3d:lighting", setRig), []);
@@ -92,6 +101,9 @@ export function BimViewsPanel({ drawing }: { drawing: Drawing }) {
   const active = state.model.activeView();
   const sheets = state.model.sheets();
   const levels = state.model.levels();
+  const phases = state.model.phases();
+  const phaseFilters = state.model.phaseFilters();
+  const optionSets = state.model.designOptionSets();
 
   const applyLevelCut = (levelId: string, heightRaw: string, flipped: boolean) => {
     setCutLevelId(levelId);
@@ -1055,6 +1067,267 @@ export function BimViewsPanel({ drawing }: { drawing: Drawing }) {
           </div>
         ))
       )}
+      <div
+        data-testid="bim-cd-section"
+        style={{
+          borderTop: "1px solid var(--border)",
+          paddingTop: 8,
+          marginTop: 4,
+          display: "flex",
+          flexDirection: "column",
+          gap: 6,
+          boxSizing: "border-box",
+        }}
+      >
+        <div style={{ fontSize: 11, fontWeight: 600, textTransform: "uppercase", letterSpacing: 0.4, color: "var(--accent)" }}>
+          {t("bim.cd.heading")}
+        </div>
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(3, minmax(0, 1fr))", gap: 4 }}>
+          <button
+            type="button"
+            data-testid="bim-cd-new-callout"
+            style={{ ...smallBtn, minWidth: 0 }}
+            disabled={!active || (active.type !== "plan" && active.type !== "reflectedCeilingPlan")}
+            onClick={() => {
+              if (!active) return;
+              const callout = createCalloutView(
+                state.model,
+                active,
+                t("bim.callout.defaultName") + " " + String(views.filter((v) => v.type === "callout").length + 1),
+                { minX: 0, minY: 0, maxX: 3000, maxY: 3000 },
+              );
+              state.model.setActiveView(callout.id);
+              notifyBimState(drawing);
+              syncEmitted(drawing, state.model, t("cmd.bim.callout.title"));
+            }}
+          >
+            {t("bim.cd.callout")}
+          </button>
+          <button
+            type="button"
+            data-testid="bim-cd-opening-legend"
+            style={{ ...smallBtn, minWidth: 0 }}
+            onClick={() => {
+              const prev = [...drawing.modelSpace().all()].filter((e) => e.generatedBy === OPENING_LEGEND_OWNER);
+              const next = emitDoorWindowLegend(state.model, { x: 0, y: -5000 });
+              if (next.length > 0 || prev.length > 0) {
+                historyFor(drawing).execute(
+                  new ModifyEntitiesCommand(drawing, prev, next, t("bim.cd.openingLegend")),
+                );
+              }
+            }}
+          >
+            {t("bim.cd.openingLegend")}
+          </button>
+          <button
+            type="button"
+            data-testid="bim-cd-wall-legend"
+            style={{ ...smallBtn, minWidth: 0 }}
+            onClick={() => {
+              const prev = [...drawing.modelSpace().all()].filter((e) => e.generatedBy === WALL_LEGEND_OWNER);
+              const next = emitWallAssemblyLegend(state.model, { x: 0, y: -9000 });
+              if (next.length > 0 || prev.length > 0) {
+                historyFor(drawing).execute(
+                  new ModifyEntitiesCommand(drawing, prev, next, t("bim.cd.wallLegend")),
+                );
+              }
+            }}
+          >
+            {t("bim.cd.wallLegend")}
+          </button>
+        </div>
+      </div>
+
+      <div
+        data-testid="bim-phasing-section"
+        style={{
+          borderTop: "1px solid var(--border)",
+          paddingTop: 8,
+          marginTop: 4,
+          display: "flex",
+          flexDirection: "column",
+          gap: 6,
+          boxSizing: "border-box",
+        }}
+      >
+        <div style={{ fontSize: 11, fontWeight: 600, textTransform: "uppercase", letterSpacing: 0.4, color: "var(--accent)" }}>
+          {t("bim.phasing.heading")}
+        </div>
+        <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr) auto", gap: 4 }}>
+          <input
+            type="text"
+            value={newPhaseName}
+            placeholder={t("bim.phasing.namePlaceholder")}
+            aria-label={t("bim.phasing.namePlaceholder")}
+            onChange={(e) => setNewPhaseName(e.target.value)}
+            style={{
+              minWidth: 0,
+              boxSizing: "border-box",
+              padding: "2px 6px",
+              borderRadius: 3,
+              border: "1px solid var(--border)",
+              background: "var(--bg)",
+              color: "var(--text)",
+              fontSize: 11,
+            }}
+          />
+          <button
+            type="button"
+            data-testid="bim-phase-add"
+            style={smallBtn}
+            onClick={() => {
+              const name = newPhaseName.trim() || t("bim.phasing.defaultName") + " " + String(phases.length + 1);
+              const nextOrder = phases.length > 0 ? Math.max(...phases.map((p) => p.order)) + 1 : 0;
+              state.model.addPhase({ id: state.model.mint(), name, order: nextOrder });
+              setNewPhaseName("");
+              notifyBimState(drawing);
+              syncEmitted(drawing, state.model, t("bim.phasing.add"));
+            }}
+          >
+            {t("bim.phasing.add")}
+          </button>
+        </div>
+        {active && phases.length > 0 && (
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: 4 }}>
+            <Select
+              value={active.phaseId ?? ""}
+              ariaLabel={t("bim.phasing.viewPhase")}
+              options={[
+                { value: "", label: t("bim.inspector.phaseNone") },
+                ...phases.map((ph) => ({ value: ph.id, label: ph.name })),
+              ]}
+              onChange={(val) => {
+                active.phaseId = val || undefined;
+                notifyBimState(drawing);
+                syncEmitted(drawing, state.model, t("bim.phasing.viewPhase"));
+              }}
+            />
+            <Select
+              value={active.phaseFilterId ?? ""}
+              ariaLabel={t("bim.phasing.phaseFilter")}
+              options={[
+                { value: "", label: t("bim.inspector.phaseNone") },
+                ...phaseFilters.map((pf) => ({ value: pf.id, label: pf.name })),
+              ]}
+              onChange={(val) => {
+                active.phaseFilterId = val || undefined;
+                notifyBimState(drawing);
+                syncEmitted(drawing, state.model, t("bim.phasing.phaseFilter"));
+              }}
+            />
+          </div>
+        )}
+      </div>
+
+      <div
+        data-testid="bim-options-section"
+        style={{
+          borderTop: "1px solid var(--border)",
+          paddingTop: 8,
+          marginTop: 4,
+          display: "flex",
+          flexDirection: "column",
+          gap: 6,
+          boxSizing: "border-box",
+        }}
+      >
+        <div style={{ fontSize: 11, fontWeight: 600, textTransform: "uppercase", letterSpacing: 0.4, color: "var(--accent)" }}>
+          {t("bim.options.heading")}
+        </div>
+        <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr) auto", gap: 4 }}>
+          <input
+            type="text"
+            value={newOptionSetName}
+            placeholder={t("bim.options.setPlaceholder")}
+            aria-label={t("bim.options.setPlaceholder")}
+            onChange={(e) => setNewOptionSetName(e.target.value)}
+            style={{
+              minWidth: 0,
+              boxSizing: "border-box",
+              padding: "2px 6px",
+              borderRadius: 3,
+              border: "1px solid var(--border)",
+              background: "var(--bg)",
+              color: "var(--text)",
+              fontSize: 11,
+            }}
+          />
+          <button
+            type="button"
+            data-testid="bim-option-set-add"
+            style={smallBtn}
+            onClick={() => {
+              const name = newOptionSetName.trim() || t("bim.options.defaultSetName") + " " + String(optionSets.length + 1);
+              const optAId = state.model.mint();
+              const optBId = state.model.mint();
+              state.model.addDesignOptionSet({
+                id: state.model.mint(),
+                name,
+                primaryOptionId: optAId,
+                options: [
+                  { id: optAId, name: t("bim.options.optionA") },
+                  { id: optBId, name: t("bim.options.optionB") },
+                ],
+              });
+              setNewOptionSetName("");
+              notifyBimState(drawing);
+              syncEmitted(drawing, state.model, t("bim.options.addSet"));
+            }}
+          >
+            {t("bim.options.addSet")}
+          </button>
+        </div>
+        {optionSets.map((set) => {
+          const activeOpt = state.model.activeDesignOption(set.id) ?? set.primaryOptionId;
+          return (
+            <div
+              key={set.id}
+              data-testid={`bim-option-set-${set.id}`}
+              style={{
+                padding: "4px 6px",
+                borderRadius: 3,
+                border: "1px solid var(--border)",
+                background: "var(--bg)",
+                display: "flex",
+                flexDirection: "column",
+                gap: 4,
+              }}
+            >
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 4 }}>
+                <span style={{ fontWeight: 600, fontSize: 11, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                  {set.name}
+                </span>
+                <button
+                  type="button"
+                  data-testid={`bim-option-accept-${set.id}`}
+                  style={smallBtn}
+                  onClick={() => {
+                    state.model.acceptPrimaryDesignOption(set.id);
+                    notifyBimState(drawing);
+                    syncEmitted(drawing, state.model, t("bim.options.acceptPrimary"));
+                  }}
+                >
+                  {t("bim.options.acceptPrimary")}
+                </button>
+              </div>
+              <Select
+                value={activeOpt}
+                ariaLabel={set.name}
+                options={set.options.map((opt) => ({
+                  value: opt.id,
+                  label: opt.id === set.primaryOptionId ? opt.name + " (" + t("bim.options.primaryTag") + ")" : opt.name,
+                }))}
+                onChange={(val) => {
+                  state.model.setActiveDesignOption(set.id, val);
+                  notifyBimState(drawing);
+                  syncEmitted(drawing, state.model, t("bim.options.heading"));
+                }}
+              />
+            </div>
+          );
+        })}
+      </div>
+
       <TitleblockEditorModal
         open={tbOpen}
         initial={{

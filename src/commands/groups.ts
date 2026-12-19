@@ -605,6 +605,9 @@ export const COMMAND_GROUPS: Record<CommandCategory, readonly CommandGroup[]> = 
       commands: [
         "bim.floor",
         "bim.roof",
+        "bim.attachRoof",
+        "bim.detachRoof",
+        "bim.roofTrim",
         "bim.ceiling",
         "bim.room",
         "bim.stair",
@@ -612,6 +615,7 @@ export const COMMAND_GROUPS: Record<CommandCategory, readonly CommandGroup[]> = 
         "bim.railing",
         "bim.curtainWall",
         "bim.mass",
+        "bim.component",
       ],
     },
     {
@@ -639,6 +643,9 @@ export const COMMAND_GROUPS: Record<CommandCategory, readonly CommandGroup[]> = 
         "bim.tagAll",
         "bim.section",
         "bim.elevation",
+        "bim.callout",
+        "bim.legend",
+        "bim.designOption",
         "bim.clash",
         "bim.ifcOut",
         "bim.ifcIn",

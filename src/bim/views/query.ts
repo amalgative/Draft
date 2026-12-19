@@ -14,8 +14,9 @@
 
 import type { Element } from "../element/element";
 import type { ElementModel } from "../element/model";
-import { DEFAULT_RCP_VIEW_RANGE, type GraphicOverride, type View, type ViewFilter } from "./view";
+import { DEFAULT_RCP_VIEW_RANGE, type GraphicOverride, type View, type ViewCropBox, type ViewFilter } from "./view";
 import { levelAbove } from "../element/datum/level";
+import { isElementVisibleInOptions } from "../element/designOption";
 import { phaseStatusOf, type PhaseStatus } from "../element/phase";
 import { ruleFor } from "./phaseFilter";
 
@@ -25,6 +26,60 @@ export type ElementCutRole = "cut" | "projection" | "beyond" | "overhead" | "und
 const CUT_CATEGORIES = new Set(["wall", "curtainWall", "column", "door", "window", "opening"]);
 const OVERHEAD_CATEGORIES = new Set(["beam", "beamSystem", "roof", "ceiling"]);
 const RCP_SKIP_CATEGORIES = new Set(["floor", "foundation", "room"]);
+
+function elementBounds2d(
+  model: ElementModel,
+  element: Element,
+): { minX: number; minY: number; maxX: number; maxY: number } | null {
+  const loc = element.location;
+  if (loc) {
+    if (loc.kind === "line") {
+      return {
+        minX: Math.min(loc.start.x, loc.end.x),
+        minY: Math.min(loc.start.y, loc.end.y),
+        maxX: Math.max(loc.start.x, loc.end.x),
+        maxY: Math.max(loc.start.y, loc.end.y),
+      };
+    }
+    if (loc.kind === "arc") {
+      return {
+        minX: loc.center.x - loc.radius,
+        minY: loc.center.y - loc.radius,
+        maxX: loc.center.x + loc.radius,
+        maxY: loc.center.y + loc.radius,
+      };
+    }
+    if (loc.kind === "boundary" && loc.points.length > 0) {
+      let minX = Infinity;
+      let minY = Infinity;
+      let maxX = -Infinity;
+      let maxY = -Infinity;
+      for (const p of loc.points) {
+        if (p.x < minX) minX = p.x;
+        if (p.y < minY) minY = p.y;
+        if (p.x > maxX) maxX = p.x;
+        if (p.y > maxY) maxY = p.y;
+      }
+      return { minX, minY, maxX, maxY };
+    }
+  }
+  if (element.host.kind === "element") {
+    const host = model.element(element.host.id);
+    if (host) return elementBounds2d(model, host);
+  }
+  return null;
+}
+
+function boxesIntersect(
+  a: { minX: number; minY: number; maxX: number; maxY: number },
+  b: ViewCropBox,
+): boolean {
+  const bMinX = Math.min(b.minX, b.maxX);
+  const bMaxX = Math.max(b.minX, b.maxX);
+  const bMinY = Math.min(b.minY, b.maxY);
+  const bMaxY = Math.max(b.minY, b.maxY);
+  return a.maxX >= bMinX && a.minX <= bMaxX && a.maxY >= bMinY && a.minY <= bMaxY;
+}
 
 const numParam = (model: ElementModel, element: Element, name: string, fallback: number): number => {
   const inst = element.parameters[name];
@@ -180,8 +235,12 @@ export function resolveView(
   const viewLevel = view.level ? model.level(view.level) : undefined;
   const cutRoles = new Map<string, ElementCutRole>();
   const elements = model.elements().filter((element) => {
-    // 1. EXTENT. A plan/RCP cuts a level with optional View Range & Trace Underlay.
-    if (view.type === "plan" && view.level) {
+    // 1. EXTENT. A plan/RCP/callout cuts a level with optional View Range, Crop Box & Trace Underlay.
+    if ((view.type === "plan" || view.type === "callout") && view.level) {
+      if (view.type === "callout" && view.cropBox) {
+        const b = elementBounds2d(model, element);
+        if (b && !boxesIntersect(b, view.cropBox)) return false;
+      }
       let role: ElementCutRole | null = null;
       if (view.viewRange && viewLevel) {
         const zRange = elementZRange(model, element);
@@ -257,6 +316,19 @@ export function resolveView(
       // EXISTS is drawn, not whether the building had it.
       if (status === null) return false;
       if (phaseFilter && !ruleFor(phaseFilter, status).shown) return false;
+    }
+
+    // 1c. DESIGN OPTIONS (Track 1 Phase 4).
+    const optionSets = model.designOptionSets();
+    if (optionSets.length > 0) {
+      const activeBySet = new Map<string, string>();
+      for (const s of optionSets) {
+        const act = model.activeDesignOption(s.id);
+        if (act) activeBySet.set(s.id, act);
+      }
+      if (!isElementVisibleInOptions(element, optionSets, activeBySet, view.designOptionOverrides)) {
+        return false;
+      }
     }
 
     // 2. FILTER (§11.3). Every active filter must admit it.

@@ -35,6 +35,7 @@ import {
   TitleblockSchema,
   PhaseSchema,
   QuantityLinkSchema,
+  DesignOptionSetSchema,
   ViewFilterSchema,
   ViewSchema,
   ProjectInfoSchema,
@@ -51,6 +52,7 @@ import type { View, ViewFilter } from "../views/view";
 import type { Sheet, Titleblock } from "../views/sheet";
 import type { Annotation } from "../views/annotation";
 import type { Phase } from "../element/phase";
+import type { DesignOptionSet } from "../element/designOption";
 import type { QuantityLink } from "../element/quantityLink";
 import type { Revision, RevisionCloud } from "../views/revision";
 import {
@@ -115,6 +117,8 @@ export const ModelDocumentSchema = z.object({
   phases: lenientRows(PhaseSchema).default([]),
   /** §18.3's quantity links — authored, and defaulted for files that predate them. */
   quantityLinks: lenientRows(QuantityLinkSchema).default([]),
+  /** Track 1 Phase 4 design option sets — optional and defaulted for backward compatibility. */
+  designOptionSets: lenientRows(DesignOptionSetSchema).default([]),
   /** Optional `.amspec` Project Specification linked to this model. */
   spec: SpecDocumentSchema.nullable().optional().catch(null),
 });
@@ -152,6 +156,7 @@ export interface ModelDocumentDto {
   titleblocks: (Titleblock | null)[];
   phases: (Phase | null)[];
   quantityLinks: (QuantityLink | null)[];
+  designOptionSets?: (DesignOptionSet | null)[];
   spec?: SpecDocument | null;
 }
 
@@ -284,6 +289,7 @@ export function toDocument(model: ElementModel, name: string): ModelDocumentDto 
     titleblocks: model.titleblocks(),
     phases: model.phases(),
     quantityLinks: model.quantityLinks(),
+    ...(model.designOptionSets().length > 0 ? { designOptionSets: model.designOptionSets() } : {}),
     ...(model.spec() ? { spec: model.spec() } : {}),
   };
 }
@@ -363,6 +369,9 @@ export function fromDocument(doc: ModelDocumentDto): { model: ElementModel; drop
   for (const l of keep(doc.quantityLinks ?? [], drops, "quantityLinks") as QuantityLink[]) {
     const refusal = model.addQuantityLink(l);
     if (refusal) drops.refused.push({ id: l.id, reason: refusal });
+  }
+  for (const ds of doc.designOptionSets ?? []) {
+    if (ds) model.addDesignOptionSet(ds);
   }
   if (doc.spec) model.setSpec(doc.spec);
   minter.observe(model.allIds());

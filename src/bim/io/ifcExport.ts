@@ -644,7 +644,8 @@ export function exportModelToIfc4(
       isStructural(model, element) ? "IFCBOOLEAN(.T.)" : "IFCBOOLEAN(.F.)",
       "$",
     );
-    const typeName = model.type(element.typeId)?.name || element.typeId;
+    const typ = model.type(element.typeId);
+    const typeName = typ?.name || element.typeId;
     const refVal = sb.add(
       "IFCPROPERTYSINGLEVALUE",
       "'Reference'",
@@ -652,13 +653,50 @@ export function exportModelToIfc4(
       `IFCLABEL(${stepStr(typeName)})`,
       "$",
     );
+    const propIds: number[] = [structVal, refVal];
+    const fireRating = element.parameters["fireRating"] ?? typ?.values["fireRating"];
+    if (typeof fireRating === "string" && fireRating.trim()) {
+      propIds.push(
+        sb.add("IFCPROPERTYSINGLEVALUE", "'FireRating'", "$", `IFCLABEL(${stepStr(fireRating.trim())})`, "$"),
+      );
+    }
+    const isExternal = element.parameters["isExternal"] ?? typ?.values["isExternal"];
+    if (typeof isExternal === "boolean") {
+      propIds.push(
+        sb.add(
+          "IFCPROPERTYSINGLEVALUE",
+          "'IsExternal'",
+          "$",
+          isExternal ? "IFCBOOLEAN(.T.)" : "IFCBOOLEAN(.F.)",
+          "$",
+        ),
+      );
+    }
+    const thermal = element.parameters["thermalTransmittance"] ?? typ?.values["thermalTransmittance"];
+    if (typeof thermal === "number" && Number.isFinite(thermal)) {
+      propIds.push(
+        sb.add(
+          "IFCPROPERTYSINGLEVALUE",
+          "'ThermalTransmittance'",
+          "$",
+          `IFCTHERMALTRANSMITTANCEMEASURE(${stepNum(thermal)})`,
+          "$",
+        ),
+      );
+    }
+    const acoustic = element.parameters["acousticRating"] ?? typ?.values["acousticRating"];
+    if (typeof acoustic === "string" && acoustic.trim()) {
+      propIds.push(
+        sb.add("IFCPROPERTYSINGLEVALUE", "'AcousticRating'", "$", `IFCLABEL(${stepStr(acoustic.trim())})`, "$"),
+      );
+    }
     const psetId = sb.add(
       "IFCPROPERTYSET",
       stepStr(ifcGlobalId(`pset:${element.id}`)),
       `#${owner}`,
       stepStr(psetName),
       "$",
-      `(#${structVal},#${refVal})`,
+      `(${propIds.map((id) => `#${id}`).join(",")})`,
     );
     sb.add(
       "IFCRELDEFINESBYPROPERTIES",

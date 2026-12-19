@@ -12,7 +12,7 @@ import { PANEL_PATHS } from "./icons";
  * data-driven surface has — the ribbon reads `categories.ts` and `groups.ts` and
  * has nothing else to look an icon up by.
  *
- * **A missing icon is not an error.** 492 commands and no drawing tool needs a
+ * **A missing icon is not an error.** 499 commands and no drawing tool needs a
  * glyph for VIEWTRANS; a command with no icon shows its label alone, and the
  * ribbon lays out fine either way. *(⚠ This said **128** until 2026-08-30 —
  * `registry.all().length`, and it had doubled underneath the sentence.)* That is deliberate: the alternative is a
@@ -2712,6 +2712,64 @@ export const COMMAND_ICONS: Record<string, ReactNode> = {
       <line x1="5" y1="13" x2="5" y2="19" {...REF} />
       <line x1="19" y1="13" x2="19" y2="19" {...REF} />
       <line x1="4" y1="19" x2="20" y2="19" {...S} />
+    </>
+  ),
+  "bim.attachRoof": (
+    <>
+      <polyline points="3,12 12,4 21,12" {...S} />
+      <line x1="7" y1="20" x2="7" y2="10" {...S} />
+      <line x1="17" y1="20" x2="17" y2="10" {...S} />
+      <polyline points="9.5,14 12,11.5 14.5,14" {...REF} />
+      <line x1="12" y1="11.5" x2="12" y2="19" {...REF} />
+    </>
+  ),
+  "bim.detachRoof": (
+    <>
+      <polyline points="3,10 12,3 21,10" {...S} />
+      <line x1="7" y1="20" x2="7" y2="13" {...S} />
+      <line x1="17" y1="20" x2="17" y2="13" {...S} />
+      <line x1="9.5" y1="13" x2="14.5" y2="18" {...REF} />
+      <line x1="14.5" y1="13" x2="9.5" y2="18" {...REF} />
+    </>
+  ),
+  "bim.roofTrim": (
+    <>
+      <polyline points="3,11 12,4 21,11" {...S} />
+      <rect x="3" y="11" width="18" height="3" {...S} />
+      <path d="M5 14v3h3v-3" {...REF} />
+    </>
+  ),
+  "bim.component": (
+    <>
+      <rect x="4" y="6" width="16" height="12" rx="1.5" {...S} />
+      <line x1="9" y1="6" x2="9" y2="18" {...REF} />
+      <line x1="15" y1="6" x2="15" y2="18" {...REF} />
+      <circle cx="12" cy="12" r="1.5" {...S} />
+    </>
+  ),
+  "bim.callout": (
+    <>
+      <rect x="4" y="6" width="11" height="11" rx="1.5" strokeDasharray="3 2" {...S} />
+      <line x1="15" y1="6" x2="18" y2="4" {...REF} />
+      <circle cx="19" cy="4" r="2.2" {...S} />
+    </>
+  ),
+  "bim.legend": (
+    <>
+      <rect x="3" y="4" width="18" height="16" rx="1" {...S} />
+      <rect x="5" y="7" width="4" height="4" {...REF} />
+      <line x1="11" y1="9" x2="19" y2="9" {...S} />
+      <rect x="5" y="13" width="4" height="4" {...REF} />
+      <line x1="11" y1="15" x2="19" y2="15" {...S} />
+    </>
+  ),
+  "bim.designOption": (
+    <>
+      <circle cx="6" cy="12" r="2.2" {...S} />
+      <path d="M8.2 12H12l3.5-5H19" {...S} />
+      <path d="M12 12l3.5 5H19" {...REF} />
+      <circle cx="19" cy="7" r="1.5" {...S} />
+      <circle cx="19" cy="17" r="1.5" {...REF} />
     </>
   ),
   "bim.ceiling": (

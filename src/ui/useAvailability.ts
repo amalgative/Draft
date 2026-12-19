@@ -9,7 +9,7 @@ import type { CommandSession } from "../commands/session";
  * (spec.md §11.3–§11.6).
  *
  * Returns a LOOKUP rather than a map, because the answer depends on live state:
- * a map computed at render time for 492 commands would be 492 predicate calls
+ * a map computed at render time for 499 commands would be 499 predicate calls
  * per frame to answer a question about the 19 that have one.
  *
  * ⚠ Those two figures said **134** and **six** from the day this was written

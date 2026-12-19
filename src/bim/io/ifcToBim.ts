@@ -3,15 +3,17 @@
  * `readIfcBodies` + `extractIfcMetadata` + `.ifczip` reader (zero duplicate Part-21 parser).
  */
 
+import { parseStepFile, type StepValue } from "@amalgative/geometry-kernel";
 import { t, tPlural } from "../../i18n/t";
 import type { Point } from "../../engine/geometry/vec";
 import type { Entity, SolidEntity } from "../../engine/scene/entity";
 import { extractIfcFromZip, readIfcBodies } from "../../io/ifcImport";
-import type { IfcSpatialNode } from "../../io/ifcMetadata";
+import type { IfcElementInfo, IfcSpatialNode } from "../../io/ifcMetadata";
 import type { Category } from "../element/category";
 import { END_A_PARAMETER, END_B_PARAMETER, SECTION_DEPTH_PARAMETER as BEAM_DEPTH_PARAMETER, SECTION_WIDTH_PARAMETER as BEAM_WIDTH_PARAMETER, writeEnd } from "../element/beam";
 import { BRACE_END_PARAMETER, BRACE_START_PARAMETER, writeBraceEnd } from "../element/brace";
 import { GRID_A_PARAMETER, GRID_B_PARAMETER, SECTION_DEPTH_PARAMETER, SECTION_WIDTH_PARAMETER } from "../element/column";
+import { DISTANCE_PARAMETER, HEIGHT_PARAMETER, SILL_PARAMETER, WIDTH_PARAMETER } from "../element/opening";
 import { ensureDefaultElementTypeFromModel } from "../commands/bimTypeUtil";
 import type { Element } from "../element/element";
 import type { ElementModel } from "../element/model";
@@ -148,6 +150,112 @@ function centerAndSpanOfLoop(loop: readonly Point[]): {
   };
 }
 
+function extractCommonPsetParams(info: IfcElementInfo): Record<string, string | number | boolean> {
+  const out: Record<string, string | number | boolean> = {};
+  for (const ps of info.propertySets) {
+    if (!ps.name.toLowerCase().startsWith("pset_")) continue;
+    for (const prop of ps.properties) {
+      const k = prop.name.toLowerCase();
+      if (k === "firerating" && prop.value) out["fireRating"] = prop.value;
+      else if (k === "acousticrating" && prop.value) out["acousticRating"] = prop.value;
+      else if (k === "isexternal") {
+        out["isExternal"] = prop.value.toLowerCase() === "true" || prop.value === "T";
+      } else if (k === "thermaltransmittance") {
+        const n = Number(prop.value);
+        if (Number.isFinite(n)) out["thermalTransmittance"] = n;
+      }
+    }
+  }
+  return out;
+}
+
+function stepRefId(v: StepValue | undefined): number | null {
+  return v && v.kind === "ref" ? v.id : null;
+}
+
+function stepNumValue(v: StepValue | undefined): number | null {
+  if (!v) return null;
+  if (v.kind === "real" || v.kind === "integer") return Number.isFinite(v.value) ? v.value : null;
+  return null;
+}
+
+function buildFillHostMap(stepText: string): Map<number, number> {
+  const parsed = parseStepFile(stepText);
+  if (!parsed.ok) return new Map();
+  const openingToHost = new Map<number, number>();
+  const fillToOpening = new Map<number, number>();
+  for (const inst of parsed.value.instances.values()) {
+    const rec = inst.records[0];
+    if (!rec) continue;
+    const tName = rec.name.toUpperCase();
+    if (tName === "IFCRELVOIDSELEMENT") {
+      // IFCRELVOIDSELEMENT(GlobalId, OwnerHistory, Name, Description, RelatingBuildingElement, RelatedOpeningElement)
+      const hostId = stepRefId(rec.params[4]);
+      const openingId = stepRefId(rec.params[5]);
+      if (hostId !== null && openingId !== null) openingToHost.set(openingId, hostId);
+    } else if (tName === "IFCRELFILLSELEMENT") {
+      // IFCRELFILLSELEMENT(GlobalId, OwnerHistory, Name, Description, RelatingOpeningElement, RelatedBuildingElement)
+      const openingId = stepRefId(rec.params[4]);
+      const fillId = stepRefId(rec.params[5]);
+      if (openingId !== null && fillId !== null) fillToOpening.set(fillId, openingId);
+    }
+  }
+  const fillToHost = new Map<number, number>();
+  for (const [fillId, openingId] of fillToOpening) {
+    const hostId = openingToHost.get(openingId);
+    if (hostId !== undefined) fillToHost.set(fillId, hostId);
+  }
+  return fillToHost;
+}
+
+function parseOpeningDims(stepText: string): Map<number, { width?: number; height?: number }> {
+  const parsed = parseStepFile(stepText);
+  if (!parsed.ok) return new Map();
+  const dims = new Map<number, { width?: number; height?: number }>();
+  for (const inst of parsed.value.instances.values()) {
+    const rec = inst.records[0];
+    if (!rec) continue;
+    const tName = rec.name.toUpperCase();
+    if (tName === "IFCDOOR" || tName === "IFCWINDOW") {
+      // IFCDOOR / IFCWINDOW: [8] OverallHeight, [9] OverallWidth
+      const h = stepNumValue(rec.params[8]);
+      const w = stepNumValue(rec.params[9]);
+      if (h !== null || w !== null) {
+        dims.set(inst.id, {
+          ...(w !== null && w > 0 ? { width: w } : {}),
+          ...(h !== null && h > 0 ? { height: h } : {}),
+        });
+      }
+    }
+  }
+  return dims;
+}
+
+function distanceAlongWall(host: Element, center: Point): number | null {
+  const loc = host.location;
+  if (!loc) return null;
+  if (loc.kind === "line") {
+    const dx = loc.end.x - loc.start.x;
+    const dy = loc.end.y - loc.start.y;
+    const len = Math.hypot(dx, dy);
+    if (len < 1e-6) return null;
+    const tProj = ((center.x - loc.start.x) * dx + (center.y - loc.start.y) * dy) / (len * len);
+    return Math.round(Math.max(0, Math.min(len, tProj * len)));
+  }
+  if (loc.kind === "arc") {
+    const sweep = loc.endAngle - loc.startAngle;
+    const arcLen = Math.abs(sweep) * loc.radius;
+    if (arcLen < 1e-6) return null;
+    let theta = Math.atan2(center.y - loc.center.y, center.x - loc.center.x);
+    let delta = theta - loc.startAngle;
+    while (sweep > 0 && delta < 0) delta += Math.PI * 2;
+    while (sweep < 0 && delta > 0) delta -= Math.PI * 2;
+    const frac = Math.max(0, Math.min(1, delta / sweep));
+    return Math.round(frac * arcLen);
+  }
+  return null;
+}
+
 function collectStoreys(nodes: readonly IfcSpatialNode[], out: IfcSpatialNode[] = []): IfcSpatialNode[] {
   for (const n of nodes) {
     if (n.ifcType === "IFCBUILDINGSTOREY") out.push(n);
@@ -278,6 +386,9 @@ export async function importIfcToBim(
   const detachedEntities: Entity[] = [];
   const entityById = new Map(bodies.entities.map((e) => [e.id, e]));
   const consumedEntityIds = new Set<string>();
+  const stepToElementId = new Map<number, string>();
+  const fillToHostStep = buildFillHostMap(stepText);
+  const openingDimsByStep = parseOpeningDims(stepText);
 
   for (const [, info] of bodies.metadata.elements) {
     const category = IFC_CATEGORY_MAP[info.ifcType];
@@ -291,6 +402,7 @@ export async function importIfcToBim(
       .find((p) => p.name.toLowerCase() === "loadbearing");
     const isLoadBearing =
       loadBearingProp?.value.toLowerCase() === "true" || loadBearingProp?.value === "T";
+    const commonPsets = extractCommonPsetParams(info);
 
     if (!category || solids.length === 0) {
       if (category && solids.length === 0) {
@@ -335,6 +447,7 @@ export async function importIfcToBim(
         location: { kind: "line", start: geom.start, end: geom.end },
         parameters: {
           height: Math.round(height),
+          ...commonPsets,
           ...(isLoadBearing ? { [STRUCTURAL_PARAMETER]: true } : {}),
           ifcGlobalId: info.globalId,
         },
@@ -360,6 +473,7 @@ export async function importIfcToBim(
         parameters: {
           [END_A_PARAMETER]: writeEnd({ kind: "point", at: geom.start }),
           [END_B_PARAMETER]: writeEnd({ kind: "point", at: geom.end }),
+          ...commonPsets,
           ifcGlobalId: info.globalId,
         },
       };
@@ -382,6 +496,7 @@ export async function importIfcToBim(
         parameters: {
           [BRACE_START_PARAMETER]: writeBraceEnd({ kind: "point", x: geom.start.x, y: geom.start.y, z: baseZ }),
           [BRACE_END_PARAMETER]: writeBraceEnd({ kind: "point", x: geom.end.x, y: geom.end.y, z: baseZ + height }),
+          ...commonPsets,
           ifcGlobalId: info.globalId,
         },
       };
@@ -406,6 +521,7 @@ export async function importIfcToBim(
         parameters: {
           [GRID_A_PARAMETER]: gridA,
           [GRID_B_PARAMETER]: gridB,
+          ...commonPsets,
           ifcGlobalId: info.globalId,
         },
       };
@@ -423,6 +539,7 @@ export async function importIfcToBim(
             : { kind: "boundary", points: loop },
         parameters: {
           height: Math.round(height),
+          ...commonPsets,
           ...(info.name ? { name: info.name } : {}),
           ...(isLoadBearing ? { [STRUCTURAL_PARAMETER]: true } : {}),
           ifcGlobalId: info.globalId,
@@ -442,8 +559,98 @@ export async function importIfcToBim(
         );
       } else {
         importedElements++;
+        stepToElementId.set(info.id, created.id);
         for (const eid of mappedEntIds) consumedEntityIds.add(eid);
       }
+    }
+  }
+
+  // Second pass: reconstruct hosted IFCDOOR / IFCWINDOW via IFCRELVOIDSELEMENT + IFCRELFILLSELEMENT
+  for (const [, info] of bodies.metadata.elements) {
+    if (info.ifcType !== "IFCDOOR" && info.ifcType !== "IFCWINDOW") continue;
+    const hostStepId = fillToHostStep.get(info.id);
+    if (hostStepId === undefined) continue;
+    const hostElId = stepToElementId.get(hostStepId);
+    const hostEl = hostElId ? model.element(hostElId) : undefined;
+    if (!hostEl) continue;
+
+    const mappedEntIds = bodies.entityIdsByStepId.get(info.id) ?? [];
+    const solids = mappedEntIds
+      .map((eid) => entityById.get(eid))
+      .filter((e): e is SolidEntity => e !== undefined && e.type === "solid");
+    const firstSolid = solids[0];
+    const loop = firstSolid ? footprintFromSolid(firstSolid) : [];
+    const geom = loop.length >= 3 ? centerAndSpanOfLoop(loop) : null;
+    const stepDims = openingDimsByStep.get(info.id);
+    const category: Category = info.ifcType === "IFCDOOR" ? "door" : "window";
+    const width = Math.round(
+      stepDims?.width ? stepDims.width * unitScale : geom ? Math.max(geom.width, geom.depth) : 900,
+    );
+    const height = Math.round(
+      stepDims?.height
+        ? stepDims.height * unitScale
+        : firstSolid && (firstSolid.primitive.kind === "extrusion" || firstSolid.primitive.kind === "box")
+          ? firstSolid.primitive.height
+          : category === "window"
+            ? 1200
+            : 2100,
+    );
+    const hostLevelZ = model.level(hostEl.level)?.elevation ?? 0;
+    const sillHeight = Math.max(
+      0,
+      Math.round(
+        firstSolid?.elevation !== undefined
+          ? firstSolid.elevation - hostLevelZ
+          : category === "window"
+            ? 900
+            : 0,
+      ),
+    );
+    const distAlong =
+      (geom ? distanceAlongWall(hostEl, geom.center) : null) ??
+      (hostEl.location?.kind === "line"
+        ? Math.round(Math.hypot(hostEl.location.end.x - hostEl.location.start.x, hostEl.location.end.y - hostEl.location.start.y) / 2)
+        : 1000);
+
+    const prefix = category === "door" ? "IFC-D" : "IFC-WN";
+    const typeId = ensureDefaultElementTypeFromModel(
+      model,
+      category,
+      prefix + String(width) + "x" + String(height),
+      [],
+      {
+        [WIDTH_PARAMETER]: width,
+        [HEIGHT_PARAMETER]: height,
+      },
+    );
+    const commonPsets = extractCommonPsetParams(info);
+    const el: Element = {
+      id: model.mint(),
+      category,
+      typeId,
+      host: { kind: "element", id: hostEl.id },
+      level: hostEl.level,
+      parameters: {
+        [DISTANCE_PARAMETER]: distAlong,
+        [WIDTH_PARAMETER]: width,
+        [HEIGHT_PARAMETER]: height,
+        [SILL_PARAMETER]: sillHeight,
+        ...commonPsets,
+        ifcGlobalId: info.globalId,
+      },
+    };
+    const refusal = model.addElement(el);
+    if (refusal) {
+      losses.push(
+        t("bim.ifc.lossElementRefused", {
+          ifcType: info.ifcType,
+          name: info.name || info.globalId,
+          reason: refusal,
+        }),
+      );
+    } else {
+      importedElements++;
+      for (const eid of mappedEntIds) consumedEntityIds.add(eid);
     }
   }
 

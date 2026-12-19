@@ -27,6 +27,7 @@ import {
 } from "../io/amspec";
 import { type Category, ELEMENT_HOSTED } from "./category";
 import { sortedPhases, type Phase, type PhaseId } from "./phase";
+import { DESIGN_OPTION_PARAMETER, type DesignOption, type DesignOptionSet } from "./designOption";
 import { defaultPhaseFilters, type PhaseFilter } from "../views/phaseFilter";
 import { linkRefusal, type QuantityLink } from "./quantityLink";
 import type { Element, HostRef } from "./element";
@@ -108,6 +109,8 @@ export interface ModelSnapshot {
   /** §15.1's phases and phase filters — AUTHORED state, so undo must restore them. */
   readonly phases: [PhaseId, Phase][];
   readonly phaseFilters: [string, PhaseFilter][];
+  readonly designOptionSets?: [string, DesignOptionSet][];
+  readonly activeDesignOptions?: [string, string][];
   readonly activeViewId: string | null;
   readonly project: ProjectInfo;
   readonly spec: SpecDocument | null;
@@ -182,6 +185,8 @@ export class ElementModel {
   /** §18.3's quantity links — AUTHORED (which elements a cost row stands for is a decision). */
   private readonly linksById = new Map<string, QuantityLink>();
   private readonly phaseFiltersById = new Map<string, PhaseFilter>();
+  private readonly designOptionSetsById = new Map<string, DesignOptionSet>();
+  private readonly activeOptionBySet = new Map<string, string>();
   /**
    * Which view the drawing is currently showing.
    *
@@ -484,6 +489,77 @@ export class ElementModel {
 
   addPhaseFilter(filter: PhaseFilter): void {
     this.phaseFiltersById.set(filter.id, filter);
+  }
+
+  // ---- design options (Track 1 Phase 4) --------------------------------------
+
+  designOptionSets(): DesignOptionSet[] {
+    return [...this.designOptionSetsById.values()].sort((a, b) => a.name.localeCompare(b.name));
+  }
+  designOptionSet(id: string): DesignOptionSet | undefined {
+    return this.designOptionSetsById.get(id);
+  }
+  addDesignOptionSet(set: DesignOptionSet): void {
+    this.designOptionSetsById.set(set.id, structuredClone(set));
+    if (!this.activeOptionBySet.has(set.id) && set.primaryOptionId) {
+      this.activeOptionBySet.set(set.id, set.primaryOptionId);
+    }
+  }
+  addDesignOption(setId: string, option: DesignOption): boolean {
+    const set = this.designOptionSetsById.get(setId);
+    if (!set) return false;
+    if (set.options.some((o) => o.id === option.id)) return false;
+    set.options.push({ ...option });
+    if (!set.primaryOptionId) set.primaryOptionId = option.id;
+    return true;
+  }
+  setPrimaryDesignOption(setId: string, optionId: string): boolean {
+    const set = this.designOptionSetsById.get(setId);
+    if (!set || !set.options.some((o) => o.id === optionId)) return false;
+    set.primaryOptionId = optionId;
+    return true;
+  }
+  activeDesignOption(setId: string): string | undefined {
+    const set = this.designOptionSetsById.get(setId);
+    if (!set) return undefined;
+    return this.activeOptionBySet.get(setId) ?? set.primaryOptionId;
+  }
+  setActiveDesignOption(setId: string, optionId: string): boolean {
+    const set = this.designOptionSetsById.get(setId);
+    if (!set || !set.options.some((o) => o.id === optionId)) return false;
+    this.activeOptionBySet.set(setId, optionId);
+    return true;
+  }
+  /** Accept the primary option: promote its elements to Main Model, delete non-primary option elements, remove set. */
+  acceptPrimaryDesignOption(setId: string): { promoted: number; removed: number } | null {
+    const set = this.designOptionSetsById.get(setId);
+    if (!set) return null;
+    const optionIds = new Set(set.options.map((o) => o.id));
+    let promoted = 0;
+    let removed = 0;
+    for (const el of this.elements()) {
+      const optId = el.parameters[DESIGN_OPTION_PARAMETER];
+      if (typeof optId !== "string" || !optionIds.has(optId)) continue;
+      if (optId === set.primaryOptionId) {
+        const next = { ...el.parameters };
+        delete next[DESIGN_OPTION_PARAMETER];
+        el.parameters = next;
+        promoted += 1;
+      } else {
+        const res = this.deleteElement(el.id);
+        removed += res.deleted.length;
+      }
+    }
+    this.designOptionSetsById.delete(setId);
+    this.activeOptionBySet.delete(setId);
+    for (const v of this.viewsById.values()) {
+      if (v.designOptionOverrides && setId in v.designOptionOverrides) {
+        const next = { ...v.designOptionOverrides };
+        delete next[setId];
+        v.designOptionOverrides = Object.keys(next).length ? next : undefined;
+      }
+    }
+    return { promoted, removed };
   }
   phaseFilter(id: string): PhaseFilter | undefined {
     return this.phaseFiltersById.get(id);
@@ -797,6 +873,8 @@ export class ElementModel {
       filters: structuredClone([...this.filtersById.entries()]),
       phases: structuredClone([...this.phasesById.entries()]),
       phaseFilters: structuredClone([...this.phaseFiltersById.entries()]),
+      designOptionSets: structuredClone([...this.designOptionSetsById.entries()]),
+      activeDesignOptions: structuredClone([...this.activeOptionBySet.entries()]),
       activeViewId: this.activeViewId,
       project: structuredClone(this.project),
       spec: this.specDoc ? cloneSpecDocument(this.specDoc) : null,
@@ -861,6 +939,14 @@ export class ElementModel {
     for (const [k, v] of structuredClone(snap.phases ?? [])) this.phasesById.set(k, v);
     this.phaseFiltersById.clear();
     for (const [k, v] of structuredClone(snap.phaseFilters ?? [])) this.phaseFiltersById.set(k, v);
+    this.designOptionSetsById.clear();
+    for (const [k, v] of structuredClone(snap.designOptionSets ?? [])) {
+      this.designOptionSetsById.set(k, v);
+    }
+    this.activeOptionBySet.clear();
+    for (const [k, v] of structuredClone(snap.activeDesignOptions ?? [])) {
+      this.activeOptionBySet.set(k, v);
+    }
     this.activeViewId = snap.activeViewId;
     this.project = structuredClone(snap.project);
     this.specDoc = snap.spec ? cloneSpecDocument(snap.spec) : null;
@@ -887,6 +973,7 @@ export class ElementModel {
       ...this.cloudsById.keys(),
       ...this.sheetsById.keys(),
       ...this.titleblocksById.keys(),
+      ...this.designOptionSetsById.keys(),
     ];
   }
 }

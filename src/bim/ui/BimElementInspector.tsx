@@ -17,6 +17,20 @@ import { ModifyEntitiesCommand } from "../../engine/commands/entityCommands";
 import { historyFor } from "../../engine/commands/historyFor";
 import { elementOfEmitted } from "../element/solve";
 import { applyListeningDim, computeListeningDims } from "../element/listeningDims";
+import { FLIP_FACING_PARAMETER, FLIP_HAND_PARAMETER } from "../element/opening";
+import { ATTACHED_ROOF_PARAMETER } from "../element/wallType";
+import {
+  addRoofTrimAllEdges,
+  applyRoofPreset,
+  attachWallsToRoof,
+  detachWallsFromRoof,
+  ROOF_PRESETS,
+  type RoofPreset,
+} from "../element/roofPresets";
+import { ROOM_TAG_OFFSET_X_PARAMETER, ROOM_TAG_OFFSET_Y_PARAMETER } from "../element/gesture";
+import { rotateComponent } from "../element/family";
+import { PHASE_CREATED_PARAMETER, PHASE_DEMOLISHED_PARAMETER } from "../element/phase";
+import { DESIGN_OPTION_PARAMETER } from "../element/designOption";
 import { syncEmitted } from "../element/sync";
 import { assignSpecToType, resolveElementKeynote, resolveElementSpecItem, SPEC_ITEM_PARAMETER } from "../element/specLink";
 import { activeSpecItems } from "../io/amspec";
@@ -81,6 +95,11 @@ const NUMERIC_PARAMS_BY_CATEGORY: Partial<
     { key: "thickness", labelKey: "bim.inspector.param.thickness" },
   ],
   mass: [{ key: "height", labelKey: "bim.inspector.param.height" }],
+  genericModel: [
+    { key: "width", labelKey: "bim.inspector.param.width" },
+    { key: "depth", labelKey: "bim.inspector.param.depth" },
+    { key: "height", labelKey: "bim.inspector.param.height" },
+  ],
 };
 
 const STRUCTURAL_CAPABLE: ReadonlySet<Category> = new Set<Category>([
@@ -202,6 +221,41 @@ export function BimElementInspector({
   const structuralAlways = ALWAYS_STRUCTURAL_CATEGORIES.has(first.category);
   const structuralChecked = isStructural(state.model, first);
   const listeningDims = computeListeningDims(state.model, new Set(elements.keys()));
+  const allRoofs = state.model.elementsOfCategory("roof");
+  const attachedRoofId =
+    typeof first.parameters[ATTACHED_ROOF_PARAMETER] === "string"
+      ? (first.parameters[ATTACHED_ROOF_PARAMETER] as string)
+      : "";
+  const hasRoomTagOffset =
+    first.category === "room" &&
+    (Math.abs(Number(first.parameters[ROOM_TAG_OFFSET_X_PARAMETER]) || 0) > 1 ||
+      Math.abs(Number(first.parameters[ROOM_TAG_OFFSET_Y_PARAMETER]) || 0) > 1);
+  const phases = state.model.phases();
+  const phaseCreatedVal =
+    typeof first.parameters[PHASE_CREATED_PARAMETER] === "string"
+      ? (first.parameters[PHASE_CREATED_PARAMETER] as string)
+      : "";
+  const phaseDemolishedVal =
+    typeof first.parameters[PHASE_DEMOLISHED_PARAMETER] === "string"
+      ? (first.parameters[PHASE_DEMOLISHED_PARAMETER] as string)
+      : "";
+  const optionSets = state.model.designOptionSets();
+  const elementOptVal =
+    typeof first.parameters[DESIGN_OPTION_PARAMETER] === "string"
+      ? (first.parameters[DESIGN_OPTION_PARAMETER] as string)
+      : "";
+  const presetLabel = (preset: RoofPreset): string => {
+    switch (preset) {
+      case "hip":
+        return t("bim.roof.preset.hip");
+      case "gable":
+        return t("bim.roof.preset.gable");
+      case "shed":
+        return t("bim.roof.preset.shed");
+      case "flat":
+        return t("bim.roof.preset.flat");
+    }
+  };
 
   return (
     <div style={{ borderTop: "1px solid var(--border)", padding: "8px 10px", fontSize: 11.5 }}>
@@ -311,7 +365,99 @@ export function BimElementInspector({
             <span>{linkedKeynote}</span>
           </>
         )}
+        {phases.length > 0 && (
+          <>
+            <span style={{ color: "var(--text-dim)" }}>{t("bim.inspector.phaseCreated")}</span>
+            <span>
+              <Select
+                value={phaseCreatedVal}
+                ariaLabel={t("bim.inspector.phaseCreated")}
+                options={[
+                  { value: "", label: t("bim.inspector.phaseNone") },
+                  ...phases.map((ph) => ({ value: ph.id, label: ph.name })),
+                ]}
+                onChange={(val) => {
+                  for (const el of selectedList) {
+                    const next = { ...el.parameters };
+                    if (val) next[PHASE_CREATED_PARAMETER] = val;
+                    else delete next[PHASE_CREATED_PARAMETER];
+                    el.parameters = next;
+                  }
+                  notifyBimState(drawing);
+                  syncEmitted(drawing, state.model, t("bim.inspector.phaseCreated"));
+                }}
+              />
+            </span>
+            <span style={{ color: "var(--text-dim)" }}>{t("bim.inspector.phaseDemolished")}</span>
+            <span>
+              <Select
+                value={phaseDemolishedVal}
+                ariaLabel={t("bim.inspector.phaseDemolished")}
+                options={[
+                  { value: "", label: t("bim.inspector.phaseNone") },
+                  ...phases.map((ph) => ({ value: ph.id, label: ph.name })),
+                ]}
+                onChange={(val) => {
+                  for (const el of selectedList) {
+                    const next = { ...el.parameters };
+                    if (val) next[PHASE_DEMOLISHED_PARAMETER] = val;
+                    else delete next[PHASE_DEMOLISHED_PARAMETER];
+                    el.parameters = next;
+                  }
+                  notifyBimState(drawing);
+                  syncEmitted(drawing, state.model, t("bim.inspector.phaseDemolished"));
+                }}
+              />
+            </span>
+          </>
+        )}
+        {optionSets.length > 0 && (
+          <>
+            <span style={{ color: "var(--text-dim)" }}>{t("bim.inspector.designOption")}</span>
+            <span>
+              <Select
+                value={elementOptVal}
+                ariaLabel={t("bim.inspector.designOption")}
+                options={[
+                  { value: "", label: t("bim.options.mainModel") },
+                  ...optionSets.flatMap((set) =>
+                    set.options.map((opt) => ({
+                      value: opt.id,
+                      label: set.name + ": " + opt.name,
+                    })),
+                  ),
+                ]}
+                onChange={(val) => {
+                  for (const el of selectedList) {
+                    const next = { ...el.parameters };
+                    if (val) next[DESIGN_OPTION_PARAMETER] = val;
+                    else delete next[DESIGN_OPTION_PARAMETER];
+                    el.parameters = next;
+                  }
+                  notifyBimState(drawing);
+                  syncEmitted(drawing, state.model, t("bim.inspector.designOption"));
+                }}
+              />
+            </span>
+          </>
+        )}
       </div>
+      {first.category === "genericModel" && (
+        <button
+          type="button"
+          data-testid="bim-component-rotate"
+          style={{ ...inspectorBtnStyle, marginTop: 8, width: "100%" }}
+          onClick={() => {
+            for (const el of selectedList) {
+              if (el.category === "genericModel") rotateComponent(el, 90);
+            }
+            notifyBimState(drawing);
+            syncEmitted(drawing, state.model, t("bim.families.rotate90"));
+          }}
+        >
+          {t("bim.families.rotate90")}
+        </button>
+      )}
       {listeningDims.length > 0 && (
         <div
           data-testid="bim-listening-dims"
@@ -359,6 +505,158 @@ export function BimElementInspector({
           })}
         </div>
       )}
+      {(first.category === "door" || first.category === "window") && (
+        <div
+          style={{
+            marginTop: 8,
+            display: "grid",
+            gridTemplateColumns: "repeat(2, minmax(0, 1fr))",
+            gap: 6,
+          }}
+        >
+          <button
+            type="button"
+            data-testid="bim-flip-hand"
+            style={inspectorBtnStyle}
+            onClick={() => {
+              for (const el of selectedList) {
+                if (el.category === "door" || el.category === "window") {
+                  el.parameters = {
+                    ...el.parameters,
+                    [FLIP_HAND_PARAMETER]: !el.parameters[FLIP_HAND_PARAMETER],
+                  };
+                }
+              }
+              notifyBimState(drawing);
+              syncEmitted(drawing, state.model, t("bim.inspector.flipHand"));
+            }}
+          >
+            {t("bim.inspector.flipHand")}
+          </button>
+          <button
+            type="button"
+            data-testid="bim-flip-swing"
+            style={inspectorBtnStyle}
+            onClick={() => {
+              for (const el of selectedList) {
+                if (el.category === "door" || el.category === "window") {
+                  el.parameters = {
+                    ...el.parameters,
+                    [FLIP_FACING_PARAMETER]: !el.parameters[FLIP_FACING_PARAMETER],
+                  };
+                }
+              }
+              notifyBimState(drawing);
+              syncEmitted(drawing, state.model, t("bim.inspector.flipSwing"));
+            }}
+          >
+            {t("bim.inspector.flipSwing")}
+          </button>
+        </div>
+      )}
+      {first.category === "wall" && allRoofs.length > 0 && (
+        <div style={{ marginTop: 8, display: "grid", gridTemplateColumns: "82px 1fr", gap: "4px 8px", alignItems: "center" }}>
+          <span style={{ color: "var(--text-dim)" }}>{t("bim.inspector.attachRoof")}</span>
+          <Select
+            value={attachedRoofId}
+            ariaLabel={t("bim.inspector.attachRoof")}
+            options={[
+              { value: "", label: t("bim.inspector.attachRoofNone") },
+              ...allRoofs.map((r, idx) => ({
+                value: r.id,
+                label: t("bim.inspector.roofItem") + " " + String(idx + 1) + " (" + r.id + ")",
+              })),
+            ]}
+            onChange={(val) => {
+              const wallIds = selectedList.filter((e) => e.category === "wall").map((e) => e.id);
+              if (val) attachWallsToRoof(state.model, wallIds, val);
+              else detachWallsFromRoof(state.model, wallIds);
+              notifyBimState(drawing);
+              syncEmitted(
+                drawing,
+                state.model,
+                val ? t("cmd.bim.attachRoof.title") : t("cmd.bim.detachRoof.title"),
+              );
+            }}
+          />
+        </div>
+      )}
+      {first.category === "roof" && (
+        <div style={{ marginTop: 8, display: "flex", flexDirection: "column", gap: 6 }}>
+          <div style={{ fontSize: 10.5, textTransform: "uppercase", color: "var(--text-dim)" }}>
+            {t("bim.roof.shapeHeading")}
+          </div>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: 4 }}>
+            {ROOF_PRESETS.map((preset) => (
+              <button
+                key={preset}
+                type="button"
+                data-testid={`bim-roof-preset-${preset}`}
+                style={inspectorBtnStyle}
+                onClick={() => {
+                  for (const el of selectedList) {
+                    if (el.category === "roof") applyRoofPreset(state.model, el, preset);
+                  }
+                  notifyBimState(drawing);
+                  syncEmitted(drawing, state.model, t("bim.roof.shapeHeading"));
+                }}
+              >
+                {presetLabel(preset)}
+              </button>
+            ))}
+          </div>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: 4 }}>
+            <button
+              type="button"
+              data-testid="bim-roof-add-fascia"
+              style={inspectorBtnStyle}
+              onClick={() => {
+                for (const el of selectedList) {
+                  if (el.category === "roof") addRoofTrimAllEdges(state.model, el, "fascia");
+                }
+                notifyBimState(drawing);
+                syncEmitted(drawing, state.model, t("bim.roof.addFascia"));
+              }}
+            >
+              {t("bim.roof.addFascia")}
+            </button>
+            <button
+              type="button"
+              data-testid="bim-roof-add-gutter"
+              style={inspectorBtnStyle}
+              onClick={() => {
+                for (const el of selectedList) {
+                  if (el.category === "roof") addRoofTrimAllEdges(state.model, el, "gutter");
+                }
+                notifyBimState(drawing);
+                syncEmitted(drawing, state.model, t("bim.roof.addGutter"));
+              }}
+            >
+              {t("bim.roof.addGutter")}
+            </button>
+          </div>
+        </div>
+      )}
+      {hasRoomTagOffset && (
+        <button
+          type="button"
+          data-testid="bim-room-reset-tag"
+          style={{ ...inspectorBtnStyle, marginTop: 8, width: "100%" }}
+          onClick={() => {
+            for (const el of selectedList) {
+              if (el.category !== "room") continue;
+              const next = { ...el.parameters };
+              delete next[ROOM_TAG_OFFSET_X_PARAMETER];
+              delete next[ROOM_TAG_OFFSET_Y_PARAMETER];
+              el.parameters = next;
+            }
+            notifyBimState(drawing);
+            syncEmitted(drawing, state.model, t("bim.inspector.resetRoomTag"));
+          }}
+        >
+          {t("bim.inspector.resetRoomTag")}
+        </button>
+      )}
       {generatedSelection.length > 0 && (
         <button
           type="button"
@@ -381,3 +679,14 @@ export function BimElementInspector({
     </div>
   );
 }
+
+const inspectorBtnStyle: React.CSSProperties = {
+  minWidth: 0,
+  padding: "4px 6px",
+  borderRadius: 3,
+  border: "1px solid var(--border)",
+  background: "var(--bg-panel)",
+  color: "var(--text)",
+  cursor: "pointer",
+  fontSize: 11,
+};

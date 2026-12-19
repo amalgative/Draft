@@ -24,6 +24,7 @@
  * permit-set drawing* — is not met by this slice and is not claimed to be.
  */
 
+import { t } from "../../i18n/t";
 import type { Category } from "../element/category";
 import type { LevelId, TypeId } from "../element/ids";
 import type { ScheduleDefinition } from "./schedule";
@@ -49,11 +50,19 @@ export const BUILT_VIEW_TYPES: ReadonlySet<ViewType> = new Set<ViewType>([
   "reflectedCeilingPlan",
   "section",
   "elevation",
+  "callout",
   "threeD",
   // §14.1's schedule, as of Phase 5. ⚠ It resolves through the SAME `resolveView` as a plan —
   // its extent is a category rather than a level, and `schedule.ts` turns the answer into rows.
   "schedule",
 ]);
+
+export interface ViewCropBox {
+  readonly minX: number;
+  readonly minY: number;
+  readonly maxX: number;
+  readonly maxY: number;
+}
 
 export const POCHE_STYLES = ["none", "solid", "hatch"] as const;
 export type PocheStyle = (typeof POCHE_STYLES)[number];
@@ -306,6 +315,12 @@ export interface View {
   pocheStyle?: PocheStyle;
   /** Optional room color-fill scheme for plan views. */
   roomColorScheme?: RoomColorScheme;
+  /** Optional plan-space crop rectangle for `callout` (or cropped plan) views. */
+  cropBox?: ViewCropBox;
+  /** Optional parent view ID hosting a callout marker referencing this view. */
+  parentViewId?: string;
+  /** Optional per-view design-option overrides (`optionSetId -> optionId`). */
+  designOptionOverrides?: Record<string, string>;
 }
 
 /** A new view of a type, with §11's defaults. */
@@ -318,10 +333,10 @@ export function makeView(id: string, name: string, type: ViewType, level?: Level
     // ⚠ `medium` rather than `fine`: `fine` is what the emitter did before views existed, so
     // defaulting to it would mean creating a view changed nothing and the feature would look
     // broken. `medium` is also what a general-arrangement plan actually wants.
-    detailLevel: type === "threeD" ? "fine" : "medium",
+    detailLevel: type === "threeD" || type === "callout" ? "fine" : "medium",
     // 1:100 — the general-arrangement scale an architectural plan is drawn at, and what §11.5's
-    // "medium" default is calibrated for.
-    scale: 100,
+    // "medium" default is calibrated for. Callout defaults to 1:20 enlargement.
+    scale: type === "callout" ? 20 : 100,
     filterIds: [],
     overrides: [],
     showMasses: type === "threeD",
@@ -344,6 +359,14 @@ export function viewRefusal(view: View): string | null {
   }
   if ((view.type === "plan" || view.type === "reflectedCeilingPlan") && !view.level) {
     return `A plan cuts a level and "${view.name}" names none`;
+  }
+  if (view.type === "callout") {
+    if (!view.level) {
+      return t("bim.view.refuseCalloutLevel", { name: view.name });
+    }
+    if (!view.cropBox) {
+      return t("bim.view.refuseCalloutCrop", { name: view.name });
+    }
   }
   // ⚠ A schedule with no definition has no EXTENT — §14.1's extent is the category, so a
   // schedule that names none is not a schedule of anything. Refused by name rather than

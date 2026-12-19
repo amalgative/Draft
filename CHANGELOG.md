@@ -18,6 +18,23 @@ Versions are `X.Y.Z` with a channel suffix: **B**eta, **RC**, **R**elease.
 
 ---
 
+## 0.9.14 — 2026-12-19
+### Added
+
+- **BIM 2.0 direct grips & roofs (Track 1 Phase 1):** direct canvas grips for curved arc walls (`arcEnd`, `arcRadius`) and draggable room tags with leader lines (`roomTag`), arc-hosted door/window/opening placement and sliding, pitched roof presets (`Hip`, `Gable`, `Shed`, `Flat`), wall-to-roof attachment (`ATTACHROOF`, `DETACHROOF`), roof trim across all eave edges (`ROOFTRIM` / `FASCIA` / `GUTTER`), and door/window flip controls in the BIM Element Inspector.
+- **Parametric family library (Track 1 Phase 2):** 16 built-in architectural components across 5 disciplines (`plumbing`, `casework`, `furniture`, `lighting`, `equipment`) via `COMPONENT` / `CM` and the new **Families** sidebar tab, emitting 2D plan symbols and 3D solids with scheduling, editable dimensions, and 90° rotation.
+- **Live CD callouts, markers & auto legends (Track 1 Phase 3):** cropped enlarged `callout` views (`BIMCALLOUT`, default 1:20 fine detail) with live sheet-number marker bubbles (`cd:markers`) for callouts, sections, and elevations, plus auto-generated Door/Window and Wall Assembly graphical legends (`BIMLEGEND`).
+- **Design options, phasing UI & IFC4 import parity (Track 1 Phase 4):** non-destructive design option sets (`DESIGNOPTION`) with `.ambd` persistence and **Accept Primary** promotion, Renovation Phasing & Design Option controls in the Views and Inspector panels, and IFC4 export/import parity reconstructing hosted `IFCDOOR`/`IFCWINDOW` elements via `IFCRELVOIDSELEMENT`/`IFCRELFILLSELEMENT` along with `Pset_*Common` properties (`FireRating`, `IsExternal`, `ThermalTransmittance`, `AcousticRating`).
+- **Translations:** complete native translations for all 84 new Track 1 BIM 2.0 strings across all 18 preview locales (8,544 catalogue keys, 0 missing across all 21 locales).
+
+### Changed
+
+### Fixed
+
+### Removed
+
+---
+
 ## 0.9.13 — 2026-12-19
 ### Added
 
