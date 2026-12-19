@@ -55,7 +55,7 @@ describe("BIM section & elevation views", () => {
     const cutPolylines = entities.filter((e) => e.type === "polyline");
     expect(cutPolylines.length).toBeGreaterThanOrEqual(1);
     const levelLines = entities.filter((e) => e.generatedBy?.startsWith("level:"));
-    expect(levelLines.length).toBe(model.levels().length * 2);
+    expect(levelLines.length).toBe(model.levels().length * 3);
   });
 
   it("switches a drawing between plan and elevation via syncEmitted and refreshes on wall edits", () => {

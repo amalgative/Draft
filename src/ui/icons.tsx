@@ -186,7 +186,11 @@ export type PanelIconId =
   | "ai"
   | "bim"
   | "cam"
-  | "render";
+  | "render"
+  | "coordination"
+  | "millwork"
+  | "site"
+  | "mep";
 
 /**
  * ⚠ EXPORTED so `commandIcons.tsx` can resolve `panel.*` through it. The rail
@@ -456,6 +460,34 @@ export const PANEL_PATHS: Record<PanelIconId, React.ReactNode> = {
     <>
       <circle cx="12" cy="12" r="4.5" {...STROKE} />
       <path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6l1.4 1.4M17 17l1.4 1.4M18.4 5.6 17 7M7 17l-1.4 1.4" {...STROKE} />
+    </>
+  ),
+  coordination: (
+    <>
+      <rect x="3" y="5" width="11" height="11" rx="1" {...STROKE} />
+      <rect x="10" y="8" width="11" height="11" rx="1" {...STROKE} />
+      <path d="M10 10l4 4M14 10l-4 4" {...STROKE} />
+    </>
+  ),
+  millwork: (
+    <>
+      <rect x="3" y="4" width="18" height="16" rx="1" {...STROKE} />
+      <path d="M12 4v16M3 10h18M7 7h1M16 7h1M7 15h1M16 15h1" {...STROKE} />
+    </>
+  ),
+  site: (
+    <>
+      <path d="M3 17c3-4 6 2 9-3s6-5 9-1" {...STROKE} />
+      <path d="M3 12c3-4 6 2 9-3s6-5 9-1" {...STROKE} />
+      <path d="M3 20h18" {...STROKE} />
+    </>
+  ),
+  mep: (
+    <>
+      <path d="M4 8h8v8h8" {...STROKE} />
+      <circle cx="4" cy="8" r="2" {...STROKE} />
+      <circle cx="20" cy="16" r="2" {...STROKE} />
+      <path d="M10 5h4M10 11h4" {...STROKE} />
     </>
   ),
 };

@@ -779,6 +779,23 @@ describe("⛔ the unsupported sentence names what the writer writes — from the
       dimension: makeDimensionFields("linear", { x: 0, y: 0 }, { x: 4, y: 0 }, { x: 2, y: 2 }, { axis: "horizontal", measurement: 4 }),
       table: { at: { x: 0, y: 0 }, rotation: 0, styleId: "Standard", colWidths: [20], rowHeights: [8], cells: [["A"]] },
       solid: { at: { x: 0, y: 0 }, rotation: 0, primitive: { kind: "box", length: 2, width: 1, height: 1 } },
+      surface: {
+        at: { x: 0, y: 0 },
+        rotation: 0,
+        faces: [
+          {
+            faceId: 1,
+            surface: { kind: "plane" },
+            mesh: {
+              verts: [0, 0, 0, 2, 0, 0, 2, 1, 0, 0, 1, 0],
+              tris: [0, 1, 2, 0, 2, 3],
+            },
+            rings: [[{ x: 0, y: 0, z: 0 }, { x: 2, y: 0, z: 0 }, { x: 2, y: 1, z: 0 }, { x: 0, y: 1, z: 0 }]],
+            worstDeviation: 0,
+            boundaryLimited: false,
+          },
+        ],
+      },
     };
     for (const type of DWG_WRITTEN_TYPES) {
       if (type === "hatch") continue; // ⚠ needs `makeHatchFields`; its own tests cover it

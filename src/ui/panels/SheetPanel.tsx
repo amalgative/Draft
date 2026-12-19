@@ -31,7 +31,19 @@ import { ContextMenu } from "../SurfaceMenu";
 import { panelLevelItems } from "./panelLevelMenu";
 import { toHex } from "./LayersPanel";
 import { historyFor } from "../../engine/commands/historyFor";
-import { SetLayoutPageSetupCommand } from "../../engine/commands/layoutCommands";
+import {
+  BatchRenameLayoutsCommand,
+  DuplicateLayoutCommand,
+  ReorderLayoutCommand,
+  SetLayoutPageSetupCommand,
+} from "../../engine/commands/layoutCommands";
+import {
+  buildSheetIndexEntities,
+  buildViewportTitleEntities,
+  planBatchRenumber,
+  SHEET_INDEX_GENERATED_BY,
+  vpTitleGeneratedBy,
+} from "../../engine/scene/sheetOrganizer";
 import { pageSetupAppliedMessage } from "../../commands/layout/pageSetupOutput";
 import { bus } from "../../ipc/bus";
 import { sheetMargins, sheetPenTable, sheetPlotSettings } from "../../engine/scene/plotPresets";
@@ -57,6 +69,8 @@ import {
   type TitleblockConfig,
 } from "../../engine/scene/titleblockBuilder";
 import { ModifyEntitiesCommand } from "../../engine/commands/entityCommands";
+import { makeBlockRefFields } from "../../engine/scene/block";
+import { DEFAULT_APPEARANCE, type Entity } from "../../engine/scene/entity";
 import {
   arrangementOf,
   CREATE_CHOICES,
@@ -132,12 +146,15 @@ export function SheetPanel({ drawing, session }: { drawing: Drawing; session?: C
   const viewportsFold = useFold("collapsedSheetSections", "viewports");
   const layersFold = useFold("collapsedSheetSections", "layers");
   const printFold = useFold("collapsedSheetSections", "print");
+  const sheetsFold = useFold("collapsedSheetSections", "sheets");
 
   const [chosenId, setChosenId] = useState<string | null>(null);
   const [custom, setCustom] = useState<{ id: string; text: string } | null>(null);
   const [refused, setRefused] = useState<string | null>(null);
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   const [tbOpen, setTbOpen] = useState(false);
+  const [renumPrefix, setRenumPrefix] = useState("A");
+  const [renumStart, setRenumStart] = useState("101");
 
   const layout = drawing.layout(drawing.activeSpace);
   const viewports = layout ? viewportsOf(layout) : [];
@@ -454,6 +471,27 @@ export function SheetPanel({ drawing, session }: { drawing: Drawing; session?: C
                 <button
                   type="button"
                   style={button}
+                  onClick={() => {
+                    const idx = number(chosen);
+                    const gen = vpTitleGeneratedBy(chosen.id);
+                    const prev = [...layout.space.all()].filter((e) => e.generatedBy === gen);
+                    const next = buildViewportTitleEntities(
+                      chosen,
+                      idx,
+                      t("sheetPanel.viewportName", { n: idx }),
+                      formatScale(chosen.scale),
+                      drawing.activeLayer,
+                    );
+                    historyFor(drawing).execute(
+                      new ModifyEntitiesCommand(drawing, prev, next, t("sheetPanel.org.vpTitleAdded")),
+                    );
+                  }}
+                >
+                  {t("sheetPanel.org.addVpTitle")}
+                </button>
+                <button
+                  type="button"
+                  style={button}
                   aria-label={t("sheetPanel.aria.delete", { n: number(chosen) })}
                   onClick={() => run("modify.erase", [], [chosen.id])}
                 >
@@ -646,6 +684,124 @@ export function SheetPanel({ drawing, session }: { drawing: Drawing; session?: C
         )}
       </section>
 
+      {/* ── Sheet Set Organizer ───────────────────────────────────────── */}
+      <section aria-label={t("sheetPanel.org.section")} data-testid="sheet-organizer-section">
+        <div style={heading}>
+          <FoldButton
+            open={sheetsFold.open}
+            name={t("sheetPanel.org.section")}
+            onToggle={sheetsFold.toggle}
+            style={headingFold}
+          />
+          <button
+            type="button"
+            style={button}
+            onClick={() => {
+              const prev = [...layout.space.all()].filter((e) => e.generatedBy === SHEET_INDEX_GENERATED_BY);
+              const next = buildSheetIndexEntities(drawing.layouts(), layout.paper, drawing.activeLayer);
+              historyFor(drawing).execute(
+                new ModifyEntitiesCommand(drawing, prev, next, t("sheetPanel.org.indexInserted")),
+              );
+            }}
+          >
+            {t("sheetPanel.org.insertIndex")}
+          </button>
+        </div>
+        {sheetsFold.open && (
+          <div style={{ display: "flex", flexDirection: "column", gap: 6, padding: "4px 8px" }}>
+            {drawing.layouts().map((l, idx, all) => {
+              const active = l.id === layout.id;
+              return (
+                <div
+                  key={l.id}
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    gap: 4,
+                    padding: "2px 4px",
+                    borderRadius: 3,
+                    background: active ? "var(--bg-elev)" : "transparent",
+                    outline: active ? "1px solid var(--accent)" : undefined,
+                  }}
+                >
+                  <button
+                    type="button"
+                    style={{ ...nameButton, flex: 1, textAlign: "left" }}
+                    onClick={() => drawing.setActiveSpace(l.id)}
+                  >
+                    {l.name}
+                  </button>
+                  <button
+                    type="button"
+                    style={{ ...button, padding: "1px 5px" }}
+                    aria-label={t("sheetPanel.org.moveUp")}
+                    disabled={idx === 0}
+                    onClick={() => {
+                      historyFor(drawing).execute(new ReorderLayoutCommand(drawing, l.id, idx - 1));
+                    }}
+                  >
+                    ↑
+                  </button>
+                  <button
+                    type="button"
+                    style={{ ...button, padding: "1px 5px" }}
+                    aria-label={t("sheetPanel.org.moveDown")}
+                    disabled={idx === all.length - 1}
+                    onClick={() => {
+                      historyFor(drawing).execute(new ReorderLayoutCommand(drawing, l.id, idx + 1));
+                    }}
+                  >
+                    ↓
+                  </button>
+                  <button
+                    type="button"
+                    style={{ ...button, padding: "1px 5px" }}
+                    onClick={() => {
+                      let suffix = 2;
+                      let candidate = `${l.name} (${suffix})`;
+                      while (drawing.layoutByName(candidate)) {
+                        suffix += 1;
+                        candidate = `${l.name} (${suffix})`;
+                      }
+                      historyFor(drawing).execute(new DuplicateLayoutCommand(drawing, l.id, candidate));
+                    }}
+                  >
+                    {t("sheetPanel.org.duplicate")}
+                  </button>
+                </div>
+              );
+            })}
+            <div style={{ display: "flex", gap: 4, alignItems: "center", flexWrap: "wrap" }}>
+              <input
+                type="text"
+                aria-label={t("sheetPanel.org.prefix")}
+                value={renumPrefix}
+                onChange={(e) => setRenumPrefix(e.target.value)}
+                style={{ ...input, width: 42 }}
+              />
+              <input
+                type="number"
+                aria-label={t("sheetPanel.org.startNum")}
+                value={renumStart}
+                onChange={(e) => setRenumStart(e.target.value)}
+                style={{ ...input, width: 58 }}
+              />
+              <button
+                type="button"
+                style={button}
+                onClick={() => {
+                  const entries = planBatchRenumber(drawing.layouts(), renumPrefix, Number(renumStart) || 1);
+                  if (entries.length === 0) return;
+                  historyFor(drawing).execute(new BatchRenameLayoutsCommand(drawing, entries));
+                }}
+              >
+                {t("sheetPanel.org.renumber")}
+              </button>
+            </div>
+          </div>
+        )}
+      </section>
+
       <div style={{ ...muted, padding: "6px 8px" }}>
         {t("sheetPanel.footer", {
           commands: "MVIEW, VPSCALE, VPLOCK, VPLAYER, VPCLIP, VPVIEW, PAGESETUP, PLOTSTYLE",
@@ -675,6 +831,21 @@ export function SheetPanel({ drawing, session }: { drawing: Drawing; session?: C
           const next = buildTitleblockEntities(cfg, drawing.activeLayer);
           historyFor(drawing).execute(
             new ModifyEntitiesCommand(drawing, prev, next, t("titleblock.applied")),
+          );
+          setTbOpen(false);
+        }}
+        blockDefinitions={drawing.blocks().map((b) => ({ id: b.id, name: b.name }))}
+        onApplyBlock={(blockId) => {
+          const prev = [...drawing.all()].filter((e) => e.generatedBy === TITLEBLOCK_GENERATED_BY);
+          const ref: Entity = {
+            id: `tb:blk:${blockId}`,
+            layerId: drawing.activeLayer,
+            ...DEFAULT_APPEARANCE,
+            ...makeBlockRefFields(blockId, { x: 0, y: 0 }),
+            generatedBy: TITLEBLOCK_GENERATED_BY,
+          };
+          historyFor(drawing).execute(
+            new ModifyEntitiesCommand(drawing, prev, [ref], t("titleblock.applied")),
           );
           setTbOpen(false);
         }}

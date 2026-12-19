@@ -6,6 +6,7 @@ import type { Issue, IssueMute } from "../element/issue";
 import type { BimClash } from "../element/clash";
 import type { SpecAuditFinding } from "../element/specLink";
 import { ElementModel, type ModelSnapshot } from "../element/model";
+import { useSettingsStore } from "../../state/settingsStore";
 
 export const DEFAULT_BIM_CLIENT_PREFIX = "local";
 
@@ -28,6 +29,7 @@ const globalListeners = new Set<() => void>();
 /** Create a fresh BIM ElementModel with the default architectural levels. */
 export function newBimModel(prefix = DEFAULT_BIM_CLIENT_PREFIX): ElementModel {
   const model = new ElementModel(new IdMinter(prefix));
+  model.project.cutPocheDefault = useSettingsStore.getState().drafting.bimDefaultPoche;
   for (const level of defaultLevels(() => model.mint())) {
     model.addLevel(level);
   }

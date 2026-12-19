@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { t } from "../../i18n/t";
 import { useLanguage } from "../../i18n/useLanguage";
 import type { StringKey } from "../../i18n/catalog";
@@ -9,14 +9,43 @@ import { useSettingsStore } from "../../state/settingsStore";
 import { VISUAL_STYLES, visualStyleLabel, type VisualStyle } from "../../engine/render3d/visualStyle";
 import {
   applyLightingPreset,
+  ASPECT_FRAMES,
+  BACKDROP_MODES,
+  COMPOSITION_GUIDES,
+  DEFAULT_SECTION_BOX,
   getLightingState,
+  SKY_MODES,
   subscribeLightingState,
+  TONE_MAPPING_MODES,
   updateLightingState,
+  type AspectFrame,
+  type BackdropMode,
   type ClipAxis,
+  type CompositionGuide,
   type LightingPresetId,
   type LightingRigState,
   type ProjectionMode,
+  type SkyMode,
+  type ToneMappingMode,
 } from "../../engine/render3d/lightingRig";
+import {
+  formatSolarTime,
+  fovFromFocalLengthMm,
+  LENS_PRESETS_MM,
+  SOLAR_DATE_PRESETS,
+} from "../../engine/render3d/solarCalc";
+import {
+  applyRenderPreset,
+  buildRenderPreset,
+  parseRenderPreset,
+  RENDER_PRESET_EXT,
+  serializeRenderPreset,
+} from "../../engine/render3d/renderPreset";
+import {
+  captureActive3DRender,
+  hasActiveRender3DCapture,
+  type RenderCaptureOptions,
+} from "../../engine/render3d/renderCapture";
 import { currentCamera } from "../../engine/render3d/currentView";
 import {
   listCameraBookmarks,
@@ -28,6 +57,7 @@ import { bus } from "../../ipc/bus";
 import { Select } from "../common/Select";
 import { PanelMenu, usePanelMenu } from "./panelMenu";
 import { panelLevelItems } from "./panelLevelMenu";
+import { RenderPreviewModal, type RenderPreviewFrame } from "./RenderPreviewModal";
 
 const PRESETS: readonly { readonly id: LightingPresetId; readonly key: StringKey }[] = [
   { id: "draft", key: "renderPanel.preset.draft" },
@@ -38,6 +68,15 @@ const PRESETS: readonly { readonly id: LightingPresetId; readonly key: StringKey
   { id: "overcast", key: "renderPanel.preset.overcast" },
   { id: "showroom", key: "renderPanel.preset.showroom" },
 ];
+
+const RESOLUTIONS: readonly { readonly id: string; readonly label: string; readonly w: number; readonly h: number }[] = [
+  { id: "hd", label: "HD (1280×720)", w: 1280, h: 720 },
+  { id: "fhd", label: "FullHD (1920×1080)", w: 1920, h: 1080 },
+  { id: "qhd", label: "QHD (2560×1440)", w: 2560, h: 1440 },
+  { id: "4k", label: "4K (3840×2160)", w: 3840, h: 2160 },
+];
+
+const TURNTABLE_ANGLES = [0, 45, 90, 135, 180, 225, 270, 315] as const;
 
 const RENDER_ACTIONS: readonly { readonly id: string; readonly key: StringKey }[] = [
   { id: "view.render", key: "renderPanel.act.render" },
@@ -94,9 +133,19 @@ export function RenderPanel({
   const menu = usePanelMenu();
   const visualStyle = useSettingsStore((s) => s.drafting.visualStyle);
   const lightingPreset = useSettingsStore((s) => s.drafting.lightingPreset);
+  const savedPresets = useSettingsStore((s) => s.drafting.renderPresets) ?? [];
   const [rig, setRig] = useState<LightingRigState>(() => getLightingState());
   const [bookmarkName, setBookmarkName] = useState("");
   const [, bumpBookmarks] = useState(0);
+  const [resId, setResId] = useState("fhd");
+  const [styleMode, setStyleMode] = useState<"pbr" | "clay" | "technical" | "transparent">("pbr");
+  const [rendering, setRendering] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [previewFrames, setPreviewFrames] = useState<RenderPreviewFrame[]>([]);
+  const [previewOpen, setPreviewOpen] = useState(false);
+  const [selectedAmren, setSelectedAmren] = useState("");
+  const amrenInputRef = useRef<HTMLInputElement>(null);
+  const hdriInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => subscribeLightingState(setRig), []);
   useEffect(() => onCameraBookmarksChange(() => bumpBookmarks((n) => n + 1)), []);
@@ -105,6 +154,125 @@ export function RenderPanel({
     if (!session) return;
     const def = registry.get(id);
     if (def) void session.run(def).catch(() => {});
+  };
+
+  const buildCaptureOpts = (): RenderCaptureOptions | undefined => {
+    if (styleMode === "clay") return { renderStyle: "clay" };
+    if (styleMode === "technical") return { renderStyle: "technical" };
+    if (styleMode === "transparent") return { transparentBackground: true };
+    return undefined;
+  };
+
+  const activeRes = RESOLUTIONS.find((r) => r.id === resId) ?? RESOLUTIONS[1]!;
+
+  const handleRenderNow = () => {
+    if (!hasActiveRender3DCapture()) {
+      setNotice(t("view.render.echo.need3d"));
+      return;
+    }
+    setRendering(true);
+    setNotice(null);
+    void captureActive3DRender(activeRes.w, activeRes.h, buildCaptureOpts())
+      .then((bytes) => {
+        if (!bytes || bytes.byteLength === 0) {
+          setNotice(t("view.render.echo.failed"));
+          return;
+        }
+        setPreviewFrames([
+          { label: activeRes.label, bytes, width: activeRes.w, height: activeRes.h },
+        ]);
+        setPreviewOpen(true);
+      })
+      .catch(() => setNotice(t("view.render.echo.failed")))
+      .finally(() => setRendering(false));
+  };
+
+  const handleBatchViews = () => {
+    if (!drawing) return;
+    if (!hasActiveRender3DCapture()) {
+      setNotice(t("view.render.echo.need3d"));
+      return;
+    }
+    const list = listCameraBookmarks(drawing.id);
+    if (!list.length) {
+      setNotice(t("view.render.echo.noBookmarks"));
+      return;
+    }
+    setRendering(true);
+    setNotice(null);
+    const baseOpts = buildCaptureOpts();
+    void (async () => {
+      const frames: RenderPreviewFrame[] = [];
+      for (const bm of list) {
+        const bytes = await captureActive3DRender(activeRes.w, activeRes.h, {
+          ...(baseOpts ?? {}),
+          bookmarkName: bm.name,
+          cameraBookmark: bm,
+        });
+        if (bytes && bytes.byteLength > 0) {
+          frames.push({ label: bm.name, bytes, width: activeRes.w, height: activeRes.h });
+        }
+      }
+      if (!frames.length) {
+        setNotice(t("view.render.echo.failed"));
+        return;
+      }
+      setPreviewFrames(frames);
+      setPreviewOpen(true);
+    })()
+      .catch(() => setNotice(t("view.render.echo.failed")))
+      .finally(() => setRendering(false));
+  };
+
+  const handleTurntable = () => {
+    if (!hasActiveRender3DCapture()) {
+      setNotice(t("view.render.echo.need3d"));
+      return;
+    }
+    setRendering(true);
+    setNotice(null);
+    const baseOpts = buildCaptureOpts();
+    void (async () => {
+      const frames: RenderPreviewFrame[] = [];
+      for (const deg of TURNTABLE_ANGLES) {
+        const bytes = await captureActive3DRender(activeRes.w, activeRes.h, {
+          ...(baseOpts ?? {}),
+          azimuthDeltaDeg: deg,
+        });
+        if (bytes && bytes.byteLength > 0) {
+          frames.push({ label: `${deg}°`, bytes, width: activeRes.w, height: activeRes.h });
+        }
+      }
+      if (!frames.length) {
+        setNotice(t("view.render.echo.failed"));
+        return;
+      }
+      setPreviewFrames(frames);
+      setPreviewOpen(true);
+    })()
+      .catch(() => setNotice(t("view.render.echo.failed")))
+      .finally(() => setRendering(false));
+  };
+
+  const handleSaveAmren = () => {
+    const id = `look-${Date.now()}`;
+    const label = [rig.preset, rig.skyMode].join("-");
+    const preset = buildRenderPreset(id, label, rig);
+    const next = [...savedPresets, preset];
+    useSettingsStore.getState().setDrafting({ renderPresets: next });
+    setSelectedAmren(preset.id);
+    setNotice(t("renderPanel.presetSaved"));
+    try {
+      const blob = new Blob([serializeRenderPreset(preset)], { type: "application/json" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = preset.id + RENDER_PRESET_EXT;
+      a.click();
+      URL.revokeObjectURL(url);
+    } catch {
+      // Ignore in headless/jsdom
+    }
   };
 
   const clipValue = rig.clipPlane.enabled ? rig.clipPlane.axis : "off";
@@ -129,10 +297,114 @@ export function RenderPanel({
         <PanelMenu anchor={menu.anchor} onClose={menu.close} items={panelLevelItems(session, "render")} />
       )}
 
-      <div>
-        <div style={{ fontSize: 11, fontWeight: 600, color: "var(--text-dim)", marginBottom: 6 }}>
-          {t("renderPanel.section.visualStyle")}
+      {/* Quick Studio Render */}
+      <div style={cardStyle}>
+        <div style={headingStyle}>{t("renderPanel.section.studioRender")}</div>
+        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 6 }}>
+          <Select
+            ariaLabel={t("renderPanel.render.resolution")}
+            value={resId}
+            options={RESOLUTIONS.map((r) => ({ value: r.id, label: r.label }))}
+            onChange={setResId}
+          />
+          <Select
+            ariaLabel={t("renderPanel.render.style")}
+            value={styleMode}
+            options={[
+              { value: "pbr", label: t("renderPanel.style.pbr") },
+              { value: "clay", label: t("renderPanel.style.clay") },
+              { value: "technical", label: t("renderPanel.style.technical") },
+              { value: "transparent", label: t("renderPanel.style.transparent") },
+            ]}
+            onChange={(v) => setStyleMode(v as typeof styleMode)}
+          />
         </div>
+        <button
+          type="button"
+          disabled={rendering}
+          onClick={handleRenderNow}
+          style={{
+            padding: "6px 10px",
+            borderRadius: 4,
+            border: "1px solid var(--accent)",
+            background: "var(--accent)",
+            color: "#ffffff",
+            fontWeight: 600,
+            cursor: rendering ? "default" : "pointer",
+            fontSize: 11.5,
+          }}
+        >
+          {rendering ? t("renderPanel.render.busy") : t("renderPanel.render.now")}
+        </button>
+        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 6 }}>
+          <button type="button" disabled={rendering || !drawing} style={smallBtn} onClick={handleBatchViews}>
+            {t("renderPanel.render.batch")}
+          </button>
+          <button type="button" disabled={rendering} style={smallBtn} onClick={handleTurntable}>
+            {t("renderPanel.render.turntable")}
+          </button>
+        </div>
+        {notice && (
+          <div style={{ fontSize: 10.5, color: "var(--text-dim)" }}>{notice}</div>
+        )}
+      </div>
+
+      {/* Saved Look Presets (.amren) */}
+      <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+        <div style={headingStyle}>{t("renderPanel.section.amren")}</div>
+        <Select
+          ariaLabel={t("renderPanel.section.amren")}
+          value={selectedAmren}
+          options={[
+            { value: "", label: t("renderPanel.amren.none") },
+            ...savedPresets.map((p) => ({ value: p.id, label: p.name })),
+          ]}
+          onChange={(id) => {
+            setSelectedAmren(id);
+            const found = savedPresets.find((p) => p.id === id);
+            if (!found) return;
+            applyRenderPreset(found);
+            useSettingsStore.getState().setDrafting({ lightingPreset: found.preset });
+          }}
+        />
+        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 6 }}>
+          <button type="button" style={smallBtn} onClick={handleSaveAmren}>
+            {t("renderPanel.amren.save")}
+          </button>
+          <button type="button" style={smallBtn} onClick={() => amrenInputRef.current?.click()}>
+            {t("renderPanel.amren.import")}
+          </button>
+          <input
+            ref={amrenInputRef}
+            type="file"
+            accept=".amren,.json"
+            style={{ display: "none" }}
+            onChange={(e) => {
+              const file = e.target.files?.[0];
+              if (!file) return;
+              void file
+                .text()
+                .then((raw) => {
+                  const res = parseRenderPreset(raw);
+                  if (!res.ok) {
+                    setNotice(t("renderPanel.amren.importError"));
+                    return;
+                  }
+                  const next = [...savedPresets.filter((p) => p.id !== res.preset.id), res.preset];
+                  useSettingsStore.getState().setDrafting({ renderPresets: next });
+                  setSelectedAmren(res.preset.id);
+                  applyRenderPreset(res.preset);
+                  setNotice(t("renderPanel.amren.imported"));
+                })
+                .catch(() => setNotice(t("renderPanel.amren.importError")));
+              e.target.value = "";
+            }}
+          />
+        </div>
+      </div>
+
+      <div>
+        <div style={headingStyle}>{t("renderPanel.section.visualStyle")}</div>
         <Select
           ariaLabel={t("renderPanel.section.visualStyle")}
           value={visualStyle}
@@ -144,9 +416,7 @@ export function RenderPanel({
       </div>
 
       <div>
-        <div style={{ fontSize: 11, fontWeight: 600, color: "var(--text-dim)", marginBottom: 6 }}>
-          {t("renderPanel.section.lighting")}
-        </div>
+        <div style={headingStyle}>{t("renderPanel.section.lighting")}</div>
         <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 6 }}>
           {PRESETS.map((p) => {
             const active = lightingPreset === p.id;
@@ -177,13 +447,140 @@ export function RenderPanel({
         </div>
       </div>
 
+      {/* Physical Sky, Tone Mapping & Solar Study */}
+      <div style={cardStyle}>
+        <div style={headingStyle}>{t("renderPanel.section.skyTone")}</div>
+        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 6 }}>
+          <Select
+            ariaLabel={t("renderPanel.sky.label")}
+            value={rig.skyMode}
+            options={SKY_MODES.map((m) => ({
+              value: m,
+              label: t(
+                m === "solid"
+                  ? "renderPanel.sky.solid"
+                  : m === "studioIbl"
+                    ? "renderPanel.sky.studioIbl"
+                    : "renderPanel.sky.physicalSky",
+              ),
+            }))}
+            onChange={(val) => updateLightingState({ skyMode: val as SkyMode })}
+          />
+          <Select
+            ariaLabel={t("renderPanel.tone.label")}
+            value={rig.toneMapping}
+            options={TONE_MAPPING_MODES.map((m) => ({
+              value: m,
+              label: t(
+                m === "aces"
+                  ? "renderPanel.tone.aces"
+                  : m === "neutral"
+                    ? "renderPanel.tone.neutral"
+                    : m === "reinhard"
+                      ? "renderPanel.tone.reinhard"
+                      : "renderPanel.tone.none",
+              ),
+            }))}
+            onChange={(val) => updateLightingState({ toneMapping: val as ToneMappingMode })}
+          />
+        </div>
+
+        <label style={checkStyle}>
+          <input
+            type="checkbox"
+            aria-label={t("renderPanel.solar.enable")}
+            checked={rig.solar.enabled}
+            onChange={(e) => updateLightingState({ solar: { enabled: e.target.checked } })}
+          />
+          {t("renderPanel.solar.enable")}
+        </label>
+        {rig.solar.enabled && (
+          <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 6 }}>
+              <span style={{ fontSize: 11, color: "var(--text-dim)" }}>{t("renderPanel.solar.latitude")}</span>
+              <input
+                type="number"
+                aria-label={t("renderPanel.solar.latitude")}
+                min={-89}
+                max={89}
+                step={1}
+                value={rig.solar.latitudeDeg}
+                onChange={(e) => updateLightingState({ solar: { latitudeDeg: Number(e.target.value) } })}
+                style={{
+                  width: 64,
+                  padding: "2px 4px",
+                  borderRadius: 3,
+                  border: "1px solid var(--border)",
+                  background: "var(--bg)",
+                  color: "var(--text)",
+                  fontSize: 11,
+                }}
+              />
+            </div>
+            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 4 }}>
+              {SOLAR_DATE_PRESETS.map((dp) => {
+                const active = rig.solar.month === dp.month && rig.solar.day === dp.day;
+                return (
+                  <button
+                    key={dp.id}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => updateLightingState({ solar: { month: dp.month, day: dp.day } })}
+                    style={{
+                      ...smallBtn,
+                      borderColor: active ? "var(--accent)" : "var(--border)",
+                    }}
+                  >
+                    {t(
+                      dp.id === "summer"
+                        ? "renderPanel.solar.summer"
+                        : dp.id === "equinox"
+                          ? "renderPanel.solar.equinox"
+                          : "renderPanel.solar.winter",
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+            <SliderRow
+              label={t("renderPanel.solar.time")}
+              value={rig.solar.hour}
+              valueLabel={formatSolarTime(rig.solar.hour) + " (" + Math.round(rig.sunElevation) + "° / " + Math.round(rig.sunAzimuth) + "°)"}
+              min={5}
+              max={20}
+              step={0.25}
+              onChange={(hour) => updateLightingState({ solar: { hour } })}
+            />
+          </div>
+        )}
+
+        <label style={checkStyle}>
+          <input
+            type="checkbox"
+            aria-label={t("renderPanel.fog.enable")}
+            checked={rig.fogEnabled}
+            onChange={(e) => updateLightingState({ fogEnabled: e.target.checked })}
+          />
+          {t("renderPanel.fog.enable")}
+        </label>
+        {rig.fogEnabled && (
+          <SliderRow
+            label={t("renderPanel.fog.density")}
+            value={rig.fogDensity}
+            valueLabel={(rig.fogDensity * 1000).toFixed(3)}
+            min={0.000005}
+            max={0.0005}
+            step={0.000005}
+            onChange={(fogDensity) => updateLightingState({ fogDensity })}
+          />
+        )}
+      </div>
+
       {/* Sun, Shadows & IBL Studio Controls */}
       <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-        <div style={{ fontSize: 11, fontWeight: 600, color: "var(--text-dim)" }}>
-          {t("renderPanel.section.sunShadows")}
-        </div>
+        <div style={headingStyle}>{t("renderPanel.section.sunShadows")}</div>
         <div style={{ display: "flex", flexDirection: "column", gap: 4, fontSize: 11 }}>
-          <label style={{ display: "flex", alignItems: "center", gap: 6 }}>
+          <label style={checkStyle}>
             <input
               type="checkbox"
               aria-label={t("renderPanel.toggle.shadows")}
@@ -192,7 +589,7 @@ export function RenderPanel({
             />
             {t("renderPanel.toggle.shadows")}
           </label>
-          <label style={{ display: "flex", alignItems: "center", gap: 6 }}>
+          <label style={checkStyle}>
             <input
               type="checkbox"
               aria-label={t("renderPanel.toggle.groundPlane")}
@@ -201,7 +598,7 @@ export function RenderPanel({
             />
             {t("renderPanel.toggle.groundPlane")}
           </label>
-          <label style={{ display: "flex", alignItems: "center", gap: 6 }}>
+          <label style={checkStyle}>
             <input
               type="checkbox"
               aria-label={t("renderPanel.toggle.envBg")}
@@ -258,11 +655,9 @@ export function RenderPanel({
         />
       </div>
 
-      {/* Camera & Section Clip */}
+      {/* Camera, Lens, Guides & Section Clip */}
       <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-        <div style={{ fontSize: 11, fontWeight: 600, color: "var(--text-dim)" }}>
-          {t("renderPanel.section.cameraClip")}
-        </div>
+        <div style={headingStyle}>{t("renderPanel.section.cameraClip")}</div>
         <Select
           ariaLabel={t("renderPanel.camera.projection")}
           value={rig.projection}
@@ -273,16 +668,65 @@ export function RenderPanel({
           onChange={(val) => updateLightingState({ projection: val as ProjectionMode })}
         />
         {rig.projection === "perspective" && (
-          <SliderRow
-            label={t("renderPanel.camera.fov")}
-            value={rig.fov}
-            valueLabel={`${Math.round(rig.fov)}°`}
-            min={15}
-            max={90}
-            step={1}
-            onChange={(v) => updateLightingState({ fov: v })}
-          />
+          <>
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: 4 }}>
+              {LENS_PRESETS_MM.map((mm) => (
+                <button
+                  key={mm}
+                  type="button"
+                  style={smallBtn}
+                  onClick={() => updateLightingState({ fov: fovFromFocalLengthMm(mm) })}
+                >
+                  {mm}mm
+                </button>
+              ))}
+            </div>
+            <label style={checkStyle}>
+              <input
+                type="checkbox"
+                aria-label={t("renderPanel.camera.twoPoint")}
+                checked={rig.twoPointPerspective}
+                onChange={(e) => updateLightingState({ twoPointPerspective: e.target.checked })}
+              />
+              {t("renderPanel.camera.twoPoint")}
+            </label>
+            <SliderRow
+              label={t("renderPanel.camera.fov")}
+              value={rig.fov}
+              valueLabel={`${Math.round(rig.fov)}°`}
+              min={15}
+              max={90}
+              step={1}
+              onChange={(v) => updateLightingState({ fov: v })}
+            />
+          </>
         )}
+        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 6 }}>
+          <Select
+            ariaLabel={t("renderPanel.camera.aspect")}
+            value={rig.aspectFrame}
+            options={ASPECT_FRAMES.map((af) => ({
+              value: af,
+              label: af === "viewport" ? t("renderPanel.aspect.viewport") : af,
+            }))}
+            onChange={(val) => updateLightingState({ aspectFrame: val as AspectFrame })}
+          />
+          <Select
+            ariaLabel={t("renderPanel.camera.guide")}
+            value={rig.compositionGuide}
+            options={COMPOSITION_GUIDES.map((cg) => ({
+              value: cg,
+              label: t(
+                cg === "none"
+                  ? "renderPanel.guide.none"
+                  : cg === "thirds"
+                    ? "renderPanel.guide.thirds"
+                    : "renderPanel.guide.golden",
+              ),
+            }))}
+            onChange={(val) => updateLightingState({ compositionGuide: val as CompositionGuide })}
+          />
+        </div>
         <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
           <div style={{ flex: 1, minWidth: 0 }}>
             <Select
@@ -301,7 +745,7 @@ export function RenderPanel({
             />
           </div>
           {rig.clipPlane.enabled && (
-            <label style={{ display: "flex", alignItems: "center", gap: 4, fontSize: 11 }}>
+            <label style={checkStyle}>
               <input
                 type="checkbox"
                 checked={rig.clipPlane.flipped}
@@ -311,14 +755,232 @@ export function RenderPanel({
             </label>
           )}
         </div>
+
+        {/* 6-Face Interactive Section Box with Cut Caps */}
+        <div
+          data-testid="render-section-box"
+          style={{
+            display: "flex",
+            flexDirection: "column",
+            gap: 5,
+            padding: 8,
+            borderRadius: 4,
+            border: "1px solid var(--border)",
+            background: "var(--bg)",
+          }}
+        >
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+            <label style={checkStyle}>
+              <input
+                type="checkbox"
+                aria-label={t("renderPanel.sectionBox.enable")}
+                checked={rig.sectionBox.enabled}
+                onChange={(e) => updateLightingState({ sectionBox: { enabled: e.target.checked } })}
+              />
+              {t("renderPanel.sectionBox.enable")}
+            </label>
+            {rig.sectionBox.enabled && (
+              <button
+                type="button"
+                style={smallBtn}
+                onClick={() => updateLightingState({ sectionBox: { ...DEFAULT_SECTION_BOX, enabled: true } })}
+              >
+                {t("renderPanel.sectionBox.reset")}
+              </button>
+            )}
+          </div>
+          {rig.sectionBox.enabled && (
+            <>
+              <label style={checkStyle}>
+                <input
+                  type="checkbox"
+                  checked={rig.sectionBox.showCaps}
+                  onChange={(e) => updateLightingState({ sectionBox: { showCaps: e.target.checked } })}
+                />
+                {t("renderPanel.sectionBox.caps")}
+              </label>
+              <SliderRow
+                label={t("renderPanel.sectionBox.minX")}
+                value={rig.sectionBox.minX}
+                valueLabel={String(Math.round(rig.sectionBox.minX * 100)) + "%"}
+                min={0}
+                max={0.95}
+                step={0.01}
+                onChange={(v) => updateLightingState({ sectionBox: { minX: v } })}
+              />
+              <SliderRow
+                label={t("renderPanel.sectionBox.maxX")}
+                value={rig.sectionBox.maxX}
+                valueLabel={String(Math.round(rig.sectionBox.maxX * 100)) + "%"}
+                min={0.05}
+                max={1}
+                step={0.01}
+                onChange={(v) => updateLightingState({ sectionBox: { maxX: v } })}
+              />
+              <SliderRow
+                label={t("renderPanel.sectionBox.minY")}
+                value={rig.sectionBox.minY}
+                valueLabel={String(Math.round(rig.sectionBox.minY * 100)) + "%"}
+                min={0}
+                max={0.95}
+                step={0.01}
+                onChange={(v) => updateLightingState({ sectionBox: { minY: v } })}
+              />
+              <SliderRow
+                label={t("renderPanel.sectionBox.maxY")}
+                value={rig.sectionBox.maxY}
+                valueLabel={String(Math.round(rig.sectionBox.maxY * 100)) + "%"}
+                min={0.05}
+                max={1}
+                step={0.01}
+                onChange={(v) => updateLightingState({ sectionBox: { maxY: v } })}
+              />
+              <SliderRow
+                label={t("renderPanel.sectionBox.minZ")}
+                value={rig.sectionBox.minZ}
+                valueLabel={String(Math.round(rig.sectionBox.minZ * 100)) + "%"}
+                min={0}
+                max={0.95}
+                step={0.01}
+                onChange={(v) => updateLightingState({ sectionBox: { minZ: v } })}
+              />
+              <SliderRow
+                label={t("renderPanel.sectionBox.maxZ")}
+                value={rig.sectionBox.maxZ}
+                valueLabel={String(Math.round(rig.sectionBox.maxZ * 100)) + "%"}
+                min={0.05}
+                max={1}
+                step={0.01}
+                onChange={(v) => updateLightingState({ sectionBox: { maxZ: v } })}
+              />
+            </>
+          )}
+        </div>
+
+        {/* Custom HDRI / Environment Rotation / Backdrop Override / Contact AO */}
+        <div style={{ display: "flex", flexDirection: "column", gap: 6, marginTop: 4 }}>
+          <div style={headingStyle}>{t("renderPanel.env.section")}</div>
+          <div style={{ display: "flex", gap: 4, flexWrap: "wrap", alignItems: "center" }}>
+            <button type="button" style={smallBtn} onClick={() => hdriInputRef.current?.click()}>
+              {t("renderPanel.env.importHdri")}
+            </button>
+            <input
+              ref={hdriInputRef}
+              type="file"
+              accept=".hdr,.jpg,.jpeg,.png,.webp"
+              style={{ display: "none" }}
+              onChange={(e) => {
+                const file = e.target.files?.[0];
+                if (!file) return;
+                try {
+                  if (rig.customEnvUrl?.startsWith("blob:")) URL.revokeObjectURL(rig.customEnvUrl);
+                  const url = URL.createObjectURL(file);
+                  updateLightingState({ customEnvUrl: url, customEnvName: file.name, iblEnabled: true });
+                } catch {
+                  // Ignore environments lacking createObjectURL
+                }
+                e.target.value = "";
+              }}
+            />
+            {rig.customEnvUrl && (
+              <button
+                type="button"
+                style={smallBtn}
+                onClick={() => {
+                  try {
+                    if (rig.customEnvUrl?.startsWith("blob:")) URL.revokeObjectURL(rig.customEnvUrl);
+                  } catch {
+                    // noop
+                  }
+                  updateLightingState({ customEnvUrl: null, customEnvName: null });
+                }}
+              >
+                {t("renderPanel.env.clearHdri")}
+              </button>
+            )}
+          </div>
+          {rig.customEnvName && (
+            <div style={{ fontSize: 10.5, color: "var(--text-dim)" }}>{rig.customEnvName}</div>
+          )}
+          <SliderRow
+            label={t("renderPanel.env.rotation")}
+            value={rig.envRotationDeg}
+            valueLabel={`${Math.round(rig.envRotationDeg)}°`}
+            min={0}
+            max={359}
+            step={1}
+            onChange={(envRotationDeg) => updateLightingState({ envRotationDeg })}
+          />
+          <Select
+            ariaLabel={t("renderPanel.env.backdrop")}
+            value={rig.backdropMode}
+            options={BACKDROP_MODES.map((m) => ({
+              value: m,
+              label: t(
+                m === "theme"
+                  ? "renderPanel.env.backdropTheme"
+                  : m === "sky"
+                    ? "renderPanel.env.backdropSky"
+                    : m === "solid"
+                      ? "renderPanel.env.backdropSolid"
+                      : "renderPanel.env.backdropGradient",
+              ),
+            }))}
+            onChange={(val) => updateLightingState({ backdropMode: val as BackdropMode })}
+          />
+          {(rig.backdropMode === "solid" || rig.backdropMode === "gradient") && (
+            <div style={{ display: "flex", gap: 8, alignItems: "center", fontSize: 11 }}>
+              <label style={{ display: "flex", alignItems: "center", gap: 4 }}>
+                <span>{t("renderPanel.env.colorBottom")}</span>
+                <input
+                  type="color"
+                  value={`#${(rig.backdropColor & 0xffffff).toString(16).padStart(6, "0")}`}
+                  onChange={(e) =>
+                    updateLightingState({ backdropColor: parseInt(e.target.value.slice(1), 16) || 0x1e2430 })
+                  }
+                />
+              </label>
+              {rig.backdropMode === "gradient" && (
+                <label style={{ display: "flex", alignItems: "center", gap: 4 }}>
+                  <span>{t("renderPanel.env.colorTop")}</span>
+                  <input
+                    type="color"
+                    value={`#${(rig.backdropTopColor & 0xffffff).toString(16).padStart(6, "0")}`}
+                    onChange={(e) =>
+                      updateLightingState({ backdropTopColor: parseInt(e.target.value.slice(1), 16) || 0x0f172a })
+                    }
+                  />
+                </label>
+              )}
+            </div>
+          )}
+          <label style={checkStyle}>
+            <input
+              type="checkbox"
+              aria-label={t("renderPanel.ao.enable")}
+              checked={rig.aoEnabled}
+              onChange={(e) => updateLightingState({ aoEnabled: e.target.checked })}
+            />
+            {t("renderPanel.ao.enable")}
+          </label>
+          {rig.aoEnabled && (
+            <SliderRow
+              label={t("renderPanel.ao.intensity")}
+              value={rig.aoIntensity}
+              valueLabel={rig.aoIntensity.toFixed(2)}
+              min={0.2}
+              max={2.0}
+              step={0.05}
+              onChange={(aoIntensity) => updateLightingState({ aoIntensity })}
+            />
+          )}
+        </div>
       </div>
 
       {/* Camera Bookmarks */}
       {drawing && (
         <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-          <div style={{ fontSize: 11, fontWeight: 600, color: "var(--text-dim)" }}>
-            {t("renderPanel.section.bookmarks")}
-          </div>
+          <div style={headingStyle}>{t("renderPanel.section.bookmarks")}</div>
           <div className="collab-field-row">
             <input
               type="text"
@@ -333,8 +995,9 @@ export function RenderPanel({
               className="collab-btn"
               onClick={() => {
                 const cam = currentCamera(drawing.id);
-                saveCameraBookmark(drawing.id, {
-                  name: bookmarkName.trim() || t("renderPanel.bookmark.defaultName"),
+                const name = bookmarkName.trim() || t("renderPanel.bookmark.defaultName");
+                const base = {
+                  name,
                   orbit: {
                     azimuth: cam.azimuth,
                     elevation: cam.elevation,
@@ -344,8 +1007,23 @@ export function RenderPanel({
                   },
                   projection: rig.projection,
                   fov: rig.fov,
-                });
+                  lightingPreset: rig.preset,
+                  twoPointPerspective: rig.twoPointPerspective,
+                  skyMode: rig.skyMode,
+                };
+                saveCameraBookmark(drawing.id, base);
                 setBookmarkName("");
+                if (hasActiveRender3DCapture()) {
+                  void captureActive3DRender(160, 90)
+                    .then((bytes) => {
+                      if (!bytes || !bytes.byteLength) return;
+                      let bin = "";
+                      for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]!);
+                      const dataUrl = "data:image/png;base64," + btoa(bin);
+                      saveCameraBookmark(drawing.id, { ...base, thumbnailDataUrl: dataUrl });
+                    })
+                    .catch(() => {});
+                }
               }}
             >
               {t("renderPanel.bookmark.save")}
@@ -357,7 +1035,7 @@ export function RenderPanel({
               style={{
                 display: "flex",
                 alignItems: "center",
-                gap: 4,
+                gap: 6,
                 padding: "3px 6px",
                 borderRadius: 4,
                 border: "1px solid var(--border)",
@@ -365,10 +1043,26 @@ export function RenderPanel({
                 fontSize: 11,
               }}
             >
+              {bm.thumbnailDataUrl && (
+                <img
+                  src={bm.thumbnailDataUrl}
+                  alt={bm.name}
+                  style={{ width: 36, height: 22, objectFit: "cover", borderRadius: 2, flexShrink: 0 }}
+                />
+              )}
               <button
                 type="button"
                 onClick={() => {
-                  updateLightingState({ projection: bm.projection, fov: bm.fov });
+                  if (bm.lightingPreset) {
+                    applyLightingPreset(bm.lightingPreset);
+                    useSettingsStore.getState().setDrafting({ lightingPreset: bm.lightingPreset });
+                  }
+                  updateLightingState({
+                    projection: bm.projection,
+                    fov: bm.fov,
+                    ...(bm.twoPointPerspective !== undefined ? { twoPointPerspective: bm.twoPointPerspective } : {}),
+                    ...(bm.skyMode !== undefined ? { skyMode: bm.skyMode } : {}),
+                  });
                   bus.emit("view:restore", {
                     name: bm.name,
                     azimuth: bm.orbit.azimuth,
@@ -390,6 +1084,9 @@ export function RenderPanel({
                   cursor: "pointer",
                   font: "inherit",
                   padding: 0,
+                  overflow: "hidden",
+                  textOverflow: "ellipsis",
+                  whiteSpace: "nowrap",
                 }}
               >
                 {bm.name}
@@ -415,9 +1112,7 @@ export function RenderPanel({
       )}
 
       <div>
-        <div style={{ fontSize: 11, fontWeight: 600, color: "var(--text-dim)", marginBottom: 6 }}>
-          {t("renderPanel.section.actions")}
-        </div>
+        <div style={headingStyle}>{t("renderPanel.section.actions")}</div>
         <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
           {RENDER_ACTIONS.map((a) => (
             <button
@@ -441,6 +1136,46 @@ export function RenderPanel({
           ))}
         </div>
       </div>
+
+      <RenderPreviewModal
+        open={previewOpen}
+        frames={previewFrames}
+        onClose={() => setPreviewOpen(false)}
+      />
     </div>
   );
 }
+
+const headingStyle: React.CSSProperties = {
+  fontSize: 11,
+  fontWeight: 600,
+  color: "var(--text-dim)",
+  marginBottom: 4,
+};
+
+const cardStyle: React.CSSProperties = {
+  display: "flex",
+  flexDirection: "column",
+  gap: 6,
+  padding: 6,
+  borderRadius: 4,
+  border: "1px solid var(--border)",
+  background: "var(--bg-panel)",
+};
+
+const smallBtn: React.CSSProperties = {
+  padding: "3px 6px",
+  borderRadius: 4,
+  border: "1px solid var(--border)",
+  background: "var(--bg)",
+  color: "var(--text)",
+  cursor: "pointer",
+  fontSize: 11,
+};
+
+const checkStyle: React.CSSProperties = {
+  display: "flex",
+  alignItems: "center",
+  gap: 6,
+  fontSize: 11,
+};

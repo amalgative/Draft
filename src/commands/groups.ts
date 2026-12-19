@@ -635,6 +635,8 @@ export const COMMAND_GROUPS: Record<CommandCategory, readonly CommandGroup[]> = 
         "bim.phase",
         "bim.demolish",
         "bim.takeoff",
+        "bim.dim",
+        "bim.tagAll",
         "bim.section",
         "bim.elevation",
         "bim.clash",

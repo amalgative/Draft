@@ -1775,13 +1775,24 @@ export function entityBounds(e: Entity): Bounds {
       // from the geometry — exact all the same, since the extreme of a projected
       // body is the extreme of its own vertices.
       if (!isUpright(e.tilt)) {
-        const pts = solidFacesOf(e).flat();
-        return {
-          minX: Math.min(...pts.map((q) => q.x)),
-          minY: Math.min(...pts.map((q) => q.y)),
-          maxX: Math.max(...pts.map((q) => q.x)),
-          maxY: Math.max(...pts.map((q) => q.y)),
-        };
+        let minX = Infinity;
+        let minY = Infinity;
+        let maxX = -Infinity;
+        let maxY = -Infinity;
+        let any = false;
+        for (const face of solidFacesOf(e)) {
+          for (const q of face) {
+            if (!Number.isFinite(q.x) || !Number.isFinite(q.y)) continue;
+            if (q.x < minX) minX = q.x;
+            if (q.x > maxX) maxX = q.x;
+            if (q.y < minY) minY = q.y;
+            if (q.y > maxY) maxY = q.y;
+            any = true;
+          }
+        }
+        return any
+          ? { minX, minY, maxX, maxY }
+          : { minX: e.at.x, minY: e.at.y, maxX: e.at.x, maxY: e.at.y };
       }
       return solidPlanBounds(e.at, e.rotation, e.primitive);
 

@@ -16,6 +16,7 @@ import { detach, isGenerated } from "../../engine/scene/generated";
 import { ModifyEntitiesCommand } from "../../engine/commands/entityCommands";
 import { historyFor } from "../../engine/commands/historyFor";
 import { elementOfEmitted } from "../element/solve";
+import { applyListeningDim, computeListeningDims } from "../element/listeningDims";
 import { syncEmitted } from "../element/sync";
 import { assignSpecToType, resolveElementKeynote, resolveElementSpecItem, SPEC_ITEM_PARAMETER } from "../element/specLink";
 import { activeSpecItems } from "../io/amspec";
@@ -200,6 +201,7 @@ export function BimElementInspector({
   const showStructural = STRUCTURAL_CAPABLE.has(first.category);
   const structuralAlways = ALWAYS_STRUCTURAL_CATEGORIES.has(first.category);
   const structuralChecked = isStructural(state.model, first);
+  const listeningDims = computeListeningDims(state.model, new Set(elements.keys()));
 
   return (
     <div style={{ borderTop: "1px solid var(--border)", padding: "8px 10px", fontSize: 11.5 }}>
@@ -310,6 +312,53 @@ export function BimElementInspector({
           </>
         )}
       </div>
+      {listeningDims.length > 0 && (
+        <div
+          data-testid="bim-listening-dims"
+          style={{
+            marginTop: 8,
+            paddingTop: 6,
+            borderTop: "1px solid var(--border)",
+            display: "flex",
+            flexDirection: "column",
+            gap: 4,
+          }}
+        >
+          <div style={{ fontSize: 10.5, textTransform: "uppercase", color: "var(--text-dim)" }}>
+            {t("bim.listening.heading")}
+          </div>
+          {listeningDims.map((ld) => {
+            const labelKey =
+              ld.kind === "wallLength"
+                ? "bim.listening.wallLength"
+                : ld.kind === "wallToWall"
+                  ? "bim.listening.wallToWall"
+                  : ld.kind === "openingFromStart"
+                    ? "bim.listening.fromStart"
+                    : "bim.listening.fromEnd";
+            const label = t(labelKey);
+            return (
+              <div
+                key={ld.id}
+                style={{ display: "grid", gridTemplateColumns: "82px 1fr", gap: "4px 8px", alignItems: "center" }}
+              >
+                <span style={{ color: "var(--text-dim)", fontSize: 11 }}>{label}</span>
+                <ParamNumberInput
+                  value={Math.round(ld.valueMm)}
+                  ariaLabel={label}
+                  onCommit={(nextVal) => {
+                    const res = applyListeningDim(state.model, ld, nextVal);
+                    if (res.ok) {
+                      notifyBimState(drawing);
+                      syncEmitted(drawing, state.model, "Listening Dim");
+                    }
+                  }}
+                />
+              </div>
+            );
+          })}
+        </div>
+      )}
       {generatedSelection.length > 0 && (
         <button
           type="button"

@@ -620,6 +620,7 @@ function populateCncPlate(drawing: Drawing): void {
 
   setCamSetup(drawing, {
     stock: { enabled: true, width: 240, height: 160, thickness: 12, origin: "bottomLeft" },
+    material: "plywood",
     activeToolId: "em-6mm",
     operations: [
       { id: "op-1", kind: "drill", name: "Drill", enabled: true, cutDepth: 12, stepoverPct: 100, tabsCount: 0, toolId: "em-3mm" },

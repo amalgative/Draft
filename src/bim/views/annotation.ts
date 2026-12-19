@@ -29,23 +29,58 @@
  */
 
 import type { Point } from "../../engine/viewport/camera";
+import type { Category } from "../element/category";
+import { columnAt } from "../element/column";
 import type { Element } from "../element/element";
 import type { ElementModel } from "../element/model";
 import { resolveElementKeynote, resolveElementSpecItem } from "../element/specLink";
+import { LAYERS_PARAMETER, readLayers, totalThickness } from "../element/wallType";
+
+export const TAG_SHAPES = ["plain", "auto", "pill", "hexagon", "circle", "diamond", "box"] as const;
+export type TagShape = (typeof TAG_SHAPES)[number];
+
+export function defaultTagShapeForCategory(category: Category): Exclude<TagShape, "auto"> {
+  switch (category) {
+    case "door":
+      return "pill";
+    case "window":
+      return "hexagon";
+    case "room":
+      return "box";
+    case "wall":
+      return "diamond";
+    case "column":
+      return "circle";
+    default:
+      return "plain";
+  }
+}
+
+export function resolveWallThicknessMm(model: ElementModel, wall: Element): number {
+  const typeVals = model.type(wall.typeId)?.values;
+  const layerVal = wall.parameters[LAYERS_PARAMETER] ?? typeVals?.[LAYERS_PARAMETER];
+  if (layerVal !== undefined) {
+    const parsed = readLayers(layerVal);
+    if (parsed.layers.length > 0) {
+      const sum = totalThickness(parsed.layers);
+      if (Number.isFinite(sum) && sum > 0) return sum;
+    }
+  }
+  const instT = wall.parameters["thickness"];
+  if (typeof instT === "number" && Number.isFinite(instT) && instT > 0) return instT;
+  const typeT = typeVals?.["thickness"];
+  if (typeof typeT === "number" && Number.isFinite(typeT) && typeT > 0) return typeT;
+  return 200;
+}
 
 /**
  * Which part of an element a dimension measures.
  *
- * ⚠ **Deliberately small.** §13.2 lists a great deal a dimension can measure; this slice
- * measures a wall's ends, which is what sets a plan out. A reference nobody can resolve is
- * worse than one that does not exist yet, so the union names only what `resolveReference`
- * actually answers.
+ * Supports wall ends, centres, outer wall faces (`faceLeft`/`faceRight`), and grid lines.
  */
 export type ElementReference =
-  | { readonly elementId: string; readonly at: "start" }
-  | { readonly elementId: string; readonly at: "end" }
-  /** An opening's centre along its host (§5.1: "positioned by a dimension to the wall's ends"). */
-  | { readonly elementId: string; readonly at: "centre" };
+  | { readonly elementId: string; readonly at: "start" | "end" | "centre" | "faceLeft" | "faceRight" }
+  | { readonly gridId: string; readonly at: "start" | "end" | "mid" };
 
 /** §13.2's dimension: two element references and where the dimension line sits. */
 export interface Dimension {
@@ -70,6 +105,10 @@ export interface Dimension {
    * set"*. `isOverridden` is what a renderer marks on.
    */
   textOverride?: string;
+  /** Optional chain group id for multi-segment and EQ chains. */
+  chainId?: string;
+  /** When true, displays `EQ` and distributes chain members evenly. */
+  equalize?: boolean;
 }
 
 /** §13.3's tag: reads a parameter off the element it points at. */
@@ -89,6 +128,8 @@ export interface Tag {
   parameter: string;
   /** Offset from the element's position, in paper millimetres. */
   offsetMm: { x: number; y: number };
+  /** Optional frame shape for the tag (`auto` picks by element category). */
+  shape?: TagShape;
 }
 
 /** §13.4's plain text — the only annotation that is not about an element. */
@@ -119,13 +160,36 @@ export function sortedAnnotations(items: readonly Annotation[]): Annotation[] {
  * nothing raising it.
  */
 export function resolveReference(model: ElementModel, ref: ElementReference): Point | null {
+  if ("gridId" in ref) {
+    const grid = model.grid(ref.gridId);
+    if (!grid) return null;
+    if (ref.at === "start") return { ...grid.start };
+    if (ref.at === "end") return { ...grid.end };
+    return { x: (grid.start.x + grid.end.x) / 2, y: (grid.start.y + grid.end.y) / 2 };
+  }
   const element = model.element(ref.elementId);
   if (!element) return null;
+  if (element.category === "column") {
+    const placed = columnAt(model, element);
+    return "at" in placed ? { ...placed.at } : null;
+  }
   const loc = element.location;
   if (loc?.kind === "line") {
     if (ref.at === "start") return { ...loc.start };
     if (ref.at === "end") return { ...loc.end };
-    return { x: (loc.start.x + loc.end.x) / 2, y: (loc.start.y + loc.end.y) / 2 };
+    const mid = { x: (loc.start.x + loc.end.x) / 2, y: (loc.start.y + loc.end.y) / 2 };
+    if (ref.at === "faceLeft" || ref.at === "faceRight") {
+      const dx = loc.end.x - loc.start.x;
+      const dy = loc.end.y - loc.start.y;
+      const len = Math.hypot(dx, dy);
+      if (len <= 1e-6) return mid;
+      const halfThick = resolveWallThicknessMm(model, element) / 2;
+      const sign = ref.at === "faceLeft" ? 1 : -1;
+      const nx = (-dy / len) * sign;
+      const ny = (dx / len) * sign;
+      return { x: mid.x + nx * halfThick, y: mid.y + ny * halfThick };
+    }
+    return mid;
   }
   // An element positioned entirely by its host — a door's centre along its wall (§5.1).
   return hostedCentre(model, element);

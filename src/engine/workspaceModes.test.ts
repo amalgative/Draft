@@ -20,7 +20,18 @@ afterEach(() => {
 describe("workspaceModes", () => {
   it("exposes all six built-in workflow modes with valid ribbon tabs", () => {
     const ids = BUILTIN_WORKSPACE_MODES.map((m) => m.id);
-    expect(ids).toEqual(["drafting", "modeling3d", "bim", "cam", "sheets", "render"]);
+    expect(ids).toEqual([
+      "drafting",
+      "modeling3d",
+      "bim",
+      "cam",
+      "sheets",
+      "render",
+      "coordination",
+      "millwork",
+      "site",
+      "mep",
+    ]);
     for (const m of BUILTIN_WORKSPACE_MODES) {
       expect(m.ribbonTabs.length).toBeGreaterThan(0);
       expect(m.ribbonTabs).toContain(m.defaultRibbonTab);
@@ -32,7 +43,18 @@ describe("workspaceModes", () => {
 
   it("enables all six built-in workflow modes in availableWorkspaceModes", () => {
     const avail = availableWorkspaceModes().map((m) => m.id);
-    expect(avail).toEqual(["drafting", "modeling3d", "bim", "cam", "sheets", "render"]);
+    expect(avail).toEqual([
+      "drafting",
+      "modeling3d",
+      "bim",
+      "cam",
+      "sheets",
+      "render",
+      "coordination",
+      "millwork",
+      "site",
+      "mep",
+    ]);
   });
 
   it("enforces document-kind compatibility per mode", () => {

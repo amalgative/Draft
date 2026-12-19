@@ -1,10 +1,120 @@
 import { t } from "../../i18n/t";
 import { bus } from "../../ipc/bus";
 import type { Material as DrawingMaterial } from "../scene/material";
+import { solarPosition } from "./solarCalc";
 
 export type LightingPresetId = "draft" | "studio" | "daylight" | "warm" | "night" | "overcast" | "showroom";
 export type ProjectionMode = "orthographic" | "perspective";
 export type ClipAxis = "x" | "y" | "z";
+
+export const TONE_MAPPING_MODES = ["aces", "neutral", "reinhard", "none"] as const;
+export type ToneMappingMode = (typeof TONE_MAPPING_MODES)[number];
+
+export const SKY_MODES = ["solid", "studioIbl", "physicalSky"] as const;
+export type SkyMode = (typeof SKY_MODES)[number];
+
+export const COMPOSITION_GUIDES = ["none", "thirds", "golden"] as const;
+export type CompositionGuide = (typeof COMPOSITION_GUIDES)[number];
+
+export const ASPECT_FRAMES = ["viewport", "16:9", "4:3", "1:1", "21:9"] as const;
+export type AspectFrame = (typeof ASPECT_FRAMES)[number];
+
+export interface SolarStudyState {
+  readonly enabled: boolean;
+  readonly latitudeDeg: number;
+  readonly month: number;
+  readonly day: number;
+  readonly hour: number;
+  readonly northOffsetDeg: number;
+}
+
+export const DEFAULT_SOLAR_STATE: SolarStudyState = {
+  enabled: false,
+  latitudeDeg: 40,
+  month: 6,
+  day: 21,
+  hour: 10.5,
+  northOffsetDeg: 0,
+};
+
+export const BACKDROP_MODES = ["theme", "sky", "solid", "gradient"] as const;
+export type BackdropMode = (typeof BACKDROP_MODES)[number];
+
+export interface SectionBoxState {
+  readonly enabled: boolean;
+  readonly minX: number;
+  readonly maxX: number;
+  readonly minY: number;
+  readonly maxY: number;
+  readonly minZ: number;
+  readonly maxZ: number;
+  readonly showCaps: boolean;
+  readonly capColor: number;
+}
+
+export const DEFAULT_SECTION_BOX: SectionBoxState = {
+  enabled: false,
+  minX: 0,
+  maxX: 1,
+  minY: 0,
+  maxY: 1,
+  minZ: 0,
+  maxZ: 1,
+  showCaps: true,
+  capColor: 0x334155,
+};
+
+export interface BoxBounds3D {
+  readonly minX: number;
+  readonly minY: number;
+  readonly minZ: number;
+  readonly maxX: number;
+  readonly maxY: number;
+  readonly maxZ: number;
+}
+
+export interface ClipPlaneEquation {
+  readonly nx: number;
+  readonly ny: number;
+  readonly nz: number;
+  readonly constant: number;
+}
+
+/**
+ * Compute the 6 inward-facing plane equations (`n·p + constant >= 0` is inside)
+ * for a normalized `[0..1]` Section Box against scene world bounds.
+ */
+export function sectionBoxPlanes(
+  box: SectionBoxState,
+  bounds: BoxBounds3D,
+): readonly ClipPlaneEquation[] {
+  if (!box.enabled) return [];
+  const sx = Math.max(1e-3, bounds.maxX - bounds.minX);
+  const sy = Math.max(1e-3, bounds.maxY - bounds.minY);
+  const sz = Math.max(1e-3, bounds.maxZ - bounds.minZ);
+  const loX = Math.max(0, Math.min(0.98, box.minX));
+  const hiX = Math.max(loX + 0.02, Math.min(1, box.maxX));
+  const loY = Math.max(0, Math.min(0.98, box.minY));
+  const hiY = Math.max(loY + 0.02, Math.min(1, box.maxY));
+  const loZ = Math.max(0, Math.min(0.98, box.minZ));
+  const hiZ = Math.max(loZ + 0.02, Math.min(1, box.maxZ));
+
+  const x0 = bounds.minX + loX * sx;
+  const x1 = bounds.minX + hiX * sx;
+  const y0 = bounds.minY + loY * sy;
+  const y1 = bounds.minY + hiY * sy;
+  const z0 = bounds.minZ + loZ * sz;
+  const z1 = bounds.minZ + hiZ * sz;
+
+  return [
+    { nx: 1, ny: 0, nz: 0, constant: -x0 },
+    { nx: -1, ny: 0, nz: 0, constant: x1 },
+    { nx: 0, ny: 1, nz: 0, constant: -y0 },
+    { nx: 0, ny: -1, nz: 0, constant: y1 },
+    { nx: 0, ny: 0, nz: 1, constant: -z0 },
+    { nx: 0, ny: 0, nz: -1, constant: z1 },
+  ];
+}
 
 export interface ClipPlaneState {
   readonly enabled: boolean;
@@ -47,7 +157,36 @@ export interface LightingRigState {
   readonly fillIntensity: number;
   readonly defaultRoughness: number;
   readonly defaultMetalness: number;
+  readonly toneMapping: ToneMappingMode;
+  readonly skyMode: SkyMode;
+  readonly twoPointPerspective: boolean;
+  readonly fogEnabled: boolean;
+  readonly fogDensity: number;
+  readonly compositionGuide: CompositionGuide;
+  readonly aspectFrame: AspectFrame;
+  readonly solar: SolarStudyState;
+  readonly sectionBox: SectionBoxState;
+  readonly envRotationDeg: number;
+  readonly customEnvUrl: string | null;
+  readonly customEnvName: string | null;
+  readonly backdropMode: BackdropMode;
+  readonly backdropColor: number;
+  readonly backdropTopColor: number;
+  readonly aoEnabled: boolean;
+  readonly aoIntensity: number;
 }
+
+const STUDIO_PHASE2_DEFAULTS = {
+  sectionBox: DEFAULT_SECTION_BOX,
+  envRotationDeg: 0,
+  customEnvUrl: null,
+  customEnvName: null,
+  backdropMode: "theme" as BackdropMode,
+  backdropColor: 0x1e2430,
+  backdropTopColor: 0x0f172a,
+  aoEnabled: false,
+  aoIntensity: 0.85,
+};
 
 export const LIGHTING_PRESETS: Record<LightingPresetId, LightingRigState> = {
   draft: {
@@ -77,6 +216,15 @@ export const LIGHTING_PRESETS: Record<LightingPresetId, LightingRigState> = {
     fillIntensity: 0,
     defaultRoughness: 0.5,
     defaultMetalness: 0.1,
+    toneMapping: "none",
+    skyMode: "solid",
+    twoPointPerspective: false,
+    fogEnabled: false,
+    fogDensity: 0.00004,
+    compositionGuide: "none",
+    aspectFrame: "viewport",
+    solar: { ...DEFAULT_SOLAR_STATE },
+    ...STUDIO_PHASE2_DEFAULTS,
   },
   studio: {
     preset: "studio",
@@ -105,6 +253,15 @@ export const LIGHTING_PRESETS: Record<LightingPresetId, LightingRigState> = {
     fillIntensity: 0.8,
     defaultRoughness: 0.42,
     defaultMetalness: 0.18,
+    toneMapping: "aces",
+    skyMode: "studioIbl",
+    twoPointPerspective: false,
+    fogEnabled: false,
+    fogDensity: 0.00004,
+    compositionGuide: "none",
+    aspectFrame: "viewport",
+    solar: { ...DEFAULT_SOLAR_STATE },
+    ...STUDIO_PHASE2_DEFAULTS,
   },
   daylight: {
     preset: "daylight",
@@ -133,6 +290,15 @@ export const LIGHTING_PRESETS: Record<LightingPresetId, LightingRigState> = {
     fillIntensity: 0.55,
     defaultRoughness: 0.45,
     defaultMetalness: 0.14,
+    toneMapping: "aces",
+    skyMode: "physicalSky",
+    twoPointPerspective: false,
+    fogEnabled: false,
+    fogDensity: 0.00004,
+    compositionGuide: "none",
+    aspectFrame: "viewport",
+    solar: { ...DEFAULT_SOLAR_STATE },
+    ...STUDIO_PHASE2_DEFAULTS,
   },
   warm: {
     preset: "warm",
@@ -161,6 +327,15 @@ export const LIGHTING_PRESETS: Record<LightingPresetId, LightingRigState> = {
     fillIntensity: 0.5,
     defaultRoughness: 0.48,
     defaultMetalness: 0.12,
+    toneMapping: "aces",
+    skyMode: "physicalSky",
+    twoPointPerspective: false,
+    fogEnabled: false,
+    fogDensity: 0.00004,
+    compositionGuide: "none",
+    aspectFrame: "viewport",
+    solar: { ...DEFAULT_SOLAR_STATE },
+    ...STUDIO_PHASE2_DEFAULTS,
   },
   night: {
     preset: "night",
@@ -189,6 +364,15 @@ export const LIGHTING_PRESETS: Record<LightingPresetId, LightingRigState> = {
     fillIntensity: 0.45,
     defaultRoughness: 0.36,
     defaultMetalness: 0.25,
+    toneMapping: "aces",
+    skyMode: "studioIbl",
+    twoPointPerspective: false,
+    fogEnabled: false,
+    fogDensity: 0.00004,
+    compositionGuide: "none",
+    aspectFrame: "viewport",
+    solar: { ...DEFAULT_SOLAR_STATE },
+    ...STUDIO_PHASE2_DEFAULTS,
   },
   overcast: {
     preset: "overcast",
@@ -217,6 +401,15 @@ export const LIGHTING_PRESETS: Record<LightingPresetId, LightingRigState> = {
     fillIntensity: 0.75,
     defaultRoughness: 0.52,
     defaultMetalness: 0.1,
+    toneMapping: "aces",
+    skyMode: "studioIbl",
+    twoPointPerspective: false,
+    fogEnabled: false,
+    fogDensity: 0.00004,
+    compositionGuide: "none",
+    aspectFrame: "viewport",
+    solar: { ...DEFAULT_SOLAR_STATE },
+    ...STUDIO_PHASE2_DEFAULTS,
   },
   showroom: {
     preset: "showroom",
@@ -245,6 +438,15 @@ export const LIGHTING_PRESETS: Record<LightingPresetId, LightingRigState> = {
     fillIntensity: 1.05,
     defaultRoughness: 0.28,
     defaultMetalness: 0.32,
+    toneMapping: "aces",
+    skyMode: "studioIbl",
+    twoPointPerspective: false,
+    fogEnabled: false,
+    fogDensity: 0.00004,
+    compositionGuide: "none",
+    aspectFrame: "viewport",
+    solar: { ...DEFAULT_SOLAR_STATE },
+    ...STUDIO_PHASE2_DEFAULTS,
   },
 };
 
@@ -261,6 +463,8 @@ export const LIGHTING_PRESET_IDS: readonly LightingPresetId[] = [
 let currentState: LightingRigState = {
   ...LIGHTING_PRESETS.draft,
   clipPlane: { ...DEFAULT_CLIP_PLANE },
+  solar: { ...DEFAULT_SOLAR_STATE },
+  sectionBox: { ...DEFAULT_SECTION_BOX },
 };
 
 /** Compute the Three.js clipping plane `(normal, constant)` for `n·p + c >= 0`, or null when disabled. */
@@ -395,33 +599,100 @@ export function applyLightingPreset(preset: LightingPresetId): LightingRigState 
     ...LIGHTING_PRESETS[preset],
     projection: currentState.projection,
     fov: currentState.fov,
+    twoPointPerspective: currentState.twoPointPerspective,
+    compositionGuide: currentState.compositionGuide,
+    aspectFrame: currentState.aspectFrame,
     clipPlane: { ...currentState.clipPlane },
+    solar: { ...currentState.solar },
+    sectionBox: { ...currentState.sectionBox },
+    customEnvUrl: currentState.customEnvUrl,
+    customEnvName: currentState.customEnvName,
+    envRotationDeg: currentState.envRotationDeg,
+    backdropMode: currentState.backdropMode,
+    backdropColor: currentState.backdropColor,
+    backdropTopColor: currentState.backdropTopColor,
+    aoEnabled: currentState.aoEnabled,
+    aoIntensity: currentState.aoIntensity,
   };
   emitLightingState();
   return currentState;
 }
 
 export function updateLightingState(
-  patch: Partial<Omit<LightingRigState, "clipPlane">> & { clipPlane?: Partial<ClipPlaneState> },
+  patch: Partial<Omit<LightingRigState, "clipPlane" | "solar" | "sectionBox">> & {
+    clipPlane?: Partial<ClipPlaneState>;
+    solar?: Partial<SolarStudyState>;
+    sectionBox?: Partial<SectionBoxState>;
+  },
 ): LightingRigState {
+  const nextSolar: SolarStudyState = patch.solar
+    ? {
+        ...currentState.solar,
+        ...patch.solar,
+        latitudeDeg: Math.max(-89, Math.min(89, patch.solar.latitudeDeg ?? currentState.solar.latitudeDeg)),
+        month: Math.max(1, Math.min(12, Math.round(patch.solar.month ?? currentState.solar.month))),
+        day: Math.max(1, Math.min(31, Math.round(patch.solar.day ?? currentState.solar.day))),
+        hour: Math.max(0, Math.min(24, patch.solar.hour ?? currentState.solar.hour)),
+        northOffsetDeg: ((patch.solar.northOffsetDeg ?? currentState.solar.northOffsetDeg) % 360 + 360) % 360,
+      }
+    : { ...currentState.solar };
+
+  let sunAz = ((patch.sunAzimuth ?? currentState.sunAzimuth) % 360 + 360) % 360;
+  let sunEl = Math.max(5, Math.min(90, patch.sunElevation ?? currentState.sunElevation));
+  let keyColor = patch.keyColor ?? currentState.keyColor;
+  let hemisphereSky = patch.hemisphereSky ?? currentState.hemisphereSky;
+
+  if (nextSolar.enabled && (patch.solar !== undefined || (patch.sunAzimuth === undefined && patch.sunElevation === undefined))) {
+    const sol = solarPosition(nextSolar);
+    sunAz = sol.azimuthDeg;
+    sunEl = sol.elevationDeg > 0 ? Math.max(5, Math.min(90, sol.elevationDeg)) : 5;
+    keyColor = sol.sunColorHex;
+    hemisphereSky = sol.skyZenithHex;
+  }
+
+  const nextSectionBox: SectionBoxState = patch.sectionBox
+    ? {
+        ...currentState.sectionBox,
+        ...patch.sectionBox,
+        minX: Math.max(0, Math.min(0.98, patch.sectionBox.minX ?? currentState.sectionBox.minX)),
+        maxX: Math.max(0.02, Math.min(1, patch.sectionBox.maxX ?? currentState.sectionBox.maxX)),
+        minY: Math.max(0, Math.min(0.98, patch.sectionBox.minY ?? currentState.sectionBox.minY)),
+        maxY: Math.max(0.02, Math.min(1, patch.sectionBox.maxY ?? currentState.sectionBox.maxY)),
+        minZ: Math.max(0, Math.min(0.98, patch.sectionBox.minZ ?? currentState.sectionBox.minZ)),
+        maxZ: Math.max(0.02, Math.min(1, patch.sectionBox.maxZ ?? currentState.sectionBox.maxZ)),
+      }
+    : { ...currentState.sectionBox };
+
   currentState = {
     ...currentState,
     ...patch,
     shadowRadius: Math.max(1, Math.min(8, patch.shadowRadius ?? currentState.shadowRadius)),
     iblIntensity: Math.max(0, Math.min(2, patch.iblIntensity ?? currentState.iblIntensity)),
     fov: Math.max(15, Math.min(90, patch.fov ?? currentState.fov)),
+    fogDensity: Math.max(0, Math.min(0.002, patch.fogDensity ?? currentState.fogDensity)),
+    envRotationDeg: ((patch.envRotationDeg ?? currentState.envRotationDeg) % 360 + 360) % 360,
+    aoIntensity: Math.max(0.1, Math.min(2.5, patch.aoIntensity ?? currentState.aoIntensity)),
     clipPlane: patch.clipPlane
       ? { ...currentState.clipPlane, ...patch.clipPlane }
       : { ...currentState.clipPlane },
-    sunAzimuth: ((patch.sunAzimuth ?? currentState.sunAzimuth) % 360 + 360) % 360,
-    sunElevation: Math.max(5, Math.min(90, patch.sunElevation ?? currentState.sunElevation)),
+    sunAzimuth: sunAz,
+    sunElevation: sunEl,
+    keyColor,
+    hemisphereSky,
     exposure: Math.max(0.2, Math.min(3.0, patch.exposure ?? currentState.exposure)),
+    solar: nextSolar,
+    sectionBox: nextSectionBox,
   };
   emitLightingState();
   return currentState;
 }
 
 export function resetLightingStateForTests(): void {
-  currentState = { ...LIGHTING_PRESETS.draft, clipPlane: { ...DEFAULT_CLIP_PLANE } };
+  currentState = {
+    ...LIGHTING_PRESETS.draft,
+    clipPlane: { ...DEFAULT_CLIP_PLANE },
+    solar: { ...DEFAULT_SOLAR_STATE },
+    sectionBox: { ...DEFAULT_SECTION_BOX },
+  };
   for (const fn of lightingListeners) fn(currentState);
 }

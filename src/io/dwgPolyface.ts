@@ -100,13 +100,22 @@ export type DwgPolyfaceRefusal = "empty" | "tooLarge";
  */
 export function dwgPolyfaceOf(faces: readonly (readonly Point3[])[]): DwgPolyface | DwgPolyfaceRefusal {
   const vertices: [number, number, number][] = [];
-  const index = new Map<string, number>();
+  const index = new Map<number, Map<number, Map<number, number>>>();
   const at = (p: Point3): number => {
-    const key = `${p.x},${p.y},${p.z}`;
-    const found = index.get(key);
+    let my = index.get(p.x);
+    if (!my) {
+      my = new Map();
+      index.set(p.x, my);
+    }
+    let mz = my.get(p.y);
+    if (!mz) {
+      mz = new Map();
+      my.set(p.y, mz);
+    }
+    const found = mz.get(p.z);
     if (found !== undefined) return found;
     vertices.push([p.x, p.y, p.z]);
-    index.set(key, vertices.length);
+    mz.set(p.z, vertices.length);
     return vertices.length;
   };
   const records: number[][] = [];

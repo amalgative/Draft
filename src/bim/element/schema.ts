@@ -20,7 +20,15 @@ import type { Element } from "./element";
 import type { ElementType } from "./elementType";
 import type { Grid } from "./datum/grid";
 import type { Level } from "./datum/level";
-import { DETAIL_LEVELS, ELEVATION_DIRECTIONS, VIEW_TYPES, type View, type ViewFilter } from "../views/view";
+import {
+  DEFAULT_CUT_POCHE,
+  DETAIL_LEVELS,
+  ELEVATION_DIRECTIONS,
+  POCHE_STYLES,
+  VIEW_TYPES,
+  type View,
+  type ViewFilter,
+} from "../views/view";
 import {
   SHEET_SIZES,
   TITLEBLOCK_FIELDS,
@@ -30,6 +38,7 @@ import {
   type Viewport,
 } from "../views/sheet";
 import type { AnnotationText, Dimension, Tag } from "../views/annotation";
+import { TAG_SHAPES } from "../views/annotation";
 import type { Revision, RevisionCloud } from "../views/revision";
 import { BOUNDARY_RULES, DEFAULT_BOUNDARY_RULE } from "./room";
 import { DEFAULT_STAIR_RULE_SET, STAIR_RULE_SET_IDS } from "./stair";
@@ -247,6 +256,7 @@ export const ProjectInfoSchema = z.object({
    * the one that saved it — and every message would name that different code confidently.
    */
   stairRuleSet: z.enum(STAIR_RULE_SET_IDS).default(DEFAULT_STAIR_RULE_SET),
+  cutPocheDefault: z.enum(POCHE_STYLES).default(DEFAULT_CUT_POCHE),
   custom: z.record(z.string(), z.string()),
 });
 
@@ -338,6 +348,16 @@ export const ViewSchema = z.object({
       itemize: z.boolean(),
     })
     .optional(),
+  viewRange: z
+    .object({
+      topMm: z.number().finite(),
+      cutPlaneMm: z.number().finite(),
+      bottomMm: z.number().finite(),
+      viewDepthMm: z.number().finite(),
+    })
+    .optional(),
+  underlayLevelId: z.string().optional(),
+  pocheStyle: z.enum(POCHE_STYLES).optional(),
 });
 
 /**
@@ -347,10 +367,16 @@ export const ViewSchema = z.object({
  * persisted point would give a dimension that reads 4500 after the wall became 5000, which is
  * a drawing that says something false.
  */
-const ElementReferenceSchema = z.object({
-  elementId: z.string().min(1),
-  at: z.enum(["start", "end", "centre"]),
-});
+const ElementReferenceSchema = z.union([
+  z.object({
+    elementId: z.string().min(1),
+    at: z.enum(["start", "end", "centre", "faceLeft", "faceRight"]),
+  }),
+  z.object({
+    gridId: z.string().min(1),
+    at: z.enum(["start", "end", "mid"]),
+  }),
+]);
 
 export const AnnotationSchema = z.discriminatedUnion("kind", [
   z.object({
@@ -361,6 +387,8 @@ export const AnnotationSchema = z.discriminatedUnion("kind", [
     to: ElementReferenceSchema,
     offsetMm: z.number().finite(),
     textOverride: z.string().optional(),
+    chainId: z.string().optional(),
+    equalize: z.boolean().optional(),
   }),
   z.object({
     kind: z.literal("tag"),
@@ -369,6 +397,7 @@ export const AnnotationSchema = z.discriminatedUnion("kind", [
     elementId: z.string().min(1),
     parameter: z.string().min(1),
     offsetMm: z.object({ x: z.number().finite(), y: z.number().finite() }),
+    shape: z.enum(TAG_SHAPES).optional(),
   }),
   z.object({
     kind: z.literal("text"),

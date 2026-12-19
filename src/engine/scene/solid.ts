@@ -2318,14 +2318,51 @@ export function solidFootprint(
   }
 }
 
-const extentsOf = (loops: Point[][]) => {
-  const pts = loops.flat();
-  return {
-    minX: Math.min(...pts.map((q) => q.x)),
-    minY: Math.min(...pts.map((q) => q.y)),
-    maxX: Math.max(...pts.map((q) => q.x)),
-    maxY: Math.max(...pts.map((q) => q.y)),
-  };
+const extentsOf = (loops: Point[][]): { minX: number; minY: number; maxX: number; maxY: number } | null => {
+  let minX = Infinity;
+  let minY = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+  let any = false;
+  for (const loop of loops) {
+    for (const q of loop) {
+      if (!Number.isFinite(q.x) || !Number.isFinite(q.y)) continue;
+      if (q.x < minX) minX = q.x;
+      if (q.x > maxX) maxX = q.x;
+      if (q.y < minY) minY = q.y;
+      if (q.y > maxY) maxY = q.y;
+      any = true;
+    }
+  }
+  return any ? { minX, minY, maxX, maxY } : null;
+};
+
+const meshPlanBounds = (
+  at: Point,
+  rotation: number,
+  verts: readonly number[],
+): { minX: number; minY: number; maxX: number; maxY: number } | null => {
+  if (verts.length < 3) return null;
+  const cos = Math.cos(rotation);
+  const sin = Math.sin(rotation);
+  let minX = Infinity;
+  let minY = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+  let any = false;
+  for (let i = 0; i + 2 < verts.length; i += 3) {
+    const lx = verts[i]!;
+    const ly = verts[i + 1]!;
+    const wx = at.x + lx * cos - ly * sin;
+    const wy = at.y + lx * sin + ly * cos;
+    if (!Number.isFinite(wx) || !Number.isFinite(wy)) continue;
+    if (wx < minX) minX = wx;
+    if (wx > maxX) maxX = wx;
+    if (wy < minY) minY = wy;
+    if (wy > maxY) maxY = wy;
+    any = true;
+  }
+  return any ? { minX, minY, maxX, maxY } : null;
 };
 
 /**
@@ -2352,20 +2389,25 @@ export function solidPlanBounds(
     case "extrusion":
     case "revolution":
     case "sweep":
-    case "loft":
+    case "loft": {
+      const b = extentsOf(solidFootprint(at, rotation, p));
+      return b ?? { minX: at.x, minY: at.y, maxX: at.x, maxY: at.y };
+    }
     case "boolean":
     case "fillet":
     case "chamfer":
-    case "imported":
+    case "imported": {
       // Exact, not a shortcut. These outlines ARE polygons — and a cached section
       // is not an approximation of the solid, it is the solid's own definition, so
       // its extent is the true one by construction.
-      //
-      // A revolution belongs here for a reason worth spelling out: its footprint
-      // is the section AND the section mirrored across the axis, and the union of
-      // those two reaches `±maxR` and both ends of `t`. That is precisely the
-      // body's plan extent, so there is nothing more exact to compute.
-      return extentsOf(solidFootprint(at, rotation, p));
+      // When `plan` is empty (e.g. imported OBJ/STL/ACIS bodies with no projected
+      // outline), fall back to the mesh vertices' world XY bounds so R-tree
+      // indexing, picking and Zoom Extents never see `Infinity`.
+      const b = extentsOf(solidFootprint(at, rotation, p));
+      if (b) return b;
+      const mb = meshPlanBounds(at, rotation, p.mesh.verts);
+      return mb ?? { minX: at.x, minY: at.y, maxX: at.x, maxY: at.y };
+    }
 
     case "cylinder":
       // A circle is rotation-invariant, so `rotation` genuinely does not apply.

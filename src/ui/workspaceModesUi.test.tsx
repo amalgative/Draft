@@ -85,6 +85,10 @@ describe("Workflow modes on StartScreen, WorkspaceModeBar, and Ribbon", () => {
       "cam",
       "sheets",
       "render",
+      "coordination",
+      "millwork",
+      "site",
+      "mep",
     ]);
     const bimCard = cards.find((c) => c.dataset.workspaceMode === "bim")!;
     expect(bimCard.disabled).toBe(false);

@@ -1,5 +1,10 @@
 import {
+  PDFArray,
+  PDFDict,
   PDFDocument,
+  PDFHexString,
+  PDFName,
+  PDFNumber,
   StandardFonts,
   clip,
   closePath,
@@ -1440,9 +1445,48 @@ function loadFontkit(): Promise<RegisterFontkitArg> {
   ));
 }
 
+function attachPdfBookmarks(
+  doc: PDFDocument,
+  entries: readonly { title: string; pageIndex: number }[],
+): void {
+  const pages = doc.getPages();
+  const valid = entries.filter((e) => e.pageIndex >= 0 && e.pageIndex < pages.length && e.title.trim().length > 0);
+  if (valid.length === 0) return;
+
+  const ctx = doc.context;
+  const outlinesRef = ctx.nextRef();
+  const itemRefs = valid.map(() => ctx.nextRef());
+
+  valid.forEach((entry, i) => {
+    const page = pages[entry.pageIndex]!;
+    const dest = PDFArray.withContext(ctx);
+    dest.push(page.ref);
+    dest.push(PDFName.of("Fit"));
+    const itemDict = PDFDict.withContext(ctx);
+    itemDict.set(PDFName.of("Title"), PDFHexString.fromText(entry.title));
+    itemDict.set(PDFName.of("Parent"), outlinesRef);
+    itemDict.set(PDFName.of("Dest"), dest);
+    if (i > 0) itemDict.set(PDFName.of("Prev"), itemRefs[i - 1]!);
+    if (i < valid.length - 1) itemDict.set(PDFName.of("Next"), itemRefs[i + 1]!);
+    ctx.assign(itemRefs[i]!, itemDict);
+  });
+
+  const outlinesDict = PDFDict.withContext(ctx);
+  outlinesDict.set(PDFName.of("Type"), PDFName.of("Outlines"));
+  outlinesDict.set(PDFName.of("First"), itemRefs[0]!);
+  outlinesDict.set(PDFName.of("Last"), itemRefs[itemRefs.length - 1]!);
+  outlinesDict.set(PDFName.of("Count"), PDFNumber.of(valid.length));
+  ctx.assign(outlinesRef, outlinesDict);
+
+  doc.catalog.set(PDFName.of("Outlines"), outlinesRef);
+  if (valid.length > 1) {
+    doc.catalog.set(PDFName.of("PageMode"), PDFName.of("UseOutlines"));
+  }
+}
+
 export async function plotLayoutsToPdf(
   drawing: Drawing,
-  sheets: readonly { layout: Layout; options?: PlotOptions }[],
+  sheets: readonly { layout: Layout; options?: PlotOptions; bookmarkTitle?: string }[],
   set: PlotSetOptions = {},
 ): Promise<PlotPdfResult> {
   const doc = await PDFDocument.create();
@@ -1540,6 +1584,13 @@ export async function plotLayoutsToPdf(
     `amalgative:units=${encodeURIComponent(meta.units)}`,
     `amalgative:sheets=${encodeURIComponent(JSON.stringify(meta.sheets))}`,
   ]);
+  attachPdfBookmarks(
+    doc,
+    sheets.map((s, pageIndex) => ({
+      title: s.bookmarkTitle?.trim() || s.layout.name,
+      pageIndex,
+    })),
+  );
   return { bytes: await doc.save(), degraded };
 }
 

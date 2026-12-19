@@ -1031,6 +1031,19 @@ export const SETTINGS_TREE: readonly SettingGroup[] = [
             "3d.lighting.showroom",
           ]) },
           { key: "autoUpdateAssocViews", label: "Auto-update section & detail views", hint: "Automatically regenerate associative 2D projection, section, and detail views when 3D solids change.", labelKey: "3d.autoUpdateAssocViews.label", hintKey: "3d.autoUpdateAssocViews.hint", command: "VIEWUPDATE", control: toggle },
+          {
+            key: "bimDefaultPoche",
+            label: "Default BIM cut pochè",
+            hint: "Initial cut fill style assigned to new BIM projects (overridable per project, view, and print).",
+            labelKey: "settings.bimDefaultPoche.label",
+            hintKey: "settings.bimDefaultPoche.hint",
+            command: "SETTINGS",
+            control: choiceKeyed(["none", "solid", "hatch"], [
+              "bim.views.poche.none",
+              "bim.views.poche.solid",
+              "bim.views.poche.hatch",
+            ]),
+          },
         ],
       },
       {

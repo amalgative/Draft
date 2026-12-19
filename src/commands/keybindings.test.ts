@@ -298,7 +298,20 @@ describe("the shipped defaults", () => {
 
 describe("document kind and workspace mode contexts", () => {
   it("accepts cadDoc, bimDoc, and mode* contexts in when clauses", () => {
-    for (const ctxName of ["cadDoc", "bimDoc", "modeDrafting", "mode3d", "modeBim", "modeCam", "modeSheets", "modeRender"]) {
+    for (const ctxName of [
+      "cadDoc",
+      "bimDoc",
+      "modeDrafting",
+      "mode3d",
+      "modeBim",
+      "modeCam",
+      "modeSheets",
+      "modeRender",
+      "modeCoordination",
+      "modeMillwork",
+      "modeSite",
+      "modeMep",
+    ]) {
       expect(whenRefusal(ctxName), ctxName).toBeNull();
     }
     const bindings: KeyBinding[] = [

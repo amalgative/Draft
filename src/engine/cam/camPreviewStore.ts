@@ -2,6 +2,7 @@ import type { Point } from "../geometry/vec";
 import type { PolyVertex } from "../scene/entity";
 import type { CameraState } from "../viewport/camera";
 import { worldToScreen } from "../viewport/camera";
+import { sampleCamSimulation, stockRectOf, type CamSimTimeline } from "./camSimulation";
 
 export interface CamPreviewLead {
   readonly from: Point;
@@ -26,6 +27,11 @@ export interface CamPreviewData {
   readonly tabs: readonly CamPreviewTabMarker[];
   readonly drillPoints?: readonly Point[];
   readonly mode: "profile" | "pocket" | "drill";
+  readonly simulation?: {
+    readonly timeline: CamSimTimeline;
+    readonly progress: number;
+  };
+  readonly show3dStock?: boolean;
 }
 
 let activePreview: CamPreviewData | null = null;
@@ -173,6 +179,65 @@ export function drawCamPreview(
       ctx.lineTo(s.x, s.y + 7);
       ctx.stroke();
     }
+  }
+
+  // Live 2D milled-kerf swath & cutter simulation overlay.
+  if (preview.simulation) {
+    const { timeline, progress } = preview.simulation;
+    const sRect = stockRectOf(timeline.stock);
+    const sA = worldToScreen(cam, sRect.minX, sRect.minY);
+    const sB = worldToScreen(cam, sRect.maxX, sRect.maxY);
+    ctx.strokeStyle = "rgba(148, 163, 184, 0.7)";
+    ctx.lineWidth = 1.25;
+    ctx.setLineDash([6, 4]);
+    ctx.strokeRect(
+      Math.min(sA.x, sB.x),
+      Math.min(sA.y, sB.y),
+      Math.abs(sB.x - sA.x),
+      Math.abs(sB.y - sA.y),
+    );
+    ctx.setLineDash([]);
+
+    const snap = sampleCamSimulation(timeline, progress);
+    ctx.lineCap = "round";
+    ctx.lineJoin = "round";
+    for (let i = 0; i <= snap.completedIndex; i++) {
+      const seg = timeline.segments[i];
+      if (!seg || seg.kind !== "cut") continue;
+      const depthFrac = seg.passIndex / Math.max(1, seg.passCount);
+      ctx.strokeStyle = `rgba(124, 58, 237, ${(0.28 + 0.45 * depthFrac).toFixed(2)})`;
+      ctx.lineWidth = Math.max(2, seg.toolDiameter * cam.scale);
+      const a = worldToScreen(cam, seg.from.x, seg.from.y);
+      const b = worldToScreen(cam, seg.to.x, seg.to.y);
+      ctx.beginPath();
+      ctx.moveTo(a.x, a.y);
+      ctx.lineTo(b.x, b.y);
+      ctx.stroke();
+    }
+    const curSeg = timeline.segments[snap.completedIndex + 1];
+    if (curSeg && curSeg.kind === "cut" && snap.partialEnd) {
+      const depthFrac = curSeg.passIndex / Math.max(1, curSeg.passCount);
+      ctx.strokeStyle = `rgba(124, 58, 237, ${(0.28 + 0.45 * depthFrac).toFixed(2)})`;
+      ctx.lineWidth = Math.max(2, curSeg.toolDiameter * cam.scale);
+      const a = worldToScreen(cam, curSeg.from.x, curSeg.from.y);
+      const b = worldToScreen(cam, snap.partialEnd.x, snap.partialEnd.y);
+      ctx.beginPath();
+      ctx.moveTo(a.x, a.y);
+      ctx.lineTo(b.x, b.y);
+      ctx.stroke();
+    }
+
+    const cp = worldToScreen(cam, snap.x, snap.y);
+    const cr = Math.max(4, (snap.toolDiameter / 2) * cam.scale);
+    ctx.strokeStyle = "#f43f5e";
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.arc(cp.x, cp.y, cr, 0, Math.PI * 2);
+    ctx.moveTo(cp.x - cr - 3, cp.y);
+    ctx.lineTo(cp.x + cr + 3, cp.y);
+    ctx.moveTo(cp.x, cp.y - cr - 3);
+    ctx.lineTo(cp.x, cp.y + cr + 3);
+    ctx.stroke();
   }
 
   ctx.restore();

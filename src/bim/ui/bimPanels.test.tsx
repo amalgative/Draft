@@ -145,4 +145,74 @@ describe("BimViewsPanel & BimElementInspector UI", () => {
     });
     expect(isStructural(model, model.element(wallId)!)).toBe(true);
   });
+
+  it("renders RCP creation, project/view/print poche controls, trace underlay, template, and live view-range SVG", () => {
+    const { drawing, model, l1, plan } = setupBimDrawing();
+    const { host, root } = renderDom(<BimViewsPanel drawing={drawing} />);
+    cleanups.push(() => act(() => root.unmount()));
+
+    expect(host.querySelector('[data-testid="bim-view-range-diagram"]')).not.toBeNull();
+    expect(host.querySelector('button[aria-label="Project pochè"]')).not.toBeNull();
+    expect(host.querySelector('button[aria-label="Cut pochè"]')).not.toBeNull();
+    expect(host.querySelector('button[aria-label="Print pochè"]')).not.toBeNull();
+    expect(host.querySelector('button[aria-label="Trace underlay"]')).not.toBeNull();
+
+    pickSelectOption("Project pochè", "Solid");
+    expect(model.project.cutPocheDefault).toBe("solid");
+
+    pickSelectOption("Cut pochè", "Hatch");
+    expect(model.view(plan.id)?.pocheStyle).toBe("hatch");
+
+    pickSelectOption("Trace underlay", "Level 1");
+    expect(model.view(plan.id)?.underlayLevelId).toBe(l1);
+
+    pickSelectOption("Print pochè", "None");
+    const printBtn = host.querySelector<HTMLButtonElement>('button[aria-label="Print pochè"]')!;
+    expect(printBtn.textContent).toContain("None");
+
+    const rcpBtn = [...host.querySelectorAll("button")].find((b) => b.textContent === "+ RCP")!;
+    expect(rcpBtn).toBeDefined();
+    act(() => rcpBtn.click());
+    const active = model.activeView();
+    expect(active?.type).toBe("reflectedCeilingPlan");
+    expect(active?.viewRange?.cutPlaneMm).toBe(1200);
+    expect(active?.viewRange?.viewDepthMm).toBeGreaterThan(active!.viewRange!.cutPlaneMm);
+    expect(host.querySelector('[data-testid="bim-view-range-diagram"]')).not.toBeNull();
+  });
+
+  it("renders Chain Dim, EQ, Tag All, Revisions controls and edits Listening Dimensions in inspector", () => {
+    const { drawing, model, wallId, plan } = setupBimDrawing();
+    const { host, root } = renderDom(<BimViewsPanel drawing={drawing} />);
+    cleanups.push(() => act(() => root.unmount()));
+
+    const revBtn = [...host.querySelectorAll("button")].find((b) => b.textContent === "+ Rev")!;
+    act(() => revBtn.click());
+    expect(model.revisions()).toHaveLength(1);
+    const issueBtn = [...host.querySelectorAll("button")].find((b) => b.textContent === "Issue")!;
+    act(() => issueBtn.click());
+    expect(model.revisions()[0]?.issued).toBe(true);
+
+    const tagAllBtn = [...host.querySelectorAll("button")].find((b) => b.textContent === "Tag All")!;
+    act(() => tagAllBtn.click());
+    expect(model.annotations(plan.id).some((a) => a.kind === "tag")).toBe(true);
+
+    const wallEntity = drawing.get(`${wallId}:solid`) ?? drawing.get(`${wallId}:edge.0`);
+    expect(wallEntity).toBeDefined();
+    drawing.setSelection([wallEntity!.id]);
+
+    const { host: inspHost, root: inspRoot } = renderDom(<BimElementInspector drawing={drawing} />);
+    cleanups.push(() => act(() => inspRoot.unmount()));
+
+    expect(inspHost.querySelector('[data-testid="bim-listening-dims"]')).not.toBeNull();
+    const lenInput = inspHost.querySelector<HTMLInputElement>('input[aria-label="Length"]')!;
+    expect(lenInput).not.toBeNull();
+    act(() => {
+      lenInput.focus();
+      const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
+      setter.call(lenInput, "5500");
+      lenInput.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    act(() => lenInput.blur());
+    expect((model.element(wallId)?.location as { kind: "line"; end: { x: number } }).end.x).toBeCloseTo(5500, 3);
+  });
 });

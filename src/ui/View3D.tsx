@@ -55,6 +55,7 @@ import {
   type LightingPresetId,
 } from "../engine/render3d/lightingRig";
 import { createLightingController } from "./view3d/setupLighting";
+import { computeAspectCropRect, compositionGuideSegments } from "../engine/render3d/compositionGuides";
 import {
   extractPbrProps,
   generateBoxUVs,
@@ -64,6 +65,9 @@ import {
   resolveEntityMaterial,
 } from "../engine/render3d/pbrMaterials";
 import { registerRender3DCapture } from "../engine/render3d/renderCapture";
+import { getCamPreview, subscribeCamPreview } from "../engine/cam/camPreviewStore";
+import { buildStockHeightmap, heightmapToMeshData } from "../engine/cam/heightmapSim";
+import { materialAssignMessage } from "../commands/material/materialAssignCommand";
 import { capture3DViewportPng } from "./view3d/capture3d";
 import type { Material as SceneMaterial, MaterialTexture } from "../engine/scene/material";
 import { readFileBytes } from "../ipc/commands";
@@ -398,6 +402,7 @@ export function View3D({
    */
   const showsControls = isActive || !paneId.startsWith("view3d:");
   const hostRef = useRef<HTMLDivElement>(null);
+  const dropMaterialRef = useRef<((clientX: number, clientY: number, matId: string) => void) | null>(null);
   /**
    * The selection marquee, in pane pixels (spec.md §16.6, §3.1).
    *
@@ -469,7 +474,7 @@ export function View3D({
 
     let renderer: WebGLRenderer;
     try {
-      renderer = new WebGLRenderer({ antialias: true });
+      renderer = new WebGLRenderer({ antialias: true, stencil: true });
     } catch {
       // A machine or a test environment with no WebGL must not take the app
       // down — the 2D pane is the product, and this one is additive.
@@ -505,6 +510,7 @@ export function View3D({
     const perspCamera = new PerspectiveCamera(45, 1, 0.1, 100000);
     const activeCamera = (): Camera =>
       getLightingState().projection === "perspective" ? perspCamera : camera;
+    let lastSceneBounds: { minX: number; minY: number; minZ: number; maxX: number; maxY: number; maxZ: number } | null = null;
     const lighting = createLightingController({
       scene,
       renderer,
@@ -513,6 +519,94 @@ export function View3D({
       getClippedMaterials: () => [solidShade, solidPbr, surfaceShade, surfacePbr, xray, occlude],
       getLineMaterials: () => [...edges, ...silhouettes].map((m) => m.material),
       getCustomPbrMaterials: () => customPbrMeshes.map((e) => e.mat),
+      getSceneBounds: () => lastSceneBounds,
+      getSolidMeshes: () => [
+        ...(solidMesh ? [solidMesh] : []),
+        ...customPbrMeshes.map((e) => e.mesh),
+      ],
+      onAsyncEnvLoaded: () => {
+        if (!disposed) {
+          lighting.apply(getLightingState());
+          draw();
+        }
+      },
+    });
+    type AoComposerHandle = {
+      composer: { render: () => void; setSize: (w: number, h: number) => void; dispose?: () => void };
+      ssaoPass: { kernelRadius: number; minDistance: number; maxDistance: number; camera: Camera; setSize: (w: number, h: number) => void };
+      renderPass: { camera: Camera };
+    };
+    let aoHandle: AoComposerHandle | null = null;
+    let aoLoading = false;
+    let aoFailed = false;
+    const ensureAoComposer = () => {
+      if (aoHandle || aoLoading || aoFailed) return;
+      aoLoading = true;
+      void Promise.all([
+        import("three/examples/jsm/postprocessing/EffectComposer.js"),
+        import("three/examples/jsm/postprocessing/RenderPass.js"),
+        import("three/examples/jsm/postprocessing/SSAOPass.js"),
+        import("three/examples/jsm/postprocessing/OutputPass.js"),
+      ])
+        .then(([{ EffectComposer }, { RenderPass }, { SSAOPass }, { OutputPass }]) => {
+          if (disposed) return;
+          const { w, h } = size();
+          const composer = new EffectComposer(renderer);
+          const renderPass = new RenderPass(scene, activeCamera());
+          const ssaoPass = new SSAOPass(scene, activeCamera(), w, h);
+          ssaoPass.kernelRadius = 16;
+          ssaoPass.minDistance = 0.005;
+          ssaoPass.maxDistance = 0.1;
+          const outputPass = new OutputPass();
+          composer.addPass(renderPass);
+          composer.addPass(ssaoPass);
+          composer.addPass(outputPass);
+          aoHandle = { composer, ssaoPass, renderPass };
+          draw();
+        })
+        .catch(() => {
+          aoFailed = true;
+        })
+        .finally(() => {
+          aoLoading = false;
+        });
+    };
+    let camStockMesh: Mesh | null = null;
+    const syncCamStockMesh = () => {
+      const pv = getCamPreview();
+      if (!pv?.simulation || !pv.show3dStock) {
+        if (camStockMesh) {
+          scene.remove(camStockMesh);
+          camStockMesh.geometry.dispose();
+          (camStockMesh.material as Material).dispose();
+          camStockMesh = null;
+        }
+        return;
+      }
+      const hm = buildStockHeightmap(pv.simulation.timeline, pv.simulation.progress, { maxGrid: 96 });
+      const data = heightmapToMeshData(hm);
+      const geo = new BufferGeometry();
+      geo.setAttribute("position", new BufferAttribute(data.positions, 3));
+      geo.setAttribute("normal", new BufferAttribute(data.normals, 3));
+      geo.setAttribute("color", new BufferAttribute(srgbToLinearInPlace(data.colors), 3));
+      geo.setIndex(new BufferAttribute(data.indices, 1));
+      if (camStockMesh) {
+        camStockMesh.geometry.dispose();
+        camStockMesh.geometry = geo;
+      } else {
+        const mat = new MeshStandardMaterial({
+          vertexColors: true,
+          roughness: 0.65,
+          metalness: 0.1,
+        });
+        camStockMesh = new Mesh(geo, mat);
+        scene.add(camStockMesh);
+      }
+    };
+    const offCamPreview = subscribeCamPreview(() => {
+      if (disposed) return;
+      syncCamStockMesh();
+      draw();
     });
     /**
      * §16.7's edges, as one batch per SCREEN WIDTH.
@@ -1107,15 +1201,47 @@ export function View3D({
         const dir = camera.position.clone().sub(orbit.target);
         if (dir.lengthSq() > 0) dir.normalize();
         else dir.set(0, 0, 1);
-        perspCamera.position.copy(orbit.target).addScaledVector(dir, dist);
-        perspCamera.up.copy(camera.up);
+
+        const horizLen = Math.hypot(dir.x, dir.y);
+        if (rig.twoPointPerspective && horizLen > 0.15) {
+          perspCamera.position.set(
+            orbit.target.x + (dir.x / horizLen) * dist,
+            orbit.target.y + (dir.y / horizLen) * dist,
+            orbit.target.z,
+          );
+          perspCamera.up.set(0, 0, 1);
+          const shiftY = -Math.tan(Math.max(-0.6, Math.min(0.6, orbit.elevation))) * h * 0.45;
+          perspCamera.setViewOffset(w, h, 0, shiftY, w, h);
+        } else {
+          perspCamera.clearViewOffset();
+          perspCamera.position.copy(orbit.target).addScaledVector(dir, dist);
+          perspCamera.up.copy(camera.up);
+        }
         perspCamera.near = Math.max(dist * 0.002, 1e-3);
         perspCamera.far = Math.max(dist * 50, 10000);
         perspCamera.lookAt(orbit.target);
         perspCamera.updateMatrixWorld();
         perspCamera.updateProjectionMatrix();
+      } else {
+        perspCamera.clearViewOffset();
       }
-      renderer.render(scene, activeCamera());
+      const activeCam = activeCamera();
+      if (rig.aoEnabled && !aoFailed) {
+        ensureAoComposer();
+        if (aoHandle) {
+          const { w: cw, h: ch } = size();
+          aoHandle.composer.setSize(cw, ch);
+          aoHandle.ssaoPass.setSize(cw, ch);
+          aoHandle.renderPass.camera = activeCam;
+          aoHandle.ssaoPass.camera = activeCam;
+          aoHandle.ssaoPass.kernelRadius = 8 + rig.aoIntensity * 14;
+          aoHandle.composer.render();
+        } else {
+          renderer.render(scene, activeCam);
+        }
+      } else {
+        renderer.render(scene, activeCam);
+      }
       // The chrome follows the camera: a solid's grips (§6.11) sit on its faces.
       redrawChrome();
     };
@@ -1294,6 +1420,10 @@ export function View3D({
         wire.bounds,
         unionBounds3(faces?.solids.bounds ?? null, faces?.surfaces.bounds ?? null),
       );
+      lastSceneBounds = extent;
+      if (getLightingState().sectionBox.enabled) {
+        lighting.apply(getLightingState());
+      }
 
       if (shadePerMat && byMat.size > 0) {
         const defaults = { roughness: rig.defaultRoughness, metalness: rig.defaultMetalness };
@@ -2150,6 +2280,38 @@ export function View3D({
           true,
           useSettingsStore.getState().drafting.snapMarkerSizePx,
         );
+      }
+      const guideRig = getLightingState();
+      if (guideRig.aspectFrame !== "viewport" || guideRig.compositionGuide !== "none") {
+        const { w: ovW, h: ovH } = size();
+        const crop = computeAspectCropRect(ovW, ovH, guideRig.aspectFrame);
+        ctx.save();
+        if (guideRig.aspectFrame !== "viewport") {
+          ctx.fillStyle = "rgba(8, 10, 16, 0.48)";
+          if (crop.y > 0) {
+            ctx.fillRect(0, 0, ovW, crop.y);
+            ctx.fillRect(0, crop.y + crop.h, ovW, ovH - (crop.y + crop.h));
+          }
+          if (crop.x > 0) {
+            ctx.fillRect(0, 0, crop.x, ovH);
+            ctx.fillRect(crop.x + crop.w, 0, ovW - (crop.x + crop.w), ovH);
+          }
+          ctx.strokeStyle = "rgba(255, 255, 255, 0.45)";
+          ctx.lineWidth = 1;
+          ctx.strokeRect(crop.x + 0.5, crop.y + 0.5, Math.max(0, crop.w - 1), Math.max(0, crop.h - 1));
+        }
+        const segs = compositionGuideSegments(crop, guideRig.compositionGuide);
+        if (segs.length > 0) {
+          ctx.strokeStyle = "rgba(255, 255, 255, 0.35)";
+          ctx.lineWidth = 1;
+          ctx.beginPath();
+          for (const s of segs) {
+            ctx.moveTo(s.x1, s.y1);
+            ctx.lineTo(s.x2, s.y2);
+          }
+          ctx.stroke();
+        }
+        ctx.restore();
       }
     };
 
@@ -3110,6 +3272,21 @@ export function View3D({
       draw();
     });
 
+    dropMaterialRef.current = (clientX: number, clientY: number, matId: string) => {
+      const mat = drawing.material(matId);
+      if (!mat) return;
+      const rect = host.getBoundingClientRect();
+      const at = { x: clientX - rect.left, y: clientY - rect.top };
+      const hits = pick3d(selectable(), projector(), at, PICKBOX_PX * 2, toleranceOf(), (e) => drawing.parts3d(e));
+      const target = hits[0]?.entity;
+      if (!target) return;
+      const next = { ...target, material: matId };
+      historyFor(drawing).execute(
+        new ModifyEntitiesCommand(drawing, [target], [next], t("materialsPanel.btn.assign")),
+      );
+      bus.emit("cli:output", { text: materialAssignMessage(1, mat.name), kind: "info" });
+    };
+
     resize();
     sync();
     // ⚠ A single pane is ACTIVE from its first draw: registration inside `draw`
@@ -3152,6 +3329,16 @@ export function View3D({
       offStyle();
       offPaneStyle();
       offCapture();
+      offCamPreview();
+      dropMaterialRef.current = null;
+      if (camStockMesh) {
+        scene.remove(camStockMesh);
+        camStockMesh.geometry.dispose();
+        (camStockMesh.material as Material).dispose();
+        camStockMesh = null;
+      }
+      aoHandle?.composer.dispose?.();
+      aoHandle = null;
       offLighting();
       offGhost();
       if (silhouetteTimer) clearTimeout(silhouetteTimer);
@@ -3260,6 +3447,18 @@ export function View3D({
         // records and a model plot's "Current viewport" all read it.
         setActivePane(paneId, drawing.id);
         bus.emit("vports:active", paneId);
+      }}
+      onDragOver={(e) => {
+        if (e.dataTransfer?.types?.includes("application/x-amalgative-material")) {
+          e.preventDefault();
+          e.dataTransfer.dropEffect = "copy";
+        }
+      }}
+      onDrop={(e) => {
+        const matId = e.dataTransfer?.getData("application/x-amalgative-material");
+        if (!matId) return;
+        e.preventDefault();
+        dropMaterialRef.current?.(e.clientX, e.clientY, matId);
       }}
     >
       <div ref={hostRef} style={{ position: "absolute", inset: 0 }} />

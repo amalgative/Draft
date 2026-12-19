@@ -18,6 +18,32 @@ Versions are `X.Y.Z` with a channel suffix: **B**eta, **RC**, **R**elease.
 
 ---
 
+## 0.9.12 — 2026-12-19
+### Added
+
+- **4 plug-in workspaces** (`Coordination & Clash`, `Millwork & Shop`, `Site & Civil`, and `Systems / MEP`), bringing Amalgative Draft to 10 built-in workflow modes with lazy-loaded panels, dedicated key contexts, and pure engines:
+  - **Coordination:** cross-discipline 3D clash & clearance checks, viewport markers, and BCF-lite JSON / CSV export.
+  - **Millwork:** parametric cabinet presets, 3D cabinet solids, nested flat cut lists with optional dogbone/T-bone reliefs, CSV export, and direct **Send to CAM**.
+  - **Site / Civil:** survey CSV import, IDW elevation grid, marching-squares contours, grading pad cut/fill volumes, and setback envelope calculation.
+  - **Systems / MEP:** 3D extruded HVAC/plumbing/electrical/fire runs, run-length/slope analysis, structural clearance checks, and CSV schedules.
+- **BIM Documentation & Assemblies:** View Range editor with Reflected Ceiling Plans (`RCP`), cut/projection/beyond/overhead/underlay, Trace Underlay, view templates, project/view/print Cut Pochè precedence (`none` / solid / hatch), associative dimension chains (`BIMDIM`), shaped category tags (`TAGALL`), listening dimensions, 7 starter architectural & structural assembly presets, level datum triangles with live section/elevation projection signatures, and 3D stair risers/stringers & steel railing materials.
+- **Sheets & Titleblocks Studio:** `.amtb` JSON titleblock presets alongside CAD block titleblocks, auto revision schedules, Zone Grid, North Arrow, Graphic Scale Bar, Sheet Set Organizer with undoable reorder/duplicate/batch-rename, Sheet Index, paper snap guides, and PDF `/Outlines` bookmarks.
+- **Render Studio 2.0:** physical sky dome, solar study, ACES tone mapping, atmospheric fog, 2-point perspective, `.amren` presets, preview lightbox modal, interactive 6-face 3D Section Box with stencil cut caps, custom HDRI/image env map, backdrop modes, Contact AO (SSAO), and drag-and-drop material swatches onto 3D geometry.
+- **CAM Studio 2.0:** 2D milled-kerf simulator with live Z-pass DRO, feeds/speeds calculator, pre-flight validator, dogbone/T-bone corner overcuts, ramp/helical plunge, custom tab placement, grain-locked multi-sheet nesting, PDF/HTML setup sheets, and **2.5D/3D stock heightmap simulation** (with orbit preview in the simulator modal and live 3D stock mesh in View3D).
+- **DWG Surface Export:** standalone `surface` entities now export to DWG as polyface meshes (zero unsupported entities on mixed CAD/3D models).
+
+### Changed
+
+- Updated `Amalgative Build` archive notice to note all 10 Draft workspaces and verified `.amspec` zero-drift handoff with `Amalgative Record`.
+
+### Fixed
+
+- Stress-test hardening: finite mesh-fallback bounds for imported solids & block references, faster compressed DWG export, and `AcDbLayout` limits fallback for DXF layouts whose `AcDbPlotSettings` paper size is `0×0`.
+
+### Removed
+
+---
+
 ## 0.9.11 — 2026-12-18
 ### Added
 

@@ -1216,6 +1216,14 @@ function layoutTable(
     let w = 0;
     let h = 0;
     let rotation = 0;
+    let limMinX = 0;
+    let limMinY = 0;
+    let limMaxX = 0;
+    let limMaxY = 0;
+    let hasLimMinX = false;
+    let hasLimMinY = false;
+    let hasLimMaxX = false;
+    let hasLimMaxY = false;
     for (const { code, value } of r.pairs) {
       if (code === 100) { subclass = value.trim(); continue; }
       if (subclass === "AcDbPlotSettings") {
@@ -1225,6 +1233,10 @@ function layoutTable(
       } else if (subclass === "AcDbLayout") {
         if (code === 1 && !name) name = value.trim();
         else if (code === 330 && !handle) handle = value.trim().toUpperCase();
+        else if (code === 10 && !hasLimMinX) { limMinX = Number(value) || 0; hasLimMinX = true; }
+        else if (code === 20 && !hasLimMinY) { limMinY = Number(value) || 0; hasLimMinY = true; }
+        else if (code === 11 && !hasLimMaxX) { limMaxX = Number(value) || 0; hasLimMaxX = true; }
+        else if (code === 21 && !hasLimMaxY) { limMaxY = Number(value) || 0; hasLimMaxY = true; }
       }
     }
     const block = blockOf.get(handle) ?? "";
@@ -1232,14 +1244,27 @@ function layoutTable(
     // layout — 24 × 36 with limits of 12 × 9, which is nobody's sheet. Excluded
     // by the block it owns rather than by its name, which a drafter can change.
     if (!name || !block || /^\*model_space$/i.test(block)) continue;
-    if (!(w > 0) || !(h > 0)) continue;
-    // A quarter or three-quarter turn means the stated paper is the other way up.
-    const turned = rotation === 1 || rotation === 3;
-    out.push({
-      name,
-      paper: { width: (turned ? h : w) * mm, height: (turned ? w : h) * mm },
-      block,
-    });
+    if (w > 0 && h > 0) {
+      // A quarter or three-quarter turn means the stated paper is the other way up.
+      const turned = rotation === 1 || rotation === 3;
+      out.push({
+        name,
+        paper: { width: (turned ? h : w) * mm, height: (turned ? w : h) * mm },
+        block,
+      });
+    } else if (hasLimMinX && hasLimMinY && hasLimMaxX && hasLimMaxY) {
+      const lw = limMaxX - limMinX;
+      const lh = limMaxY - limMinY;
+      if (lw > 0 && lh > 0) {
+        // Unconfigured PlotSettings (44/45 = 0) fall back to AcDbLayout limits
+        // (10/20 to 11/21), which are already in drawing units — matching DWG.
+        out.push({
+          name,
+          paper: { width: lw, height: lh },
+          block,
+        });
+      }
+    }
   }
   return out;
 }

@@ -1759,6 +1759,21 @@ export class Drawing {
     return [...this.layoutsById.keys()].indexOf(id);
   }
 
+  /** Move an existing sheet to `toIndex` in tab order (clamped). */
+  reorderLayout(id: string, toIndex: number): boolean {
+    const entries = [...this.layoutsById.entries()];
+    const fromIdx = entries.findIndex(([k]) => k === id);
+    if (fromIdx < 0) return false;
+    const clamped = Math.max(0, Math.min(entries.length - 1, Math.round(toIndex)));
+    if (clamped === fromIdx) return false;
+    const [item] = entries.splice(fromIdx, 1);
+    entries.splice(clamped, 0, item!);
+    this.layoutsById.clear();
+    for (const [k, v] of entries) this.layoutsById.set(k, v);
+    this.notify();
+    return true;
+  }
+
   /**
    * Put a DELETED sheet back, with its geometry — what undoing a delete does.
    *

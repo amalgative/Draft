@@ -13,8 +13,31 @@ import { bus } from "../../ipc/bus";
 import { useSettingsStore } from "../../state/settingsStore";
 import { Select } from "../../ui/common/Select";
 import { syncEmitted } from "../element/sync";
-import { makeView } from "../views/view";
-import { publishSheet } from "../views/publish";
+import {
+  applyViewTemplate,
+  BIM_VIEW_TEMPLATE_IDS,
+  DEFAULT_PLAN_VIEW_RANGE,
+  DEFAULT_RCP_VIEW_RANGE,
+  DETAIL_LEVELS,
+  makeView,
+  POCHE_STYLES,
+  type BimViewTemplateId,
+  type DetailLevel,
+  type PocheStyle,
+  type ViewRange,
+} from "../views/view";
+import { publishSheet, publishSheetSet } from "../views/publish";
+import { createGridChain, createWallOpeningChain, equalizeChain, tagAllInView } from "../views/dimTools";
+import { elementOfEmitted } from "../element/solve";
+import {
+  ARCHITECTURAL_ASSEMBLY_PRESETS,
+  insertAssemblyPreset,
+  type AssemblyPresetId,
+} from "../element/assemblyPresets";
+import type { Category } from "../element/category";
+import type { Dimension } from "../views/annotation";
+import { makeBlockRefFields } from "../../engine/scene/block";
+import { DEFAULT_APPEARANCE, type Entity } from "../../engine/scene/entity";
 import {
   alreadyPlaced,
   makeSheet,
@@ -44,6 +67,11 @@ export function BimViewsPanel({ drawing }: { drawing: Drawing }) {
   const [publishingSheetId, setPublishingSheetId] = useState<string | null>(null);
   const [redlineNotice, setRedlineNotice] = useState<{ kind: "ok" | "err"; message: string } | null>(null);
   const [tbOpen, setTbOpen] = useState(false);
+  const [publishPoche, setPublishPoche] = useState<"" | PocheStyle>("");
+  const [tagCategory, setTagCategory] = useState<string>("all");
+  const [publishingSet, setPublishingSet] = useState(false);
+  const [presetId, setPresetId] = useState<AssemblyPresetId>("ext-insulated-masonry");
+  const [presetNotice, setPresetNotice] = useState<string | null>(null);
 
   useEffect(() => subscribeBimState(drawing, () => bump((n) => n + 1)), [drawing]);
   useEffect(() => bus.on("view3d:lighting", setRig), []);
@@ -106,7 +134,13 @@ export function BimViewsPanel({ drawing }: { drawing: Drawing }) {
     setPublishingSheetId(sheetId);
     setRedlineNotice(null);
     try {
-      const res = await publishSheet(drawing, state.model, sheet, state.issues);
+      const res = await publishSheet(
+        drawing,
+        state.model,
+        sheet,
+        state.issues,
+        publishPoche ? { pocheOverride: publishPoche } : undefined,
+      );
       if (!res.pdf) {
         setRedlineNotice({
           kind: "err",
@@ -200,6 +234,83 @@ export function BimViewsPanel({ drawing }: { drawing: Drawing }) {
         >
           {t("bim.views.newElevation")}
         </button>
+        <button
+          type="button"
+          style={actionBtn}
+          onClick={() => {
+            const level = state.model.activeLevel() ?? state.model.levels()[0];
+            const baseTitle = t("bim.views.newRcp").replace(/^\+\s*/, "");
+            const prefix = level ? [level.name, baseTitle].join(" — ") : baseTitle;
+            const viewName = [prefix, `(${views.length + 1})`].join(" ");
+            const v = makeView(state.model.mint(), viewName, "reflectedCeilingPlan", level?.id);
+            v.viewRange = { ...DEFAULT_RCP_VIEW_RANGE };
+            state.model.addView(v);
+            state.model.setActiveView(v.id);
+            syncEmitted(drawing, state.model, "Create RCP");
+          }}
+        >
+          {t("bim.views.newRcp")}
+        </button>
+      </div>
+
+      {/* Project-wide Cut Pochè Default (firm design preference, overridable per view & print) */}
+      <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+        <span style={{ fontSize: 11, color: "var(--text-dim)", whiteSpace: "nowrap" }}>
+          {t("bim.views.poche.projectLabel")}
+        </span>
+        <div style={{ flex: 1, minWidth: 0 }}>
+          <Select
+            value={state.model.project.cutPocheDefault}
+            ariaLabel={t("bim.views.poche.projectLabel")}
+            options={POCHE_STYLES.map((ps) => ({
+              value: ps,
+              label: t(
+                ps === "none"
+                  ? "bim.views.poche.none"
+                  : ps === "solid"
+                    ? "bim.views.poche.solid"
+                    : "bim.views.poche.hatch",
+              ),
+            }))}
+            onChange={(val) => {
+              state.model.project.cutPocheDefault = val as PocheStyle;
+              notifyBimState(drawing);
+              syncEmitted(drawing, state.model, "Project Poche");
+            }}
+          />
+        </div>
+      </div>
+
+      {/* Starter Assembly Presets */}
+      <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+        <div style={{ display: "flex", alignItems: "center", gap: 4 }}>
+          <div style={{ flex: 1, minWidth: 0 }}>
+            <Select
+              value={presetId}
+              ariaLabel={t("bim.presets.label")}
+              options={ARCHITECTURAL_ASSEMBLY_PRESETS.map((p) => ({
+                value: p.id,
+                label: t(p.nameKey),
+              }))}
+              onChange={(val) => setPresetId(val as AssemblyPresetId)}
+            />
+          </div>
+          <button
+            type="button"
+            style={{ ...smallBtn, flexShrink: 0 }}
+            onClick={() => {
+              const res = insertAssemblyPreset(state.model, presetId);
+              setPresetNotice(res.refusal ?? t("bim.presets.inserted", { name: res.type.name }));
+              notifyBimState(drawing);
+              syncEmitted(drawing, state.model, "InsertAssemblyPreset");
+            }}
+          >
+            {t("bim.presets.addBtn")}
+          </button>
+        </div>
+        {presetNotice && (
+          <div style={{ fontSize: 10.5, color: "var(--text-dim)" }}>{presetNotice}</div>
+        )}
       </div>
 
       {/* 3D Level Cut */}
@@ -303,6 +414,292 @@ export function BimViewsPanel({ drawing }: { drawing: Drawing }) {
         </div>
       )}
 
+      {/* Plan / RCP Cut Range, Template, Pochè & Trace Underlay */}
+      {active && (active.type === "plan" || active.type === "reflectedCeilingPlan") && (() => {
+        const defaultRange =
+          active.type === "reflectedCeilingPlan" ? DEFAULT_RCP_VIEW_RANGE : DEFAULT_PLAN_VIEW_RANGE;
+        const vr: ViewRange = active.viewRange ?? defaultRange;
+        const minZ = Math.min(vr.viewDepthMm, vr.bottomMm, vr.cutPlaneMm, vr.topMm, -400);
+        const maxZ = Math.max(vr.viewDepthMm, vr.bottomMm, vr.cutPlaneMm, vr.topMm, 3200);
+        const spanZ = Math.max(100, maxZ - minZ);
+        const yOf = (mm: number) => 66 - ((mm - minZ) / spanZ) * 56;
+        const yTop = yOf(vr.topMm);
+        const yCut = yOf(vr.cutPlaneMm);
+        const yBot = yOf(vr.bottomMm);
+        const yDep = yOf(vr.viewDepthMm);
+        const yZero = yOf(0);
+        const updateRange = (key: keyof ViewRange, raw: string) => {
+          const parsed = Number(raw.trim());
+          if (!Number.isFinite(parsed)) return;
+          active.viewRange = { ...vr, [key]: parsed };
+          notifyBimState(drawing);
+          syncEmitted(drawing, state.model, "View Range");
+        };
+        const tplLabelKey = (id: BimViewTemplateId) =>
+          id === "schematicPoche"
+            ? "bim.views.template.schematicPoche"
+            : id === "permitPlan"
+              ? "bim.views.template.permitPlan"
+              : id === "detailedPlan"
+                ? "bim.views.template.detailedPlan"
+                : id === "rcp"
+                  ? "bim.views.template.rcp"
+                  : "bim.views.template.structuralPlan";
+        return (
+          <div
+            data-testid="bim-plan-cut-section"
+            style={{
+              display: "flex",
+              flexDirection: "column",
+              gap: 6,
+              padding: 6,
+              borderRadius: 3,
+              border: "1px solid var(--border)",
+              background: "var(--bg-panel)",
+            }}
+          >
+            <div style={{ fontSize: 10.5, textTransform: "uppercase", color: "var(--text-dim)" }}>
+              {t("bim.views.planCutHeading")}
+            </div>
+            <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+              <span style={{ fontSize: 11, color: "var(--text-dim)", whiteSpace: "nowrap" }}>
+                {t("bim.views.templateLabel")}
+              </span>
+              <div style={{ flex: 1, minWidth: 0 }}>
+                <Select
+                  value=""
+                  ariaLabel={t("bim.views.templateLabel")}
+                  options={[
+                    { value: "", label: t("bim.views.templateNone") },
+                    ...BIM_VIEW_TEMPLATE_IDS.map((id) => ({ value: id, label: t(tplLabelKey(id)) })),
+                  ]}
+                  onChange={(val) => {
+                    if (!val) return;
+                    applyViewTemplate(active, val as BimViewTemplateId);
+                    notifyBimState(drawing);
+                    syncEmitted(drawing, state.model, "View Template");
+                  }}
+                />
+              </div>
+            </div>
+            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 4 }}>
+              <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>
+                <span style={{ fontSize: 10, color: "var(--text-dim)" }}>{t("bim.views.detailLabel")}</span>
+                <Select
+                  value={active.detailLevel}
+                  ariaLabel={t("bim.views.detailLabel")}
+                  options={DETAIL_LEVELS.map((dl) => ({
+                    value: dl,
+                    label: t(
+                      dl === "coarse"
+                        ? "bim.views.detail.coarse"
+                        : dl === "medium"
+                          ? "bim.views.detail.medium"
+                          : "bim.views.detail.fine",
+                    ),
+                  }))}
+                  onChange={(val) => {
+                    active.detailLevel = val as DetailLevel;
+                    notifyBimState(drawing);
+                    syncEmitted(drawing, state.model, "Detail Level");
+                  }}
+                />
+              </div>
+              <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>
+                <span style={{ fontSize: 10, color: "var(--text-dim)" }}>{t("bim.views.poche.viewLabel")}</span>
+                <Select
+                  value={active.pocheStyle ?? ""}
+                  ariaLabel={t("bim.views.poche.viewLabel")}
+                  options={[
+                    { value: "", label: t("bim.views.poche.projectDefault") },
+                    ...POCHE_STYLES.map((ps) => ({
+                      value: ps,
+                      label: t(
+                        ps === "none"
+                          ? "bim.views.poche.none"
+                          : ps === "solid"
+                            ? "bim.views.poche.solid"
+                            : "bim.views.poche.hatch",
+                      ),
+                    })),
+                  ]}
+                  onChange={(val) => {
+                    active.pocheStyle = val ? (val as PocheStyle) : undefined;
+                    notifyBimState(drawing);
+                    syncEmitted(drawing, state.model, "View Poche");
+                  }}
+                />
+              </div>
+            </div>
+            <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+              <span style={{ fontSize: 11, color: "var(--text-dim)", whiteSpace: "nowrap" }}>
+                {t("bim.views.underlayLabel")}
+              </span>
+              <div style={{ flex: 1, minWidth: 0 }}>
+                <Select
+                  value={active.underlayLevelId ?? ""}
+                  ariaLabel={t("bim.views.underlayLabel")}
+                  options={[
+                    { value: "", label: t("bim.views.underlayOff") },
+                    ...levels
+                      .filter((lv) => lv.id !== active.level)
+                      .map((lv) => ({ value: lv.id, label: lv.name })),
+                  ]}
+                  onChange={(val) => {
+                    active.underlayLevelId = val || undefined;
+                    notifyBimState(drawing);
+                    syncEmitted(drawing, state.model, "Trace Underlay");
+                  }}
+                />
+              </div>
+            </div>
+            <svg
+              data-testid="bim-view-range-diagram"
+              viewBox="0 0 180 76"
+              style={{
+                width: "100%",
+                height: 76,
+                borderRadius: 3,
+                border: "1px solid var(--border)",
+                background: "var(--bg)",
+              }}
+            >
+              {/* Primary range band */}
+              <rect
+                x={28}
+                y={Math.min(yTop, yBot)}
+                width={124}
+                height={Math.max(2, Math.abs(yBot - yTop))}
+                fill="rgba(167, 139, 250, 0.16)"
+              />
+              {/* View depth band */}
+              <rect
+                x={28}
+                y={Math.min(yBot, yDep)}
+                width={124}
+                height={Math.max(2, Math.abs(yDep - yBot))}
+                fill="rgba(148, 163, 184, 0.18)"
+              />
+              {/* Floor slab datum */}
+              <line x1={18} y1={yZero} x2={162} y2={yZero} stroke="currentColor" strokeOpacity={0.55} strokeWidth={2} />
+              {/* Top / Bottom / Depth limits */}
+              <line x1={28} y1={yTop} x2={152} y2={yTop} stroke="var(--text-dim)" strokeWidth={1} />
+              <line x1={28} y1={yBot} x2={152} y2={yBot} stroke="var(--text-dim)" strokeWidth={1} strokeDasharray="3 2" />
+              <line x1={28} y1={yDep} x2={152} y2={yDep} stroke="var(--text-dim)" strokeOpacity={0.6} strokeWidth={1} strokeDasharray="2 2" />
+              {/* Cut plane */}
+              <line x1={16} y1={yCut} x2={164} y2={yCut} stroke="var(--accent, #a78bfa)" strokeWidth={1.6} strokeDasharray="5 3" />
+              <polygon points={`16,${yCut} 22,${yCut - 3} 22,${yCut + 3}`} fill="var(--accent, #a78bfa)" />
+              <text x={156} y={Math.max(9, yTop + 3)} fontSize={7} fill="var(--text-dim)">{vr.topMm}</text>
+              <text x={156} y={Math.max(9, Math.min(72, yCut + 3))} fontSize={7} fill="var(--accent, #a78bfa)">{vr.cutPlaneMm}</text>
+              <text x={156} y={Math.max(9, Math.min(72, yBot + 3))} fontSize={7} fill="var(--text-dim)">{vr.bottomMm}</text>
+              <text x={4} y={Math.max(9, Math.min(72, yDep + 3))} fontSize={7} fill="var(--text-dim)">{vr.viewDepthMm}</text>
+            </svg>
+            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 4 }}>
+              {(
+                [
+                  ["topMm", "bim.views.rangeTop"],
+                  ["cutPlaneMm", "bim.views.rangeCut"],
+                  ["bottomMm", "bim.views.rangeBottom"],
+                  ["viewDepthMm", "bim.views.rangeDepth"],
+                ] as const
+              ).map(([field, labelKey]) => (
+                <label
+                  key={field}
+                  style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 4, fontSize: 10.5, color: "var(--text-dim)" }}
+                >
+                  <span>{t(labelKey)}</span>
+                  <input
+                    type="text"
+                    inputMode="decimal"
+                    aria-label={t(labelKey)}
+                    defaultValue={String(vr[field])}
+                    key={`${active.id}:${field}:${vr[field]}`}
+                    onBlur={(e) => updateRange(field, e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") updateRange(field, (e.target as HTMLInputElement).value);
+                    }}
+                    style={{
+                      width: 56,
+                      padding: "2px 4px",
+                      borderRadius: 3,
+                      border: "1px solid var(--border)",
+                      background: "var(--bg)",
+                      color: "var(--text)",
+                      fontSize: 10.5,
+                    }}
+                  />
+                </label>
+              ))}
+            </div>
+            <div style={{ display: "flex", gap: 4, alignItems: "center", paddingTop: 4, borderTop: "1px solid var(--border)" }}>
+              <button
+                type="button"
+                style={smallBtn}
+                onClick={() => {
+                  const selWalls = [...drawing.selected]
+                    .map((id) => drawing.get(id))
+                    .map((e) => (e ? elementOfEmitted(e) : null))
+                    .filter((id): id is string => !!id && state.model.element(id)?.category === "wall");
+                  if (selWalls.length) {
+                    createWallOpeningChain(state.model, active.id, selWalls[0]!);
+                  } else {
+                    createGridChain(state.model, active.id);
+                  }
+                  notifyBimState(drawing);
+                  syncEmitted(drawing, state.model, "Chain Dim");
+                }}
+              >
+                {t("bim.dim.chainBtn")}
+              </button>
+              <button
+                type="button"
+                style={smallBtn}
+                onClick={() => {
+                  const chains = state.model
+                    .annotations(active.id)
+                    .filter((a): a is Dimension => a.kind === "dimension" && !!a.chainId);
+                  const lastChain = chains[chains.length - 1]?.chainId;
+                  if (!lastChain) return;
+                  const res = equalizeChain(state.model, active.id, lastChain);
+                  if (!res.equalized) return;
+                  notifyBimState(drawing);
+                  syncEmitted(drawing, state.model, "Equalize Chain");
+                }}
+              >
+                {t("bim.dim.eqBtn")}
+              </button>
+              <div style={{ flex: 1, minWidth: 0 }}>
+                <Select
+                  value={tagCategory}
+                  ariaLabel={t("bim.tagAll.categoryLabel")}
+                  options={[
+                    { value: "all", label: t("bim.tagAll.cat.all") },
+                    { value: "door", label: t("bim.tagAll.cat.door") },
+                    { value: "window", label: t("bim.tagAll.cat.window") },
+                    { value: "room", label: t("bim.tagAll.cat.room") },
+                    { value: "wall", label: t("bim.tagAll.cat.wall") },
+                    { value: "column", label: t("bim.tagAll.cat.column") },
+                  ]}
+                  onChange={setTagCategory}
+                />
+              </div>
+              <button
+                type="button"
+                style={smallBtn}
+                onClick={() => {
+                  const cats = tagCategory === "all" ? undefined : [tagCategory as Category];
+                  tagAllInView(state.model, active, cats);
+                  notifyBimState(drawing);
+                  syncEmitted(drawing, state.model, "Tag All");
+                }}
+              >
+                {t("bim.tagAll.btn")}
+              </button>
+            </div>
+          </div>
+        );
+      })()}
+
       <div style={{ fontSize: 10.5, textTransform: "uppercase", color: "var(--text-dim)" }}>
         {t("bim.views.heading")} ({views.length})
       </div>
@@ -338,6 +735,47 @@ export function BimViewsPanel({ drawing }: { drawing: Drawing }) {
 
       <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginTop: 4 }}>
         <span style={{ fontSize: 10.5, textTransform: "uppercase", color: "var(--text-dim)" }}>
+          {t("bim.revisions.heading")} ({state.model.revisions().length})
+        </span>
+        <div style={{ display: "flex", gap: 4 }}>
+          <button
+            type="button"
+            style={smallBtn}
+            onClick={() => {
+              const n = state.model.revisions().length + 1;
+              state.model.addRevision({
+                id: state.model.mint(),
+                number: `R${n}`,
+                date: new Date().toISOString().slice(0, 10),
+                description: `Revision ${n}`,
+                issuedBy: state.model.project.drawnBy || "",
+                issued: false,
+              });
+              notifyBimState(drawing);
+              syncEmitted(drawing, state.model, "Add Revision");
+            }}
+          >
+            {t("bim.revisions.add")}
+          </button>
+          <button
+            type="button"
+            style={smallBtn}
+            disabled={!state.model.revisions().some((r) => !r.issued)}
+            onClick={() => {
+              for (const r of state.model.revisions()) {
+                if (!r.issued) state.model.issueRevision(r.id);
+              }
+              notifyBimState(drawing);
+              syncEmitted(drawing, state.model, "Issue Revision");
+            }}
+          >
+            {t("bim.revisions.issue")}
+          </button>
+        </div>
+      </div>
+
+      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginTop: 4 }}>
+        <span style={{ fontSize: 10.5, textTransform: "uppercase", color: "var(--text-dim)" }}>
           {t("bim.sheets.heading")} ({sheets.length})
         </span>
         <div style={{ display: "flex", gap: 4 }}>
@@ -347,6 +785,76 @@ export function BimViewsPanel({ drawing }: { drawing: Drawing }) {
           <button type="button" style={smallBtn} onClick={handleNewSheet}>
             {t("bim.sheets.newSheet")}
           </button>
+        </div>
+      </div>
+      {sheets.length > 0 && (
+        <button
+          type="button"
+          style={smallBtn}
+          disabled={publishingSet}
+          onClick={() => {
+            setPublishingSet(true);
+            setRedlineNotice(null);
+            void publishSheetSet(
+              drawing,
+              state.model,
+              sheets,
+              state.issues,
+              publishPoche ? { pocheOverride: publishPoche } : undefined,
+            )
+              .then((res) => {
+                if (!res.pdf) {
+                  setRedlineNotice({ kind: "err", message: res.refusal ?? t("bim.sheets.redlineFailed") });
+                  return;
+                }
+                try {
+                  const blob = new Blob([new Uint8Array(res.pdf)], { type: "application/pdf" });
+                  const url = URL.createObjectURL(blob);
+                  const a = document.createElement("a");
+                  a.href = url;
+                  const base = state.model.project.name || "SheetSet";
+                  a.download = base + ".pdf";
+                  a.click();
+                  URL.revokeObjectURL(url);
+                } catch {
+                  // Headless/jsdom environments may omit createObjectURL
+                }
+                setRedlineNotice({
+                  kind: "ok",
+                  message: t("bim.sheets.publishSetDone", { count: String(res.bookmarkCount) }),
+                });
+              })
+              .catch((err) => setRedlineNotice({ kind: "err", message: failureText(err) }))
+              .finally(() => setPublishingSet(false));
+          }}
+        >
+          {publishingSet ? t("bim.sheets.redlineSending") : t("bim.sheets.publishSet")}
+        </button>
+      )}
+
+      <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+        <span style={{ fontSize: 11, color: "var(--text-dim)", whiteSpace: "nowrap" }}>
+          {t("bim.views.poche.printLabel")}
+        </span>
+        <div style={{ flex: 1, minWidth: 0 }}>
+          <Select
+            value={publishPoche}
+            ariaLabel={t("bim.views.poche.printLabel")}
+            options={[
+              { value: "", label: t("bim.views.poche.viewDefault") },
+              ...POCHE_STYLES.map((ps) => ({
+                value: ps,
+                label: t(
+                  ps === "none"
+                    ? "bim.views.poche.none"
+                    : ps === "solid"
+                      ? "bim.views.poche.solid"
+                      : "bim.views.poche.hatch",
+                ),
+              })),
+            ]}
+            onChange={(val) => setPublishPoche(val as "" | PocheStyle)}
+          />
         </div>
       </div>
 
@@ -497,6 +1005,13 @@ export function BimViewsPanel({ drawing }: { drawing: Drawing }) {
           scale: active ? `1:${active.scale}` : "1:100",
           drawnBy: state.model.project.drawnBy || "",
           issueDate: state.model.project.issueDate || "",
+          showRevisionSchedule: true,
+          revisions: state.model.revisions().map((r) => ({
+            number: r.number,
+            date: r.date,
+            description: r.description,
+            issuedBy: r.issuedBy,
+          })),
         }}
         onCancel={() => setTbOpen(false)}
         onApply={(cfg: TitleblockConfig) => {
@@ -513,6 +1028,23 @@ export function BimViewsPanel({ drawing }: { drawing: Drawing }) {
           const next = buildTitleblockEntities(cfg, drawing.activeLayer);
           historyFor(drawing).execute(
             new ModifyEntitiesCommand(drawing, prev, next, t("titleblock.applied")),
+          );
+          notifyBimState(drawing);
+          syncEmitted(drawing, state.model, "Update Titleblock");
+          setTbOpen(false);
+        }}
+        blockDefinitions={drawing.blocks().map((b) => ({ id: b.id, name: b.name }))}
+        onApplyBlock={(blockId) => {
+          const prev = [...drawing.all()].filter((e) => e.generatedBy === TITLEBLOCK_GENERATED_BY);
+          const ref: Entity = {
+            id: `tb:blk:${blockId}`,
+            layerId: drawing.activeLayer,
+            ...DEFAULT_APPEARANCE,
+            ...makeBlockRefFields(blockId, { x: 0, y: 0 }),
+            generatedBy: TITLEBLOCK_GENERATED_BY,
+          };
+          historyFor(drawing).execute(
+            new ModifyEntitiesCommand(drawing, prev, [ref], t("titleblock.applied")),
           );
           notifyBimState(drawing);
           syncEmitted(drawing, state.model, "Update Titleblock");

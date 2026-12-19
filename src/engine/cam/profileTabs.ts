@@ -28,6 +28,8 @@ export interface HoldingTabsOptions {
   readonly width: number;
   /** True (default) adds tabs only to outer `"part"` contours, skipping `"hole"` and `"open"`. */
   readonly outerOnly?: boolean;
+  /** Optional normalized `[0, 1)` perimeter fractions placing tabs manually instead of uniform spacing. */
+  readonly customFractions?: readonly number[];
 }
 
 interface SegSpan {
@@ -173,7 +175,8 @@ export function applyHoldingTabs(
   const count = Math.floor(opts.count);
   const width = opts.width;
   const outerOnly = opts.outerOnly ?? true;
-  if (count <= 0 || !Number.isFinite(width) || width <= 0) {
+  const hasCustom = Boolean(opts.customFractions && opts.customFractions.length > 0);
+  if ((!hasCustom && count <= 0) || !Number.isFinite(width) || width <= 0) {
     return { paths: [...paths], tabCount: 0, tabs: [] };
   }
 
@@ -187,18 +190,22 @@ export function applyHoldingTabs(
       continue;
     }
     const { segs, perimeter } = measureSegments(path);
-    if (segs.length === 0 || perimeter <= width * count * 1.15) {
+    const custom = opts.customFractions?.filter((f) => Number.isFinite(f)).map((f) => ((f % 1) + 1) % 1).sort((a, b) => a - b);
+    const useCustom = custom && custom.length > 0;
+    const effCount = useCustom ? custom.length : count;
+    if (segs.length === 0 || perimeter <= width * effCount * 1.15) {
       out.push(path);
       continue;
     }
 
-    const step = perimeter / count;
+    const step = perimeter / effCount;
     const halfW = width / 2;
     const intervals: { start: number; end: number }[] = [];
-    for (let k = 0; k < count; k++) {
-      const center = (k + 0.5) * step;
-      const start = center - halfW;
-      const end = center + halfW;
+    for (let k = 0; k < effCount; k++) {
+      const center = useCustom ? custom[k]! * perimeter : (k + 0.5) * step;
+      const start = Math.max(0, center - halfW);
+      const end = Math.min(perimeter, center + halfW);
+      if (end - start <= 1e-6) continue;
       intervals.push({ start, end });
       tabs.push({
         pathIndex,
@@ -206,6 +213,10 @@ export function applyHoldingTabs(
         endDist: end,
         mid: samplePointAt(segs, center),
       });
+    }
+    if (intervals.length === 0) {
+      out.push(path);
+      continue;
     }
 
     // Cut segments between consecutive holding tabs.
@@ -269,5 +280,30 @@ export function computeLeadIn(
   return {
     entry: add(start, scale(dir, opts.length)),
     start,
+  };
+}
+
+/**
+ * Shift the seam / lead-in start point of a closed contour to normalized perimeter fraction `[0, 1)`.
+ */
+export function rotateContourStart(path: CutPath, startFraction: number): CutPath {
+  if (!path.closed || path.vertices.length < 2 || !Number.isFinite(startFraction)) return path;
+  const frac = ((startFraction % 1) + 1) % 1;
+  if (frac <= 1e-6 || frac >= 1 - 1e-6) return path;
+  const { segs, perimeter } = measureSegments(path);
+  if (segs.length === 0 || perimeter <= 1e-9) return path;
+  const splitAt = frac * perimeter;
+  const tail = extractArcSubpath(path, segs, splitAt, perimeter);
+  const head = extractArcSubpath(path, segs, 0, splitAt);
+  const rotated: PolyVertex[] = [
+    ...tail.vertices.slice(0, -1),
+    ...head.vertices.slice(0, -1),
+  ];
+  if (rotated.length < 2) return path;
+  return {
+    ...path,
+    closed: true,
+    vertices: rotated,
+    at: { x: rotated[0]!.x, y: rotated[0]!.y },
   };
 }

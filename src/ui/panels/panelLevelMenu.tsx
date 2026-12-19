@@ -114,6 +114,22 @@ export const PANEL_LEVEL_MENU: Record<string, readonly PanelLevelEntry[]> = {
     { id: "panel.materials", separatorBefore: true },
     { id: "panel.views" },
   ],
+  coordination: [
+    { id: "view.workspacemode" },
+    { id: "edit.undo", separatorBefore: true },
+  ],
+  millwork: [
+    { id: "cam.nest2d" },
+    { id: "view.workspacemode", separatorBefore: true },
+  ],
+  site: [
+    { id: "view.workspacemode" },
+    { id: "edit.undo", separatorBefore: true },
+  ],
+  mep: [
+    { id: "view.workspacemode" },
+    { id: "edit.undo", separatorBefore: true },
+  ],
 };
 
 /**

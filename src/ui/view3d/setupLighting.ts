@@ -1,19 +1,38 @@
 import {
+  ACESFilmicToneMapping,
   AmbientLight,
   BackSide,
+  Box3,
+  Box3Helper,
   BoxGeometry,
+  CanvasTexture,
   Color,
   DirectionalLight,
+  DoubleSide,
+  EquirectangularReflectionMapping,
+  FogExp2,
+  FrontSide,
+  Group,
   HemisphereLight,
+  IncrementWrapStencilOp,
+  DecrementWrapStencilOp,
+  KeepStencilOp,
   type Material,
   Mesh,
   MeshBasicMaterial,
-  type MeshStandardMaterial,
+  MeshStandardMaterial,
+  NeutralToneMapping,
+  NoToneMapping,
+  NotEqualStencilFunc,
+  AlwaysStencilFunc,
   Plane,
   PlaneGeometry,
   PMREMGenerator,
+  ReinhardToneMapping,
   Scene,
   ShadowMaterial,
+  SRGBColorSpace,
+  TextureLoader,
   Vector3,
   type WebGLRenderer,
   type WebGLRenderTarget,
@@ -21,8 +40,11 @@ import {
 import {
   clipPlaneVector,
   iblPaletteForPreset,
+  sectionBoxPlanes,
+  type BoxBounds3D,
   type LightingRigState,
 } from "../../engine/render3d/lightingRig";
+import { solarPosition } from "../../engine/render3d/solarCalc";
 
 export interface CreateLightingOptions {
   readonly scene: Scene;
@@ -32,6 +54,9 @@ export interface CreateLightingOptions {
   readonly getClippedMaterials: () => readonly Material[];
   readonly getLineMaterials: () => readonly { clippingPlanes: Plane[] | null }[];
   readonly getCustomPbrMaterials: () => readonly MeshStandardMaterial[];
+  readonly getSceneBounds?: () => BoxBounds3D | null;
+  readonly getSolidMeshes?: () => readonly Mesh[];
+  readonly onAsyncEnvLoaded?: () => void;
 }
 
 export interface LightingController {
@@ -64,10 +89,315 @@ export function createLightingController(opts: CreateLightingOptions): LightingC
   scene.add(ambient, headlight, hemisphere, fillLight, groundMesh);
 
   const sectionPlane = new Plane(new Vector3(0, 0, -1), 0);
+  const boxPlanes: Plane[] = [
+    new Plane(),
+    new Plane(),
+    new Plane(),
+    new Plane(),
+    new Plane(),
+    new Plane(),
+  ];
   let activeClipPlanes: Plane[] = [];
   let pmrem: PMREMGenerator | null = null;
   let envRt: WebGLRenderTarget | null = null;
   let envPreset: string | null = null;
+  let skyTex: CanvasTexture | null = null;
+  let skyEnvRt: WebGLRenderTarget | null = null;
+  let skyKey: string | null = null;
+  let customEnvUrlLoaded: string | null = null;
+  let customEnvRt: WebGLRenderTarget | null = null;
+  let customEnvTex: { dispose: () => void } | null = null;
+  let customEnvLoading = false;
+  let gradientTex: CanvasTexture | null = null;
+  let gradientKey: string | null = null;
+  let sectionCage: Box3Helper | null = null;
+  const capGroup = new Group();
+  capGroup.renderOrder = 10;
+  capGroup.visible = false;
+  scene.add(capGroup);
+
+  const clearCaps = (): void => {
+    while (capGroup.children.length > 0) {
+      const child = capGroup.children[0]!;
+      capGroup.remove(child);
+      if (child instanceof Mesh) {
+        child.geometry?.dispose();
+        const m = child.material;
+        if (Array.isArray(m)) m.forEach((x) => x.dispose());
+        else m?.dispose();
+      }
+    }
+  };
+
+  const syncGradientBackdrop = (topHex: number, botHex: number): CanvasTexture | null => {
+    const key = `${topHex}:${botHex}`;
+    if (gradientKey === key && gradientTex) return gradientTex;
+    gradientTex?.dispose();
+    gradientTex = null;
+    gradientKey = key;
+    if (typeof document === "undefined") return null;
+    try {
+      const canvas = document.createElement("canvas");
+      canvas.width = 4;
+      canvas.height = 128;
+      const ctx = canvas.getContext("2d");
+      if (!ctx) return null;
+      const grad = ctx.createLinearGradient(0, 0, 0, 128);
+      grad.addColorStop(0, hexCss(topHex));
+      grad.addColorStop(1, hexCss(botHex));
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, 4, 128);
+      const tex = new CanvasTexture(canvas);
+      tex.colorSpace = SRGBColorSpace;
+      tex.needsUpdate = true;
+      gradientTex = tex;
+      return tex;
+    } catch {
+      return null;
+    }
+  };
+
+  const ensureCustomEnv = (url: string, name: string | null): void => {
+    if (customEnvUrlLoaded === url || customEnvLoading) return;
+    customEnvUrlLoaded = url;
+    customEnvRt?.dispose();
+    customEnvRt = null;
+    customEnvTex?.dispose();
+    customEnvTex = null;
+    const isHdr = /\.hdr(\?|$)/i.test(name ?? url) || url.startsWith("data:application/octet-stream");
+    customEnvLoading = true;
+    const finish = (tex: unknown) => {
+      customEnvLoading = false;
+      if (customEnvUrlLoaded !== url || !tex) return;
+      try {
+        const castTex = tex as CanvasTexture;
+        castTex.mapping = EquirectangularReflectionMapping;
+        if (!isHdr) castTex.colorSpace = SRGBColorSpace;
+        pmrem ??= new PMREMGenerator(renderer);
+        customEnvRt = pmrem.fromEquirectangular(castTex);
+        customEnvTex = castTex;
+        opts.onAsyncEnvLoaded?.();
+      } catch {
+        customEnvRt = null;
+      }
+    };
+    if (isHdr) {
+      void import("three/examples/jsm/loaders/RGBELoader.js")
+        .then(({ RGBELoader }) => {
+          const loader = new RGBELoader();
+          loader.load(url, finish, undefined, () => {
+            customEnvLoading = false;
+          });
+        })
+        .catch(() => {
+          customEnvLoading = false;
+        });
+    } else {
+      const loader = new TextureLoader();
+      loader.load(url, finish, undefined, () => {
+        customEnvLoading = false;
+      });
+    }
+  };
+
+  const syncSectionBoxVisuals = (rig: LightingRigState, bounds: BoxBounds3D | null): void => {
+    if (!rig.sectionBox.enabled || !bounds) {
+      if (sectionCage) {
+        scene.remove(sectionCage);
+        sectionCage.geometry.dispose();
+        (sectionCage.material as Material).dispose();
+        sectionCage = null;
+      }
+      clearCaps();
+      capGroup.visible = false;
+      return;
+    }
+    const sx = Math.max(1e-3, bounds.maxX - bounds.minX);
+    const sy = Math.max(1e-3, bounds.maxY - bounds.minY);
+    const sz = Math.max(1e-3, bounds.maxZ - bounds.minZ);
+    const loX = Math.max(0, Math.min(0.98, rig.sectionBox.minX));
+    const hiX = Math.max(loX + 0.02, Math.min(1, rig.sectionBox.maxX));
+    const loY = Math.max(0, Math.min(0.98, rig.sectionBox.minY));
+    const hiY = Math.max(loY + 0.02, Math.min(1, rig.sectionBox.maxY));
+    const loZ = Math.max(0, Math.min(0.98, rig.sectionBox.minZ));
+    const hiZ = Math.max(loZ + 0.02, Math.min(1, rig.sectionBox.maxZ));
+
+    const x0 = bounds.minX + loX * sx;
+    const x1 = bounds.minX + hiX * sx;
+    const y0 = bounds.minY + loY * sy;
+    const y1 = bounds.minY + hiY * sy;
+    const z0 = bounds.minZ + loZ * sz;
+    const z1 = bounds.minZ + hiZ * sz;
+    const b3 = new Box3(new Vector3(x0, y0, z0), new Vector3(x1, y1, z1));
+
+    if (sectionCage) {
+      scene.remove(sectionCage);
+      sectionCage.geometry.dispose();
+      (sectionCage.material as Material).dispose();
+    }
+    sectionCage = new Box3Helper(b3, 0x38bdf8);
+    scene.add(sectionCage);
+
+    clearCaps();
+    if (!rig.sectionBox.showCaps) {
+      capGroup.visible = false;
+      return;
+    }
+    const solidMeshes = opts.getSolidMeshes?.() ?? [];
+    const wx = Math.max(1e-2, x1 - x0);
+    const wy = Math.max(1e-2, y1 - y0);
+    const wz = Math.max(1e-2, z1 - z0);
+    const cx = (x0 + x1) * 0.5;
+    const cy = (y0 + y1) * 0.5;
+    const cz = (z0 + z1) * 0.5;
+
+    const faces = [
+      { planeIdx: 0, normal: new Vector3(1, 0, 0), pos: new Vector3(x0, cy, cz), size: [wy, wz] as const },
+      { planeIdx: 1, normal: new Vector3(-1, 0, 0), pos: new Vector3(x1, cy, cz), size: [wy, wz] as const },
+      { planeIdx: 2, normal: new Vector3(0, 1, 0), pos: new Vector3(cx, y0, cz), size: [wx, wz] as const },
+      { planeIdx: 3, normal: new Vector3(0, -1, 0), pos: new Vector3(cx, y1, cz), size: [wx, wz] as const },
+      { planeIdx: 4, normal: new Vector3(0, 0, 1), pos: new Vector3(cx, cy, z0), size: [wx, wy] as const },
+      { planeIdx: 5, normal: new Vector3(0, 0, -1), pos: new Vector3(cx, cy, z1), size: [wx, wy] as const },
+    ];
+
+    for (const face of faces) {
+      const plane = boxPlanes[face.planeIdx]!;
+      const stencilRef = face.planeIdx + 1;
+      for (const sm of solidMeshes) {
+        if (!sm.visible || !sm.geometry) continue;
+        const backMat = new MeshBasicMaterial({
+          side: BackSide,
+          colorWrite: false,
+          depthWrite: false,
+          depthTest: false,
+          clippingPlanes: [plane],
+          stencilWrite: true,
+          stencilFunc: AlwaysStencilFunc,
+          stencilFail: IncrementWrapStencilOp,
+          stencilZFail: IncrementWrapStencilOp,
+          stencilZPass: IncrementWrapStencilOp,
+          stencilRef,
+        });
+        const frontMat = new MeshBasicMaterial({
+          side: FrontSide,
+          colorWrite: false,
+          depthWrite: false,
+          depthTest: false,
+          clippingPlanes: [plane],
+          stencilWrite: true,
+          stencilFunc: AlwaysStencilFunc,
+          stencilFail: DecrementWrapStencilOp,
+          stencilZFail: DecrementWrapStencilOp,
+          stencilZPass: DecrementWrapStencilOp,
+          stencilRef,
+        });
+        const bm = new Mesh(sm.geometry, backMat);
+        bm.position.copy(sm.position);
+        bm.quaternion.copy(sm.quaternion);
+        bm.scale.copy(sm.scale);
+        bm.renderOrder = 2;
+        const fm = new Mesh(sm.geometry, frontMat);
+        fm.position.copy(sm.position);
+        fm.quaternion.copy(sm.quaternion);
+        fm.scale.copy(sm.scale);
+        fm.renderOrder = 2;
+        capGroup.add(bm, fm);
+      }
+      const capGeo = new PlaneGeometry(face.size[0], face.size[1]);
+      const otherPlanes = boxPlanes.filter((_, idx) => idx !== face.planeIdx);
+      const capMat = new MeshStandardMaterial({
+        color: rig.sectionBox.capColor,
+        roughness: 0.78,
+        metalness: 0.05,
+        side: DoubleSide,
+        clippingPlanes: otherPlanes,
+        stencilWrite: true,
+        stencilRef: 0,
+        stencilFunc: NotEqualStencilFunc,
+        stencilFail: KeepStencilOp,
+        stencilZFail: KeepStencilOp,
+        stencilZPass: KeepStencilOp,
+      });
+      const capMesh = new Mesh(capGeo, capMat);
+      capMesh.position.copy(face.pos);
+      capMesh.lookAt(face.pos.clone().add(face.normal));
+      capMesh.renderOrder = 3;
+      capGroup.add(capMesh);
+    }
+    capGroup.visible = capGroup.children.length > 0;
+  };
+
+  const hexCss = (hex: number): string => `#${(hex & 0xffffff).toString(16).padStart(6, "0")}`;
+
+  const ensurePhysicalSky = (rig: LightingRigState): void => {
+    const key = [
+      rig.skyMode,
+      Math.round(rig.sunAzimuth / 2),
+      Math.round(rig.sunElevation / 2),
+      rig.preset,
+      rig.solar.enabled ? Math.round(rig.solar.hour * 4) : 0,
+    ].join(":");
+    if (skyKey === key && skyTex) return;
+    skyTex?.dispose();
+    skyTex = null;
+    skyEnvRt?.dispose();
+    skyEnvRt = null;
+    skyKey = key;
+    if (typeof document === "undefined") return;
+    try {
+      const canvas = document.createElement("canvas");
+      canvas.width = 256;
+      canvas.height = 128;
+      const ctx = canvas.getContext("2d");
+      if (!ctx) return;
+
+      const sol = rig.solar.enabled
+        ? solarPosition(rig.solar)
+        : solarPosition({
+            latitudeDeg: 40,
+            month: 6,
+            day: 21,
+            hour: 12,
+            northOffsetDeg: 0,
+          });
+      const pal = iblPaletteForPreset(rig.preset);
+      const zenith = rig.solar.enabled ? sol.skyZenithHex : rig.preset === "warm" ? 0x2b4570 : rig.preset === "night" ? 0x0b1020 : pal.ceiling;
+      const horizon = rig.solar.enabled ? sol.skyHorizonHex : rig.preset === "warm" ? 0xf6b97a : rig.preset === "night" ? 0x1e293b : pal.horizon;
+      const ground = pal.floor;
+
+      const grad = ctx.createLinearGradient(0, 0, 0, canvas.height);
+      grad.addColorStop(0.0, hexCss(zenith));
+      grad.addColorStop(0.49, hexCss(horizon));
+      grad.addColorStop(0.51, hexCss(ground));
+      grad.addColorStop(1.0, hexCss(ground));
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+      // Soft radial sun glow positioned on equirectangular dome
+      const sunX = ((rig.sunAzimuth % 360) / 360) * canvas.width;
+      const sunY = (0.5 - Math.max(-5, Math.min(89, rig.sunElevation)) / 180) * canvas.height;
+      const glow = ctx.createRadialGradient(sunX, sunY, 1, sunX, sunY, 26);
+      glow.addColorStop(0, hexCss(rig.keyColor));
+      glow.addColorStop(0.28, "rgba(255, 244, 214, 0.55)");
+      glow.addColorStop(1, "rgba(255, 244, 214, 0)");
+      ctx.fillStyle = glow;
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+      const tex = new CanvasTexture(canvas);
+      tex.mapping = EquirectangularReflectionMapping;
+      tex.colorSpace = SRGBColorSpace;
+      tex.needsUpdate = true;
+      skyTex = tex;
+
+      if (rig.iblEnabled) {
+        pmrem ??= new PMREMGenerator(renderer);
+        skyEnvRt = pmrem.fromEquirectangular(tex);
+      }
+    } catch {
+      skyTex = null;
+      skyEnvRt = null;
+    }
+  };
 
   const syncIbl = (rig: LightingRigState): void => {
     const basePbr = opts.getBasePbrMaterials();
@@ -145,18 +475,91 @@ export function createLightingController(opts: CreateLightingOptions): LightingC
       renderer.shadowMap.enabled = rig.shadowsEnabled;
     }
     groundMesh.visible = rig.pbrEnabled && rig.shadowsEnabled && rig.groundPlane;
+    if ("toneMapping" in renderer) {
+      const tm =
+        rig.toneMapping === "aces"
+          ? ACESFilmicToneMapping
+          : rig.toneMapping === "neutral"
+            ? NeutralToneMapping
+            : rig.toneMapping === "reinhard"
+              ? ReinhardToneMapping
+              : NoToneMapping;
+      (renderer as unknown as { toneMapping: number }).toneMapping = tm;
+    }
     if ("toneMappingExposure" in renderer) {
       (renderer as unknown as { toneMappingExposure: number }).toneMappingExposure = rig.exposure;
     }
     syncIbl(rig);
-    scene.background =
-      rig.pbrEnabled && rig.iblEnabled && rig.environmentBackground && envRt?.texture
-        ? envRt.texture
-        : new Color(background);
+    if (rig.customEnvUrl) {
+      ensureCustomEnv(rig.customEnvUrl, rig.customEnvName);
+      if (rig.pbrEnabled && rig.iblEnabled && customEnvRt?.texture) {
+        scene.environment = customEnvRt.texture;
+      }
+    } else if (customEnvUrlLoaded) {
+      customEnvUrlLoaded = null;
+      customEnvRt?.dispose();
+      customEnvRt = null;
+      customEnvTex?.dispose();
+      customEnvTex = null;
+    }
+    if (rig.pbrEnabled && rig.skyMode === "physicalSky" && !rig.customEnvUrl) {
+      ensurePhysicalSky(rig);
+      if (rig.iblEnabled && skyEnvRt?.texture) {
+        scene.environment = skyEnvRt.texture;
+      }
+    }
+    const envRad = (rig.envRotationDeg * Math.PI) / 180;
+    if ("environmentRotation" in scene && scene.environmentRotation) {
+      scene.environmentRotation.y = envRad;
+    }
+    if ("backgroundRotation" in scene && scene.backgroundRotation) {
+      scene.backgroundRotation.y = envRad;
+    }
+    if (rig.backdropMode === "solid") {
+      scene.background = new Color(rig.backdropColor);
+    } else if (rig.backdropMode === "gradient") {
+      scene.background = syncGradientBackdrop(rig.backdropTopColor, rig.backdropColor) ?? new Color(rig.backdropColor);
+    } else if (rig.backdropMode === "sky") {
+      if (customEnvTex && rig.customEnvUrl) {
+        scene.background = customEnvTex as unknown as CanvasTexture;
+      } else {
+        ensurePhysicalSky(rig);
+        scene.background = skyTex ?? new Color(background);
+      }
+    } else if (rig.pbrEnabled && rig.skyMode === "physicalSky") {
+      ensurePhysicalSky(rig);
+      scene.background = skyTex ?? new Color(background);
+    } else if (rig.pbrEnabled && rig.iblEnabled && rig.environmentBackground && (customEnvRt?.texture ?? envRt?.texture)) {
+      scene.background = (customEnvRt?.texture ?? envRt?.texture)!;
+    } else {
+      scene.background = new Color(background);
+    }
+    if (rig.fogEnabled && rig.fogDensity > 0) {
+      const fogColor = rig.skyMode === "physicalSky" && rig.solar.enabled
+        ? solarPosition(rig.solar).skyHorizonHex
+        : iblPaletteForPreset(rig.preset).horizon;
+      scene.fog = new FogExp2(fogColor, rig.fogDensity);
+    } else {
+      scene.fog = null;
+    }
     const cv = clipPlaneVector(rig.clipPlane);
-    renderer.localClippingEnabled = cv !== null;
-    if (cv) sectionPlane.setComponents(cv.normal[0], cv.normal[1], cv.normal[2], cv.constant);
-    activeClipPlanes = cv ? [sectionPlane] : [];
+    const bounds = opts.getSceneBounds?.() ?? null;
+    const sbEqs = rig.sectionBox.enabled && bounds ? sectionBoxPlanes(rig.sectionBox, bounds) : [];
+    const nextPlanes: Plane[] = [];
+    if (cv) {
+      sectionPlane.setComponents(cv.normal[0], cv.normal[1], cv.normal[2], cv.constant);
+      nextPlanes.push(sectionPlane);
+    }
+    if (sbEqs.length === 6) {
+      for (let i = 0; i < 6; i++) {
+        const eq = sbEqs[i]!;
+        boxPlanes[i]!.setComponents(eq.nx, eq.ny, eq.nz, eq.constant);
+        nextPlanes.push(boxPlanes[i]!);
+      }
+    }
+    renderer.localClippingEnabled = nextPlanes.length > 0;
+    activeClipPlanes = nextPlanes;
+    syncSectionBoxVisuals(rig, bounds);
     for (const m of opts.getClippedMaterials()) {
       m.clippingPlanes = activeClipPlanes;
       m.needsUpdate = true;
@@ -172,8 +575,21 @@ export function createLightingController(opts: CreateLightingOptions): LightingC
   };
 
   const dispose = (): void => {
+    clearCaps();
+    scene.remove(capGroup);
+    if (sectionCage) {
+      scene.remove(sectionCage);
+      sectionCage.geometry.dispose();
+      (sectionCage.material as Material).dispose();
+      sectionCage = null;
+    }
     groundGeo.dispose();
     groundMat.dispose();
+    skyTex?.dispose();
+    skyEnvRt?.dispose();
+    customEnvTex?.dispose();
+    customEnvRt?.dispose();
+    gradientTex?.dispose();
     envRt?.dispose();
     pmrem?.dispose();
   };

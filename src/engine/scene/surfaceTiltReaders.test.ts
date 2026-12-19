@@ -261,10 +261,13 @@ describe("export: DXF writes the world; DWG and STEP report a surface rather tha
     }
   });
 
-  it("DWG: a surface is counted UNSUPPORTED by its type, tilted or not — no geometry is written to be wrong", () => {
+  it("DWG: a surface is exported as a polyface mesh, tilted or not — no unsupported count remains", () => {
     const d = new Drawing("d", "D");
     d.add({ ...tilted(), id: d.nextId(), layerId: d.activeLayer });
-    expect(exportDwg(d).unsupported.get("surface")).toBe(1);
+    const out = exportDwg(d);
+    expect(out.unsupported.get("surface")).toBeUndefined();
+    expect(out.entities).toBe(1);
+    expect(out.approximated.get("surfaceMesh")).toBe(1);
   });
 
   it("STEP: exports tilted surface to B-rep and reads back in world space", () => {

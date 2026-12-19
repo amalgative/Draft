@@ -748,12 +748,20 @@ export function blockRefBounds(
   let maxY = -Infinity;
   for (const part of parts) {
     const b = partBounds(part);
+    if (
+      !Number.isFinite(b.minX) ||
+      !Number.isFinite(b.minY) ||
+      !Number.isFinite(b.maxX) ||
+      !Number.isFinite(b.maxY)
+    ) {
+      continue;
+    }
     if (b.minX < minX) minX = b.minX;
     if (b.minY < minY) minY = b.minY;
     if (b.maxX > maxX) maxX = b.maxX;
     if (b.maxY > maxY) maxY = b.maxY;
   }
-  return { minX, minY, maxX, maxY };
+  return Number.isFinite(minX) ? { minX, minY, maxX, maxY } : null;
 }
 
 /**

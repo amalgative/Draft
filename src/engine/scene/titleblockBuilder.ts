@@ -5,6 +5,13 @@ export const TITLEBLOCK_GENERATED_BY = "titleblock:sheet";
 
 export type TitleblockLayout = "right" | "bottom";
 
+export interface TitleblockRevisionRow {
+  readonly number: string;
+  readonly date: string;
+  readonly description: string;
+  readonly issuedBy?: string;
+}
+
 export interface TitleblockConfig {
   readonly layout: TitleblockLayout;
   readonly paperWidth: number;
@@ -18,6 +25,11 @@ export interface TitleblockConfig {
   readonly scale: string;
   readonly drawnBy: string;
   readonly issueDate: string;
+  readonly showRevisionSchedule?: boolean;
+  readonly revisions?: readonly TitleblockRevisionRow[];
+  readonly showZoneGrid?: boolean;
+  readonly showNorthArrow?: boolean;
+  readonly showScaleBar?: boolean;
 }
 
 export interface TitleblockSegment {
@@ -66,6 +78,44 @@ export function titleblockGeometry(config: TitleblockConfig): TitleblockGeometry
   const bodyH = titleH * 0.72;
   const metaH = titleH * 0.58;
 
+  const showRevs = Boolean(config.showRevisionSchedule) || (config.revisions?.length ?? 0) > 0;
+  const revRows = (config.revisions ?? []).slice(-5);
+
+  const pushRevTable = (x0: number, yTop: number, tblW: number, tblH: number) => {
+    const rowCount = 6; // 1 header + up to 5 revision rows
+    const rowH = tblH / rowCount;
+    const revH = Math.max(metaH * 0.65, rowH * 0.42);
+    const col1 = x0 + tblW * 0.16;
+    const col2 = x0 + tblW * 0.42;
+    const yBot = yTop - tblH;
+    segments.push({ a: { x: x0, y: yTop }, b: { x: x0 + tblW, y: yTop } });
+    segments.push({ a: { x: x0, y: yBot }, b: { x: x0 + tblW, y: yBot } });
+    segments.push({ a: { x: x0, y: yBot }, b: { x: x0, y: yTop } });
+    segments.push({ a: { x: x0 + tblW, y: yBot }, b: { x: x0 + tblW, y: yTop } });
+    segments.push({ a: { x: col1, y: yBot }, b: { x: col1, y: yTop } });
+    segments.push({ a: { x: col2, y: yBot }, b: { x: col2, y: yTop } });
+    for (let r = 1; r < rowCount; r++) {
+      const yr = yTop - rowH * r;
+      segments.push({ a: { x: x0, y: yr }, b: { x: x0 + tblW, y: yr } });
+    }
+    const pad = tblW * 0.02;
+    const hdrY = yTop - rowH * 0.5;
+    texts.push({ at: { x: x0 + pad, y: hdrY }, content: "REV", height: revH, bold: true });
+    texts.push({ at: { x: col1 + pad, y: hdrY }, content: "DATE", height: revH, bold: true });
+    texts.push({ at: { x: col2 + pad, y: hdrY }, content: "DESCRIPTION", height: revH, bold: true });
+    revRows.forEach((row, i) => {
+      const ry = yTop - rowH * (i + 1.5);
+      texts.push({ at: { x: x0 + pad, y: ry }, content: row.number, height: revH });
+      texts.push({ at: { x: col1 + pad, y: ry }, content: row.date, height: revH });
+      texts.push({
+        at: { x: col2 + pad, y: ry },
+        content: row.description,
+        height: revH,
+        wrapWidth: Math.max(1, x0 + tblW - col2 - pad * 2),
+      });
+    });
+  };
+
   if (config.layout === "right") {
     const stripW = Math.min(innerW * 0.22, Math.max(innerW * 0.14, minDim * 0.18));
     const sx = right - stripW;
@@ -75,7 +125,7 @@ export function titleblockGeometry(config: TitleblockConfig): TitleblockGeometry
     segments.push({ a: { x: sx, y: bottom }, b: { x: sx, y: top } });
 
     // Row splits measured downward from top
-    const fractions = [0.22, 0.44, 0.64, 0.78, 0.90];
+    const fractions = showRevs ? [0.18, 0.34, 0.54, 0.68, 0.80, 0.90] : [0.22, 0.44, 0.64, 0.78, 0.90];
     for (const f of fractions) {
       const y = top - innerH * f;
       segments.push({ a: { x: sx, y }, b: { x: right, y } });
@@ -94,22 +144,42 @@ export function titleblockGeometry(config: TitleblockConfig): TitleblockGeometry
       });
     };
 
-    pushRow(0.0, 0.22, config.projectName, titleH, true);
-    pushRow(0.22, 0.44, config.clientName, bodyH);
-    pushRow(0.44, 0.64, config.sheetTitle, bodyH, true);
-    pushRow(
-      0.64,
-      0.78,
-      [config.projectNumber, config.scale].filter((v) => v.trim()).join("  ·  "),
-      metaH,
-    );
-    pushRow(
-      0.78,
-      0.9,
-      [config.drawnBy, config.issueDate].filter((v) => v.trim()).join("  ·  "),
-      metaH,
-    );
-    pushRow(0.9, 1.0, config.sheetNumber, titleH * 1.15, true);
+    if (showRevs) {
+      pushRow(0.0, 0.18, config.projectName, titleH, true);
+      pushRow(0.18, 0.34, config.clientName, bodyH);
+      pushRevTable(sx, top - innerH * 0.34, stripW, innerH * 0.20);
+      pushRow(0.54, 0.68, config.sheetTitle, bodyH, true);
+      pushRow(
+        0.68,
+        0.80,
+        [config.projectNumber, config.scale].filter((v) => v.trim()).join("  ·  "),
+        metaH,
+      );
+      pushRow(
+        0.80,
+        0.90,
+        [config.drawnBy, config.issueDate].filter((v) => v.trim()).join("  ·  "),
+        metaH,
+      );
+      pushRow(0.90, 1.0, config.sheetNumber, titleH * 1.15, true);
+    } else {
+      pushRow(0.0, 0.22, config.projectName, titleH, true);
+      pushRow(0.22, 0.44, config.clientName, bodyH);
+      pushRow(0.44, 0.64, config.sheetTitle, bodyH, true);
+      pushRow(
+        0.64,
+        0.78,
+        [config.projectNumber, config.scale].filter((v) => v.trim()).join("  ·  "),
+        metaH,
+      );
+      pushRow(
+        0.78,
+        0.9,
+        [config.drawnBy, config.issueDate].filter((v) => v.trim()).join("  ·  "),
+        metaH,
+      );
+      pushRow(0.9, 1.0, config.sheetNumber, titleH * 1.15, true);
+    }
   } else {
     const stripH = Math.min(innerH * 0.22, Math.max(innerH * 0.14, minDim * 0.15));
     const sy = bottom + stripH;
@@ -146,6 +216,108 @@ export function titleblockGeometry(config: TitleblockConfig): TitleblockGeometry
     pushCol(0.78, 0.90, bottom + stripH * 0.74, config.drawnBy, metaH);
     pushCol(0.78, 0.90, bottom + stripH * 0.26, config.issueDate, metaH);
     pushCol(0.90, 1.0, midY, config.sheetNumber, titleH * 1.15, true);
+
+    if (showRevs) {
+      const tblW = Math.min(innerW * 0.36, 180);
+      const tblH = Math.min(innerH * 0.22, stripH * 1.15);
+      pushRevTable(right - tblW, sy + tblH, tblW, tblH);
+    }
+  }
+
+  // Border Zone Grid (A-D / 1-6)
+  if (config.showZoneGrid) {
+    const band = Math.max(metaH * 1.35, minDim * 0.018);
+    const zLeft = Math.max(0.05, left - band);
+    const zRight = Math.min(w - 0.05, right + band);
+    const zBot = Math.max(0.05, bottom - band);
+    const zTop = Math.min(h - 0.05, top + band);
+    // Outer zone grid frame
+    segments.push({ a: { x: zLeft, y: zBot }, b: { x: zRight, y: zBot } });
+    segments.push({ a: { x: zRight, y: zBot }, b: { x: zRight, y: zTop } });
+    segments.push({ a: { x: zRight, y: zTop }, b: { x: zLeft, y: zTop } });
+    segments.push({ a: { x: zLeft, y: zTop }, b: { x: zLeft, y: zBot } });
+    const cols = 6;
+    const rows = 4;
+    const zH = Math.max(0.08, Math.min(metaH * 0.85, band * 0.65));
+    for (let c = 1; c < cols; c++) {
+      const x = left + (innerW * c) / cols;
+      segments.push({ a: { x, y: top }, b: { x, y: zTop } });
+      segments.push({ a: { x, y: zBot }, b: { x, y: bottom } });
+    }
+    for (let c = 0; c < cols; c++) {
+      const cx = left + (innerW * (c + 0.5)) / cols;
+      const lbl = String(c + 1);
+      texts.push({ at: { x: cx, y: (top + zTop) * 0.5 }, content: lbl, height: zH, bold: true });
+      texts.push({ at: { x: cx, y: (zBot + bottom) * 0.5 }, content: lbl, height: zH, bold: true });
+    }
+    for (let r = 1; r < rows; r++) {
+      const y = bottom + (innerH * r) / rows;
+      segments.push({ a: { x: zLeft, y }, b: { x: left, y } });
+      segments.push({ a: { x: right, y }, b: { x: zRight, y } });
+    }
+    const rowLetters = ["D", "C", "B", "A"];
+    for (let r = 0; r < rows; r++) {
+      const ry = bottom + (innerH * (r + 0.5)) / rows;
+      const lbl = rowLetters[r] ?? String(r + 1);
+      texts.push({ at: { x: (zLeft + left) * 0.5, y: ry }, content: lbl, height: zH, bold: true });
+      texts.push({ at: { x: (right + zRight) * 0.5, y: ry }, content: lbl, height: zH, bold: true });
+    }
+  }
+
+  // Vector North Arrow stamp (placed neatly above bottom-left or top-left of titleblock strip)
+  if (config.showNorthArrow) {
+    const r = Math.max(metaH * 1.1, minDim * 0.022);
+    const cx = config.layout === "right" ? right - Math.min(innerW * 0.22, Math.max(innerW * 0.14, minDim * 0.18)) - r * 2.2 : left + r * 2.0;
+    const cy = config.layout === "right" ? bottom + r * 2.0 : bottom + Math.min(innerH * 0.22, Math.max(innerH * 0.14, minDim * 0.15)) + r * 2.0;
+    const segs = 16;
+    for (let i = 0; i < segs; i++) {
+      const a0 = (i / segs) * Math.PI * 2;
+      const a1 = ((i + 1) / segs) * Math.PI * 2;
+      segments.push({
+        a: { x: cx + r * Math.cos(a0), y: cy + r * Math.sin(a0) },
+        b: { x: cx + r * Math.cos(a1), y: cy + r * Math.sin(a1) },
+      });
+    }
+    // Arrowhead pointing straight up (+Y)
+    segments.push({ a: { x: cx, y: cy - r * 0.85 }, b: { x: cx, y: cy + r * 0.95 } });
+    segments.push({ a: { x: cx, y: cy + r * 0.95 }, b: { x: cx - r * 0.38, y: cy - r * 0.25 } });
+    segments.push({ a: { x: cx, y: cy + r * 0.95 }, b: { x: cx + r * 0.38, y: cy - r * 0.25 } });
+    segments.push({ a: { x: cx - r * 0.38, y: cy - r * 0.25 }, b: { x: cx + r * 0.38, y: cy - r * 0.25 } });
+    texts.push({ at: { x: cx - r * 0.25, y: cy + r * 1.4 }, content: "N", height: Math.max(metaH * 0.9, r * 0.55), bold: true });
+  }
+
+  // Alternating 4-segment Graphic Scale Bar stamp
+  if (config.showScaleBar) {
+    const barW = Math.min(innerW * 0.22, Math.max(minDim * 0.16, 40));
+    const barH = Math.max(metaH * 0.48, minDim * 0.008);
+    const x0 = config.layout === "right" ? left + barH * 2.5 : left + barW * 0.35;
+    const y0 = config.layout === "right" ? bottom + barH * 2.5 : bottom + Math.min(innerH * 0.22, Math.max(innerH * 0.14, minDim * 0.15)) + barH * 2.2;
+    const parts = 4;
+    const segW = barW / parts;
+    // Outer bar box & dividers
+    segments.push({ a: { x: x0, y: y0 }, b: { x: x0 + barW, y: y0 } });
+    segments.push({ a: { x: x0, y: y0 + barH }, b: { x: x0 + barW, y: y0 + barH } });
+    for (let i = 0; i <= parts; i++) {
+      const xi = x0 + segW * i;
+      segments.push({ a: { x: xi, y: y0 }, b: { x: xi, y: y0 + barH * 1.3 } });
+    }
+    // Diagonal hatch lines across alternating segments (0 and 2)
+    for (const sIdx of [0, 2]) {
+      const sx = x0 + segW * sIdx;
+      for (let d = 0.2; d <= 0.85; d += 0.2) {
+        segments.push({
+          a: { x: sx + segW * d, y: y0 },
+          b: { x: sx + segW * d, y: y0 + barH },
+        });
+      }
+      segments.push({ a: { x: sx, y: y0 + barH * 0.5 }, b: { x: sx + segW, y: y0 + barH * 0.5 } });
+    }
+    const lblH = Math.max(metaH * 0.7, barH * 0.9);
+    const scaleLbl = config.scale.trim() || "1:1";
+    texts.push({ at: { x: x0, y: y0 + barH * 2.1 }, content: scaleLbl, height: lblH, bold: true });
+    texts.push({ at: { x: x0, y: y0 - lblH * 0.8 }, content: "0", height: lblH * 0.8 });
+    texts.push({ at: { x: x0 + barW * 0.5, y: y0 - lblH * 0.8 }, content: "2", height: lblH * 0.8 });
+    texts.push({ at: { x: x0 + barW, y: y0 - lblH * 0.8 }, content: "4", height: lblH * 0.8 });
   }
 
   return { outerRect, segments, texts };

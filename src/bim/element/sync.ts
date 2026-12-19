@@ -34,7 +34,7 @@ import {
   notifyBimState,
   type BimDocumentState,
 } from "../state/bimDocumentStore";
-import { viewRefusal } from "../views/view";
+import { resolveViewPocheStyle, viewRefusal } from "../views/view";
 import { annotateView } from "../views/annotate";
 import { projectBimSectionOrElevation } from "../views/sectionView";
 import { ensureBimMaterialsOnDrawing, scheduleStatusMaterialId } from "./materials";
@@ -174,6 +174,11 @@ export function syncEmitted(
     contents !== null &&
     !contents.refusal;
 
+  const effectivePoche =
+    active && (active.type === "plan" || active.type === "reflectedCeilingPlan")
+      ? resolveViewPocheStyle(active, model.project.cutPocheDefault)
+      : "none";
+
   const regen = regenerate(
     model,
     active && contents && !contents.refusal
@@ -181,6 +186,8 @@ export function syncEmitted(
           detailLevel: active.detailLevel,
           scale: active.scale,
           visible: new Set(contents.elements.map((e) => e.id)),
+          cutRoles: contents.cutRoles,
+          pocheStyle: effectivePoche,
         }
       : undefined,
   );

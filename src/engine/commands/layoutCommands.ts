@@ -671,3 +671,132 @@ export function layoutRenameRefusal(
   if (clash && clash.id !== id) return t("layout.validate.sheetNameTaken", { name: clash.name });
   return null;
 }
+
+export class ReorderLayoutCommand implements Command {
+  readonly label = "Reorder sheet";
+  readonly detail: string;
+  private fromIndex = -1;
+
+  constructor(
+    private readonly drawing: Drawing,
+    private readonly id: string,
+    private readonly toIndex: number,
+  ) {
+    this.detail = drawing.layout(id)?.name ?? id;
+  }
+
+  do(): void {
+    this.fromIndex = this.drawing.layoutIndex(this.id);
+    if (this.fromIndex >= 0) this.drawing.reorderLayout(this.id, this.toIndex);
+  }
+
+  undo(): void {
+    if (this.fromIndex >= 0) this.drawing.reorderLayout(this.id, this.fromIndex);
+  }
+}
+
+export class BatchRenameLayoutsCommand implements Command {
+  readonly label = "Renumber sheets";
+  readonly detail: string;
+  private applied: { id: string; from: string; to: string }[] = [];
+
+  constructor(
+    private readonly drawing: Drawing,
+    private readonly entries: readonly { readonly id: string; readonly to: string }[],
+  ) {
+    this.detail = String(entries.length);
+  }
+
+  do(): void {
+    this.applied = [];
+    for (const e of this.entries) {
+      const l = this.drawing.layout(e.id);
+      if (!l || l.name === e.to) continue;
+      this.applied.push({ id: l.id, from: l.name, to: e.to });
+      this.drawing.renameLayout(l.id, e.to);
+    }
+  }
+
+  undo(): void {
+    for (const a of this.applied) {
+      this.drawing.renameLayout(a.id, a.from);
+    }
+  }
+
+  versionDelta(): CommandDelta {
+    const rows = (pick: "from" | "to"): TableRecord[] => {
+      const out: TableRecord[] = [];
+      for (const a of this.applied) {
+        const l = this.drawing.layout(a.id);
+        if (!l) continue;
+        out.push({
+          ...tableRowOf("layout", {
+            id: l.id,
+            name: a[pick],
+            paper: { ...l.paper },
+            ...(l.plotStyleTable !== undefined ? { plotStyleTable: l.plotStyleTable } : {}),
+            ...(l.pageSetup !== undefined ? { pageSetup: l.pageSetup } : {}),
+            ...(l.settings !== undefined ? { settings: JSON.parse(JSON.stringify(l.settings)) } : {}),
+          }),
+          ref: l.id,
+        });
+      }
+      return out;
+    };
+    return {
+      before: [],
+      after: [],
+      tables: {
+        before: rows("from"),
+        after: rows("to"),
+      },
+    };
+  }
+}
+
+export class DuplicateLayoutCommand implements Command {
+  readonly label = "Duplicate sheet";
+  readonly detail: string;
+  private created: Layout | null = null;
+  private prevActive: string | null = null;
+
+  constructor(
+    private readonly drawing: Drawing,
+    private readonly sourceId: string,
+    private readonly newName: string,
+  ) {
+    this.detail = newName;
+  }
+
+  get made(): Layout | null {
+    return this.created;
+  }
+
+  do(): void {
+    this.prevActive = this.drawing.activeSpace;
+    if (this.created) {
+      this.drawing.restoreLayout(this.created);
+      this.drawing.setActiveSpace(this.created.id);
+      return;
+    }
+    const src = this.drawing.layout(this.sourceId);
+    if (!src) return;
+    const copy = this.drawing.addLayout(this.newName, { ...src.paper });
+    if (src.pageSetup !== undefined) copy.pageSetup = src.pageSetup;
+    if (src.plotStyleTable !== undefined) copy.plotStyleTable = src.plotStyleTable;
+    if (src.settings !== undefined) copy.settings = JSON.parse(JSON.stringify(src.settings));
+    const cloned = [...src.space.all()].map((ent) => ({
+      ...JSON.parse(JSON.stringify(ent)),
+      id: this.drawing.nextId(),
+    }));
+    for (const e of cloned) copy.space.put(e);
+    this.created = copy;
+    this.drawing.setActiveSpace(copy.id);
+  }
+
+  undo(): void {
+    if (!this.created) return;
+    this.drawing.deleteLayout(this.created.id);
+    if (this.prevActive) this.drawing.setActiveSpace(this.prevActive);
+  }
+}

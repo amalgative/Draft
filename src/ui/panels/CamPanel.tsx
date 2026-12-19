@@ -1,6 +1,7 @@
-import { useSyncExternalStore } from "react";
+import { useState, useSyncExternalStore } from "react";
 import { t } from "../../i18n/t";
 import { useLanguage } from "../../i18n/useLanguage";
+import type { StringKey } from "../../i18n/catalog";
 import type { Drawing } from "../../engine/scene/drawing";
 import type { CommandSession } from "../../commands/session";
 import { registry } from "../../commands/registryCore";
@@ -9,18 +10,34 @@ import {
   addCamOperation,
   estimateCamSummary,
   getCamSetup,
+  moveCamOperation,
   removeCamOperation,
   setActiveCamTool,
+  setCamMaterial,
   subscribeCamSetup,
   updateCamOperation,
   updateCamStock,
   type CamOperationKind,
 } from "../../state/camSetupStore";
 import { GCODE_POST_IDS, POST_PROCESSORS, type GcodePostId } from "../../engine/cam/postProcessors";
+import { CAM_MATERIALS, computeFeedsAndSpeeds, type CamMaterialId } from "../../engine/cam/feedsAndSpeeds";
+import { validateCamSetup, type CamValidationCode } from "../../engine/cam/camValidate";
+import {
+  buildCamSimulation,
+  exportStackGcode,
+  type CamSimTimeline,
+} from "../../engine/cam/camSimulation";
+import { setCamPreview } from "../../engine/cam/camPreviewStore";
+import { upsertCamTool } from "../../engine/cam/toolLibrary";
+import { applyCornerOvercuts, type CornerOvercutMode } from "../../engine/cam/dogbone";
+import { buildShopSetupSheetPdf } from "../../engine/cam/setupSheet";
+import { historyFor } from "../../engine/commands/historyFor";
+import { ModifyEntitiesCommand } from "../../engine/commands/entityCommands";
 import { bus } from "../../ipc/bus";
 import { Select } from "../common/Select";
 import { PanelMenu, usePanelMenu } from "./panelMenu";
 import { panelLevelItems } from "./panelLevelMenu";
+import { CamSimulatorModal } from "./CamSimulatorModal";
 
 const CAM_ACTIONS: readonly { readonly id: string; readonly labelKey: "camPanel.act.check" | "camPanel.act.preview" | "camPanel.act.dxf" | "camPanel.act.svg" | "camPanel.act.gcode" | "camPanel.act.pocket" | "camPanel.act.drill" | "camPanel.act.nest" }[] = [
   { id: "cam.profilecheck", labelKey: "camPanel.act.check" },
@@ -33,6 +50,25 @@ const CAM_ACTIONS: readonly { readonly id: string; readonly labelKey: "camPanel.
   { id: "cam.nest2d", labelKey: "camPanel.act.nest" },
 ];
 
+const MATERIAL_KEY: Record<CamMaterialId, StringKey> = {
+  plywood: "camPanel.mat.plywood",
+  hardwood: "camPanel.mat.hardwood",
+  mdf: "camPanel.mat.mdf",
+  acrylic: "camPanel.mat.acrylic",
+  aluminum6061: "camPanel.mat.aluminum6061",
+  mildSteel: "camPanel.mat.mildSteel",
+};
+
+const VALIDATION_KEY: Record<CamValidationCode, StringKey> = {
+  no_ops: "camPanel.validate.noOps",
+  no_geometry: "camPanel.validate.noGeometry",
+  cut_exceeds_stock: "camPanel.validate.cutExceedsStock",
+  missing_tool: "camPanel.validate.missingTool",
+  plunge_gt_feed: "camPanel.validate.plungeGtFeed",
+  stepdown_gt_diameter: "camPanel.validate.stepdownGtDiameter",
+  tool_wider_than_stock: "camPanel.validate.toolWiderThanStock",
+};
+
 export function CamPanel({
   drawing,
   session,
@@ -44,12 +80,23 @@ export function CamPanel({
   const menu = usePanelMenu();
   const camPost = useSettingsStore((s) => s.drafting.camPost);
   const camTools = useSettingsStore((s) => s.drafting.camTools);
+  const baseUnit = useSettingsStore((s) => s.units.baseUnit);
+  const [simTimeline, setSimTimeline] = useState<CamSimTimeline | null>(null);
+  const [simOpen, setSimOpen] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
+
   const setup = useSyncExternalStore(
     subscribeCamSetup,
     () => getCamSetup(drawing),
     () => getCamSetup(drawing),
   );
   const summary = estimateCamSummary(drawing, setup, camTools);
+  const issues = validateCamSetup(drawing, setup, camTools);
+  const activeTool = camTools.find((tl) => tl.id === setup.activeToolId) ?? camTools[0];
+  const recommended = computeFeedsAndSpeeds({
+    material: setup.material,
+    toolDiameterMm: activeTool?.diameter ?? 3,
+  });
 
   const runCmd = (id: string) => {
     if (!session) return;
@@ -64,7 +111,6 @@ export function CamPanel({
         : kind === "pocket"
           ? "camPanel.op.kind.pocket"
           : "camPanel.op.kind.drill";
-    const activeTool = camTools.find((tl) => tl.id === setup.activeToolId) ?? camTools[0];
     addCamOperation(drawing, {
       kind,
       name: [t(labelKey), setup.operations.length + 1].join(" "),
@@ -74,6 +120,130 @@ export function CamPanel({
       stepoverPct: activeTool?.stepoverPct ?? 45,
       tabsCount: kind === "profile" ? 4 : 0,
     });
+  };
+
+  const handleSimulate = () => {
+    const timeline = buildCamSimulation(drawing, setup, camTools);
+    setSimTimeline(timeline);
+    setCamPreview({
+      paths: [],
+      rapids: [],
+      leadIns: [],
+      tabs: [],
+      mode: "profile",
+      simulation: { timeline, progress: 0 },
+    });
+    setSimOpen(true);
+  };
+
+  const handleExportStack = () => {
+    const res = exportStackGcode(drawing, setup, camTools, camPost, baseUnit);
+    setNotice(
+      t("camPanel.exportStackDone", {
+        ops: String(res.opCount),
+        lines: String(res.lineCount),
+      }),
+    );
+    try {
+      const blob = new Blob([res.gcode], { type: "text/plain" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = "toolpath.nc";
+      a.click();
+      URL.revokeObjectURL(url);
+    } catch {
+      // Headless/jsdom environments may omit createObjectURL
+    }
+  };
+
+  const handleApplyFeeds = () => {
+    if (!activeTool) return;
+    const updated = {
+      ...activeTool,
+      spindleRpm: recommended.spindleRpm,
+      feedRate: recommended.feedRate,
+      plungeFeed: recommended.plungeFeed,
+      stepDown: recommended.stepDown,
+    };
+    useSettingsStore.getState().setDrafting({
+      camTools: upsertCamTool(camTools, updated),
+    });
+    setNotice(t("camPanel.feedsApplied"));
+  };
+
+  const handleApplyCornerOvercut = (mode: CornerOvercutMode) => {
+    if (!drawing || !activeTool) return;
+    const selected = [...drawing.modelSpace().all()].filter(
+      (e) => drawing.selected.has(e.id) && e.type === "polyline" && e.closed,
+    );
+    if (selected.length === 0) {
+      setNotice(t("camPanel.dogboneNone"));
+      return;
+    }
+    const before = [];
+    const after = [];
+    let count = 0;
+    for (const ent of selected) {
+      if (ent.type !== "polyline") continue;
+      const res = applyCornerOvercuts(ent.vertices, ent.closed, {
+        toolRadius: activeTool.diameter * 0.5,
+        mode,
+      });
+      if (res.overcutCount > 0) {
+        before.push(ent);
+        after.push({ ...ent, vertices: res.vertices });
+        count += res.overcutCount;
+      }
+    }
+    if (count === 0) {
+      setNotice(t("camPanel.dogboneNone"));
+      return;
+    }
+    historyFor(drawing).execute(
+      new ModifyEntitiesCommand(drawing, before, after, mode === "dogbone" ? "Dogbone" : "T-Bone"),
+    );
+    setNotice(t("camPanel.dogboneDone", { count: String(count) }));
+  };
+
+  const handleExportSetupSheet = () => {
+    const timeline = buildCamSimulation(drawing, setup, camTools);
+    void buildShopSetupSheetPdf({
+      jobName: drawing?.name ?? "Setup",
+      setup,
+      tools: camTools,
+      timeline,
+    })
+      .then((bytes) => {
+        try {
+          const blob = new Blob([new Uint8Array(bytes)], { type: "application/pdf" });
+          const url = URL.createObjectURL(blob);
+          const a = document.createElement("a");
+          a.href = url;
+          a.download = "setup-sheet.pdf";
+          a.click();
+          URL.revokeObjectURL(url);
+        } catch {
+          // Headless/jsdom may omit createObjectURL
+        }
+        setNotice(t("camPanel.setupSheetDone"));
+      })
+      .catch(() => {});
+  };
+
+  const handleToggleCustomTab = (opId: string, frac: number) => {
+    const op = setup.operations.find((o) => o.id === opId);
+    if (!op) return;
+    const prev = op.customTabFractions ?? [];
+    const hitIdx = prev.findIndex((f) => Math.abs(f - frac) < 0.04);
+    const next = hitIdx >= 0 ? prev.filter((_, i) => i !== hitIdx) : [...prev, frac].sort((a, b) => a - b);
+    updateCamOperation(drawing, opId, { customTabFractions: next });
+    setSimTimeline(buildCamSimulation(drawing, { ...setup, operations: setup.operations.map((o) => o.id === opId ? { ...o, customTabFractions: next } : o) }, camTools));
+  };
+
+  const handleSetStartFraction = (opId: string, frac: number) => {
+    updateCamOperation(drawing, opId, { startFraction: frac });
+    setSimTimeline(buildCamSimulation(drawing, { ...setup, operations: setup.operations.map((o) => o.id === opId ? { ...o, startFraction: frac } : o) }, camTools));
   };
 
   return (
@@ -86,7 +256,7 @@ export function CamPanel({
         flexDirection: "column",
         minHeight: 0,
         padding: 10,
-        gap: 12,
+        gap: 10,
         overflowY: "auto",
         fontSize: 12,
       }}
@@ -94,6 +264,80 @@ export function CamPanel({
       {session && (
         <PanelMenu anchor={menu.anchor} onClose={menu.close} items={panelLevelItems(session, "cam")} />
       )}
+
+      {/* CAM Studio Card */}
+      <div style={cardStyle}>
+        <div style={{ fontSize: 11, fontWeight: 600, color: "var(--text-dim)" }}>
+          {t("camPanel.section.studio")}
+        </div>
+        <button
+          type="button"
+          onClick={handleSimulate}
+          style={{
+            padding: "6px 10px",
+            borderRadius: 4,
+            border: "1px solid var(--accent)",
+            background: "var(--accent)",
+            color: "#ffffff",
+            fontWeight: 600,
+            cursor: "pointer",
+            fontSize: 11.5,
+          }}
+        >
+          {t("camPanel.studio.simulate")}
+        </button>
+        <button type="button" style={miniBtn} onClick={handleExportStack}>
+          {t("camPanel.studio.exportStack")}
+        </button>
+        <div style={{ display: "flex", gap: 4 }}>
+          <button type="button" style={miniBtn} onClick={() => handleApplyCornerOvercut("dogbone")}>
+            {t("camPanel.studio.dogbone")}
+          </button>
+          <button type="button" style={miniBtn} onClick={() => handleApplyCornerOvercut("tbone")}>
+            {t("camPanel.studio.tbone")}
+          </button>
+        </div>
+        <button type="button" style={miniBtn} onClick={handleExportSetupSheet}>
+          {t("camPanel.studio.setupSheet")}
+        </button>
+        {notice && (
+          <div style={{ fontSize: 10.5, color: "var(--text-dim)" }}>{notice}</div>
+        )}
+      </div>
+
+      {/* Pre-Flight Validation Strip */}
+      <div data-testid="cam-validation-strip" style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+        {issues.length === 0 ? (
+          <div
+            style={{
+              padding: "4px 8px",
+              borderRadius: 4,
+              border: "1px solid #22c55e",
+              color: "#22c55e",
+              fontSize: 10.5,
+            }}
+          >
+            {t("camPanel.validate.ok")}
+          </div>
+        ) : (
+          issues.map((issue) => (
+            <div
+              key={issue.id}
+              data-severity={issue.severity}
+              style={{
+                padding: "3px 7px",
+                borderRadius: 4,
+                border: `1px solid ${issue.severity === "error" ? "#ef4444" : "#f59e0b"}`,
+                color: issue.severity === "error" ? "#f87171" : "#fbbf24",
+                fontSize: 10.5,
+              }}
+            >
+              {issue.opName ? issue.opName + ": " : ""}
+              {t(VALIDATION_KEY[issue.code])}
+            </div>
+          ))
+        )}
+      </div>
 
       <div>
         <div style={{ fontSize: 11, fontWeight: 600, color: "var(--text-dim)", marginBottom: 6 }}>
@@ -166,6 +410,25 @@ export function CamPanel({
             updateCamStock(drawing, { origin: v as "bottomLeft" | "center" })
           }
         />
+      </div>
+
+      {/* Material & Feeds/Speeds Calculator */}
+      <div style={cardStyle}>
+        <div style={{ fontSize: 11, fontWeight: 600, color: "var(--text-dim)" }}>
+          {t("camPanel.section.feeds")}
+        </div>
+        <Select
+          ariaLabel={t("camPanel.feeds.material")}
+          value={setup.material}
+          options={CAM_MATERIALS.map((id) => ({ value: id, label: t(MATERIAL_KEY[id]) }))}
+          onChange={(v) => setCamMaterial(drawing, v as CamMaterialId)}
+        />
+        <div style={{ fontSize: 10.5, color: "var(--text-dim)", fontFamily: "monospace" }}>
+          {recommended.spindleRpm} RPM · {recommended.feedRate} / {recommended.plungeFeed} · ΔZ {recommended.stepDown}
+        </div>
+        <button type="button" style={miniBtn} disabled={!activeTool} onClick={handleApplyFeeds}>
+          {t("camPanel.feeds.apply")}
+        </button>
       </div>
 
       <div>
@@ -260,7 +523,7 @@ export function CamPanel({
             + {t("camPanel.op.kind.drill")}
           </button>
         </div>
-        {setup.operations.map((op) => (
+        {setup.operations.map((op, idx) => (
           <div
             key={op.id}
             style={{
@@ -273,7 +536,7 @@ export function CamPanel({
               gap: 4,
             }}
           >
-            <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+            <div style={{ display: "flex", alignItems: "center", gap: 4 }}>
               <input
                 type="checkbox"
                 checked={op.enabled}
@@ -285,20 +548,39 @@ export function CamPanel({
               <span style={{ flex: 1, fontWeight: 600, fontSize: 11.5 }}>{op.name}</span>
               <button
                 type="button"
+                aria-label={t("camPanel.op.moveUp")}
+                disabled={idx === 0}
+                onClick={() => moveCamOperation(drawing, op.id, "up")}
+                style={iconBtn}
+              >
+                ↑
+              </button>
+              <button
+                type="button"
+                aria-label={t("camPanel.op.moveDown")}
+                disabled={idx === setup.operations.length - 1}
+                onClick={() => moveCamOperation(drawing, op.id, "down")}
+                style={iconBtn}
+              >
+                ↓
+              </button>
+              <button
+                type="button"
                 aria-label={t("camPanel.op.remove")}
                 onClick={() => removeCamOperation(drawing, op.id)}
-                style={{
-                  border: "none",
-                  background: "transparent",
-                  color: "var(--text-dim)",
-                  cursor: "pointer",
-                  padding: "0 4px",
-                  fontSize: 12,
-                }}
+                style={iconBtn}
               >
                 ×
               </button>
             </div>
+            {camTools.length > 0 && (
+              <Select
+                ariaLabel={t("camPanel.op.tool")}
+                value={op.toolId}
+                options={camTools.map((tl) => ({ value: tl.id, label: tl.name }))}
+                onChange={(toolId) => updateCamOperation(drawing, op.id, { toolId })}
+              />
+            )}
             <div style={{ display: "flex", gap: 6, alignItems: "center", fontSize: 10.5, color: "var(--text-dim)" }}>
               <span>{t("camPanel.op.depth")}</span>
               <input
@@ -344,6 +626,82 @@ export function CamPanel({
                 </>
               )}
             </div>
+            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 4 }}>
+              <Select
+                ariaLabel={t("camPanel.op.binding")}
+                value={op.binding?.kind ?? "all"}
+                options={[
+                  { value: "all", label: t("camPanel.op.bindAll") },
+                  { value: "selection", label: t("camPanel.op.bindSel") },
+                  ...(drawing?.layers().map((ly) => ({ value: `layer:${ly.id}`, label: ly.name })) ?? []),
+                ]}
+                onChange={(val) => {
+                  if (val === "all") updateCamOperation(drawing, op.id, { binding: { kind: "all" } });
+                  else if (val === "selection") {
+                    updateCamOperation(drawing, op.id, {
+                      binding: { kind: "selection", entityIds: drawing ? [...drawing.selected] : [] },
+                    });
+                  } else if (val.startsWith("layer:")) {
+                    updateCamOperation(drawing, op.id, { binding: { kind: "layer", layerId: val.slice(6) } });
+                  }
+                }}
+              />
+              <Select
+                ariaLabel={t("camPanel.op.plunge")}
+                value={op.plungeMode ?? "straight"}
+                options={[
+                  { value: "straight", label: t("camPanel.op.plungeStraight") },
+                  { value: "ramp", label: t("camPanel.op.plungeRamp") },
+                  { value: "helical", label: t("camPanel.op.plungeHelical") },
+                ]}
+                onChange={(val) =>
+                  updateCamOperation(drawing, op.id, { plungeMode: val as "straight" | "ramp" | "helical" })
+                }
+              />
+              {op.kind !== "drill" && (
+                <>
+                  <Select
+                    ariaLabel={t("camPanel.op.cutSide")}
+                    value={op.cutSide ?? "outside"}
+                    options={[
+                      { value: "outside", label: t("camPanel.op.sideOutside") },
+                      { value: "inside", label: t("camPanel.op.sideInside") },
+                      { value: "on", label: t("camPanel.op.sideOn") },
+                    ]}
+                    onChange={(val) =>
+                      updateCamOperation(drawing, op.id, { cutSide: val as "outside" | "inside" | "on" })
+                    }
+                  />
+                  <Select
+                    ariaLabel={t("camPanel.op.direction")}
+                    value={op.direction ?? "climb"}
+                    options={[
+                      { value: "climb", label: t("camPanel.op.dirClimb") },
+                      { value: "conventional", label: t("camPanel.op.dirConv") },
+                    ]}
+                    onChange={(val) =>
+                      updateCamOperation(drawing, op.id, { direction: val as "climb" | "conventional" })
+                    }
+                  />
+                </>
+              )}
+            </div>
+            {op.kind === "profile" && (
+              <div style={{ display: "flex", gap: 6, alignItems: "center", fontSize: 10.5, color: "var(--text-dim)" }}>
+                <span>{t("camPanel.op.stockToLeave")}</span>
+                <input
+                  type="number"
+                  step="0.1"
+                  min="0"
+                  value={op.stockToLeave ?? 0}
+                  onChange={(e) => {
+                    const v = Number(e.target.value);
+                    if (Number.isFinite(v) && v >= 0) updateCamOperation(drawing, op.id, { stockToLeave: v });
+                  }}
+                  style={{ ...numInput, width: 52 }}
+                />
+              </div>
+            )}
           </div>
         ))}
       </div>
@@ -375,9 +733,28 @@ export function CamPanel({
           ))}
         </div>
       </div>
+
+      <CamSimulatorModal
+        open={simOpen}
+        timeline={simTimeline}
+        onExportGcode={handleExportStack}
+        onToggleCustomTab={handleToggleCustomTab}
+        onSetStartFraction={handleSetStartFraction}
+        onClose={() => setSimOpen(false)}
+      />
     </div>
   );
 }
+
+const cardStyle: React.CSSProperties = {
+  display: "flex",
+  flexDirection: "column",
+  gap: 6,
+  padding: 6,
+  borderRadius: 4,
+  border: "1px solid var(--border)",
+  background: "var(--bg-panel)",
+};
 
 const numInput: React.CSSProperties = {
   boxSizing: "border-box",
@@ -399,4 +776,13 @@ const miniBtn: React.CSSProperties = {
   color: "var(--text)",
   cursor: "pointer",
   fontSize: 11,
+};
+
+const iconBtn: React.CSSProperties = {
+  border: "none",
+  background: "transparent",
+  color: "var(--text-dim)",
+  cursor: "pointer",
+  padding: "0 3px",
+  fontSize: 12,
 };

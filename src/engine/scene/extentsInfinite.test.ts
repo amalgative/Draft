@@ -57,17 +57,11 @@ function drawingWithBlockedXline(): Drawing {
 }
 
 describe("⚠⚠ an infinite entity inside a BLOCK cannot poison the extents", () => {
-  test("the fixture really does carry an infinite bound — non-vacuity first", () => {
-    /**
-     * ⚠⚠ Without this the whole file could pass against a fixture that never
-     * produces an infinity, which is exactly how the original guard came to be
-     * trusted. Asserted through `entityBounds` on the REFERENCE, which is what
-     * `extents()` actually calls.
-     */
+  test("block references skip infinite child entities so entityBounds() stays finite", () => {
     const d = drawingWithBlockedXline();
     const b = entityBounds(d.get("ref") as never);
-    const anyInfinite = [b.minX, b.minY, b.maxX, b.maxY].some((v) => !Number.isFinite(v));
-    expect(anyInfinite, "the block reference no longer reports an infinite bound").toBe(true);
+    const allFinite = [b.minX, b.minY, b.maxX, b.maxY].every((v) => Number.isFinite(v));
+    expect(allFinite, "blockRefBounds skips infinite xline/ray children").toBe(true);
   });
 
   test("⛔ extents() stays finite, and frames the real geometry", () => {

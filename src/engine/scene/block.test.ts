@@ -115,6 +115,45 @@ describe("references draw their definition, transformed", () => {
     expect(flattenBlockRef(ref(d, "GONE"), (id) => d.block(id))).toEqual([]);
     expect(blockRefBounds(ref(d, "GONE"), (id) => d.block(id))).toBeNull();
   });
+
+  test("ignores infinite xlines when computing finite block bounds", () => {
+    const d = new Drawing("d1", "D");
+    d.setBlock({
+      id: "MIXED",
+      name: "MIXED",
+      basePoint: pt(0, 0),
+      entities: [
+        ...squareDef("SQ").entities,
+        {
+          id: "xl",
+          type: "xline",
+          layerId: "0",
+          ...DEFAULT_APPEARANCE,
+          at: pt(0, 0),
+          dir: pt(1, 0),
+        },
+      ],
+    });
+    const b = blockRefBounds(ref(d, "MIXED", pt(2, 3)), (id) => d.block(id));
+    expect(b).toEqual({ minX: 2, minY: 3, maxX: 12, maxY: 13 });
+
+    d.setBlock({
+      id: "ONLY_XL",
+      name: "ONLY_XL",
+      basePoint: pt(0, 0),
+      entities: [
+        {
+          id: "xl2",
+          type: "xline",
+          layerId: "0",
+          ...DEFAULT_APPEARANCE,
+          at: pt(0, 0),
+          dir: pt(0, 1),
+        },
+      ],
+    });
+    expect(blockRefBounds(ref(d, "ONLY_XL", pt(2, 3)), (id) => d.block(id))).toBeNull();
+  });
 });
 
 describe("nesting (§7.4)", () => {

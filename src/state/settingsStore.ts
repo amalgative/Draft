@@ -1,5 +1,7 @@
 import { MAX_SKETCH_VERTICES } from "../engine/geometry/sketchTrail";
 import { setCustomPaperSizes, type CustomPaperSize } from "../engine/scene/layout";
+import type { TitleblockPreset } from "../engine/scene/titleblockPreset";
+import type { RenderPreset } from "../engine/render3d/renderPreset";
 import { DEFAULT_DXF_VERSION, type DxfVersion } from "../engine/export/dxfVersion";
 import type { BlockLibrary } from "../engine/scene/blockLibrary";
 import { create } from "zustand";
@@ -980,6 +982,12 @@ export interface DraftingSettings {
   camPost: GcodePostId;
   /** Reusable CNC/laser cutter tool presets shared across CAM commands. */
   camTools: CamToolPreset[];
+  /** Firm/app default cut pochè style seeded into newly created BIM projects. */
+  bimDefaultPoche: "none" | "solid" | "hatch";
+  /** Saved office/user `.amtb` JSON titleblock presets. */
+  titleblockPresets?: TitleblockPreset[];
+  /** Saved Render Studio `.amren` look presets. */
+  renderPresets?: RenderPreset[];
 }
 
 /** §10.5's three positions. */
@@ -1193,6 +1201,9 @@ export const useSettingsStore = create<SettingsStore>((set) => ({
     customPaperSizes: [],
     camPost: "grbl",
     camTools: DEFAULT_CAM_TOOLS.map((t) => ({ ...t })),
+    bimDefaultPoche: "solid",
+    titleblockPresets: [],
+    renderPresets: [],
   },
   units: { ...DEFAULT_UNITS },
   setTheme: (t) => set((s) => ({ theme: { ...s.theme, ...t } })),

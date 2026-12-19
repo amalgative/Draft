@@ -32,6 +32,7 @@ import { solveConstrainedGripDrag } from "../engine/constraints/gripSolve";
 import { ModifyEntitiesCommand } from "../engine/commands/entityCommands";
 import { historyFor } from "../engine/commands/historyFor";
 import { gripPoints, type Entity } from "../engine/scene/entity";
+import { computePaperSnapGuides, type PaperSnapGuide } from "../engine/scene/sheetOrganizer";
 import { previewContext, previewPaths } from "../engine/render/previewGeometry";
 import { projectToPlan } from "../engine/scene/project";
 import { planToPlane, planeToPlan, toUcs } from "../engine/scene/ucs";
@@ -719,6 +720,40 @@ export function DrawingView({
                 ctx.fillStyle = gColor;
                 ctx.fill();
               }
+            }
+            ctx.restore();
+          }
+          const listeningDims = getBimCanvasHooks()?.getListeningDims?.(drawing, drawing.selected) ?? [];
+          if (listeningDims.length > 0) {
+            ctx.save();
+            ctx.font = '11px "IBM Plex Mono", ui-monospace, monospace';
+            ctx.textAlign = "center";
+            ctx.textBaseline = "middle";
+            for (const ld of listeningDims) {
+              const p1 = worldToScreen(cam, ld.from.x, ld.from.y);
+              const p2 = worldToScreen(cam, ld.to.x, ld.to.y);
+              ctx.strokeStyle = "#38bdf8";
+              ctx.lineWidth = 1.2;
+              ctx.setLineDash([4, 3]);
+              ctx.beginPath();
+              ctx.moveTo(p1.x, p1.y);
+              ctx.lineTo(p2.x, p2.y);
+              ctx.stroke();
+              ctx.setLineDash([]);
+              const mx = (p1.x + p2.x) / 2;
+              const my = (p1.y + p2.y) / 2;
+              const tw = ctx.measureText(ld.label).width;
+              const bw = tw + 10;
+              const bh = 16;
+              ctx.fillStyle = "rgba(15, 23, 42, 0.88)";
+              ctx.strokeStyle = "#38bdf8";
+              ctx.lineWidth = 1;
+              ctx.beginPath();
+              ctx.roundRect(mx - bw / 2, my - bh / 2, bw, bh, 4);
+              ctx.fill();
+              ctx.stroke();
+              ctx.fillStyle = "#e0f2fe";
+              ctx.fillText(ld.label, mx, my);
             }
             ctx.restore();
           }
@@ -1411,13 +1446,62 @@ export function DrawingView({
     const gripPointOnPlane = (to: Point): Point | null =>
       planToPlane(drawing.ucs.current, drawing.currentElevation, to);
 
+    const snapPaperViewportPoint = (
+      edit: { targets: { original: Entity; indices: number[] }[]; mode: GripMode; base: Point; reference: Point | null },
+      at: Point,
+    ): { at: Point; guides: readonly PaperSnapGuide[] } => {
+      const layout = drawing.layout(drawing.activeSpace);
+      if (!layout || edit.targets.length !== 1 || edit.targets[0]!.original.type !== "viewport") {
+        return { at, guides: [] };
+      }
+      const orig = edit.targets[0]!.original;
+      const moved = applyGripMode(
+        orig,
+        { mode: edit.mode, base: edit.base, reference: edit.reference, indices: edit.targets[0]!.indices },
+        at,
+        (bid) => drawing.block(bid),
+        drawing.annotationScale,
+      );
+      if (!moved || moved.type !== "viewport") return { at, guides: [] };
+      const movingRect = {
+        minX: moved.center.x - moved.width / 2,
+        minY: moved.center.y - moved.height / 2,
+        maxX: moved.center.x + moved.width / 2,
+        maxY: moved.center.y + moved.height / 2,
+      };
+      const peers = [...layout.space.all()]
+        .filter((e): e is ViewportEntity => e.type === "viewport" && e.id !== orig.id)
+        .map((v) => ({
+          minX: v.center.x - v.width / 2,
+          minY: v.center.y - v.height / 2,
+          maxX: v.center.x + v.width / 2,
+          maxY: v.center.y + v.height / 2,
+        }));
+      const minDim = Math.min(layout.paper.width, layout.paper.height);
+      const m = Math.max(0.25, minDim * 0.025);
+      const printable = { minX: m, minY: m, maxX: layout.paper.width - m, maxY: layout.paper.height - m };
+      const thresh = Math.max(minDim * 0.012, 8 / Math.max(1e-6, icam().scale));
+      const snap = computePaperSnapGuides(movingRect, peers, printable, thresh);
+      if (snap.guides.length === 0) return { at, guides: [] };
+      return {
+        at: { x: at.x + snap.dx, y: at.y + snap.dy },
+        guides: snap.guides,
+      };
+    };
+
     /** Preview the hot grip's edit on the ghost layer. */
     const previewGrip = (to: Point): void => {
       const edit = gripEditRef.current;
       if (!edit) return;
-      const at = gripPointOnPlane(to);
-      if (!at) return;
+      const rawAt = gripPointOnPlane(to);
+      if (!rawAt) return;
+      const paperSnap = snapPaperViewportPoint(edit, rawAt);
+      const at = paperSnap.at;
       session.ghost.clear();
+      for (const g of paperSnap.guides) {
+        if (g.axis === "x") session.ghost.line({ x: g.at, y: g.from }, { x: g.at, y: g.to });
+        else session.ghost.line({ x: g.from, y: g.at }, { x: g.to, y: g.at });
+      }
       const tol = 0.33 / icam().scale;
       const constrainedDrag =
         edit.mode === "stretch" && edit.targets.length > 0 && drawing.constraints().length > 0
@@ -1518,10 +1602,11 @@ export function DrawingView({
      * point does — a typed angle or factor is its own reference
      * (`typedGripGesture`).
      */
-    const commitGripOnPlane = (at: Point, gesture?: GripEditState): void => {
+    const commitGripOnPlane = (rawAt: Point, gesture?: GripEditState): void => {
       const live = gripEditRef.current;
       if (!live) return;
       const edit = gesture ? { ...live, ...gesture } : live;
+      const at = gesture ? rawAt : snapPaperViewportPoint(edit, rawAt).at;
       consumeOverride();
       const before: Entity[] = [];
       // ⚠ A SET, and reported once for the whole gesture: moving eight

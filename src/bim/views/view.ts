@@ -46,6 +46,7 @@ export type ViewType = (typeof VIEW_TYPES)[number];
 /** The view types this slice can actually resolve. The rest refuse by name. */
 export const BUILT_VIEW_TYPES: ReadonlySet<ViewType> = new Set<ViewType>([
   "plan",
+  "reflectedCeilingPlan",
   "section",
   "elevation",
   "threeD",
@@ -53,6 +54,114 @@ export const BUILT_VIEW_TYPES: ReadonlySet<ViewType> = new Set<ViewType>([
   // its extent is a category rather than a level, and `schedule.ts` turns the answer into rows.
   "schedule",
 ]);
+
+export const POCHE_STYLES = ["none", "solid", "hatch"] as const;
+export type PocheStyle = (typeof POCHE_STYLES)[number];
+
+/** Default project-level cut pochè (opt-in for legacy/headless models; user projects set firm default). */
+export const DEFAULT_CUT_POCHE: PocheStyle = "none";
+
+/** Horizontal cut range relative to a plan or RCP view's level elevation (mm). */
+export interface ViewRange {
+  topMm: number;
+  cutPlaneMm: number;
+  bottomMm: number;
+  viewDepthMm: number;
+}
+
+export const DEFAULT_PLAN_VIEW_RANGE: ViewRange = {
+  topMm: 2400,
+  cutPlaneMm: 1200,
+  bottomMm: 0,
+  viewDepthMm: -1200,
+};
+
+export const DEFAULT_RCP_VIEW_RANGE: ViewRange = {
+  topMm: 3200,
+  cutPlaneMm: 1200,
+  bottomMm: 1200,
+  viewDepthMm: 3600,
+};
+
+export const BIM_VIEW_TEMPLATE_IDS = [
+  "schematicPoche",
+  "permitPlan",
+  "detailedPlan",
+  "rcp",
+  "structuralPlan",
+] as const;
+export type BimViewTemplateId = (typeof BIM_VIEW_TEMPLATE_IDS)[number];
+
+export interface BimViewTemplate {
+  readonly id: BimViewTemplateId;
+  readonly scale: number;
+  readonly detailLevel: DetailLevel;
+  readonly pocheStyle: PocheStyle;
+  readonly viewRange: ViewRange;
+  readonly showMasses: boolean;
+}
+
+export const BIM_VIEW_TEMPLATES: Record<BimViewTemplateId, BimViewTemplate> = {
+  schematicPoche: {
+    id: "schematicPoche",
+    scale: 200,
+    detailLevel: "coarse",
+    pocheStyle: "solid",
+    viewRange: { ...DEFAULT_PLAN_VIEW_RANGE },
+    showMasses: false,
+  },
+  permitPlan: {
+    id: "permitPlan",
+    scale: 100,
+    detailLevel: "medium",
+    pocheStyle: "hatch",
+    viewRange: { ...DEFAULT_PLAN_VIEW_RANGE },
+    showMasses: false,
+  },
+  detailedPlan: {
+    id: "detailedPlan",
+    scale: 20,
+    detailLevel: "fine",
+    pocheStyle: "hatch",
+    viewRange: { ...DEFAULT_PLAN_VIEW_RANGE },
+    showMasses: false,
+  },
+  rcp: {
+    id: "rcp",
+    scale: 100,
+    detailLevel: "medium",
+    pocheStyle: "solid",
+    viewRange: { ...DEFAULT_RCP_VIEW_RANGE },
+    showMasses: false,
+  },
+  structuralPlan: {
+    id: "structuralPlan",
+    scale: 100,
+    detailLevel: "coarse",
+    pocheStyle: "solid",
+    viewRange: { topMm: 3600, cutPlaneMm: 1200, bottomMm: -600, viewDepthMm: -1800 },
+    showMasses: false,
+  },
+};
+
+/** Resolve active cut pochè using precedence: print/publish override > view override > project default. */
+export function resolveViewPocheStyle(
+  view: Pick<View, "pocheStyle"> | null | undefined,
+  projectDefault: PocheStyle,
+  printOverride?: PocheStyle,
+): PocheStyle {
+  return printOverride ?? view?.pocheStyle ?? projectDefault;
+}
+
+/** Apply a reusable BIM view template onto a mutable view in place. */
+export function applyViewTemplate(view: View, templateId: BimViewTemplateId): void {
+  const tpl = BIM_VIEW_TEMPLATES[templateId];
+  view.scale = tpl.scale;
+  view.detailLevel = tpl.detailLevel;
+  view.pocheStyle = tpl.pocheStyle;
+  view.viewRange = { ...tpl.viewRange };
+  view.showMasses = tpl.showMasses;
+}
 
 export const ELEVATION_DIRECTIONS = ["north", "south", "east", "west"] as const;
 export type ElevationDirection = (typeof ELEVATION_DIRECTIONS)[number];
@@ -186,6 +295,12 @@ export interface View {
    * parallel object would be a second place that decides which elements something shows.
    */
   schedule?: ScheduleDefinition;
+  /** Optional horizontal view range (mm relative to `level.elevation`) for plan/RCP true level cut. */
+  viewRange?: ViewRange;
+  /** Optional Trace & Reference underlay level displayed translucent beneath this plan/RCP. */
+  underlayLevelId?: LevelId;
+  /** Optional per-view cut pochè override; undefined inherits `ProjectInfo.cutPocheDefault`. */
+  pocheStyle?: PocheStyle;
 }
 
 /** A new view of a type, with §11's defaults. */
@@ -205,6 +320,7 @@ export function makeView(id: string, name: string, type: ViewType, level?: Level
     filterIds: [],
     overrides: [],
     showMasses: type === "threeD",
+    ...(type === "reflectedCeilingPlan" ? { viewRange: { ...DEFAULT_RCP_VIEW_RANGE } } : {}),
   };
 }
 
@@ -221,7 +337,7 @@ export function viewRefusal(view: View): string | null {
       `plans and 3D views. It draws nothing rather than drawing a plan and calling it a section.`
     );
   }
-  if (view.type === "plan" && !view.level) {
+  if ((view.type === "plan" || view.type === "reflectedCeilingPlan") && !view.level) {
     return `A plan cuts a level and "${view.name}" names none`;
   }
   // ⚠ A schedule with no definition has no EXTENT — §14.1's extent is the category, so a

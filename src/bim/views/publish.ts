@@ -35,13 +35,14 @@ import { tPlural } from "../../i18n/t";
 import { failureText } from "../../failureText";
 import { Layout, makeViewportFields } from "../../engine/scene/layout";
 import { DEFAULT_APPEARANCE, makeLine, makeText, type Entity } from "../../engine/scene/entity";
-import { plotLayoutToPdf } from "../../engine/export/plotPdf";
-import type { Drawing } from "../../engine/scene/drawing";
+import { plotLayoutsToPdf, plotLayoutToPdf } from "../../engine/export/plotPdf";
+import { Drawing } from "../../engine/scene/drawing";
 import type { ElementModel } from "../element/model";
 import { publishReport, type Issue } from "../element/issue";
 import {
   placedOn,
   SHEET_SIZES,
+  sortedSheets,
   titleblockFields,
   TITLEBLOCK_FIELD_ORIGIN,
   TITLEBLOCK_FIELD_PITCH,
@@ -62,8 +63,12 @@ import {
   SCHEDULE_TEXT_HEIGHT,
   SCHEDULE_TITLE_HEIGHT,
 } from "./scheduleTable";
-import { scaleLabel, type View } from "./view";
+import { resolveViewPocheStyle, scaleLabel, type PocheStyle, type View } from "./view";
 import { revisionSchedule, revisionsOnSheet } from "./revision";
+import { regenerate } from "../element/solve";
+import { applyViewGraphics, resolveView } from "./query";
+import { viewRefusal } from "./view";
+import { annotateView } from "./annotate";
 
 /** Millimetres to PDF points — the sheet is in mm, the page is in points. */
 const POINTS_PER_MM = 72 / 25.4;
@@ -100,13 +105,52 @@ export interface PublishResult {
  * per model unit* while §12.1's scale is the denominator. Getting this inverted is the classic
  * way a sheet plots at 10,000:1 and looks empty, so it is written once, here.
  */
+export interface PublishOptions {
+  /** Optional print/publish-time cut pochè override (does not mutate the model). */
+  readonly pocheOverride?: PocheStyle;
+}
+
 export async function publishSheet(
   drawing: Drawing,
   model: ElementModel,
   sheet: Sheet,
   issues: readonly Issue[],
+  opts?: PublishOptions,
 ): Promise<PublishResult> {
-  const { layout, losses, issues: raised } = composeSheetLayout(model, sheet);
+  const { layout, losses, issues: raised } = composeSheetLayout(model, sheet, opts);
+
+  // If a print-time pochè override was requested, temporarily regenerate against the
+  // sheet's first model view on a shallow cloned drawing entity snapshot for plotting.
+  let plotDrawing = drawing;
+  const firstView = sheet.viewports
+    .map((vp) => model.view(vp.viewId))
+    .find((v): v is View => !!v && v.type !== "schedule");
+  if (opts?.pocheOverride && firstView && (firstView.type === "plan" || firstView.type === "reflectedCeilingPlan")) {
+    const contents = resolveView(model, firstView, model.filters(), viewRefusal(firstView));
+    if (!contents.refusal) {
+      const effectivePoche = resolveViewPocheStyle(
+        firstView,
+        model.project.cutPocheDefault,
+        opts.pocheOverride,
+      );
+      const regen = regenerate(model, {
+        detailLevel: firstView.detailLevel,
+        scale: firstView.scale,
+        visible: new Set(contents.elements.map((e) => e.id)),
+        cutRoles: contents.cutRoles,
+        pocheStyle: effectivePoche,
+      });
+      const styled = applyViewGraphics(regen.entities, contents.graphics);
+      const annotated = annotateView(model, firstView);
+      const clone = new Drawing(drawing.id, drawing.name);
+      clone.adoptFrom(drawing);
+      const space = clone.modelSpace();
+      const existing = [...space.all()].filter((e) => e.generatedBy?.startsWith("element:") || e.generatedBy?.startsWith("grid:"));
+      if (existing.length) space.remove(existing.map((e) => e.id));
+      for (const e of [...styled, ...annotated.entities]) space.put(e);
+      plotDrawing = clone;
+    }
+  }
 
   // §12.5's error report — computed over the model's open issues **plus the ones publishing
   // itself raised**, reported, not refused. ⚠ Excluding the latter would let a sheet with a
@@ -116,7 +160,7 @@ export async function publishSheet(
   let pdf: Uint8Array | null = null;
   let refusal: string | null = null;
   try {
-    const plotted = await plotLayoutToPdf(drawing, layout, { pointsPerPaperUnit: POINTS_PER_MM });
+    const plotted = await plotLayoutToPdf(plotDrawing, layout, { pointsPerPaperUnit: POINTS_PER_MM });
     pdf = plotted.bytes;
     for (const loss of plotted.degraded) losses.push(loss);
   } catch (e) {
@@ -126,6 +170,102 @@ export async function publishSheet(
   }
 
   return { pdf, errorReport: report.message, losses, issues: raised, refusal };
+}
+
+export interface PublishSetResult extends PublishResult {
+  readonly bookmarkCount: number;
+}
+
+/**
+ * Publish an entire ordered BIM sheet set into a single multi-page PDF with PDF `/Outlines`
+ * bookmarks (`<number> — <name>`) and optional print-time cut pochè override.
+ */
+export async function publishSheetSet(
+  drawing: Drawing,
+  model: ElementModel,
+  sheets: readonly Sheet[],
+  issues: readonly Issue[],
+  opts?: PublishOptions,
+): Promise<PublishSetResult> {
+  const ordered = sortedSheets(sheets);
+  if (!ordered.length) {
+    return {
+      pdf: null,
+      errorReport: null,
+      losses: [],
+      issues: [],
+      refusal: "no_sheets",
+      bookmarkCount: 0,
+    };
+  }
+
+  const allLosses: string[] = [];
+  const allRaised: Issue[] = [];
+  const entries = ordered.map((sheet) => {
+    const composed = composeSheetLayout(model, sheet, opts);
+    allLosses.push(...composed.losses);
+    allRaised.push(...composed.issues);
+    return {
+      layout: composed.layout,
+      options: { pointsPerPaperUnit: POINTS_PER_MM },
+      bookmarkTitle: [sheet.number, sheet.name].join(" — "),
+    };
+  });
+
+  // Apply print-time poche override against a shallow cloned drawing if requested.
+  let plotDrawing = drawing;
+  const firstPlanView = ordered
+    .flatMap((s) => s.viewports)
+    .map((vp) => model.view(vp.viewId))
+    .find((v): v is View => !!v && (v.type === "plan" || v.type === "reflectedCeilingPlan"));
+  if (opts?.pocheOverride && firstPlanView) {
+    const contents = resolveView(model, firstPlanView, model.filters(), viewRefusal(firstPlanView));
+    if (!contents.refusal) {
+      const effectivePoche = resolveViewPocheStyle(
+        firstPlanView,
+        model.project.cutPocheDefault,
+        opts.pocheOverride,
+      );
+      const regen = regenerate(model, {
+        detailLevel: firstPlanView.detailLevel,
+        scale: firstPlanView.scale,
+        visible: new Set(contents.elements.map((e) => e.id)),
+        cutRoles: contents.cutRoles,
+        pocheStyle: effectivePoche,
+      });
+      const styled = applyViewGraphics(regen.entities, contents.graphics);
+      const annotated = annotateView(model, firstPlanView);
+      const clone = new Drawing(drawing.id, drawing.name);
+      clone.adoptFrom(drawing);
+      const space = clone.modelSpace();
+      const existing = [...space.all()].filter((e) => e.generatedBy?.startsWith("element:") || e.generatedBy?.startsWith("grid:"));
+      if (existing.length) space.remove(existing.map((e) => e.id));
+      for (const e of [...styled, ...annotated.entities]) space.put(e);
+      plotDrawing = clone;
+    }
+  }
+
+  const report = publishReport([...issues, ...allRaised], model.allMutes());
+  let pdf: Uint8Array | null = null;
+  let refusal: string | null = null;
+  try {
+    const plotted = await plotLayoutsToPdf(plotDrawing, entries, {
+      title: model.project.name || "Sheet Set",
+    });
+    pdf = plotted.bytes;
+    for (const loss of plotted.degraded) allLosses.push(loss);
+  } catch (e) {
+    refusal = `Sheet set could not be plotted: ${failureText(e)}`;
+  }
+
+  return {
+    pdf,
+    errorReport: report.message,
+    losses: allLosses,
+    issues: allRaised,
+    refusal,
+    bookmarkCount: pdf ? ordered.length : 0,
+  };
 }
 
 /** What composing a sheet produced, before anything is plotted. */
@@ -144,7 +284,11 @@ export interface ComposedSheet {
  * has its own tests. Folding the two together would mean the only way to check a viewport's
  * scale was to read it back out of a PDF.
  */
-export function composeSheetLayout(model: ElementModel, sheet: Sheet): ComposedSheet {
+export function composeSheetLayout(
+  model: ElementModel,
+  sheet: Sheet,
+  _opts?: PublishOptions,
+): ComposedSheet {
   const losses: string[] = [];
   const raised: Issue[] = [];
 
@@ -198,6 +342,35 @@ export function composeSheetLayout(model: ElementModel, sheet: Sheet): ComposedS
         ) as Entity,
       );
     });
+
+    const sheetRevs = revisionsOnSheet(sheet, model.clouds(), model.revisions());
+    if (sheetRevs.length > 0) {
+      const tblW = Math.min(180, size.width * 0.25);
+      const rowH = 6;
+      const rows = sheetRevs.slice(-5);
+      const tblH = (rows.length + 1) * rowH;
+      const x0 = size.width - 12 - tblW;
+      const yTop = 12 + tblH;
+      const yBot = 12;
+      const col1 = x0 + tblW * 0.16;
+      const col2 = x0 + tblW * 0.42;
+      layout.space.put(makeLine(`${sheet.id}:rev.top`, { x: x0, y: yTop }, { x: x0 + tblW, y: yTop }, PAPER_LAYER) as Entity);
+      layout.space.put(makeLine(`${sheet.id}:rev.bot`, { x: x0, y: yBot }, { x: x0 + tblW, y: yBot }, PAPER_LAYER) as Entity);
+      layout.space.put(makeLine(`${sheet.id}:rev.l`, { x: x0, y: yBot }, { x: x0, y: yTop }, PAPER_LAYER) as Entity);
+      layout.space.put(makeLine(`${sheet.id}:rev.r`, { x: x0 + tblW, y: yBot }, { x: x0 + tblW, y: yTop }, PAPER_LAYER) as Entity);
+      layout.space.put(makeLine(`${sheet.id}:rev.c1`, { x: col1, y: yBot }, { x: col1, y: yTop }, PAPER_LAYER) as Entity);
+      layout.space.put(makeLine(`${sheet.id}:rev.c2`, { x: col2, y: yBot }, { x: col2, y: yTop }, PAPER_LAYER) as Entity);
+      layout.space.put(makeText(`${sheet.id}:rev.h0`, { x: x0 + 2, y: yTop - 4 }, "REV", 2.2, PAPER_LAYER) as Entity);
+      layout.space.put(makeText(`${sheet.id}:rev.h1`, { x: col1 + 2, y: yTop - 4 }, "DATE", 2.2, PAPER_LAYER) as Entity);
+      layout.space.put(makeText(`${sheet.id}:rev.h2`, { x: col2 + 2, y: yTop - 4 }, "DESCRIPTION", 2.2, PAPER_LAYER) as Entity);
+      rows.forEach((rev, rIdx) => {
+        const yLine = yTop - rowH * (rIdx + 1);
+        layout.space.put(makeLine(`${sheet.id}:rev.rl.${rIdx}`, { x: x0, y: yLine }, { x: x0 + tblW, y: yLine }, PAPER_LAYER) as Entity);
+        layout.space.put(makeText(`${sheet.id}:rev.n.${rIdx}`, { x: x0 + 2, y: yLine - 4 }, rev.number, 2.1, PAPER_LAYER) as Entity);
+        layout.space.put(makeText(`${sheet.id}:rev.d.${rIdx}`, { x: col1 + 2, y: yLine - 4 }, rev.date, 2.1, PAPER_LAYER) as Entity);
+        layout.space.put(makeText(`${sheet.id}:rev.t.${rIdx}`, { x: col2 + 2, y: yLine - 4 }, rev.description, 2.1, PAPER_LAYER) as Entity);
+      });
+    }
   }
 
   // Each placed view becomes a Draft viewport.

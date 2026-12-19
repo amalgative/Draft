@@ -10,6 +10,7 @@ import {
   type FitPointSpline,
   type SplineEntity,
 } from "../engine/scene/entity";
+import { surfaceWorldTriangles } from "../engine/scene/surface";
 import { dimensionPicture } from "../engine/export/dimensionPicture";
 import type { DwgWriteSpline } from "./convert/dwgEntityWriter3";
 import type { DwgWriteHatchPath } from "./convert/dwgEntityWriter4";
@@ -236,6 +237,8 @@ export const DWG_WRITTEN_TYPES: readonly EntityType[] = [
   "table",
   // ⚠ Since 2026-10-02, as a polyface mesh — see `emitSolid`.
   "solid",
+  // As a polyface mesh of its world triangles — see `emitSurface`.
+  "surface",
 ];
 const DWG_WRITABLE: ReadonlySet<string> = new Set(DWG_WRITTEN_TYPES);
 
@@ -278,6 +281,8 @@ export function hasDwgContent(drawing: Drawing): boolean {
     if (e.type === "spline" && dwgSplineOf(e) === null) continue;
     /** ⚠ And the solid arm's: a body with nothing to mesh, or too much for one polyface. */
     if (e.type === "solid" && typeof dwgPolyfaceOf(solidFacesOf(e, DWG_SOLID_TOLERANCE)) === "string") continue;
+    /** ⚠ And the surface arm's: a sheet body with nothing to mesh, or too much for one polyface. */
+    if (e.type === "surface" && typeof dwgPolyfaceOf(surfaceWorldTriangles(e)) === "string") continue;
     /**
      * ⚠ And the dimension arm's: a kind no DIMENSION record holds is counted
      * and not written (`dimensionKind`), and so is one Draft draws nothing for

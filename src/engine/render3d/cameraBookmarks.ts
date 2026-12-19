@@ -1,5 +1,5 @@
 import type { Point3 } from "../geometry/plane";
-import type { ProjectionMode } from "./lightingRig";
+import type { LightingPresetId, ProjectionMode, SkyMode } from "./lightingRig";
 
 export interface CameraBookmarkOrbit {
   readonly azimuth: number;
@@ -14,6 +14,10 @@ export interface CameraBookmark {
   readonly orbit: CameraBookmarkOrbit;
   readonly projection: ProjectionMode;
   readonly fov: number;
+  readonly lightingPreset?: LightingPresetId;
+  readonly twoPointPerspective?: boolean;
+  readonly skyMode?: SkyMode;
+  readonly thumbnailDataUrl?: string;
 }
 
 const bookmarksByDrawing = new Map<string, Map<string, CameraBookmark>>();
@@ -36,6 +40,10 @@ export function saveCameraBookmark(drawingId: string, bookmark: CameraBookmark):
     },
     projection: bookmark.projection,
     fov: bookmark.fov,
+    ...(bookmark.lightingPreset !== undefined ? { lightingPreset: bookmark.lightingPreset } : {}),
+    ...(bookmark.twoPointPerspective !== undefined ? { twoPointPerspective: bookmark.twoPointPerspective } : {}),
+    ...(bookmark.skyMode !== undefined ? { skyMode: bookmark.skyMode } : {}),
+    ...(bookmark.thumbnailDataUrl !== undefined ? { thumbnailDataUrl: bookmark.thumbnailDataUrl } : {}),
   };
   let map = bookmarksByDrawing.get(drawingId);
   if (!map) {

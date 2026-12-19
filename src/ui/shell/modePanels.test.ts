@@ -73,7 +73,16 @@ describe("panelsForMode & syncModePanels", () => {
     expect(all).toContain("bim");
     expect(all).toContain("cam");
     expect(all).toContain("render");
+    expect(all).toContain("coordination");
+    expect(all).toContain("millwork");
+    expect(all).toContain("site");
+    expect(all).toContain("mep");
     expect(all).toContain("nodegraph");
+
+    expect(panelsForMode("coordination", false).map((p) => p.id)).toContain("coordination");
+    expect(panelsForMode("millwork", false).map((p) => p.id)).toContain("millwork");
+    expect(panelsForMode("site", false).map((p) => p.id)).toContain("site");
+    expect(panelsForMode("mep", false).map((p) => p.id)).toContain("mep");
   });
 
   it("switches docked panels across modes while keeping document tabs & per-mode memory", () => {

@@ -185,7 +185,14 @@ import {
   writeDwgPfaceVertexBody,
   writeDwgPolyfaceBody,
 } from "./dwgPolyface";
-import { solidFacesOf, type SolidEntity, type ViewportEntity } from "../engine/scene/entity";
+import {
+  solidFacesOf,
+  type SolidEntity,
+  type SurfaceEntity,
+  type ViewportEntity,
+} from "../engine/scene/entity";
+import { surfaceWorldTriangles } from "../engine/scene/surface";
+import type { Point3 } from "../engine/scene/solid";
 import { parseColor, toAci } from "../engine/export/dxfColor";
 import { mtextAttachment, mtextContent, mtextRunDropsEmphasis, transparencyWordOf } from "../engine/export/dxf";
 import { primaryFamily } from "../engine/export/fontFamily";
@@ -2689,14 +2696,22 @@ export function exportDwg(drawing: Drawing, options: DwgExportOptions = {}): Dwg
    * ⛔ WHOLE OR NOT AT ALL: a body with nothing to mesh (`solidEmpty`) or more
    * than a polyface can index (`solidTooLarge`) is not written, and counted.
    */
-  const emitSolid = (space: Space, e: SolidEntity, layerHandle: number): boolean => {
-    const mesh = dwgPolyfaceOf(solidFacesOf(e, DWG_SOLID_TOLERANCE));
+  const emitPolyface = (
+    space: Space,
+    e: Entity,
+    layerHandle: number,
+    rawFaces: readonly (readonly Point3[])[],
+    meshReason: string,
+    emptyReason: string,
+    tooLargeReason: string,
+  ): boolean => {
+    const mesh = dwgPolyfaceOf(rawFaces);
     if (mesh === "empty") {
-      note(result.skipped, "solidEmpty");
+      note(result.skipped, emptyReason);
       return false;
     }
     if (mesh === "tooLarge") {
-      note(result.skipped, "solidTooLarge");
+      note(result.skipped, tooLargeReason);
       return false;
     }
     const handle = allocate();
@@ -2763,9 +2778,31 @@ export function exportDwg(drawing: Drawing, options: DwgExportOptions = {}): Dwg
         entityHandles(children, seqend, layerHandle),
       ),
     );
-    note(result.approximated, "solidMesh");
+    note(result.approximated, meshReason);
     return true;
   };
+
+  const emitSolid = (space: Space, e: SolidEntity, layerHandle: number): boolean =>
+    emitPolyface(
+      space,
+      e,
+      layerHandle,
+      solidFacesOf(e, DWG_SOLID_TOLERANCE),
+      "solidMesh",
+      "solidEmpty",
+      "solidTooLarge",
+    );
+
+  const emitSurface = (space: Space, e: SurfaceEntity, layerHandle: number): boolean =>
+    emitPolyface(
+      space,
+      e,
+      layerHandle,
+      surfaceWorldTriangles(e),
+      "surfaceMesh",
+      "surfaceEmpty",
+      "surfaceTooLarge",
+    );
 
   /** One VIEWPORT entity: `body`, framed, into `space`. */
   const putViewport = (space: Space, body: DwgViewportBody, layerHandle: number, own?: Entity): number => {
@@ -3051,6 +3088,9 @@ export function exportDwg(drawing: Drawing, options: DwgExportOptions = {}): Dwg
       }
       case "solid":
         if (emitSolid(space, e, layerHandle)) space.written++;
+        break;
+      case "surface":
+        if (emitSurface(space, e, layerHandle)) space.written++;
         break;
       case "viewport":
         if (emitViewport(space, e, layerHandle)) space.written++;
@@ -5007,6 +5047,7 @@ export function dwgExportDegraded(result: DwgExportResult): string[] {
     ["dimStyleLineweight", "dwgExport.degraded.dimStyleLineweight"],
     ["groups", "dwgExport.degraded.groups"],
     ["solidMesh", "dwgExport.degraded.solidMesh"],
+    ["surfaceMesh", "dwgExport.degraded.surfaceMesh"],
     ["layoutRenamed", "dwgExport.degraded.layoutRenamed"],
     ["layoutPlotSettings", "dwgExport.degraded.layoutPlotSettings"],
   ] as const) {
@@ -5031,6 +5072,8 @@ export function dwgExportDegraded(result: DwgExportResult): string[] {
     ["dimensionEmpty", "dwgExport.degraded.dimensionEmpty"],
     ["solidEmpty", "dwgExport.degraded.solidEmpty"],
     ["solidTooLarge", "dwgExport.degraded.solidTooLarge"],
+    ["surfaceEmpty", "dwgExport.degraded.surfaceEmpty"],
+    ["surfaceTooLarge", "dwgExport.degraded.surfaceTooLarge"],
     ["viewportBoundary", "dwgExport.degraded.viewportBoundary"],
     ["viewportView", "dwgExport.degraded.viewportView"],
     ["viewportOverrides", "dwgExport.degraded.viewportOverrides"],

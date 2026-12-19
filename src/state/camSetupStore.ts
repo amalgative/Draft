@@ -1,5 +1,6 @@
 import type { Drawing } from "../engine/scene/drawing";
 import type { CamToolPreset } from "../engine/cam/toolLibrary";
+import type { CamMaterialId } from "../engine/cam/feedsAndSpeeds";
 
 export interface CamStock {
   readonly enabled: boolean;
@@ -11,6 +12,11 @@ export interface CamStock {
 
 export type CamOperationKind = "profile" | "pocket" | "drill";
 
+export type CamOperationBinding =
+  | { readonly kind: "all" }
+  | { readonly kind: "layer"; readonly layerId: string }
+  | { readonly kind: "selection"; readonly entityIds: readonly string[] };
+
 export interface CamOperation {
   readonly id: string;
   readonly kind: CamOperationKind;
@@ -20,10 +26,18 @@ export interface CamOperation {
   readonly cutDepth: number;
   readonly stepoverPct: number;
   readonly tabsCount: number;
+  readonly binding?: CamOperationBinding;
+  readonly cutSide?: "outside" | "inside" | "on";
+  readonly direction?: "climb" | "conventional";
+  readonly plungeMode?: "straight" | "ramp" | "helical";
+  readonly stockToLeave?: number;
+  readonly customTabFractions?: readonly number[];
+  readonly startFraction?: number;
 }
 
 export interface CamSetupState {
   readonly stock: CamStock;
+  readonly material: CamMaterialId;
   readonly activeToolId: string;
   readonly operations: readonly CamOperation[];
 }
@@ -38,6 +52,7 @@ export const DEFAULT_CAM_STOCK: CamStock = {
 
 const defaultState = (): CamSetupState => ({
   stock: { ...DEFAULT_CAM_STOCK },
+  material: "plywood",
   activeToolId: "em-3mm",
   operations: [],
 });
@@ -94,6 +109,14 @@ export function updateCamStock(
   });
 }
 
+export function setCamMaterial(
+  drawing: Drawing | null | undefined,
+  material: CamMaterialId,
+): CamSetupState {
+  const cur = getCamSetup(drawing);
+  return setCamSetup(drawing, { ...cur, material });
+}
+
 export function setActiveCamTool(
   drawing: Drawing | null | undefined,
   toolId: string,
@@ -141,6 +164,40 @@ export function removeCamOperation(
     ...cur,
     operations: cur.operations.filter((o) => o.id !== id),
   });
+}
+
+export function moveCamOperation(
+  drawing: Drawing | null | undefined,
+  id: string,
+  direction: "up" | "down",
+): CamSetupState {
+  const cur = getCamSetup(drawing);
+  const idx = cur.operations.findIndex((o) => o.id === id);
+  if (idx < 0) return cur;
+  const target = direction === "up" ? idx - 1 : idx + 1;
+  if (target < 0 || target >= cur.operations.length) return cur;
+  const next = [...cur.operations];
+  const [item] = next.splice(idx, 1);
+  next.splice(target, 0, item!);
+  return setCamSetup(drawing, { ...cur, operations: next });
+}
+
+export function duplicateCamOperation(
+  drawing: Drawing | null | undefined,
+  id: string,
+): CamSetupState {
+  const cur = getCamSetup(drawing);
+  const idx = cur.operations.findIndex((o) => o.id === id);
+  if (idx < 0) return cur;
+  const src = cur.operations[idx]!;
+  const copy: CamOperation = {
+    ...src,
+    id: `cam-op-${opSeq++}`,
+    name: [src.name, "2"].join(" "),
+  };
+  const next = [...cur.operations];
+  next.splice(idx + 1, 0, copy);
+  return setCamSetup(drawing, { ...cur, operations: next });
 }
 
 export function resetCamSetupForTests(): void {

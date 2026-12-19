@@ -52,6 +52,10 @@ export const KEY_CONTEXTS = [
   "modeCam",
   "modeSheets",
   "modeRender",
+  "modeCoordination",
+  "modeMillwork",
+  "modeSite",
+  "modeMep",
 ] as const;
 export type KeyContextName = (typeof KEY_CONTEXTS)[number];
 export type KeyContext = Readonly<Partial<Record<KeyContextName, boolean>>>;

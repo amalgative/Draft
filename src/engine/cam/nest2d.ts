@@ -4,6 +4,8 @@
  * free-rectangle pruning) and optional 90-degree rotation.
  */
 
+export type GrainLockMode = "free" | "0" | "90" | "180";
+
 export interface NestPart {
   readonly id: string;
   readonly width: number;
@@ -11,6 +13,8 @@ export interface NestPart {
   readonly minX: number;
   readonly minY: number;
   readonly area?: number;
+  readonly quantity?: number;
+  readonly grainLock?: GrainLockMode;
 }
 
 export interface NestOptions {
@@ -31,11 +35,18 @@ export interface NestPlacement {
   readonly rotate90: boolean;
 }
 
+export interface NestSheetStat {
+  readonly sheetIndex: number;
+  readonly partCount: number;
+  readonly utilization: number;
+}
+
 export interface NestResult {
   readonly placements: readonly NestPlacement[];
   readonly sheetCount: number;
   readonly utilization: number;
   readonly unplaced: readonly string[];
+  readonly sheetStats?: readonly NestSheetStat[];
 }
 
 interface FreeRect {
@@ -124,13 +135,18 @@ function packOnce(
       continue;
     }
 
+    const grain = part.grainLock ?? "free";
     const candidates: readonly { readonly w: number; readonly h: number; readonly rot: boolean }[] =
-      allowRotate90 && Math.abs(part.width - part.height) > 1e-9
-        ? [
-            { w: part.width, h: part.height, rot: false },
-            { w: part.height, h: part.width, rot: true },
-          ]
-        : [{ w: part.width, h: part.height, rot: false }];
+      grain === "90"
+        ? [{ w: part.height, h: part.width, rot: true }]
+        : grain === "0" || grain === "180"
+          ? [{ w: part.width, h: part.height, rot: false }]
+          : allowRotate90 && Math.abs(part.width - part.height) > 1e-9
+            ? [
+                { w: part.width, h: part.height, rot: false },
+                { w: part.height, h: part.width, rot: true },
+              ]
+            : [{ w: part.width, h: part.height, rot: false }];
 
     if (!candidates.some((c) => fitsUsable(c.w, c.h))) {
       unplaced.push(part.id);
@@ -223,13 +239,35 @@ function packOnce(
   }
 
   const sheetCount = sheets.length;
-  const totalSheetArea = sheetCount * opts.sheetWidth * opts.sheetHeight;
+  const sheetArea = opts.sheetWidth * opts.sheetHeight;
+  const totalSheetArea = sheetCount * sheetArea;
   const utilization = totalSheetArea > 0 ? (usedArea / totalSheetArea) * 100 : 0;
-  return { placements, sheetCount, utilization, unplaced };
+  const sheetStats: NestSheetStat[] = [];
+  for (let si = 0; si < sheetCount; si++) {
+    const onSheet = placements.filter((pl) => pl.sheetIndex === si);
+    const sUsed = onSheet.reduce((acc, pl) => acc + pl.width * pl.height, 0);
+    sheetStats.push({
+      sheetIndex: si,
+      partCount: onSheet.length,
+      utilization: sheetArea > 0 ? sUsed / sheetArea : 0,
+    });
+  }
+  return { placements, sheetCount, utilization, unplaced, sheetStats };
 }
 
 /** Nest rectangular part bounds onto one or more sheets using best deterministic multi-heuristic result. */
 export function nestParts2d(parts: readonly NestPart[], opts: NestOptions): NestResult {
+  const expanded: NestPart[] = [];
+  for (const p of parts) {
+    const qty = p.quantity !== undefined && Number.isFinite(p.quantity) ? Math.max(1, Math.round(p.quantity)) : 1;
+    if (qty === 1) {
+      expanded.push(p);
+    } else {
+      for (let q = 1; q <= qty; q++) {
+        expanded.push({ ...p, id: `${p.id}#${q}`, quantity: 1 });
+      }
+    }
+  }
   const sheetW = opts.sheetWidth;
   const sheetH = opts.sheetHeight;
   const margin = Math.max(0, opts.margin);
@@ -246,7 +284,8 @@ export function nestParts2d(parts: readonly NestPart[], opts: NestOptions): Nest
       placements: [],
       sheetCount: 0,
       utilization: 0,
-      unplaced: parts.map((p) => p.id),
+      unplaced: expanded.map((p) => p.id),
+      sheetStats: [],
     };
   }
 
@@ -258,7 +297,7 @@ export function nestParts2d(parts: readonly NestPart[], opts: NestOptions): Nest
   let best: NestResult | null = null;
   for (const orderRule of orderRules) {
     for (const fitRule of fitRules) {
-      const candidate = packOnce(parts, opts, paddedSheetW, paddedSheetH, orderRule, fitRule);
+      const candidate = packOnce(expanded, opts, paddedSheetW, paddedSheetH, orderRule, fitRule);
       if (
         !best ||
         candidate.unplaced.length < best.unplaced.length ||

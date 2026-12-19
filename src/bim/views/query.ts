@@ -14,9 +14,100 @@
 
 import type { Element } from "../element/element";
 import type { ElementModel } from "../element/model";
-import type { GraphicOverride, View, ViewFilter } from "./view";
+import { DEFAULT_RCP_VIEW_RANGE, type GraphicOverride, type View, type ViewFilter } from "./view";
+import { levelAbove } from "../element/datum/level";
 import { phaseStatusOf, type PhaseStatus } from "../element/phase";
 import { ruleFor } from "./phaseFilter";
+
+/** How an element sits relative to a plan or RCP view's horizontal cut range. */
+export type ElementCutRole = "cut" | "projection" | "beyond" | "overhead" | "underlay";
+
+const CUT_CATEGORIES = new Set(["wall", "curtainWall", "column", "door", "window", "opening"]);
+const OVERHEAD_CATEGORIES = new Set(["beam", "beamSystem", "roof", "ceiling"]);
+const RCP_SKIP_CATEGORIES = new Set(["floor", "foundation", "room"]);
+
+const numParam = (model: ElementModel, element: Element, name: string, fallback: number): number => {
+  const inst = element.parameters[name];
+  if (typeof inst === "number" && Number.isFinite(inst)) return inst;
+  const typ = model.type(element.typeId)?.values[name];
+  if (typeof typ === "number" && Number.isFinite(typ)) return typ;
+  return fallback;
+};
+
+/** Compute an element's approximate world-space vertical interval [minZ, maxZ] in mm. */
+export function elementZRange(
+  model: ElementModel,
+  element: Element,
+): { minZ: number; maxZ: number } | null {
+  const level = model.level(element.level);
+  if (!level) return null;
+  const z0 = level.elevation;
+  const next = levelAbove(model.levels(), level.elevation);
+  const storeyH = next && next.elevation > z0 ? next.elevation - z0 : 3000;
+
+  switch (element.category) {
+    case "wall":
+    case "curtainWall":
+    case "column": {
+      const baseOff = numParam(model, element, "baseOffset", 0);
+      const height = numParam(model, element, "height", storeyH);
+      return { minZ: z0 + baseOff, maxZ: z0 + baseOff + Math.max(0, height) };
+    }
+    case "door": {
+      const sill = numParam(model, element, "sillHeight", 0);
+      const height = numParam(model, element, "height", 2100);
+      return { minZ: z0 + sill, maxZ: z0 + sill + Math.max(0, height) };
+    }
+    case "window": {
+      const sill = numParam(model, element, "sillHeight", 900);
+      const height = numParam(model, element, "height", 1200);
+      return { minZ: z0 + sill, maxZ: z0 + sill + Math.max(0, height) };
+    }
+    case "opening": {
+      const sill = numParam(model, element, "sillHeight", 0);
+      const height = numParam(model, element, "height", 2100);
+      return { minZ: z0 + sill, maxZ: z0 + sill + Math.max(0, height) };
+    }
+    case "floor":
+    case "foundation": {
+      const thickness = numParam(model, element, "thickness", 200);
+      return { minZ: z0 - Math.max(0, thickness), maxZ: z0 };
+    }
+    case "ceiling": {
+      const offset = numParam(model, element, "offset", Math.min(storeyH - 300, 2600));
+      const thickness = numParam(model, element, "thickness", 50);
+      return { minZ: z0 + offset, maxZ: z0 + offset + Math.max(0, thickness) };
+    }
+    case "beam": {
+      const offset = numParam(model, element, "offset", -250);
+      const depth = numParam(model, element, "depth", 300);
+      return { minZ: z0 + offset - Math.max(0, depth), maxZ: z0 + offset };
+    }
+    case "roof": {
+      const baseOff = numParam(model, element, "baseOffset", storeyH);
+      const ridgeH = numParam(model, element, "ridgeHeight", 1200);
+      return { minZ: z0 + baseOff, maxZ: z0 + baseOff + Math.max(0, ridgeH) };
+    }
+    default:
+      return { minZ: z0, maxZ: z0 + storeyH };
+  }
+}
+
+const roleDefaultGraphics = (role: ElementCutRole): ResolvedGraphics => {
+  switch (role) {
+    case "cut":
+      return { lineWeight: 0.35 };
+    case "beyond":
+      return { halftone: true, lineWeight: 0.13, lineColor: "#7a8494" };
+    case "overhead":
+      return { linetype: "DASHED", lineWeight: 0.15, lineColor: "#94a3b8" };
+    case "underlay":
+      return { halftone: true, lineWeight: 0.09, lineColor: "#64748b", transparency: 0.55 };
+    case "projection":
+    default:
+      return {};
+  }
+};
 
 /** How one element is drawn in one view — §11.4's overrides, resolved. */
 export interface ResolvedGraphics {
@@ -32,6 +123,8 @@ export interface ViewContents {
   readonly elements: Element[];
   /** Per element id, the graphics this view imposes. Absent means "as the model draws it". */
   readonly graphics: Map<string, ResolvedGraphics>;
+  /** Per element id, how it relates to a plan/RCP cut range or Trace Underlay. */
+  readonly cutRoles: Map<string, ElementCutRole>;
   /** Why nothing came back, when the view itself cannot be resolved (§11.2). */
   readonly refusal: string | null;
 }
@@ -69,7 +162,7 @@ export function resolveView(
   filters: readonly ViewFilter[],
   refusal: string | null,
 ): ViewContents {
-  if (refusal) return { elements: [], graphics: new Map(), refusal };
+  if (refusal) return { elements: [], graphics: new Map(), cutRoles: new Map(), refusal };
 
   const byId = new Map(filters.map((f) => [f.id, f]));
   const active = view.filterIds.map((id) => byId.get(id)).filter((f): f is ViewFilter => !!f);
@@ -84,12 +177,65 @@ export function resolveView(
   const phaseOf = (element: Element): PhaseStatus | null =>
     viewPhase ? phaseStatusOf(element, viewPhase, (id) => model.phaseOrder(id)) : null;
 
+  const viewLevel = view.level ? model.level(view.level) : undefined;
+  const cutRoles = new Map<string, ElementCutRole>();
   const elements = model.elements().filter((element) => {
-    // 1. EXTENT. A plan shows the level it cuts; a 3D view cuts nothing and shows all.
-    // ⚠ §11.2's view RANGE — what a plan shows above and below its cut plane — is not built.
-    // Everything on the level is shown, which is a coarse extent and is recorded as a gap
-    // rather than approximated with a guessed depth.
-    if (view.type === "plan" && view.level && element.level !== view.level) return false;
+    // 1. EXTENT. A plan/RCP cuts a level with optional View Range & Trace Underlay.
+    if (view.type === "plan" && view.level) {
+      let role: ElementCutRole | null = null;
+      if (view.viewRange && viewLevel) {
+        const zRange = elementZRange(model, element);
+        if (zRange) {
+          const z0 = viewLevel.elevation;
+          const zTop = z0 + view.viewRange.topMm;
+          const zCut = z0 + view.viewRange.cutPlaneMm;
+          const zBot = z0 + view.viewRange.bottomMm;
+          const zDepth = z0 + view.viewRange.viewDepthMm;
+          if (zRange.minZ <= zCut && zRange.maxZ >= zCut) {
+            role = "cut";
+          } else if (zRange.maxZ < zCut && zRange.maxZ >= zBot) {
+            role = "projection";
+          } else if (zRange.maxZ < zBot && zRange.maxZ >= zDepth) {
+            role = "beyond";
+          } else if (
+            OVERHEAD_CATEGORIES.has(element.category) &&
+            zRange.minZ > zCut &&
+            zRange.minZ <= zTop
+          ) {
+            role = "overhead";
+          }
+        }
+      } else if (element.level === view.level) {
+        role = CUT_CATEGORIES.has(element.category) ? "cut" : "projection";
+      }
+
+      if (role === null && view.underlayLevelId && view.underlayLevelId !== view.level && element.level === view.underlayLevelId) {
+        role = "underlay";
+      }
+      if (role === null) return false;
+      cutRoles.set(element.id, role);
+    } else if (view.type === "reflectedCeilingPlan" && view.level) {
+      let role: ElementCutRole | null = null;
+      if (viewLevel && !RCP_SKIP_CATEGORIES.has(element.category)) {
+        const r = view.viewRange ?? DEFAULT_RCP_VIEW_RANGE;
+        const z0 = viewLevel.elevation;
+        const zCut = z0 + r.cutPlaneMm;
+        const zUpper = z0 + Math.max(r.topMm, r.viewDepthMm);
+        const zRange = elementZRange(model, element);
+        if (zRange) {
+          if (zRange.minZ <= zCut && zRange.maxZ >= zCut && CUT_CATEGORIES.has(element.category)) {
+            role = "cut";
+          } else if (zRange.maxZ > zCut && zRange.minZ <= zUpper) {
+            role = OVERHEAD_CATEGORIES.has(element.category) ? "projection" : "projection";
+          }
+        }
+      }
+      if (role === null && view.underlayLevelId && view.underlayLevelId !== view.level && element.level === view.underlayLevelId) {
+        role = "underlay";
+      }
+      if (role === null) return false;
+      cutRoles.set(element.id, role);
+    }
 
     // §14.1: **a schedule's extent IS its category.** Honoured here rather than in
     // `scheduleRows` so that the row set and `view.contents` are the same answer — a schedule
@@ -123,7 +269,11 @@ export function resolveView(
   const graphics = new Map<string, ResolvedGraphics>();
   const visible: Element[] = [];
   for (const element of elements) {
-    let g: ResolvedGraphics = {};
+    const role = cutRoles.get(element.id);
+    let g: ResolvedGraphics =
+      role && (view.viewRange || role === "underlay" || view.type === "reflectedCeilingPlan")
+        ? { ...roleDefaultGraphics(role) }
+        : {};
     let hidden = false;
     // §15.1's *"each with its own graphic override"*, applied FIRST so an explicit §11.4
     // override can refine it. ⚠ **The order is the decision**: a phase filter is a project-wide
@@ -159,7 +309,7 @@ export function resolveView(
     if (Object.keys(g).length) graphics.set(element.id, g);
   }
 
-  return { elements: visible, graphics, refusal: null };
+  return { elements: visible, graphics, cutRoles, refusal: null };
 }
 
 function overrideTargets(
@@ -208,9 +358,14 @@ export function applyViewGraphics<T extends { generatedBy?: string }>(
     if (!g) return entity;
     return {
       ...entity,
-      ...(g.lineColor !== undefined ? { color: g.lineColor } : {}),
+      ...(g.lineColor !== undefined
+        ? { color: g.lineColor }
+        : g.halftone
+          ? { color: "#7a8494" }
+          : {}),
       ...(g.lineWeight !== undefined ? { lineweight: g.lineWeight } : {}),
       ...(g.linetype !== undefined ? { linetype: g.linetype } : {}),
+      ...(g.transparency !== undefined ? { transparency: g.transparency } : {}),
     };
   });
 }

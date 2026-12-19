@@ -80,12 +80,15 @@ import {
   slideOpening,
   type WallGrab,
 } from "./element/gesture";
+import { applyListeningDim, computeListeningDims } from "./element/listeningDims";
 import {
   bimDemolishCommand,
+  bimDimCommand,
   bimPhaseCommand,
   bimPlaceViewCommand,
   bimPublishCommand,
   bimSheetCommand,
+  bimTagAllCommand,
   bimTakeoffCommand,
   bimViewCommand,
 } from "./commands/docCommands";
@@ -122,6 +125,8 @@ const BIM_COMMANDS = [
   bimPhaseCommand,
   bimDemolishCommand,
   bimTakeoffCommand,
+  bimDimCommand,
+  bimTagAllCommand,
   bimSectionCommand,
   bimElevationCommand,
   bimClashCommand,
@@ -344,6 +349,42 @@ const bimCanvasHooks: BimCanvasHooks = {
       }
     }
     return elementIds.size > 0 ? bimGripsForSelection(state.model, elementIds) : [];
+  },
+  getListeningDims(drawing, selectedEntityIds) {
+    const state = getBimState(drawing);
+    if (!state || selectedEntityIds.size === 0) return [];
+    const elementIds = new Set<string>();
+    const space = drawing.modelSpace();
+    for (const entId of selectedEntityIds) {
+      const ent = space.get(entId);
+      if (ent?.generatedBy?.startsWith("element:")) {
+        elementIds.add(ent.generatedBy.slice("element:".length));
+      }
+    }
+    return computeListeningDims(state.model, elementIds).map((ld) => ({
+      id: ld.id,
+      from: ld.from,
+      to: ld.to,
+      label: `${Math.round(ld.valueMm)}`,
+    }));
+  },
+  commitListeningDim(drawing, dimId, nextMm) {
+    const state = getBimState(drawing);
+    if (!state) return false;
+    const elementIds = new Set<string>();
+    const space = drawing.modelSpace();
+    for (const entId of drawing.selected) {
+      const ent = space.get(entId);
+      if (ent?.generatedBy?.startsWith("element:")) {
+        elementIds.add(ent.generatedBy.slice("element:".length));
+      }
+    }
+    const target = computeListeningDims(state.model, elementIds).find((d) => d.id === dimId);
+    if (!target) return false;
+    const res = applyListeningDim(state.model, target, nextMm);
+    if (!res.ok) return false;
+    syncEmitted(drawing, state.model, "Listening Dim");
+    return true;
   },
 };
 

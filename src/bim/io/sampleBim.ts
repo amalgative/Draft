@@ -1,7 +1,7 @@
 import type { ElementModel } from "../element/model";
 import { assignSpecToType } from "../element/specLink";
 import { createStarterSpecDocument } from "./csiStarter";
-import { makeView } from "../views/view";
+import { DEFAULT_PLAN_VIEW_RANGE, DEFAULT_RCP_VIEW_RANGE, makeView } from "../views/view";
 import { makeSheet, type Titleblock } from "../views/sheet";
 import {
   DISTANCE_PARAMETER,
@@ -574,14 +574,26 @@ export function populateSampleBimModel(model: ElementModel): void {
   addRoom({ x: 61250, y: 29500 }, "Periodicals & Media", "203");
   addRoom({ x: 61250, y: 39500 }, "Archive & Staff", "204");
 
-  // 8. Views (L1 Plan, L0 Plan, 3D Isometric) & Sheet A101
+  // 8. Views (L1 Plan, L0 Plan, L1 RCP, 3D Isometric) & Sheet A101
+  model.project.cutPocheDefault = "solid";
+
   const mainPlanView = makeView(model.mint(), `${l1.name} Plan`, "plan", l1.id);
   mainPlanView.scale = 100;
+  mainPlanView.viewRange = { ...DEFAULT_PLAN_VIEW_RANGE };
+  mainPlanView.pocheStyle = "solid";
   model.addView(mainPlanView);
 
   const groundPlanView = makeView(model.mint(), `${l0.name} Plan`, "plan", l0.id);
   groundPlanView.scale = 100;
+  groundPlanView.viewRange = { ...DEFAULT_PLAN_VIEW_RANGE };
+  groundPlanView.pocheStyle = "solid";
   model.addView(groundPlanView);
+
+  const l1RcpView = makeView(model.mint(), `${l1.name} RCP`, "reflectedCeilingPlan", l1.id);
+  l1RcpView.scale = 100;
+  l1RcpView.viewRange = { ...DEFAULT_RCP_VIEW_RANGE };
+  l1RcpView.pocheStyle = "solid";
+  model.addView(l1RcpView);
 
   const view3d = makeView(model.mint(), "3D Isometric", "threeD");
   model.addView(view3d);

@@ -22,7 +22,13 @@ import type { ElementModel } from "../element/model";
 import type { Issue } from "../element/issue";
 import { graphKey } from "../element/ids";
 import { paperToModel, type View } from "./view";
-import { isOverridden, resolveReference, tagContent, type Annotation } from "./annotation";
+import {
+  defaultTagShapeForCategory,
+  isOverridden,
+  resolveReference,
+  tagContent,
+  type Annotation,
+} from "./annotation";
 import { CLOUD_SCALLOP_MM, cloudVertices } from "./revision";
 
 /** The layer annotation lands on, matching the emitter's. */
@@ -65,15 +71,14 @@ export function annotateView(model: ElementModel, view: View): AnnotateResult {
     }
 
     if (a.kind === "tag") {
+      const element = model.element(a.elementId);
       const at = resolveReference(model, { elementId: a.elementId, at: "centre" });
       const content = tagContent(model, a);
-      if (!at || content === null) {
+      if (!at || !element || content === null) {
         issues.push(orphan(a, `Tag ${a.id} points at an element that is gone`));
         continue;
       }
       if (content === "") {
-        // ⚠ §1.8's blank-field problem in a different place: a tag reading nothing looks
-        // annotated and says nothing. Reported rather than drawn empty.
         issues.push(orphan(a, `Tag ${a.id} reads "${a.parameter}", which this element has no value for`));
       }
       const textH = paperToModel(2.5, view);
@@ -81,10 +86,96 @@ export function annotateView(model: ElementModel, view: View): AnnotateResult {
         x: at.x + paperToModel(a.offsetMm.x, view),
         y: at.y + paperToModel(a.offsetMm.y, view),
       };
+      const shape =
+        a.parameter === "keynote"
+          ? "plain"
+          : a.shape === "auto"
+            ? defaultTagShapeForCategory(element.category)
+            : (a.shape ?? "plain");
+
       entities.push({
-        ...makeText(`${a.id}:tag`, textPos, content, textH, EMIT_LAYER),
+        ...makeText(
+          `${a.id}:tag`,
+          textPos,
+          content,
+          textH,
+          EMIT_LAYER,
+          shape !== "plain" ? { hAlign: "center", vAlign: "middle" } : undefined,
+        ),
         generatedBy: key,
       });
+
+      if (shape !== "plain" && content.trim().length > 0) {
+        const padX = textH * 0.65;
+        const padY = textH * 0.45;
+        const halfW = Math.max(textH * 1.4, (content.length * textH * 0.6) / 2) + padX;
+        const halfH = textH / 2 + padY;
+        const cx = textPos.x;
+        const cy = textPos.y;
+        let verts: { x: number; y: number; bulge: number }[];
+        if (shape === "pill") {
+          const r = halfH;
+          const flat = Math.max(textH * 0.4, halfW - r);
+          verts = [
+            { x: cx - flat, y: cy + r, bulge: 1 },
+            { x: cx - flat, y: cy - r, bulge: 0 },
+            { x: cx + flat, y: cy - r, bulge: 1 },
+            { x: cx + flat, y: cy + r, bulge: 0 },
+          ];
+        } else if (shape === "hexagon") {
+          const tip = halfH * 0.7;
+          const hw = Math.max(halfW, halfH * 1.1);
+          verts = [
+            { x: cx - hw + tip, y: cy + halfH, bulge: 0 },
+            { x: cx + hw - tip, y: cy + halfH, bulge: 0 },
+            { x: cx + hw, y: cy, bulge: 0 },
+            { x: cx + hw - tip, y: cy - halfH, bulge: 0 },
+            { x: cx - hw + tip, y: cy - halfH, bulge: 0 },
+            { x: cx - hw, y: cy, bulge: 0 },
+          ];
+        } else if (shape === "circle") {
+          const r = Math.max(halfW, halfH);
+          verts = [
+            { x: cx - r, y: cy, bulge: 1 },
+            { x: cx + r, y: cy, bulge: 1 },
+          ];
+        } else if (shape === "diamond") {
+          const rx = halfW * 1.18;
+          const ry = halfH * 1.35;
+          verts = [
+            { x: cx, y: cy + ry, bulge: 0 },
+            { x: cx + rx, y: cy, bulge: 0 },
+            { x: cx, y: cy - ry, bulge: 0 },
+            { x: cx - rx, y: cy, bulge: 0 },
+          ];
+        } else {
+          verts = [
+            { x: cx - halfW, y: cy - halfH, bulge: 0 },
+            { x: cx + halfW, y: cy - halfH, bulge: 0 },
+            { x: cx + halfW, y: cy + halfH, bulge: 0 },
+            { x: cx - halfW, y: cy + halfH, bulge: 0 },
+          ];
+        }
+        entities.push({
+          ...makePolyline(`${a.id}:frame`, verts, true, EMIT_LAYER),
+          generatedBy: key,
+        });
+
+        const dist = Math.hypot(cx - at.x, cy - at.y);
+        if (dist > textH * 1.4) {
+          const vx = at.x - cx;
+          const vy = at.y - cy;
+          const vlen = Math.hypot(vx, vy) || 1;
+          const border = {
+            x: cx + (vx / vlen) * Math.min(halfW, vlen * 0.45),
+            y: cy + (vy / vlen) * Math.min(halfH, vlen * 0.45),
+          };
+          entities.push({
+            ...makeLine(`${a.id}:ldr`, at, border, EMIT_LAYER),
+            generatedBy: key,
+          });
+        }
+      }
 
       if (a.parameter === "keynote" && content.trim().length > 0) {
         const padX = textH * 0.55;
@@ -161,10 +252,12 @@ export function annotateView(model: ElementModel, view: View): AnnotateResult {
     const from = resolveReference(model, a.from);
     const to = resolveReference(model, a.to);
     if (!from || !to) {
+      const missingRef = !from ? a.from : a.to;
+      const missingId = "elementId" in missingRef ? missingRef.elementId : `grid:${missingRef.gridId}`;
       issues.push(
         orphan(
           a,
-          `Dimension ${a.id} measures ${!from ? a.from.elementId : a.to.elementId}, which is gone — ` +
+          `Dimension ${a.id} measures ${missingId}, which is gone — ` +
             `it is kept and marked rather than deleted`,
         ),
       );
@@ -182,6 +275,7 @@ export function annotateView(model: ElementModel, view: View): AnnotateResult {
       y: (from.y + to.y) / 2 + n.y * off,
     };
 
+    const effectiveOverride = a.equalize && !isOverridden(a) ? "EQ" : a.textOverride;
     entities.push({
       id: `${a.id}:dim`,
       layerId: EMIT_LAYER,
@@ -191,12 +285,12 @@ export function annotateView(model: ElementModel, view: View): AnnotateResult {
         // annotation. That is what makes §13.2's "a dimension to a wall face follows the
         // wall" true: move the wall and this number is different next regeneration.
         measurement: len,
-        ...(a.textOverride !== undefined ? { textOverride: a.textOverride } : {}),
+        ...(effectiveOverride !== undefined ? { textOverride: effectiveOverride } : {}),
       }),
       generatedBy: key,
     } as Entity);
 
-    if (isOverridden(a)) {
+    if (isOverridden(a) && !a.equalize) {
       // ⚠ §13.2 calls an overridden dimension "the single most dangerous object in a drawing
       // set", and requires it be visibly marked. Reported so §0.6's surfaces show it; the
       // in-view marker is what makes it visible.

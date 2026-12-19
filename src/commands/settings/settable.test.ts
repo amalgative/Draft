@@ -106,6 +106,7 @@ const NOT_A_SETTING: Record<string, string> = {
   workspaces: "§11.7's saved arrangements. WORKSPACE owns the table",
   snaps: "§2.5's ten per-type toggles. Covered one level down: every KEY inside it is checked below",
   pointSize: "§5.7's {mode, value} pair, written whole by PDSIZE. Checked one level down",
+  bimDefaultPoche: "Seed default for new BIM projects, edited via Settings schema row and per-project/view/print overrides",
 };
 
 /**

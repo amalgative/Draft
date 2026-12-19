@@ -139,9 +139,11 @@ const TERMINATOR = [0x11, 0x00, 0x00] as const;
  * the head of the file for why that is the deliberate first step.
  */
 export function compressDwgType2(src: Uint8Array): Uint8Array {
-  const out: number[] = [];
-  writeLiteralLength(out, src.length);
-  for (let k = 0; k < src.length; k++) out.push(src[k]!);
+  const header: number[] = [];
+  writeLiteralLength(header, src.length);
+  const out = new Uint8Array(header.length + src.length + TERMINATOR.length);
+  for (let i = 0; i < header.length; i++) out[i] = header[i]!;
+  out.set(src, header.length);
   /*
    * ⛔⛔ **NOT optional, and the note here said it was.** It read: *"strictly
    * optional — the decoder's loop stops without ever reading this"*, which is
@@ -153,6 +155,7 @@ export function compressDwgType2(src: Uint8Array): Uint8Array {
    *
    * ⚠ **The reasoning reached the right conclusion about the wrong number.**
    */
-  out.push(...TERMINATOR);
-  return new Uint8Array(out);
+  const tailAt = header.length + src.length;
+  for (let i = 0; i < TERMINATOR.length; i++) out[tailAt + i] = TERMINATOR[i]!;
+  return out;
 }

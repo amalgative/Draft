@@ -611,6 +611,11 @@ export function MaterialsPanel({
                       <tr
                         key={m.id}
                         data-material={m.id}
+                        draggable
+                        onDragStart={(e) => {
+                          e.dataTransfer?.setData("application/x-amalgative-material", m.id);
+                          if (e.dataTransfer) e.dataTransfer.effectAllowed = "copy";
+                        }}
                         tabIndex={0}
                         title={t("materialsPanel.tip.open", { name: m.name })}
                         // ⚠ Not while its name is being typed: a click in the

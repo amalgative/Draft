@@ -55,13 +55,13 @@ export function syncModeViewport({
     drawing.setActiveSpace(MODEL_SPACE);
   }
 
-  if (nextMode === "drafting" || nextMode === "cam") {
+  if (nextMode === "drafting" || nextMode === "cam" || nextMode === "millwork" || nextMode === "site") {
     closeSplitIfOpen();
     bus.emit("pane:mode", { documentId: drawing.id, mode: "2d" });
     return;
   }
 
-  if (nextMode === "modeling3d" || nextMode === "bim") {
+  if (nextMode === "modeling3d" || nextMode === "bim" || nextMode === "coordination" || nextMode === "mep") {
     bus.emit("pane:mode", { documentId: drawing.id, mode: "2d" });
     if (!hasAny3dPane() && api.getPanel(drawing.id)) {
       api.addPanel({

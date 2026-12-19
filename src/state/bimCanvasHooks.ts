@@ -32,6 +32,13 @@ export interface BimGesturePreview {
   readonly refused?: string;
 }
 
+export interface BimListeningDimVisual {
+  readonly id: string;
+  readonly from: Point;
+  readonly to: Point;
+  readonly label: string;
+}
+
 export interface BimCanvasHooks {
   infer(
     drawing: Drawing,
@@ -50,6 +57,8 @@ export interface BimCanvasHooks {
     echo: (msg: string, kind?: "error") => void,
   ): boolean;
   getSelectedGrips(drawing: Drawing, selectedEntityIds: ReadonlySet<string>): BimGripVisual[];
+  getListeningDims?(drawing: Drawing, selectedEntityIds: ReadonlySet<string>): BimListeningDimVisual[];
+  commitListeningDim?(drawing: Drawing, dimId: string, nextMm: number): boolean;
 }
 
 let activeHooks: BimCanvasHooks | null = null;

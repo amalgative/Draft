@@ -58,6 +58,8 @@ export const BIM_COMMAND_STUBS: readonly CommandDef[] = [
   bimStub({ id: "bim.phase", title: "BIM Phase", aliases: ["phase", "bimphase"] }),
   bimStub({ id: "bim.demolish", title: "Demolish Elements", aliases: ["demolish"] }),
   bimStub({ id: "bim.takeoff", title: "Quantity Takeoff", aliases: ["takeoff", "schedule", "qexport"] }),
+  bimStub({ id: "bim.dim", title: "BIM Dimension", aliases: ["bimdim", "chaindim", "eqdim"] }),
+  bimStub({ id: "bim.tagAll", title: "Tag All", aliases: ["tagall", "bimtag", "bimtagall"] }),
   bimStub({ id: "bim.section", title: "BIM Section", aliases: ["bimsection", "sectionview"] }),
   bimStub({ id: "bim.elevation", title: "BIM Elevation", aliases: ["bimelevation", "elevationview"] }),
   bimStub({ id: "bim.clash", title: "Clash Check", aliases: ["bimclash", "clashcheck"] }),

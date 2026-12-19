@@ -843,3 +843,56 @@ describe("pressPullTop — §16.11's PRESSPULL, applied to a solid", () => {
     }
   });
 });
+
+describe("solidPlanBounds & entityBounds — imported mesh fallback", () => {
+  it("falls back to rotated/translated mesh XY bounds when plan is empty", () => {
+    const prim: SolidPrimitive = {
+      kind: "imported",
+      file: "test.stl",
+      name: "test",
+      closed: true,
+      mesh: {
+        verts: [0, 0, 0, 10, 0, 0, 0, 4, 2],
+        tris: [0, 1, 2],
+      },
+      plan: [],
+    };
+    const b = solidPlanBounds(pt(5, -3), Math.PI / 2, prim);
+    expect(b.minX).toBeCloseTo(1, 6);
+    expect(b.maxX).toBeCloseTo(5, 6);
+    expect(b.minY).toBeCloseTo(-3, 6);
+    expect(b.maxY).toBeCloseTo(7, 6);
+
+    const tilted = entityBounds(
+      solid({ at: pt(5, -3), rotation: 0, primitive: prim, tilt: { x: 0.2, y: 0, z: 0, w: Math.sqrt(0.96) } }),
+    );
+    expect(
+      Number.isFinite(tilted.minX) &&
+        Number.isFinite(tilted.minY) &&
+        Number.isFinite(tilted.maxX) &&
+        Number.isFinite(tilted.maxY),
+    ).toBe(true);
+  });
+
+  it("falls back to insertion point when both plan and mesh are empty", () => {
+    const prim: SolidPrimitive = {
+      kind: "imported",
+      file: "empty.stl",
+      name: "empty",
+      closed: true,
+      mesh: { verts: [], tris: [] },
+      plan: [],
+    };
+    expect(entityBounds(solid({ at: pt(12, -7), primitive: prim }))).toEqual({
+      minX: 12,
+      minY: -7,
+      maxX: 12,
+      maxY: -7,
+    });
+    expect(
+      entityBounds(
+        solid({ at: pt(12, -7), primitive: prim, tilt: { x: 0.2, y: 0, z: 0, w: Math.sqrt(0.96) } }),
+      ),
+    ).toEqual({ minX: 12, minY: -7, maxX: 12, maxY: -7 });
+  });
+});

@@ -92,6 +92,18 @@ import {
 } from "../state/documents";
 
 const LazyBimWorkspaceSidebar = lazy(() => import("../bim/ui/BimWorkspaceSidebar"));
+const LazyCoordinationPanel = lazy(() =>
+  import("./panels/CoordinationPanel").then((m) => ({ default: m.CoordinationPanel })),
+);
+const LazyMillworkPanel = lazy(() =>
+  import("./panels/MillworkPanel").then((m) => ({ default: m.MillworkPanel })),
+);
+const LazySitePanel = lazy(() =>
+  import("./panels/SitePanel").then((m) => ({ default: m.SitePanel })),
+);
+const LazyMepPanel = lazy(() =>
+  import("./panels/MepPanel").then((m) => ({ default: m.MepPanel })),
+);
 import { workspaceMode, type WorkspaceModeId } from "../engine/workspaceModes";
 import { syncModePanels } from "./shell/modePanels";
 import { syncModeViewport } from "./shell/modeViewport";
@@ -1071,6 +1083,10 @@ function Workspace({
         "bim",
         "cam",
         "render",
+        "coordination",
+        "millwork",
+        "site",
+        "mep",
         "sheet",
         "materials",
         "views",
@@ -1125,6 +1141,10 @@ function Workspace({
         "bim",
         "cam",
         "render",
+        "coordination",
+        "millwork",
+        "site",
+        "mep",
         "sheet",
         "materials",
         "views",
@@ -1418,6 +1438,38 @@ function Workspace({
       render: () => {
         const doc = useActiveDocument();
         return <RenderPanel drawing={doc.drawing} session={doc.session} />;
+      },
+      coordination: () => {
+        const doc = useActiveDocument();
+        return (
+          <Suspense fallback={null}>
+            <LazyCoordinationPanel drawing={doc.drawing} session={doc.session} />
+          </Suspense>
+        );
+      },
+      millwork: () => {
+        const doc = useActiveDocument();
+        return (
+          <Suspense fallback={null}>
+            <LazyMillworkPanel drawing={doc.drawing} session={doc.session} />
+          </Suspense>
+        );
+      },
+      site: () => {
+        const doc = useActiveDocument();
+        return (
+          <Suspense fallback={null}>
+            <LazySitePanel drawing={doc.drawing} session={doc.session} />
+          </Suspense>
+        );
+      },
+      mep: () => {
+        const doc = useActiveDocument();
+        return (
+          <Suspense fallback={null}>
+            <LazyMepPanel drawing={doc.drawing} session={doc.session} />
+          </Suspense>
+        );
       },
       view3d: (props: { params?: { paneId?: string; initialView?: PresetView } }) => {
         const { drawing, session } = useActiveDocument();

@@ -38,7 +38,8 @@
  */
 
 import type { Entity } from "../../engine/scene/entity";
-import { DEFAULT_APPEARANCE, makeArc, makeCircle, makeLine, makeText, type SolidEntity } from "../../engine/scene/entity";
+import { DEFAULT_APPEARANCE, makeArc, makeCircle, makeLine, makeText, type HatchEntity, type SolidEntity } from "../../engine/scene/entity";
+import { makeHatchFields } from "../../engine/scene/hatch";
 import { tiltAbout, toLocal } from "../../engine/scene/solid";
 import { columnAt, columnExtent, columnSection } from "./column";
 import { beamRun, beamSection, beamSoffit } from "./beam";
@@ -100,8 +101,8 @@ import {
   type RailPoint,
 } from "./railing";
 import { drawnBoundaries, drawsOpeningSymbol, drawsReveals } from "../views/detail";
-import { paperToModel } from "../views/view";
-import type { DetailLevel } from "../views/view";
+import { paperToModel, type DetailLevel, type PocheStyle } from "../views/view";
+import type { ElementCutRole } from "../views/query";
 import { at, subtractIntervals } from "./join/clip";
 import {
   FLIP_FACING_PARAMETER,
@@ -945,21 +946,29 @@ function emitStair(model: ElementModel, element: Element): EmitResult {
   for (let i = 1; i <= treadCount; i++) {
     entities.push(line(`${element.id}:t${i}`, at(i * treadDepth, half), at(i * treadDepth, -half)));
   }
-  // 3D stepped tread solids so staircases extrude visibly between levels in 3D and sections.
+  // 3D stepped tread solids + side stringer beams so staircases read crisply in 3D and sections.
+  const treadThickness = Math.max(30, Math.min(50, riserHeight * 0.3));
   const treadLoop: Point[] = [
     { x: 0, y: 0 },
     { x: treadDepth, y: 0 },
     { x: treadDepth, y: width },
     { x: 0, y: width },
   ];
+  const riserLoop: Point[] = [
+    { x: 0, y: 0 },
+    { x: Math.min(25, treadDepth * 0.12), y: 0 },
+    { x: Math.min(25, treadDepth * 0.12), y: width },
+    { x: 0, y: width },
+  ];
   if (riserHeight > 0 && treadDepth > 0 && width > 0) {
     for (let i = 0; i < treadCount; i++) {
       const treadElev = baseZ + i * riserHeight;
-      const solid: SolidEntity = {
+      const treadSolid: SolidEntity = {
         id: `${element.id}:tread3d-${i}`,
         type: "solid",
         layerId: EMIT_LAYER,
         ...DEFAULT_APPEARANCE,
+        material: BIM_MATERIAL_IDS.wood,
         at: at(i * treadDepth, -half),
         rotation: bearing,
         primitive: {
@@ -970,7 +979,58 @@ function emitStair(model: ElementModel, element: Element): EmitResult {
         },
         generatedBy: key,
       };
-      entities.push(treadElev !== 0 ? { ...solid, elevation: treadElev } : solid);
+      entities.push(treadElev !== 0 ? { ...treadSolid, elevation: treadElev } : treadSolid);
+      if (riserHeight - treadThickness > 1) {
+        const riserSolid: SolidEntity = {
+          id: `${element.id}:riser3d-${i}`,
+          type: "solid",
+          layerId: EMIT_LAYER,
+          ...DEFAULT_APPEARANCE,
+          material: BIM_MATERIAL_IDS.concrete,
+          at: at(i * treadDepth, -half),
+          rotation: bearing,
+          primitive: {
+            kind: "extrusion",
+            profileId: key,
+            loop: riserLoop,
+            height: riserHeight - treadThickness,
+          },
+          generatedBy: key,
+        };
+        entities.push(treadElev !== 0 ? { ...riserSolid, elevation: treadElev } : riserSolid);
+      }
+    }
+    // Left and right raking stringer carriages spanning the flight.
+    const totalRise = treadCount * riserHeight;
+    const slopeLen = Math.hypot(run, totalRise);
+    const rake = Math.atan2(totalRise, run);
+    const stringerW = 50;
+    const stringerDepth = Math.max(180, riserHeight * 1.15);
+    const stringerLoop: Point[] = [
+      { x: -stringerW / 2, y: -stringerDepth * 0.5 },
+      { x: stringerW / 2, y: -stringerDepth * 0.5 },
+      { x: stringerW / 2, y: stringerDepth * 0.35 },
+      { x: -stringerW / 2, y: stringerDepth * 0.35 },
+    ];
+    for (const [suffix, side] of [["strL", -half - stringerW / 2], ["strR", half + stringerW / 2]] as const) {
+      const stringer: SolidEntity = {
+        id: `${element.id}:${suffix}`,
+        type: "solid",
+        layerId: EMIT_LAYER,
+        ...DEFAULT_APPEARANCE,
+        material: BIM_MATERIAL_IDS.steel,
+        at: at(0, side),
+        rotation: Math.atan2(n.y, n.x),
+        tilt: tiltAbout({ x: n.x, y: n.y, z: 0 }, Math.PI / 2 - rake),
+        primitive: {
+          kind: "extrusion",
+          profileId: key,
+          loop: stringerLoop,
+          height: slopeLen,
+        },
+        generatedBy: key,
+      };
+      entities.push(baseZ !== 0 ? { ...stringer, elevation: baseZ } : stringer);
     }
   }
   // §7.1's up arrow: the walking line with a head at the top.
@@ -1397,6 +1457,7 @@ function emitRailing(model: ElementModel, element: Element): EmitResult {
       type: "solid",
       layerId: EMIT_LAYER,
       ...DEFAULT_APPEARANCE,
+      material: BIM_MATERIAL_IDS.steel,
       at: { x: p.x, y: p.y },
       rotation: bearing,
       primitive: { kind: "extrusion", profileId: key, loop: square(width), height: infill },
@@ -1448,6 +1509,7 @@ function emitRailing(model: ElementModel, element: Element): EmitResult {
         type: "solid",
         layerId: EMIT_LAYER,
         ...DEFAULT_APPEARANCE,
+        material: BIM_MATERIAL_IDS.steel,
         at: { x: bay.from.x + (dx / (plan || 1)) * h * s * c, y: bay.from.y + (dy / (plan || 1)) * h * s * c },
         rotation: Math.atan2(across.y, across.x),
         tilt: tiltAbout({ x: across.x, y: across.y, z: 0 }, Math.PI / 2 - rake),
@@ -1621,7 +1683,78 @@ function emitCurtainWall(model: ElementModel, element: Element): EmitResult {
  * strong axis is a structural decision — so it stays axis-aligned and `ROADMAP.md` records that
  * §10 specifies no rotation.
  */
-function emitColumn(model: ElementModel, element: Element): EmitResult {
+function makePocheHatch(
+  id: string,
+  generatedBy: string,
+  loop: readonly Point[],
+  pocheStyle: Exclude<PocheStyle, "none">,
+  scale: number,
+  elevation?: number,
+): HatchEntity | null {
+  if (loop.length < 3) return null;
+  const polyLoop = loop.map((p) => ({ x: p.x, y: p.y, bulge: 0 }));
+  const hatch: HatchEntity = {
+    id,
+    layerId: EMIT_LAYER,
+    ...DEFAULT_APPEARANCE,
+    color: pocheStyle === "solid" ? "#3f4654" : "#6b7280",
+    ...makeHatchFields(
+      [],
+      [polyLoop],
+      pocheStyle === "solid"
+        ? { patternName: "SOLID", solidColor: "#3f4654" }
+        : { patternName: "ANSI31", patternScale: Math.max(1, scale * 0.5) },
+    ),
+    generatedBy,
+  };
+  return elevation ? ({ ...hatch, elevation } as HatchEntity) : hatch;
+}
+
+function emitWallPoche(
+  wallId: string,
+  key: string,
+  straight: { readonly start: Point; readonly end: Point },
+  offsets: readonly number[],
+  cuts: readonly { readonly from: number; readonly to: number }[],
+  pocheStyle: Exclude<PocheStyle, "none">,
+  scale: number,
+): HatchEntity[] {
+  if (offsets.length < 2) return [];
+  const length = Math.hypot(straight.end.x - straight.start.x, straight.end.y - straight.start.y);
+  if (length <= 1e-6) return [];
+  const vMin = offsets[0]!;
+  const vMax = offsets[offsets.length - 1]!;
+  if (Math.abs(vMax - vMin) <= 1e-6) return [];
+  const normalizedCuts = cuts.map((c) => ({
+    from: Math.min(c.from, c.to) / length,
+    to: Math.max(c.from, c.to) / length,
+  }));
+  const spans = subtractIntervals(normalizedCuts).map((sp) => ({
+    from: sp.from * length,
+    to: sp.to * length,
+  }));
+  const out: HatchEntity[] = [];
+  spans.forEach((sp, i) => {
+    if (sp.to - sp.from <= 1e-6) return;
+    const loop: Point[] = [
+      wallPoint(straight, sp.from, vMin),
+      wallPoint(straight, sp.to, vMin),
+      wallPoint(straight, sp.to, vMax),
+      wallPoint(straight, sp.from, vMax),
+    ];
+    const h = makePocheHatch(`${wallId}:poche.${i}`, key, loop, pocheStyle, scale);
+    if (h) out.push(h);
+  });
+  return out;
+}
+
+function emitColumn(
+  model: ElementModel,
+  element: Element,
+  pocheStyle?: PocheStyle,
+  scale = 100,
+  cutRole?: ElementCutRole,
+): EmitResult {
   const placed = columnAt(model, element);
   if ("refusal" in placed) return { entities: [], refusal: placed.refusal };
 
@@ -1661,12 +1794,18 @@ function emitColumn(model: ElementModel, element: Element): EmitResult {
     type: "solid",
     layerId: EMIT_LAYER,
     ...DEFAULT_APPEARANCE,
+    material: BIM_MATERIAL_IDS.steel,
     at: { x: loop[0].x, y: loop[0].y },
     rotation: 0,
     primitive: { kind: "extrusion", profileId: key, loop: toLocal(loop[0], 0, loop), height },
     generatedBy: key,
   };
   entities.push((base !== 0 ? { ...solid, elevation: base } : solid) as Entity);
+
+  if (pocheStyle && pocheStyle !== "none" && (cutRole ?? "cut") === "cut") {
+    const h = makePocheHatch(`${element.id}:poche`, key, loop, pocheStyle, scale, base !== 0 ? base : undefined);
+    if (h) entities.push(h);
+  }
 
   return { entities, refusal: null };
 }
@@ -1964,6 +2103,10 @@ export interface RegenView {
   readonly scale?: number;
   /** Element ids this view shows. Everything emitted by anything else is thinned out. */
   readonly visible: ReadonlySet<string>;
+  /** Optional cut-role map for plan/RCP views. */
+  readonly cutRoles?: ReadonlyMap<string, ElementCutRole>;
+  /** Optional resolved cut pochè fill style (print override > view > project default). */
+  readonly pocheStyle?: PocheStyle;
 }
 
 /**
@@ -2196,6 +2339,12 @@ export function regenerate(model: ElementModel, view?: RegenView): RegenResult {
       const { offsets } = boundaryOffsets(layers, alignment);
       const wrapping = readWrapping(type?.values[WRAPPING_PARAMETER] ?? null);
 
+      const wallPoche = view?.pocheStyle ?? "none";
+      const wallCutRole = view?.cutRoles?.get(wall.id) ?? "cut";
+      if (wallPoche !== "none" && wallCutRole === "cut") {
+        entities.push(...emitWallPoche(wall.id, key, straight, offsets, cuts, wallPoche, view?.scale ?? 100));
+      }
+
       openings.forEach((span, i) => {
         // §11.5: a reveal return is what a 1:20 enlargement is for; at 1:100 it is two extra
         // lines inside an opening a few millimetres wide on paper.
@@ -2247,7 +2396,10 @@ export function regenerate(model: ElementModel, view?: RegenView): RegenResult {
   // Everything that is not a wall or room (rooms use resolved geometry + view scale below).
   for (const element of model.elements()) {
     if (element.category === "wall" || element.category === "room") continue;
-    const result = emit(model, element);
+    const result =
+      element.category === "column"
+        ? emitColumn(model, element, view?.pocheStyle, view?.scale ?? 100, view?.cutRoles?.get(element.id))
+        : emit(model, element);
     entities.push(...result.entities);
     if (result.refusal) reports.push({ elementId: element.id, reason: result.refusal });
   }

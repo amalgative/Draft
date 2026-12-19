@@ -5,7 +5,10 @@ import { elementOfEmitted } from "../element/solve";
 import { makeView } from "../views/view";
 import { PHASE_DEMOLISHED_PARAMETER } from "../element/phase";
 import { makeSheet, TITLEBLOCK_FIELDS, type Titleblock } from "../views/sheet";
-import { publishSheet } from "../views/publish";
+import { publishSheet, publishSheetSet } from "../views/publish";
+import { createGridChain, createWallFaceDimension, createWallOpeningChain, equalizeChain, tagAllInView } from "../views/dimTools";
+import type { Category } from "../element/category";
+import type { Dimension } from "../views/annotation";
 import { exportLinks, serializeLinks } from "../io/quantityLink";
 import { echoBimRefusal, finishBimSync, requireBimState } from "./bimContext";
 
@@ -107,7 +110,11 @@ export const bimPublishCommand: CommandDef = {
       return;
     }
     const sheet = sheets[0]!;
-    const result = await publishSheet(ctx.drawing, state.model, sheet, state.issues);
+    const result =
+      sheets.length > 1
+        ? await publishSheetSet(ctx.drawing, state.model, sheets, state.issues)
+        : await publishSheet(ctx.drawing, state.model, sheet, state.issues);
+    const baseName = sheets.length > 1 ? (state.model.project.name || "SheetSet") : sheet.number;
     if (result.errorReport) echoBimRefusal(ctx, result.errorReport);
     for (const loss of result.losses) echoBimRefusal(ctx, loss);
     if (result.refusal || !result.pdf) {
@@ -115,13 +122,13 @@ export const bimPublishCommand: CommandDef = {
       else ctx.echo(t("bim.refuse.publishFailed"), "error");
       return;
     }
-    const path = await pickSavePdf(`${sheet.number}.pdf`);
+    const path = await pickSavePdf(`${baseName}.pdf`);
     if (!path) {
-      ctx.echo(t("bim.echo.publishedPreview", { number: sheet.number, kb: String(Math.round(result.pdf.length / 1024)) }));
+      ctx.echo(t("bim.echo.publishedPreview", { number: baseName, kb: String(Math.round(result.pdf.length / 1024)) }));
       return;
     }
     await writeFileBytes(path, result.pdf);
-    ctx.echo(t("bim.echo.publishedSaved", { number: sheet.number, path }));
+    ctx.echo(t("bim.echo.publishedSaved", { number: baseName, path }));
   },
 };
 
@@ -193,5 +200,125 @@ export const bimTakeoffCommand: CommandDef = {
     const doc = exportLinks(state.model, state.model.quantityLinks());
     const json = serializeLinks(doc);
     ctx.echo(t("bim.echo.takeoffSummary", { count: String(doc.links.length), bytes: String(json.length) }));
+  },
+};
+
+export const bimDimCommand: CommandDef = {
+  id: "bim.dim",
+  title: "BIM Dimension",
+  aliases: ["bimdim", "chaindim", "eqdim"],
+  docKinds: ["ambd"],
+  async run(ctx) {
+    const state = requireBimState(ctx);
+    if (!state) return;
+    const view = state.model.activeView();
+    if (!view || (view.type !== "plan" && view.type !== "reflectedCeilingPlan")) {
+      ctx.echo(t("bim.dim.needPlan"), "error");
+      return;
+    }
+    const modeRes = await ctx.getString({
+      prompt: t("bim.dim.promptMode"),
+      defaultValue: "Chain",
+    });
+    if (modeRes.kind !== "string") return;
+    const mode = modeRes.value.trim().toLowerCase();
+
+    const selectedWalls = [...ctx.drawing.selected]
+      .map((id) => ctx.drawing.get(id))
+      .map((e) => (e ? elementOfEmitted(e) : null))
+      .filter((id): id is string => !!id && state.model.element(id)?.category === "wall");
+    const uniqueWalls = [...new Set(selectedWalls)];
+
+    if (mode === "grid") {
+      const created = createGridChain(state.model, view.id);
+      if (created.length) finishBimSync(ctx, state, "Grid Dim");
+      ctx.echo(t("bim.dim.created", { count: String(created.length) }));
+      return;
+    }
+    if (mode === "face") {
+      if (uniqueWalls.length < 2) {
+        ctx.echo(t("bim.dim.needTwoWalls"), "error");
+        return;
+      }
+      const d = createWallFaceDimension(state.model, view.id, uniqueWalls[0]!, uniqueWalls[1]!);
+      if (!d) {
+        ctx.echo(t("bim.dim.needParallelWalls"), "error");
+        return;
+      }
+      finishBimSync(ctx, state, "Face Dim");
+      ctx.echo(t("bim.dim.created", { count: "1" }));
+      return;
+    }
+    if (mode === "eq") {
+      const chains = state.model
+        .annotations(view.id)
+        .filter((a): a is Dimension => a.kind === "dimension" && !!a.chainId);
+      const lastChain = chains[chains.length - 1]?.chainId;
+      if (!lastChain) {
+        ctx.echo(t("bim.dim.noChain"), "error");
+        return;
+      }
+      const res = equalizeChain(state.model, view.id, lastChain);
+      if (!res.equalized) {
+        echoBimRefusal(ctx, res.refusal ?? t("bim.dim.noChain"));
+        return;
+      }
+      finishBimSync(ctx, state, "Equalize Chain");
+      ctx.echo(t("bim.dim.equalized", { count: String(res.updated) }));
+      return;
+    }
+
+    const targets = uniqueWalls.length
+      ? uniqueWalls
+      : state.model
+          .elements()
+          .filter((e) => e.category === "wall" && (!view.level || e.level === view.level))
+          .map((e) => e.id);
+    let total = 0;
+    for (const wid of targets) {
+      total += createWallOpeningChain(state.model, view.id, wid).length;
+    }
+    if (total > 0) finishBimSync(ctx, state, "Chain Dim");
+    ctx.echo(t("bim.dim.created", { count: String(total) }));
+  },
+};
+
+export const bimTagAllCommand: CommandDef = {
+  id: "bim.tagAll",
+  title: "Tag All",
+  aliases: ["tagall", "bimtag", "bimtagall"],
+  docKinds: ["ambd"],
+  async run(ctx) {
+    const state = requireBimState(ctx);
+    if (!state) return;
+    const view = state.model.activeView();
+    if (!view) {
+      ctx.echo(t("bim.dim.needPlan"), "error");
+      return;
+    }
+    const catRes = await ctx.getString({
+      prompt: t("bim.tagAll.promptCategory"),
+      defaultValue: "All",
+    });
+    if (catRes.kind !== "string") return;
+    const raw = catRes.value.trim().toLowerCase();
+    const map: Record<string, Category> = {
+      door: "door",
+      doors: "door",
+      window: "window",
+      windows: "window",
+      room: "room",
+      rooms: "room",
+      wall: "wall",
+      walls: "wall",
+      column: "column",
+      columns: "column",
+      beam: "beam",
+      beams: "beam",
+    };
+    const cats = raw === "all" || !raw ? undefined : map[raw] ? [map[raw]!] : undefined;
+    const res = tagAllInView(state.model, view, cats);
+    if (res.created.length > 0) finishBimSync(ctx, state, "Tag All");
+    ctx.echo(t("bim.tagAll.created", { count: String(res.created.length) }));
   },
 };

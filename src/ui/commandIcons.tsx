@@ -12,7 +12,7 @@ import { PANEL_PATHS } from "./icons";
  * data-driven surface has — the ribbon reads `categories.ts` and `groups.ts` and
  * has nothing else to look an icon up by.
  *
- * **A missing icon is not an error.** 486 commands and no drawing tool needs a
+ * **A missing icon is not an error.** 492 commands and no drawing tool needs a
  * glyph for VIEWTRANS; a command with no icon shows its label alone, and the
  * ribbon lays out fine either way. *(⚠ This said **128** until 2026-08-30 —
  * `registry.all().length`, and it had doubled underneath the sentence.)* That is deliberate: the alternative is a
@@ -2863,6 +2863,20 @@ export const COMMAND_ICONS: Record<string, ReactNode> = {
       <line x1="4" y1="9" x2="20" y2="9" {...S} />
       <line x1="10" y1="9" x2="10" y2="20" {...S} />
       <line x1="4" y1="14.5" x2="20" y2="14.5" {...REF} />
+    </>
+  ),
+  "bim.dim": (
+    <>
+      <line x1="4" y1="6" x2="4" y2="18" {...S} />
+      <line x1="20" y1="6" x2="20" y2="18" {...S} />
+      <line x1="4" y1="12" x2="20" y2="12" {...S} />
+      <line x1="12" y1="9" x2="12" y2="15" {...REF} />
+    </>
+  ),
+  "bim.tagAll": (
+    <>
+      <path d="M5 12L9 7h10v10H9l-4-5z" {...S} />
+      <circle cx="10.5" cy="12" r="1.2" {...REF} />
     </>
   ),
   "bim.section": (

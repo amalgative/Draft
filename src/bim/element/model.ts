@@ -37,7 +37,7 @@ import { type Level, sortedByElevation } from "./datum/level";
 import type { IssueMute } from "./issue";
 import type { JoinStyle } from "./join/joinWalls";
 import { IdMinter, type ElementId, type GridId, type LevelId, type TypeId } from "./ids";
-import { sortedViews, type View, type ViewFilter } from "../views/view";
+import { DEFAULT_CUT_POCHE, sortedViews, type PocheStyle, type View, type ViewFilter } from "../views/view";
 import { sortedSheets, type Sheet, type Titleblock } from "../views/sheet";
 import { sortedAnnotations, type Annotation } from "../views/annotation";
 import { DEFAULT_BOUNDARY_RULE, type BoundaryRule } from "./room";
@@ -78,6 +78,8 @@ export interface ProjectInfo {
    * the set, so what was checked is always on the message.
    */
   stairRuleSet: StairRuleSetId;
+  /** Project-wide default cut pochè style for plans/RCPs (overridable per view and at print time). */
+  cutPocheDefault: PocheStyle;
   /** Custom project parameters (§1.3, at project scope). */
   custom: Record<string, string>;
 }
@@ -126,6 +128,7 @@ export function emptyProjectInfo(): ProjectInfo {
     checkedBy: "",
     boundaryRule: DEFAULT_BOUNDARY_RULE,
     stairRuleSet: DEFAULT_STAIR_RULE_SET,
+    cutPocheDefault: DEFAULT_CUT_POCHE,
     custom: {},
   };
 }
