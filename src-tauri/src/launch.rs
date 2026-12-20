@@ -260,4 +260,27 @@ mod tests {
         assert!(second_instance_paths(&s(&["/usr/bin/amalgative-draft"]), "/home/someone").is_empty());
         assert!(second_instance_paths(&[], "/home/someone").is_empty());
     }
+
+    #[test]
+    fn an_amalgative_connect_URI_passes_through_verbatim_for_pairing() {
+        let uri = "amalgative://connect?url=http%3A%2F%2F10.0.0.5%3A8080&pki=%2Fpki";
+        assert_eq!(launch_paths(&s(&[uri]), Path::new("/x")), s(&[uri]));
+        assert_eq!(
+            second_instance_paths(&s(&["/usr/bin/amalgative-draft", uri]), "/home/someone"),
+            s(&[uri])
+        );
+        let urls = vec![tauri::Url::parse(uri).unwrap()];
+        assert_eq!(paths_of_urls(&urls), s(&[uri]));
+    }
+
+    #[test]
+    fn cross_app_open_resource_URIs_pass_through_verbatim() {
+        let u1 = "amalgative://open?kind=draft_space&id=sp1";
+        let u2 = "amalgative-draft://open?kind=draft_space&id=sp1&code=ABC123";
+        assert_eq!(launch_paths(&s(&[u1, u2]), Path::new("/x")), s(&[u1, u2]));
+        assert_eq!(
+            second_instance_paths(&s(&["/usr/bin/amalgative-draft", u1, u2]), "/home/someone"),
+            s(&[u1, u2])
+        );
+    }
 }

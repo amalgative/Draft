@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { t } from "../../i18n/t";
 import type { StringKey } from "../../i18n/catalog";
 import { useLanguage } from "../../i18n/useLanguage";
@@ -11,6 +11,13 @@ import { Select } from "../../ui/common/Select";
 import { bus } from "../../ipc/bus";
 import { elementOfEmitted } from "../element/solve";
 import { resolveRoom } from "../element/room";
+import {
+  mergeProjectParameters,
+  parseProjectParameters,
+  PROJECT_PARAM_KINDS,
+  serializeProjectParameters,
+  type ProjectParamKind,
+} from "../element/projectParam";
 import { syncEmitted } from "../element/sync";
 import { getBimState, notifyBimState, subscribeBimState } from "../state/bimDocumentStore";
 import {
@@ -21,8 +28,10 @@ import {
   type ScheduleRow,
 } from "../views/schedule";
 import { columnHeading, formatCell } from "../views/scheduleTable";
+import { buildAreaPlanSchedule } from "../views/areaPlan";
+import { exportCobieSingleCsv } from "../io/cobieExport";
 
-type SchedulePresetId = "doors" | "windows" | "rooms" | "walls" | "structure";
+type SchedulePresetId = "doors" | "windows" | "rooms" | "walls" | "structure" | "areaPlan";
 
 interface SchedulePreset {
   readonly id: SchedulePresetId;
@@ -64,6 +73,12 @@ const SCHEDULE_PRESETS: readonly SchedulePreset[] = [
     categories: ["column", "beam"],
     fields: ["category", "type", "level", "width", "depth", "structural", "specCode"],
   },
+  {
+    id: "areaPlan",
+    labelKey: "bim.areaPlan.preset",
+    categories: ["room"],
+    fields: ["number", "name", "level"],
+  },
 ];
 
 const COMPUTED_SET = new Set<string>(COMPUTED_FIELDS);
@@ -104,6 +119,13 @@ export function BimSchedulesPanel({ drawing }: { drawing: Drawing }) {
   const [editing, setEditing] = useState<{ rowKey: string; colKey: string; value: string } | null>(
     null,
   );
+  const [filterText, setFilterText] = useState("");
+  const [sortCol, setSortCol] = useState<{ key: string; dir: "asc" | "desc" } | null>(null);
+  const [paramFormOpen, setParamFormOpen] = useState(false);
+  const [newParamName, setNewParamName] = useState("");
+  const [newParamKind, setNewParamKind] = useState<ProjectParamKind>("text");
+  const [newParamBinding, setNewParamBinding] = useState<"instance" | "type">("instance");
+  const paramImportRef = useRef<HTMLInputElement>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
   useEffect(() => subscribeBimState(drawing, () => bump((n) => n + 1)), [drawing]);
@@ -113,7 +135,58 @@ export function BimSchedulesPanel({ drawing }: { drawing: Drawing }) {
 
   const tableData: BuiltTableData | null = useMemo(() => {
     if (!state) return null;
+    if (preset.id === "areaPlan") {
+      const areaRows = buildAreaPlanSchedule(state.model);
+      const areaDef = makeSchedule("room", ["number", "name", "level"]);
+      const headings = [
+        columnHeading(areaDef, 0),
+        columnHeading(areaDef, 1),
+        columnHeading(areaDef, 2),
+        t("bim.areaPlan.net"),
+        t("bim.areaPlan.rentable"),
+        t("bim.areaPlan.gross"),
+      ];
+      const keys = ["number", "name", "level", "__net", "__rentable", "__gross"];
+      const entries = areaRows.map((ar) => ({
+        row: {
+          key: ar.roomId,
+          count: 1,
+          elementIds: [ar.roomId],
+          cells: {
+            number: ar.number,
+            name: ar.name,
+            level: ar.levelName,
+            __net: ar.netAreaM2.toFixed(2),
+            __rentable: ar.rentableAreaM2.toFixed(2),
+            __gross: ar.grossAreaM2.toFixed(2),
+          },
+        } as ScheduleRow,
+        cells: [
+          ar.number,
+          ar.name,
+          ar.levelName,
+          ar.netAreaM2.toFixed(2),
+          ar.rentableAreaM2.toFixed(2),
+          ar.grossAreaM2.toFixed(2),
+        ],
+      }));
+      return {
+        title: t(preset.labelKey),
+        keys,
+        headings,
+        rows: entries,
+      };
+    }
+    const customNames: string[] = [];
+    for (const cat of preset.categories) {
+      for (const pp of state.model.projectParametersForCategory(cat)) {
+        if (!customNames.includes(pp.name)) customNames.push(pp.name);
+      }
+    }
     const fields = [...preset.fields];
+    for (const cn of customNames) {
+      if (!fields.includes(cn)) fields.push(cn);
+    }
     if (!itemize && !fields.includes("count")) fields.push("count");
 
     const allRows: { row: ScheduleRow; cells: string[] }[] = [];
@@ -142,6 +215,11 @@ export function BimSchedulesPanel({ drawing }: { drawing: Drawing }) {
       }
     }
 
+    const q = filterText.trim().toLowerCase();
+    const filteredRows = q
+      ? allRows.filter((entry) => entry.cells.some((c) => c.toLowerCase().includes(q)))
+      : allRows;
+
     const headings = fields.map((_, i) => columnHeading(baseDef, i));
     const keys = [...fields];
     if (preset.withRoomArea) {
@@ -149,13 +227,30 @@ export function BimSchedulesPanel({ drawing }: { drawing: Drawing }) {
       headings.push(t("bim.schedule.col.area"));
     }
 
+    if (sortCol) {
+      const idx = keys.indexOf(sortCol.key);
+      if (idx >= 0) {
+        const mult = sortCol.dir === "asc" ? 1 : -1;
+        filteredRows.sort((a, b) => {
+          const va = a.cells[idx] ?? "";
+          const vb = b.cells[idx] ?? "";
+          const na = Number(va);
+          const nb = Number(vb);
+          if (va !== "" && vb !== "" && Number.isFinite(na) && Number.isFinite(nb)) {
+            return (na - nb) * mult;
+          }
+          return va.localeCompare(vb) * mult;
+        });
+      }
+    }
+
     return {
       title: t(preset.labelKey),
       keys,
       headings,
-      rows: allRows,
+      rows: filteredRows,
     };
-  }, [state, preset, itemize]);
+  }, [state, preset, itemize, filterText, sortCol]);
 
   if (!state || !tableData) return null;
 
@@ -291,6 +386,30 @@ export function BimSchedulesPanel({ drawing }: { drawing: Drawing }) {
             }}
           />
         </div>
+        <button
+          type="button"
+          data-testid="bim-schedule-cobie-export"
+          style={{ ...actionBtn, flex: "0 0 auto" }}
+          onClick={() => {
+            const csv = exportCobieSingleCsv(state.model);
+            try {
+              if (typeof URL !== "undefined" && typeof URL.createObjectURL === "function") {
+                const blob = new Blob([csv], { type: "text/csv" });
+                const url = URL.createObjectURL(blob);
+                const a = document.createElement("a");
+                a.href = url;
+                a.download = "cobie-handover.csv";
+                a.click();
+                URL.revokeObjectURL(url);
+              }
+            } catch {
+              // Headless/jsdom environments may omit createObjectURL
+            }
+            setNotice(t("bim.cobie.exported"));
+          }}
+        >
+          {t("bim.cobie.export")}
+        </button>
       </div>
 
       <label style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 11, color: "var(--text-dim)" }}>
@@ -304,6 +423,144 @@ export function BimSchedulesPanel({ drawing }: { drawing: Drawing }) {
         />
         {t("bim.schedule.itemize")}
       </label>
+
+      <input
+        type="text"
+        data-testid="bim-schedule-filter"
+        value={filterText}
+        placeholder={t("bim.schedule.filterPlaceholder")}
+        onChange={(e) => setFilterText(e.target.value)}
+        style={{
+          width: "100%",
+          boxSizing: "border-box",
+          padding: "3px 6px",
+          borderRadius: 3,
+          border: "1px solid var(--border)",
+          background: "var(--bg)",
+          color: "var(--text)",
+          fontSize: 11,
+        }}
+      />
+
+      <div
+        data-testid="bim-project-params-bar"
+        style={{ display: "flex", flexDirection: "column", gap: 4, borderTop: "1px solid var(--border)", paddingTop: 6 }}
+      >
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(3, minmax(0, 1fr))", gap: 4 }}>
+          <button
+            type="button"
+            data-testid="bim-params-new-toggle"
+            style={actionBtn}
+            onClick={() => setParamFormOpen((v) => !v)}
+          >
+            {t("bim.params.add")}
+          </button>
+          <button
+            type="button"
+            data-testid="bim-params-export"
+            style={actionBtn}
+            onClick={() => {
+              const json = serializeProjectParameters(state.model.projectParameters());
+              try {
+                if (typeof URL !== "undefined" && typeof URL.createObjectURL === "function") {
+                  const blob = new Blob([json], { type: "application/json" });
+                  const url = URL.createObjectURL(blob);
+                  const a = document.createElement("a");
+                  a.href = url;
+                  a.download = "project.amparam";
+                  a.click();
+                  URL.revokeObjectURL(url);
+                }
+              } catch {
+                // jsdom/headless fallback
+              }
+              setNotice(t("bim.params.exported", { count: String(state.model.projectParameters().length) }));
+            }}
+          >
+            {t("bim.params.export")}
+          </button>
+          <button
+            type="button"
+            data-testid="bim-params-import"
+            style={actionBtn}
+            onClick={() => paramImportRef.current?.click()}
+          >
+            {t("bim.params.import")}
+          </button>
+          <input
+            ref={paramImportRef}
+            type="file"
+            accept=".amparam,.json"
+            style={{ display: "none" }}
+            onChange={(e) => {
+              const file = e.target.files?.[0];
+              e.target.value = "";
+              if (!file) return;
+              void file.text().then((text) => {
+                const parsed = parseProjectParameters(text);
+                if ("error" in parsed) {
+                  setNotice(t("bim.params.importInvalid"));
+                  return;
+                }
+                const merged = mergeProjectParameters(state.model.projectParameters(), parsed.parameters);
+                for (const def of merged.parameters) state.model.addProjectParameter(def);
+                notifyBimState(drawing);
+                setNotice(t("bim.params.imported", { added: String(merged.added), updated: String(merged.updated) }));
+              });
+            }}
+          />
+        </div>
+        {paramFormOpen && (
+          <div style={{ display: "flex", flexDirection: "column", gap: 4, padding: 6, border: "1px solid var(--border)", borderRadius: 3, background: "var(--bg)" }}>
+            <input
+              type="text"
+              data-testid="bim-params-name-input"
+              value={newParamName}
+              placeholder={t("bim.params.namePlaceholder")}
+              onChange={(e) => setNewParamName(e.target.value)}
+              style={{ width: "100%", boxSizing: "border-box", padding: "3px 5px", border: "1px solid var(--border)", borderRadius: 2, background: "var(--bg-panel)", color: "var(--text)", fontSize: 11 }}
+            />
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: 4 }}>
+              <Select
+                ariaLabel={t("bim.params.heading")}
+                value={newParamKind}
+                options={PROJECT_PARAM_KINDS.map((k) => ({ value: k, label: k }))}
+                onChange={(v) => setNewParamKind(v as ProjectParamKind)}
+              />
+              <Select
+                ariaLabel={t("bim.params.binding")}
+                value={newParamBinding}
+                options={[
+                  { value: "instance", label: t("bim.params.bindingInstance") },
+                  { value: "type", label: t("bim.params.bindingType") },
+                ]}
+                onChange={(v) => setNewParamBinding(v as "instance" | "type")}
+              />
+            </div>
+            <button
+              type="button"
+              data-testid="bim-params-create-btn"
+              style={actionBtn}
+              onClick={() => {
+                const name = newParamName.trim();
+                if (!name) return;
+                state.model.addProjectParameter({
+                  id: state.model.mint(),
+                  name,
+                  kind: newParamKind,
+                  binding: newParamBinding,
+                  categories: [...preset.categories],
+                });
+                setNewParamName("");
+                setParamFormOpen(false);
+                notifyBimState(drawing);
+              }}
+            >
+              {t("bim.params.create")}
+            </button>
+          </div>
+        )}
+      </div>
 
       <div style={{ display: "flex", gap: 6 }}>
         <button
@@ -355,21 +612,33 @@ export function BimSchedulesPanel({ drawing }: { drawing: Drawing }) {
           <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 11 }}>
             <thead>
               <tr>
-                {tableData.headings.map((h, i) => (
-                  <th
-                    key={tableData.keys[i]}
-                    style={{
-                      textAlign: "left",
-                      padding: "4px 6px",
-                      borderBottom: "1px solid var(--border)",
-                      color: "var(--text-dim)",
-                      fontWeight: 600,
-                      whiteSpace: "nowrap",
-                    }}
-                  >
-                    {h}
-                  </th>
-                ))}
+                {tableData.headings.map((h, i) => {
+                  const colKey = tableData.keys[i]!;
+                  const isSorted = sortCol?.key === colKey;
+                  return (
+                    <th
+                      key={colKey}
+                      onClick={() => {
+                        setSortCol((prev) =>
+                          prev?.key === colKey
+                            ? { key: colKey, dir: prev.dir === "asc" ? "desc" : "asc" }
+                            : { key: colKey, dir: "asc" },
+                        );
+                      }}
+                      style={{
+                        textAlign: "left",
+                        padding: "4px 6px",
+                        borderBottom: "1px solid var(--border)",
+                        color: isSorted ? "var(--accent)" : "var(--text-dim)",
+                        fontWeight: 600,
+                        whiteSpace: "nowrap",
+                        cursor: "pointer",
+                      }}
+                    >
+                      {h}{isSorted ? (sortCol.dir === "asc" ? " ↑" : " ↓") : ""}
+                    </th>
+                  );
+                })}
                 <th style={{ width: 28, padding: "4px 4px", borderBottom: "1px solid var(--border)" }} />
               </tr>
             </thead>

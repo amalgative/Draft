@@ -178,6 +178,9 @@ export function applyViewTemplate(view: View, templateId: BimViewTemplateId): vo
 export const ELEVATION_DIRECTIONS = ["north", "south", "east", "west"] as const;
 export type ElevationDirection = (typeof ELEVATION_DIRECTIONS)[number];
 
+export const VIEW_ORIENTATIONS = ["projectNorth", "trueNorth"] as const;
+export type ViewOrientation = (typeof VIEW_ORIENTATIONS)[number];
+
 export interface SectionCut {
   readonly start: { readonly x: number; readonly y: number };
   readonly end: { readonly x: number; readonly y: number };
@@ -210,6 +213,88 @@ export type DetailLevel = (typeof DETAIL_LEVELS)[number];
  * ⚠ **An EMPTY filter shows everything.** The alternative — empty means nothing — would make
  * a newly created view blank, and a drafter would reasonably conclude the model was empty.
  */
+export const FILTER_OPERATORS = [
+  "equals",
+  "notEquals",
+  "contains",
+  "gt",
+  "gte",
+  "lt",
+  "lte",
+] as const;
+export type FilterOperator = (typeof FILTER_OPERATORS)[number];
+
+export interface ViewFilterRule {
+  readonly parameter: string;
+  readonly operator: FilterOperator;
+  readonly value: string | number | boolean;
+}
+
+/** User-authored reusable View Template (BIM 3.0 Phase C). */
+export interface CustomViewTemplate {
+  readonly id: string;
+  readonly name: string;
+  readonly scale: number;
+  readonly detailLevel: DetailLevel;
+  readonly pocheStyle: PocheStyle;
+  readonly viewRange?: ViewRange;
+  readonly showMasses: boolean;
+  readonly filterIds: readonly string[];
+  readonly overrides: readonly GraphicOverride[];
+}
+
+export function captureViewTemplate(
+  id: string,
+  name: string,
+  view: View,
+  projectPocheDefault: PocheStyle,
+): CustomViewTemplate {
+  return {
+    id,
+    name: name.trim() || id,
+    scale: view.scale,
+    detailLevel: view.detailLevel,
+    pocheStyle: view.pocheStyle ?? projectPocheDefault,
+    ...(view.viewRange ? { viewRange: { ...view.viewRange } } : {}),
+    showMasses: view.showMasses,
+    filterIds: [...view.filterIds],
+    overrides: view.overrides.map((o) => ({
+      ...o,
+      target: { ...o.target },
+    })),
+  };
+}
+
+export function applyCustomViewTemplate(view: View, tpl: CustomViewTemplate): void {
+  view.scale = tpl.scale;
+  view.detailLevel = tpl.detailLevel;
+  view.pocheStyle = tpl.pocheStyle;
+  if (tpl.viewRange) view.viewRange = { ...tpl.viewRange };
+  view.showMasses = tpl.showMasses;
+  view.filterIds = [...tpl.filterIds];
+  view.overrides = tpl.overrides.map((o) => ({
+    ...o,
+    target: { ...o.target },
+  }));
+}
+
+export function applyTemplateToViews(
+  views: readonly View[],
+  tpl: CustomViewTemplate,
+  targetIds?: ReadonlySet<string>,
+): number {
+  let count = 0;
+  for (const v of views) {
+    const match = targetIds
+      ? targetIds.has(v.id)
+      : v.type === "plan" || v.type === "reflectedCeilingPlan";
+    if (!match) continue;
+    applyCustomViewTemplate(v, tpl);
+    count += 1;
+  }
+  return count;
+}
+
 export interface ViewFilter {
   readonly id: string;
   name: string;
@@ -222,6 +307,10 @@ export interface ViewFilter {
    * filter on a fire-rating parameter"*.
    */
   parameter?: { name: string; equals: string | number | boolean };
+  /** Rule-based conditions evaluated against instance, type, virtual, and project parameters. */
+  rules?: ViewFilterRule[];
+  /** Match all rules (default) or any rule. */
+  matchMode?: "all" | "any";
   /** ⚠ Inverts the whole test — §11.4 lists "whether the element is visible at all". */
   hide: boolean;
 }
@@ -319,8 +408,14 @@ export interface View {
   cropBox?: ViewCropBox;
   /** Optional parent view ID hosting a callout marker referencing this view. */
   parentViewId?: string;
+  /** Optional room element ID for an interior room elevation view. */
+  roomId?: string;
+  /** Optional plan-space origin for a 4-way interior elevation marker hub. */
+  interiorOrigin?: { readonly x: number; readonly y: number };
   /** Optional per-view design-option overrides (`optionSetId -> optionId`). */
   designOptionOverrides?: Record<string, string>;
+  /** Optional north orientation (`projectNorth` default vs `trueNorth` from shared coordinates). */
+  orientation?: ViewOrientation;
 }
 
 /** A new view of a type, with §11's defaults. */

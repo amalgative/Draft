@@ -16,7 +16,7 @@
  * appear in the 3D view, and that is not a filter — it is what "view-owned" means.
  */
 
-import { DEFAULT_APPEARANCE, makeLine, makePolyline, makeText, type Entity } from "../../engine/scene/entity";
+import { DEFAULT_APPEARANCE, makeCircle, makeLine, makePolyline, makeText, type Entity } from "../../engine/scene/entity";
 import { makeDimensionFields } from "../../engine/scene/dimension";
 import type { ElementModel } from "../element/model";
 import type { Issue } from "../element/issue";
@@ -26,6 +26,7 @@ import {
   defaultTagShapeForCategory,
   isOverridden,
   resolveReference,
+  resolveSpotText,
   tagContent,
   type Annotation,
 } from "./annotation";
@@ -65,6 +66,37 @@ export function annotateView(model: ElementModel, view: View): AnnotateResult {
           paperToModel(a.heightMm, view),
           EMIT_LAYER,
         ),
+        generatedBy: key,
+      });
+      continue;
+    }
+
+    if (a.kind === "spot") {
+      const r = paperToModel(1.5, view);
+      const off = a.offsetMm ?? { x: 6, y: 6 };
+      const labelPos = {
+        x: a.at.x + paperToModel(off.x, view),
+        y: a.at.y + paperToModel(off.y, view),
+      };
+      const textH = paperToModel(2.2, view);
+      entities.push({
+        ...makeCircle(`${a.id}:spot:ring`, a.at, r, EMIT_LAYER),
+        generatedBy: key,
+      } as Entity);
+      entities.push({
+        ...makeLine(`${a.id}:spot:h`, { x: a.at.x - r * 1.4, y: a.at.y }, { x: a.at.x + r * 1.4, y: a.at.y }, EMIT_LAYER),
+        generatedBy: key,
+      });
+      entities.push({
+        ...makeLine(`${a.id}:spot:v`, { x: a.at.x, y: a.at.y - r * 1.4 }, { x: a.at.x, y: a.at.y + r * 1.4 }, EMIT_LAYER),
+        generatedBy: key,
+      });
+      entities.push({
+        ...makeLine(`${a.id}:spot:ldr`, a.at, labelPos, EMIT_LAYER),
+        generatedBy: key,
+      });
+      entities.push({
+        ...makeText(`${a.id}:spot:txt`, labelPos, resolveSpotText(model, a, view), textH, EMIT_LAYER),
         generatedBy: key,
       });
       continue;

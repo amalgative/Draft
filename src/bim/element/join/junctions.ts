@@ -88,6 +88,8 @@ export interface WallGeom {
   readonly boundaries: readonly number[];
   /** The function of the layer between `boundaries[i]` and `boundaries[i + 1]` (§4.2). */
   readonly functions: readonly LayerFunction[];
+  /** Optional per-layer join priority (`length === functions.length`, 1 = strongest, 5 = weakest). */
+  readonly priorities?: readonly number[];
 }
 
 /** A one-layer wall — what everything was before §4.2's stack existed. */

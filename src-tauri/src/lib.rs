@@ -5,6 +5,7 @@ mod commands;
 mod convert;
 mod launch;
 mod licensing;
+mod mdns;
 mod recovery;
 mod relaunch;
 mod spell;
@@ -310,6 +311,7 @@ pub fn run() {
             recovery::recovery_list,
             recovery::recovery_discard,
             launch::launch_files_take,
+            mdns::discover_lan_servers,
             relaunch::relaunch_macos_app,
         ])
         .build(tauri::generate_context!())

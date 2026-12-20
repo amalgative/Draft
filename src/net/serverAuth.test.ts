@@ -14,6 +14,7 @@ import {
   logoutOtherServerSessions,
   logoutServerAuth,
   parseConnectUri,
+  parseOpenResourceUri,
   setStoredServerSession,
   startEmailAuth,
   startOidcAuth,
@@ -223,5 +224,37 @@ describe("serverAuth HTTP client", () => {
     expect(isStorageQuotaError(new ServerHttpError(413, "storage quota exceeded"))).toBe(true);
     expect(isStorageQuotaError(new ServerHttpError(400, "bad request"))).toBe(false);
     expect(isStorageQuotaError(new Error("boom"))).toBe(false);
+  });
+
+  it("parses v0.2.13 deepLinks metadata and cross-app open resource URIs", async () => {
+    const info = await fetchServerInfo("http://srv.example:8080", async () =>
+      jsonRes(200, {
+        version: "0.2.13",
+        deepLinks: { enabled: true, openPath: "/open/resource", scheme: "amalgative://open" },
+      }),
+    );
+    expect(info?.deepLinks).toEqual({
+      enabled: true,
+      openPath: "/open/resource",
+      scheme: "amalgative://open",
+    });
+
+    expect(
+      parseOpenResourceUri(
+        "amalgative://open?kind=draft_space&id=sp1&code=JOIN99&label=Canal%20BIM&url=https%3A%2F%2Fcloud.example",
+      ),
+    ).toEqual({
+      kind: "draft_space",
+      id: "sp1",
+      code: "JOIN99",
+      label: "Canal BIM",
+      serverUrl: "https://cloud.example",
+    });
+    expect(parseOpenResourceUri("amalgative-draft://open?kind=planroom&id=pr1")).toEqual({
+      kind: "planroom",
+      id: "pr1",
+    });
+    expect(parseOpenResourceUri("amalgative://open?kind=unknown&id=x")).toBeNull();
+    expect(parseOpenResourceUri("amalgative://open?kind=draft_space")).toBeNull();
   });
 });

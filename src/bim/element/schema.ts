@@ -24,12 +24,22 @@ import {
   DEFAULT_CUT_POCHE,
   DETAIL_LEVELS,
   ELEVATION_DIRECTIONS,
+  FILTER_OPERATORS,
   POCHE_STYLES,
   ROOM_COLOR_SCHEMES,
+  VIEW_ORIENTATIONS,
   VIEW_TYPES,
+  type CustomViewTemplate,
   type View,
   type ViewFilter,
 } from "../views/view";
+import type { FederatedLink } from "./federation";
+import { AREA_PLAN_POLICIES, type AreaProgramTarget } from "../views/areaPlan";
+import {
+  FAMILY_CONNECTOR_KINDS,
+  type CustomFamilyDef,
+} from "./customFamily";
+import { FAMILY_DISCIPLINES } from "./family";
 import {
   SHEET_SIZES,
   TITLEBLOCK_FIELDS,
@@ -39,7 +49,7 @@ import {
   type Viewport,
 } from "../views/sheet";
 import type { AnnotationText, Dimension, Tag } from "../views/annotation";
-import { TAG_SHAPES } from "../views/annotation";
+import { SPOT_KINDS, TAG_SHAPES } from "../views/annotation";
 import type { Revision, RevisionCloud } from "../views/revision";
 import { BOUNDARY_RULES, DEFAULT_BOUNDARY_RULE } from "./room";
 import { DEFAULT_STAIR_RULE_SET, STAIR_RULE_SET_IDS } from "./stair";
@@ -85,6 +95,26 @@ export const ParameterDefSchema = z.object({
   binding: ParameterBindingSchema,
   choices: z.array(z.string()).optional(),
   formula: z.string().optional(),
+});
+
+export const ProjectParamKindSchema = z.enum([
+  "text",
+  "number",
+  "length",
+  "area",
+  "yesNo",
+  "choice",
+]);
+
+export const ProjectParameterDefSchema = z.object({
+  id: z.string().min(1),
+  name: z.string().min(1),
+  kind: ProjectParamKindSchema,
+  binding: ParameterBindingSchema,
+  categories: z.array(CategorySchema).min(1),
+  choices: z.array(z.string()).optional(),
+  defaultValue: ParameterValueSchema.optional(),
+  group: z.string().optional(),
 });
 
 export const LevelSchema = z.object({
@@ -231,6 +261,46 @@ export const IssueMuteSchema = z.object({
   note: z.string().optional(),
 });
 
+export const SharedCoordinatesSchema = z.object({
+  projectBasePoint: z.object({
+    x: z.number().finite(),
+    y: z.number().finite(),
+    z: z.number().finite(),
+  }),
+  surveyPoint: z.object({
+    easting: z.number().finite(),
+    northing: z.number().finite(),
+    elevation: z.number().finite(),
+  }),
+  trueNorthDeg: z.number().finite(),
+  crsName: z.string().optional(),
+  geodeticDatum: z.string().optional(),
+  verticalDatum: z.string().optional(),
+  mapScale: z.number().finite().positive().optional(),
+});
+
+export const FederatedLinkSchema = z.object({
+  id: z.string().min(1),
+  name: z.string().min(1),
+  format: z.enum(["ambd", "ifc"]),
+  sourcePath: z.string(),
+  discipline: z.enum(["architecture", "structural", "mep", "site", "other"]),
+  visible: z.boolean(),
+  halftone: z.boolean(),
+  loaded: z.boolean(),
+  offsetX: z.number().finite(),
+  offsetY: z.number().finite(),
+  offsetZ: z.number().finite(),
+  rotationDeg: z.number().finite(),
+});
+
+export const AreaProgramTargetSchema = z.object({
+  id: z.string().min(1),
+  department: z.string().min(1),
+  policy: z.enum(AREA_PLAN_POLICIES),
+  targetAreaM2: z.number().finite().nonnegative(),
+});
+
 export const ProjectInfoSchema = z.object({
   name: z.string(),
   number: z.string(),
@@ -258,6 +328,7 @@ export const ProjectInfoSchema = z.object({
    */
   stairRuleSet: z.enum(STAIR_RULE_SET_IDS).default(DEFAULT_STAIR_RULE_SET),
   cutPocheDefault: z.enum(POCHE_STYLES).default(DEFAULT_CUT_POCHE),
+  sharedCoordinates: SharedCoordinatesSchema.optional(),
   custom: z.record(z.string(), z.string()),
 });
 
@@ -283,6 +354,14 @@ export const JoinOverrideSchema = z.object({
  * TO is not persisted**, because that is derived (B7): storing it would be the copy §11.1
  * forbids, and it would go stale the moment an element moved.
  */
+export const FilterOperatorSchema = z.enum(FILTER_OPERATORS);
+
+export const ViewFilterRuleSchema = z.object({
+  parameter: z.string().min(1),
+  operator: FilterOperatorSchema,
+  value: z.union([z.string(), z.number(), z.boolean()]),
+});
+
 export const ViewFilterSchema = z.object({
   id: z.string().min(1),
   name: z.string(),
@@ -294,6 +373,8 @@ export const ViewFilterSchema = z.object({
       equals: z.union([z.string(), z.number(), z.boolean()]),
     })
     .optional(),
+  rules: z.array(ViewFilterRuleSchema).optional(),
+  matchMode: z.enum(["all", "any"]).optional(),
   hide: z.boolean(),
 });
 
@@ -369,7 +450,10 @@ export const ViewSchema = z.object({
     })
     .optional(),
   parentViewId: z.string().min(1).optional(),
+  roomId: z.string().min(1).optional(),
+  interiorOrigin: PointSchema.optional(),
   designOptionOverrides: z.record(z.string(), z.string()).optional(),
+  orientation: z.enum(VIEW_ORIENTATIONS).optional(),
 });
 
 export const DesignOptionSchema = z.object({
@@ -431,7 +515,108 @@ export const AnnotationSchema = z.discriminatedUnion("kind", [
     content: z.string(),
     heightMm: z.number().finite().positive(),
   }),
+  z.object({
+    kind: z.literal("spot"),
+    id: z.string().min(1),
+    viewId: z.string().min(1),
+    spotKind: z.enum(SPOT_KINDS),
+    at: z.object({ x: z.number().finite(), y: z.number().finite() }),
+    elementId: z.string().min(1).optional(),
+    offsetMm: z.object({ x: z.number().finite(), y: z.number().finite() }).optional(),
+  }),
 ]);
+
+export const FamilySymbolicPrimitiveSchema = z.discriminatedUnion("kind", [
+  z.object({
+    kind: z.literal("line"),
+    x1: z.number().finite(),
+    y1: z.number().finite(),
+    x2: z.number().finite(),
+    y2: z.number().finite(),
+  }),
+  z.object({
+    kind: z.literal("rect"),
+    x: z.number().finite(),
+    y: z.number().finite(),
+    width: z.number().finite().positive(),
+    depth: z.number().finite().positive(),
+  }),
+  z.object({
+    kind: z.literal("circle"),
+    cx: z.number().finite(),
+    cy: z.number().finite(),
+    radius: z.number().finite().positive(),
+  }),
+]);
+
+export const FamilySolidPrimitiveSchema = z.discriminatedUnion("kind", [
+  z.object({
+    kind: z.literal("box"),
+    x: z.number().finite(),
+    y: z.number().finite(),
+    z: z.number().finite(),
+    width: z.number().finite().positive(),
+    depth: z.number().finite().positive(),
+    height: z.number().finite().positive(),
+  }),
+  z.object({
+    kind: z.literal("cylinder"),
+    cx: z.number().finite(),
+    cy: z.number().finite(),
+    z: z.number().finite(),
+    radius: z.number().finite().positive(),
+    height: z.number().finite().positive(),
+  }),
+  z.object({
+    kind: z.literal("extrusion"),
+    z: z.number().finite(),
+    height: z.number().finite().positive(),
+    loop: z.array(PointSchema).min(3),
+  }),
+]);
+
+export const FamilyConnectorDefSchema = z.object({
+  id: z.string().min(1),
+  kind: z.enum(FAMILY_CONNECTOR_KINDS),
+  x: z.number().finite(),
+  y: z.number().finite(),
+  z: z.number().finite(),
+  diameterMm: z.number().finite().positive().optional(),
+});
+
+export const CustomFamilyDefSchema = z.object({
+  id: z.string().min(1),
+  name: z.string().min(1),
+  discipline: z.enum(FAMILY_DISCIPLINES),
+  widthMm: z.number().finite().positive(),
+  depthMm: z.number().finite().positive(),
+  heightMm: z.number().finite().positive(),
+  elevationOffsetMm: z.number().finite(),
+  ifcClass: z.string().optional(),
+  specCode: z.string().optional(),
+  symbolic2D: z.array(FamilySymbolicPrimitiveSchema),
+  solids3D: z.array(FamilySolidPrimitiveSchema),
+  connectors: z.array(FamilyConnectorDefSchema).optional(),
+});
+
+export const CustomViewTemplateSchema = z.object({
+  id: z.string().min(1),
+  name: z.string().min(1),
+  scale: z.number().finite().positive(),
+  detailLevel: z.enum(DETAIL_LEVELS),
+  pocheStyle: z.enum(POCHE_STYLES),
+  viewRange: z
+    .object({
+      topMm: z.number().finite(),
+      cutPlaneMm: z.number().finite(),
+      bottomMm: z.number().finite(),
+      viewDepthMm: z.number().finite(),
+    })
+    .optional(),
+  showMasses: z.boolean(),
+  filterIds: z.array(z.string()),
+  overrides: z.array(GraphicOverrideSchema),
+});
 
 /** §12's sheets, viewports and titleblocks. */
 export const ViewportSchema = z.object({
@@ -625,6 +810,22 @@ const _quantityLinkIsFullyPersisted: NothingUnpersisted<
   QuantityLink,
   z.infer<typeof QuantityLinkSchema>
 > = true;
+const _customFamilyIsFullyPersisted: NothingUnpersisted<
+  CustomFamilyDef,
+  z.infer<typeof CustomFamilyDefSchema>
+> = true;
+const _customViewTemplateIsFullyPersisted: NothingUnpersisted<
+  CustomViewTemplate,
+  z.infer<typeof CustomViewTemplateSchema>
+> = true;
+const _federatedLinkIsFullyPersisted: NothingUnpersisted<
+  FederatedLink,
+  z.infer<typeof FederatedLinkSchema>
+> = true;
+const _areaProgramTargetIsFullyPersisted: NothingUnpersisted<
+  AreaProgramTarget,
+  z.infer<typeof AreaProgramTargetSchema>
+> = true;
 
 // Referenced so the declarations are not dead code to a linter, and so a future reader
 // sees they are assertions rather than unused constants.
@@ -647,4 +848,8 @@ export const PERSISTENCE_GUARDS = [
   _projectIsFullyPersisted,
   _phaseIsFullyPersisted,
   _quantityLinkIsFullyPersisted,
+  _customFamilyIsFullyPersisted,
+  _customViewTemplateIsFullyPersisted,
+  _federatedLinkIsFullyPersisted,
+  _areaProgramTargetIsFullyPersisted,
 ] as const;

@@ -28,6 +28,12 @@ import {
 import { type Category, ELEMENT_HOSTED } from "./category";
 import { sortedPhases, type Phase, type PhaseId } from "./phase";
 import { DESIGN_OPTION_PARAMETER, type DesignOption, type DesignOptionSet } from "./designOption";
+import type { ProjectParameterDef } from "./projectParam";
+import type { CustomFamilyDef } from "./customFamily";
+import type { CustomViewTemplate } from "../views/view";
+import type { SharedCoordinates } from "./coordinates";
+import type { FederatedLink } from "./federation";
+import type { AreaProgramTarget } from "../views/areaPlan";
 import { defaultPhaseFilters, type PhaseFilter } from "../views/phaseFilter";
 import { linkRefusal, type QuantityLink } from "./quantityLink";
 import type { Element, HostRef } from "./element";
@@ -81,6 +87,8 @@ export interface ProjectInfo {
   stairRuleSet: StairRuleSetId;
   /** Project-wide default cut pochè style for plans/RCPs (overridable per view and at print time). */
   cutPocheDefault: PocheStyle;
+  /** Shared georeferencing coordinates / True North (BIM 3.0 Phase D). */
+  sharedCoordinates?: SharedCoordinates;
   /** Custom project parameters (§1.3, at project scope). */
   custom: Record<string, string>;
 }
@@ -111,6 +119,11 @@ export interface ModelSnapshot {
   readonly phaseFilters: [string, PhaseFilter][];
   readonly designOptionSets?: [string, DesignOptionSet][];
   readonly activeDesignOptions?: [string, string][];
+  readonly projectParameters?: [string, ProjectParameterDef][];
+  readonly customFamilies?: [string, CustomFamilyDef][];
+  readonly viewTemplates?: [string, CustomViewTemplate][];
+  readonly federatedLinks?: [string, FederatedLink][];
+  readonly areaProgramTargets?: [string, AreaProgramTarget][];
   readonly activeViewId: string | null;
   readonly project: ProjectInfo;
   readonly spec: SpecDocument | null;
@@ -187,6 +200,11 @@ export class ElementModel {
   private readonly phaseFiltersById = new Map<string, PhaseFilter>();
   private readonly designOptionSetsById = new Map<string, DesignOptionSet>();
   private readonly activeOptionBySet = new Map<string, string>();
+  private readonly projectParametersById = new Map<string, ProjectParameterDef>();
+  private readonly customFamiliesById = new Map<string, CustomFamilyDef>();
+  private readonly viewTemplatesById = new Map<string, CustomViewTemplate>();
+  private readonly federatedLinksById = new Map<string, FederatedLink>();
+  private readonly areaProgramTargetsById = new Map<string, AreaProgramTarget>();
   /**
    * Which view the drawing is currently showing.
    *
@@ -233,6 +251,13 @@ export class ElementModel {
 
   addLevel(level: Level): void {
     this.levelsById.set(level.id, level);
+  }
+  updateLevelElevation(id: LevelId, elevation: number): { previousElevation: number; newElevation: number } | null {
+    const cur = this.levelsById.get(id);
+    if (!cur || !Number.isFinite(elevation)) return null;
+    const prev = cur.elevation;
+    this.levelsById.set(id, { ...cur, elevation });
+    return { previousElevation: prev, newElevation: elevation };
   }
   level(id: LevelId): Level | undefined {
     return this.levelsById.get(id);
@@ -491,6 +516,31 @@ export class ElementModel {
     this.phaseFiltersById.set(filter.id, filter);
   }
 
+  // ---- project & shared parameters (BIM 3.0 Phase A) -------------------------
+
+  projectParameters(): ProjectParameterDef[] {
+    return [...this.projectParametersById.values()].sort((a, b) => a.name.localeCompare(b.name));
+  }
+  projectParameter(id: string): ProjectParameterDef | undefined {
+    return this.projectParametersById.get(id);
+  }
+  projectParameterByName(name: string): ProjectParameterDef | undefined {
+    const q = name.trim().toLowerCase();
+    for (const def of this.projectParametersById.values()) {
+      if (def.name.toLowerCase() === q) return def;
+    }
+    return undefined;
+  }
+  projectParametersForCategory(category: Category): ProjectParameterDef[] {
+    return this.projectParameters().filter((def) => def.categories.includes(category));
+  }
+  addProjectParameter(def: ProjectParameterDef): void {
+    this.projectParametersById.set(def.id, structuredClone(def));
+  }
+  removeProjectParameter(id: string): boolean {
+    return this.projectParametersById.delete(id);
+  }
+
   // ---- design options (Track 1 Phase 4) --------------------------------------
 
   designOptionSets(): DesignOptionSet[] {
@@ -727,6 +777,67 @@ export class ElementModel {
     return [...this.titleblocksById.values()].sort((a, b) => a.name.localeCompare(b.name));
   }
 
+  // ---- custom .amfam families & reusable view templates (BIM 3.0 Phase C) ----
+
+  addCustomFamily(def: CustomFamilyDef): void {
+    this.customFamiliesById.set(def.id, structuredClone(def));
+  }
+  removeCustomFamily(id: string): boolean {
+    return this.customFamiliesById.delete(id);
+  }
+  customFamily(id: string): CustomFamilyDef | undefined {
+    return this.customFamiliesById.get(id);
+  }
+  customFamilies(): CustomFamilyDef[] {
+    return [...this.customFamiliesById.values()].sort((a, b) => a.name.localeCompare(b.name));
+  }
+
+  addViewTemplate(tpl: CustomViewTemplate): void {
+    this.viewTemplatesById.set(tpl.id, structuredClone(tpl));
+  }
+  removeViewTemplate(id: string): boolean {
+    return this.viewTemplatesById.delete(id);
+  }
+  viewTemplate(id: string): CustomViewTemplate | undefined {
+    return this.viewTemplatesById.get(id);
+  }
+  viewTemplates(): CustomViewTemplate[] {
+    return [...this.viewTemplatesById.values()].sort((a, b) => a.name.localeCompare(b.name));
+  }
+
+  // ---- federated links & area program targets (BIM 3.0 Phase D) -------------
+
+  addFederatedLink(link: FederatedLink): void {
+    this.federatedLinksById.set(link.id, structuredClone(link));
+  }
+  updateFederatedLink(id: string, patch: Partial<Omit<FederatedLink, "id">>): boolean {
+    const existing = this.federatedLinksById.get(id);
+    if (!existing) return false;
+    this.federatedLinksById.set(id, { ...existing, ...patch });
+    return true;
+  }
+  removeFederatedLink(id: string): boolean {
+    return this.federatedLinksById.delete(id);
+  }
+  federatedLink(id: string): FederatedLink | undefined {
+    return this.federatedLinksById.get(id);
+  }
+  federatedLinks(): FederatedLink[] {
+    return [...this.federatedLinksById.values()].sort((a, b) => a.name.localeCompare(b.name));
+  }
+
+  addAreaProgramTarget(target: AreaProgramTarget): void {
+    this.areaProgramTargetsById.set(target.id, structuredClone(target));
+  }
+  removeAreaProgramTarget(id: string): boolean {
+    return this.areaProgramTargetsById.delete(id);
+  }
+  areaProgramTargets(): AreaProgramTarget[] {
+    return [...this.areaProgramTargetsById.values()].sort((a, b) =>
+      a.department.localeCompare(b.department),
+    );
+  }
+
   // ---- issue mutes (the authored half of §0.6 — B17) --------------------------
 
   addMute(mute: IssueMute): void {
@@ -875,6 +986,11 @@ export class ElementModel {
       phaseFilters: structuredClone([...this.phaseFiltersById.entries()]),
       designOptionSets: structuredClone([...this.designOptionSetsById.entries()]),
       activeDesignOptions: structuredClone([...this.activeOptionBySet.entries()]),
+      projectParameters: structuredClone([...this.projectParametersById.entries()]),
+      customFamilies: structuredClone([...this.customFamiliesById.entries()]),
+      viewTemplates: structuredClone([...this.viewTemplatesById.entries()]),
+      federatedLinks: structuredClone([...this.federatedLinksById.entries()]),
+      areaProgramTargets: structuredClone([...this.areaProgramTargetsById.entries()]),
       activeViewId: this.activeViewId,
       project: structuredClone(this.project),
       spec: this.specDoc ? cloneSpecDocument(this.specDoc) : null,
@@ -947,6 +1063,26 @@ export class ElementModel {
     for (const [k, v] of structuredClone(snap.activeDesignOptions ?? [])) {
       this.activeOptionBySet.set(k, v);
     }
+    this.projectParametersById.clear();
+    for (const [k, v] of structuredClone(snap.projectParameters ?? [])) {
+      this.projectParametersById.set(k, v);
+    }
+    this.customFamiliesById.clear();
+    for (const [k, v] of structuredClone(snap.customFamilies ?? [])) {
+      this.customFamiliesById.set(k, v);
+    }
+    this.viewTemplatesById.clear();
+    for (const [k, v] of structuredClone(snap.viewTemplates ?? [])) {
+      this.viewTemplatesById.set(k, v);
+    }
+    this.federatedLinksById.clear();
+    for (const [k, v] of structuredClone(snap.federatedLinks ?? [])) {
+      this.federatedLinksById.set(k, v);
+    }
+    this.areaProgramTargetsById.clear();
+    for (const [k, v] of structuredClone(snap.areaProgramTargets ?? [])) {
+      this.areaProgramTargetsById.set(k, v);
+    }
     this.activeViewId = snap.activeViewId;
     this.project = structuredClone(snap.project);
     this.specDoc = snap.spec ? cloneSpecDocument(snap.spec) : null;
@@ -974,6 +1110,11 @@ export class ElementModel {
       ...this.sheetsById.keys(),
       ...this.titleblocksById.keys(),
       ...this.designOptionSetsById.keys(),
+      ...this.projectParametersById.keys(),
+      ...this.customFamiliesById.keys(),
+      ...this.viewTemplatesById.keys(),
+      ...this.federatedLinksById.keys(),
+      ...this.areaProgramTargetsById.keys(),
     ];
   }
 }

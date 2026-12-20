@@ -276,7 +276,17 @@ describe("Collaboration panel registration & Settings overhaul", () => {
                 orgId: "o1",
                 name: "Canal House",
                 createdAt: 1,
-                links: [{ projectId: "p1", kind: "draft_space", resourceId: "sp1", label: "Main BIM", linkedAt: 1 }],
+                links: [
+                  {
+                    projectId: "p1",
+                    kind: "draft_space",
+                    resourceId: "sp1",
+                    label: "Main BIM",
+                    linkedAt: 1,
+                    openUrl: "amalgative://open?kind=draft_space&id=sp1",
+                    webOpenUrl: "https://cloud.example/open/resource?kind=draft_space&id=sp1",
+                  },
+                ],
               },
             ],
           }),
@@ -330,6 +340,59 @@ describe("Collaboration panel registration & Settings overhaul", () => {
         await new Promise((r) => setTimeout(r, 10));
       });
       expect(host.querySelector('[data-testid="cloud-mention-m1"]')).toBeNull();
+    } finally {
+      globalThis.fetch = origFetch;
+      act(() => {
+        root.unmount();
+      });
+      host.remove();
+    }
+  });
+
+  it("discovers LAN servers via onDiscoverLan and applies a chosen server URL", async () => {
+    const origFetch = globalThis.fetch;
+    globalThis.fetch = (async () =>
+      new Response(JSON.stringify({ version: "0.2.12" }), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      })) as typeof fetch;
+    const host = document.createElement("div");
+    document.body.appendChild(host);
+    const root = createRoot(host);
+    let chosen = "";
+    try {
+      await act(async () => {
+        root.render(
+          createElement(ServerCloudCard, {
+            serverUrl: "http://localhost:8080",
+            onApplyServerUrl: (url) => {
+              chosen = url;
+            },
+            onDiscoverLan: async () => [
+              {
+                name: "Studio Server",
+                host: "192.168.1.42",
+                port: 8080,
+                url: "http://192.168.1.42:8080",
+                version: "0.2.12",
+                path: "/",
+                pki: true,
+              },
+            ],
+          }),
+        );
+        await Promise.resolve();
+      });
+      await act(async () => {
+        host.querySelector<HTMLButtonElement>('[data-testid="server-scan-lan"]')!.click();
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+      expect(host.querySelector('[data-testid="server-lan-list"]')?.textContent).toContain("Studio Server");
+      act(() => {
+        host.querySelector<HTMLButtonElement>('[data-testid="server-lan-use-8080"]')!.click();
+      });
+      expect(chosen).toBe("http://192.168.1.42:8080");
     } finally {
       globalThis.fetch = origFetch;
       act(() => {

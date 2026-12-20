@@ -18,6 +18,26 @@ Versions are `X.Y.Z` with a channel suffix: **B**eta, **RC**, **R**elease.
 
 ---
 
+## 0.9.16 — 2026-12-19
+### Added
+
+- **Desktop & Amalgative Server v0.2.13 / Cloud v0.1.0:** native `amalgative://connect`, `amalgative://open`, and `amalgative-draft://open` deep-link routing; pure-Rust LAN mDNS server discovery (**Scan LAN** in the Collaboration panel on desktop); and one-click **Open** buttons for linked Cloud Project Hub resources.
+- **BIM 3.0 Phase A (Parameters, Direct Edit & Live Views):** portable `.amparam` custom project parameters, Direct Edit toolkit (Split, Trim/Extend, Align, Match Properties), live clickable section and elevation views, editable Levels, and filterable/sortable Schedules.
+- **BIM 3.0 Phase B (Architectural Assembly Depth):** composite layer-priority T/X wall joins, free-end wall wrapping, sloped slabs with slope arrows and drain shape points, stacked walls with horizontal sweeps/reveals, curved arc-wall room enclosure, and 4-way interior room elevations with crop-box filtering.
+- **BIM 3.0 Phase C (Custom Families, Templates & Documentation):** `.amfam` custom parametric families (create, export, import, place), rule-based view filters, reusable custom View Templates with Apply All, auto-updating Spot Annotations (Elevation, Coordinate, Slope), and revision cloud-to-sheet linking.
+- **BIM 3.0 Phase D (Federation, Coordinates & Open-BIM Pro):** shared coordinates (Survey/Project Base Point, True North rotation, CRS) with IFC4 `IFCPROJECTEDCRS`/`IFCMAPCONVERSION` round-trip, federated `.ambd`/`.ifc` model links with halftone overlay and cross-model clash detection, Gross/Rentable/Net Area Plans with program variance, COBie 2.4 export, and BCF 3.0 export/import/Server sync.
+- **Translations:** complete native translations for all new BIM 3.0 and Server/LAN discovery strings across all 18 preview locales and `fr-FR` (8,698 catalogue keys, 0 missing across all 21 locales).
+
+### Changed
+
+### Fixed
+
+- **BIM Views panel layout & module initialization:** fixed a circular-import TDZ crash (`LINK_DISCIPLINES`) when loading the lazy BIM workspace bundle, and fixed horizontal overflow in the **Shared Coordinates** (`True North` / `CRS`) and **Rule-Based View Filters** rows inside the 280px docked panel.
+
+### Removed
+
+---
+
 ## 0.9.15 — 2026-12-19
 ### Added
 

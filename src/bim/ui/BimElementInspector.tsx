@@ -17,7 +17,33 @@ import { ModifyEntitiesCommand } from "../../engine/commands/entityCommands";
 import { historyFor } from "../../engine/commands/historyFor";
 import { elementOfEmitted } from "../element/solve";
 import { applyListeningDim, computeListeningDims } from "../element/listeningDims";
-import { FLIP_FACING_PARAMETER, FLIP_HAND_PARAMETER } from "../element/opening";
+import {
+  FLIP_FACING_PARAMETER,
+  FLIP_HAND_PARAMETER,
+  WRAPPING_PARAMETER,
+  readWrapping,
+  type Wrapping,
+} from "../element/opening";
+import {
+  DEFAULT_STACKED_WAINSCOT,
+  STACKED_SUBWALLS_PARAMETER,
+  WALL_PROFILE_PRESETS,
+  WALL_PROFILE_PRESET_IDS,
+  WALL_PROFILES_PARAMETER,
+  readStackedSubWalls,
+  readWallProfiles,
+  writeStackedSubWalls,
+  writeWallProfiles,
+  type WallProfilePreset,
+} from "../element/wallProfile";
+import {
+  SLAB_SLOPE_PARAMETER,
+  readSlabSlope,
+  slabSlopeGrade,
+  writeSlabSlope,
+} from "../element/slabSlope";
+import { normalisedBoundary } from "../element/floor";
+import { createInteriorElevationSet } from "../views/cdMarkers";
 import { ATTACHED_ROOF_PARAMETER } from "../element/wallType";
 import {
   addRoofTrimAllEdges,
@@ -31,6 +57,16 @@ import { ROOM_TAG_OFFSET_X_PARAMETER, ROOM_TAG_OFFSET_Y_PARAMETER } from "../ele
 import { rotateComponent } from "../element/family";
 import { PHASE_CREATED_PARAMETER, PHASE_DEMOLISHED_PARAMETER } from "../element/phase";
 import { DESIGN_OPTION_PARAMETER } from "../element/designOption";
+import {
+  alignBimElement,
+  matchBimProperties,
+  splitWallAtPoint,
+  trimWallsToCorner,
+} from "../element/directEdit";
+import {
+  resolveProjectParamValue,
+  setProjectParamValue,
+} from "../element/projectParam";
 import { syncEmitted } from "../element/sync";
 import { assignSpecToType, resolveElementKeynote, resolveElementSpecItem, SPEC_ITEM_PARAMETER } from "../element/specLink";
 import { activeSpecItems } from "../io/amspec";
@@ -170,6 +206,7 @@ export function BimElementInspector({
 }) {
   useLanguage();
   const [, bump] = useState(0);
+  const [profilePreset, setProfilePreset] = useState<WallProfilePreset>("baseboard");
   useEffect(() => {
     const u1 = drawing.subscribe(() => bump((n) => n + 1));
     const u2 = subscribeBimState(drawing, () => bump((n) => n + 1));
@@ -655,6 +692,464 @@ export function BimElementInspector({
           }}
         >
           {t("bim.inspector.resetRoomTag")}
+        </button>
+      )}
+      {selectedList.length > 0 && (() => {
+        const selectedWalls = selectedList.filter((el) => el.category === "wall");
+        const canSplit = selectedWalls.length === 1 && (selectedWalls[0]!.location?.kind === "line" || selectedWalls[0]!.location?.kind === "arc");
+        const canTrim = selectedWalls.length === 2;
+        const canAlign = selectedList.length === 2;
+        const canMatch = selectedList.length >= 2 && selectedList.every((el) => el.category === selectedList[0]!.category);
+        if (!canSplit && !canTrim && !canAlign && !canMatch) return null;
+        return (
+          <div
+            data-testid="bim-direct-edit-bar"
+            style={{
+              marginTop: 8,
+              paddingTop: 6,
+              borderTop: "1px solid var(--border)",
+              display: "flex",
+              flexDirection: "column",
+              gap: 4,
+            }}
+          >
+            <div style={{ fontSize: 10.5, fontWeight: 600, color: "var(--text-dim)", textTransform: "uppercase" }}>
+              {t("bim.inspector.directEdit")}
+            </div>
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: 4 }}>
+              {canSplit && (
+                <button
+                  type="button"
+                  data-testid="bim-edit-split"
+                  style={inspectorBtnStyle}
+                  onClick={() => {
+                    const res = splitWallAtPoint(state.model, selectedWalls[0]!.id);
+                    if (res.ok) {
+                      notifyBimState(drawing);
+                      syncEmitted(drawing, state.model, t("bim.edit.splitWall"));
+                    }
+                  }}
+                >
+                  {t("bim.edit.splitWall")}
+                </button>
+              )}
+              {canTrim && (
+                <button
+                  type="button"
+                  data-testid="bim-edit-trim"
+                  style={inspectorBtnStyle}
+                  onClick={() => {
+                    const res = trimWallsToCorner(state.model, selectedWalls[0]!.id, selectedWalls[1]!.id);
+                    if (res.ok) {
+                      notifyBimState(drawing);
+                      syncEmitted(drawing, state.model, t("bim.edit.trimCorner"));
+                    }
+                  }}
+                >
+                  {t("bim.edit.trimCorner")}
+                </button>
+              )}
+              {canAlign && (
+                <button
+                  type="button"
+                  data-testid="bim-edit-align"
+                  style={inspectorBtnStyle}
+                  onClick={() => {
+                    const res = alignBimElement(state.model, selectedList[1]!.id, selectedList[0]!.id);
+                    if (res.ok) {
+                      notifyBimState(drawing);
+                      syncEmitted(drawing, state.model, t("bim.edit.align"));
+                    }
+                  }}
+                >
+                  {t("bim.edit.align")}
+                </button>
+              )}
+              {canMatch && (
+                <button
+                  type="button"
+                  data-testid="bim-edit-match"
+                  style={inspectorBtnStyle}
+                  onClick={() => {
+                    const res = matchBimProperties(
+                      state.model,
+                      selectedList[0]!.id,
+                      selectedList.slice(1).map((el) => el.id),
+                    );
+                    if (res.ok) {
+                      notifyBimState(drawing);
+                      syncEmitted(drawing, state.model, t("bim.edit.matchProps"));
+                    }
+                  }}
+                >
+                  {t("bim.edit.matchProps")}
+                </button>
+              )}
+            </div>
+          </div>
+        );
+      })()}
+      {selectedList.length > 0 && (() => {
+        const primaryEl = selectedList[0]!;
+        const customDefs = state.model.projectParametersForCategory(primaryEl.category);
+        if (customDefs.length === 0) return null;
+        return (
+          <div
+            data-testid="bim-inspector-project-params"
+            style={{
+              marginTop: 8,
+              paddingTop: 6,
+              borderTop: "1px solid var(--border)",
+              display: "flex",
+              flexDirection: "column",
+              gap: 4,
+            }}
+          >
+            <div style={{ fontSize: 10.5, fontWeight: 600, color: "var(--text-dim)", textTransform: "uppercase" }}>
+              {t("bim.params.heading")}
+            </div>
+            {customDefs.map((def) => {
+              const curVal = resolveProjectParamValue(state.model, primaryEl, def);
+              const strVal = curVal === null ? "" : String(curVal);
+              const commit = (raw: string | boolean) => {
+                const nextVal =
+                  def.kind === "yesNo"
+                    ? Boolean(raw)
+                    : def.kind === "number" || def.kind === "length" || def.kind === "area"
+                      ? String(raw).trim() === ""
+                        ? null
+                        : Number(raw)
+                      : String(raw);
+                for (const el of selectedList) {
+                  if (def.categories.includes(el.category)) {
+                    setProjectParamValue(state.model, el, def, nextVal);
+                  }
+                }
+                notifyBimState(drawing);
+                syncEmitted(drawing, state.model, t("bim.params.heading"));
+              };
+              const defLabel = def.name;
+              return (
+                <div
+                  key={def.id}
+                  style={{
+                    display: "grid",
+                    gridTemplateColumns: "minmax(0, 1fr) minmax(0, 1fr)",
+                    gap: 4,
+                    alignItems: "center",
+                    fontSize: 11,
+                  }}
+                >
+                  <span style={{ color: "var(--text-dim)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                    {defLabel}
+                  </span>
+                  {def.kind === "yesNo" ? (
+                    <input
+                      type="checkbox"
+                      checked={curVal === true}
+                      onChange={(e) => commit(e.target.checked)}
+                    />
+                  ) : def.kind === "choice" && def.choices?.length ? (
+                    <Select
+                      ariaLabel={defLabel}
+                      value={strVal}
+                      options={[
+                        { value: "", label: "—" },
+                        ...def.choices.map((c) => ({ value: c, label: c })),
+                      ]}
+                      onChange={(v) => commit(v)}
+                    />
+                  ) : (
+                    <input
+                      type={def.kind === "number" || def.kind === "length" || def.kind === "area" ? "number" : "text"}
+                      defaultValue={strVal}
+                      key={`${primaryEl.id}:${def.id}:${strVal}`}
+                      style={{
+                        minWidth: 0,
+                        width: "100%",
+                        padding: "2px 4px",
+                        border: "1px solid var(--border)",
+                        borderRadius: 2,
+                        background: "var(--bg)",
+                        color: "var(--text)",
+                        fontSize: 11,
+                      }}
+                      onBlur={(e) => commit(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter") commit(e.currentTarget.value);
+                      }}
+                    />
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        );
+      })()}
+      {first.category === "wall" && typeObj && (() => {
+        const curWrap = readWrapping(typeObj.values[WRAPPING_PARAMETER] ?? null);
+        const curStacked = readStackedSubWalls(
+          first.parameters[STACKED_SUBWALLS_PARAMETER] ??
+            typeObj.values[STACKED_SUBWALLS_PARAMETER] ??
+            null,
+        );
+        const curProfiles = readWallProfiles(
+          first.parameters[WALL_PROFILES_PARAMETER] ??
+            typeObj.values[WALL_PROFILES_PARAMETER] ??
+            null,
+        );
+        const wrapLabel = (w: Wrapping): StringKey =>
+          w === "inserts"
+            ? "bim.envelope.wrapInserts"
+            : w === "ends"
+              ? "bim.envelope.wrapEnds"
+              : w === "both"
+                ? "bim.envelope.wrapBoth"
+                : "bim.envelope.wrapNone";
+        const presetLabel = (p: WallProfilePreset): StringKey =>
+          p === "cornice"
+            ? "bim.envelope.preset.cornice"
+            : p === "stringcourse"
+              ? "bim.envelope.preset.stringcourse"
+              : p === "parapetCap"
+                ? "bim.envelope.preset.parapetCap"
+                : p === "revealGroove"
+                  ? "bim.envelope.preset.revealGroove"
+                  : "bim.envelope.preset.baseboard";
+        return (
+          <div
+            data-testid="bim-wall-envelope-section"
+            style={{
+              marginTop: 8,
+              paddingTop: 6,
+              borderTop: "1px solid var(--border)",
+              display: "flex",
+              flexDirection: "column",
+              gap: 4,
+            }}
+          >
+            <div style={{ fontSize: 10.5, fontWeight: 600, color: "var(--text-dim)", textTransform: "uppercase" }}>
+              {t("bim.envelope.heading")}
+            </div>
+            <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr) minmax(0, 1.3fr)", gap: 4, alignItems: "center", fontSize: 11 }}>
+              <span style={{ color: "var(--text-dim)" }}>{t("bim.envelope.wrapping")}</span>
+              <Select
+                ariaLabel={t("bim.envelope.wrapping")}
+                value={curWrap}
+                options={(["none", "inserts", "ends", "both"] as const).map((w) => ({
+                  value: w,
+                  label: t(wrapLabel(w)),
+                }))}
+                onChange={(val) => {
+                  typeObj.values[WRAPPING_PARAMETER] = val;
+                  notifyBimState(drawing);
+                  syncEmitted(drawing, state.model, t("bim.envelope.wrapping"));
+                }}
+              />
+            </div>
+            <button
+              type="button"
+              data-testid="bim-wall-stack-toggle"
+              style={{ ...inspectorBtnStyle, width: "100%" }}
+              onClick={() => {
+                const next = { ...first.parameters };
+                if (curStacked.length > 0) {
+                  delete next[STACKED_SUBWALLS_PARAMETER];
+                } else {
+                  const encoded = writeStackedSubWalls(DEFAULT_STACKED_WAINSCOT);
+                  if (encoded) next[STACKED_SUBWALLS_PARAMETER] = encoded;
+                }
+                first.parameters = next;
+                notifyBimState(drawing);
+                syncEmitted(drawing, state.model, t("bim.envelope.heading"));
+              }}
+            >
+              {curStacked.length > 0 ? t("bim.envelope.stackedClear") : t("bim.envelope.stackedApply")}
+            </button>
+            <div style={{ fontSize: 10.5, color: "var(--text-dim)" }}>{t("bim.envelope.profiles")}</div>
+            <div style={{ display: "flex", gap: 4 }}>
+              <div style={{ flex: 1, minWidth: 0 }}>
+                <Select
+                  ariaLabel={t("bim.envelope.profiles")}
+                  value={profilePreset}
+                  options={WALL_PROFILE_PRESET_IDS.map((p) => ({
+                    value: p,
+                    label: t(presetLabel(p)),
+                  }))}
+                  onChange={(val) => setProfilePreset(val as WallProfilePreset)}
+                />
+              </div>
+              <button
+                type="button"
+                data-testid="bim-wall-profile-add"
+                style={{ ...inspectorBtnStyle, flexShrink: 0 }}
+                onClick={() => {
+                  const nextList = [
+                    ...curProfiles,
+                    { id: state.model.mint(), ...WALL_PROFILE_PRESETS[profilePreset] },
+                  ];
+                  const next = { ...first.parameters };
+                  const encoded = writeWallProfiles(nextList);
+                  if (encoded) next[WALL_PROFILES_PARAMETER] = encoded;
+                  first.parameters = next;
+                  notifyBimState(drawing);
+                  syncEmitted(drawing, state.model, t("bim.envelope.profiles"));
+                }}
+              >
+                {t("bim.envelope.addProfile")}
+              </button>
+            </div>
+            {curProfiles.map((prof) => {
+              const pName = t(presetLabel(prof.preset));
+              return (
+                <div
+                  key={prof.id}
+                  style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 4, fontSize: 11 }}
+                >
+                  <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                    {pName}
+                  </span>
+                  <button
+                    type="button"
+                    style={{ ...inspectorBtnStyle, padding: "2px 6px", fontSize: 10 }}
+                    onClick={() => {
+                      const nextList = curProfiles.filter((item) => item.id !== prof.id);
+                      const next = { ...first.parameters };
+                      const encoded = writeWallProfiles(nextList);
+                      if (encoded) next[WALL_PROFILES_PARAMETER] = encoded;
+                      else delete next[WALL_PROFILES_PARAMETER];
+                      first.parameters = next;
+                      notifyBimState(drawing);
+                      syncEmitted(drawing, state.model, t("bim.envelope.profiles"));
+                    }}
+                  >
+                    {t("bim.envelope.removeProfile")}
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+        );
+      })()}
+      {first.category === "floor" && first.location?.kind === "boundary" && (() => {
+        const curSlope = readSlabSlope(first.parameters[SLAB_SLOPE_PARAMETER] ?? null);
+        const pts = normalisedBoundary(first.location.points);
+        let minX = Infinity;
+        let maxX = -Infinity;
+        let minY = Infinity;
+        let maxY = -Infinity;
+        let sx = 0;
+        let sy = 0;
+        for (const p of pts) {
+          if (p.x < minX) minX = p.x;
+          if (p.x > maxX) maxX = p.x;
+          if (p.y < minY) minY = p.y;
+          if (p.y > maxY) maxY = p.y;
+          sx += p.x;
+          sy += p.y;
+        }
+        const midY = pts.length > 0 ? (minY + maxY) / 2 : 0;
+        const cx = pts.length > 0 ? sx / pts.length : 0;
+        const cy = pts.length > 0 ? sy / pts.length : 0;
+        const slopeSummary =
+          curSlope?.kind === "arrow"
+            ? t("bim.slabSlope.activeArrow", { percent: slabSlopeGrade(curSlope).percent.toFixed(1) })
+            : curSlope?.kind === "points"
+              ? t("bim.slabSlope.activeDrain", { count: curSlope.points.length })
+              : null;
+        return (
+          <div
+            data-testid="bim-slab-slope-section"
+            style={{
+              marginTop: 8,
+              paddingTop: 6,
+              borderTop: "1px solid var(--border)",
+              display: "flex",
+              flexDirection: "column",
+              gap: 4,
+            }}
+          >
+            <div style={{ fontSize: 10.5, fontWeight: 600, color: "var(--text-dim)", textTransform: "uppercase" }}>
+              {t("bim.slabSlope.heading")}
+            </div>
+            {slopeSummary && (
+              <div style={{ fontSize: 11, color: "var(--text-dim)" }}>{slopeSummary}</div>
+            )}
+            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 4 }}>
+              <button
+                type="button"
+                data-testid="bim-slab-slope-arrow"
+                style={inspectorBtnStyle}
+                onClick={() => {
+                  const run = Math.max(100, maxX - minX);
+                  const encoded = writeSlabSlope({
+                    kind: "arrow",
+                    tail: { x: minX, y: midY },
+                    head: { x: maxX, y: midY },
+                    tailOffset: 0,
+                    headOffset: run * 0.02,
+                  });
+                  if (!encoded) return;
+                  first.parameters = { ...first.parameters, [SLAB_SLOPE_PARAMETER]: encoded };
+                  notifyBimState(drawing);
+                  syncEmitted(drawing, state.model, t("bim.slabSlope.heading"));
+                }}
+              >
+                {t("bim.slabSlope.arrow2")}
+              </button>
+              <button
+                type="button"
+                data-testid="bim-slab-slope-drain"
+                style={inspectorBtnStyle}
+                onClick={() => {
+                  const encoded = writeSlabSlope({
+                    kind: "points",
+                    points: [{ id: state.model.mint(), x: cx, y: cy, elevationOffset: -50 }],
+                  });
+                  if (!encoded) return;
+                  first.parameters = { ...first.parameters, [SLAB_SLOPE_PARAMETER]: encoded };
+                  notifyBimState(drawing);
+                  syncEmitted(drawing, state.model, t("bim.slabSlope.heading"));
+                }}
+              >
+                {t("bim.slabSlope.drain")}
+              </button>
+            </div>
+            {curSlope && (
+              <button
+                type="button"
+                data-testid="bim-slab-slope-clear"
+                style={{ ...inspectorBtnStyle, width: "100%" }}
+                onClick={() => {
+                  const next = { ...first.parameters };
+                  delete next[SLAB_SLOPE_PARAMETER];
+                  first.parameters = next;
+                  notifyBimState(drawing);
+                  syncEmitted(drawing, state.model, t("bim.slabSlope.heading"));
+                }}
+              >
+                {t("bim.slabSlope.clear")}
+              </button>
+            )}
+          </div>
+        );
+      })()}
+      {first.category === "room" && (
+        <button
+          type="button"
+          data-testid="bim-room-interior-elevs"
+          style={{ ...inspectorBtnStyle, marginTop: 8, width: "100%" }}
+          onClick={() => {
+            createInteriorElevationSet(
+              state.model,
+              first,
+              state.model.activeView() ?? undefined,
+            );
+            notifyBimState(drawing);
+            syncEmitted(drawing, state.model, t("bim.interiorElev.create"));
+          }}
+        >
+          {t("bim.interiorElev.create")}
         </button>
       )}
       {generatedSelection.length > 0 && (

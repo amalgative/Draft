@@ -20,6 +20,7 @@ import {
 import type { Element } from "./element";
 import { graphKey, type LevelId } from "./ids";
 import type { ElementModel } from "./model";
+import { emitCustomFamilyEntities, type CustomFamilyDef } from "./customFamily";
 
 export const FAMILY_DISCIPLINES = [
   "plumbing",
@@ -242,6 +243,26 @@ export function familiesByDiscipline(discipline?: FamilyDiscipline | "all"): Bim
   return BIM_FAMILY_CATALOG.filter((f) => f.discipline === discipline);
 }
 
+/** Resolve a custom `.amfam` family on `model` first, falling back to the built-in catalog. */
+export function findFamilyForModel(
+  model: ElementModel,
+  familyId: string,
+): BimFamilyDefinition | CustomFamilyDef | undefined {
+  return model.customFamily(familyId) ?? findFamily(familyId);
+}
+
+/** Return built-in plus model-authored custom families filtered by optional discipline. */
+export function allFamiliesForModel(
+  model: ElementModel,
+  discipline?: FamilyDiscipline | "all",
+): (BimFamilyDefinition | CustomFamilyDef)[] {
+  const builtIn = familiesByDiscipline(discipline);
+  const custom = model
+    .customFamilies()
+    .filter((f) => !discipline || discipline === "all" || f.discipline === discipline);
+  return [...custom, ...builtIn];
+}
+
 function readNum(raw: unknown, fallback: number): number {
   return typeof raw === "number" && Number.isFinite(raw) ? raw : fallback;
 }
@@ -266,7 +287,7 @@ export function placeFamilyComponent(
     mark?: string;
   },
 ): { element: Element } | { refused: string } {
-  const fam = findFamily(familyId);
+  const fam = findFamilyForModel(model, familyId);
   if (!fam) return { refused: t("bim.families.refuseUnknown", { id: familyId }) };
   const levelId = options?.levelId ?? model.activeLevel()?.id;
   if (!levelId || !model.level(levelId)) {
@@ -373,7 +394,8 @@ export function emitFamilyEntities(
   }
   const typ = model.type(element.typeId);
   const famId = String(element.parameters[FAMILY_ID_PARAMETER] ?? typ?.values[FAMILY_ID_PARAMETER] ?? "");
-  const fam = findFamily(famId);
+  const customFam = model.customFamily(famId);
+  const fam = customFam ?? findFamily(famId);
 
   const width = Math.max(20, readNum(element.parameters["width"] ?? typ?.values["width"], fam?.widthMm ?? 600));
   const depth = Math.max(20, readNum(element.parameters["depth"] ?? typ?.values["depth"], fam?.depthMm ?? 600));
@@ -389,9 +411,15 @@ export function emitFamilyEntities(
 
   const at = loc.start;
   const key = graphKey("element", element.id);
+  if (customFam) {
+    return {
+      entities: emitCustomFamilyEntities(customFam, element.id, key, at, rad, z0, width, depth, height),
+      refusal: null,
+    };
+  }
   const hw = width / 2;
   const hd = depth / 2;
-  const shape = fam?.shape ?? "rect";
+  const shape = fam && "shape" in fam ? fam.shape : "rect";
   const entities: Entity[] = [];
 
   if (shape === "circle") {
@@ -518,7 +546,7 @@ export function collectComponentSchedule(model: ElementModel): ComponentSchedule
   for (const el of model.elementsOfCategory("genericModel")) {
     const typ = model.type(el.typeId);
     const familyId = String(el.parameters[FAMILY_ID_PARAMETER] ?? typ?.values[FAMILY_ID_PARAMETER] ?? el.typeId);
-    const fam = findFamily(familyId);
+    const fam = findFamilyForModel(model, familyId);
     const widthMm = readNum(el.parameters["width"] ?? typ?.values["width"], fam?.widthMm ?? 0);
     const depthMm = readNum(el.parameters["depth"] ?? typ?.values["depth"], fam?.depthMm ?? 0);
     const heightMm = readNum(el.parameters["height"] ?? typ?.values["height"], fam?.heightMm ?? 0);

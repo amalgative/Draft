@@ -178,6 +178,20 @@ pub fn ambd_write(path: String, doc_json: String) -> Result<(), String> {
             .map_err(|e| e.to_string())?;
     }
 
+    for meta_key in ["designOptionSets", "projectParameters", "customFamilies", "viewTemplates", "federatedLinks", "areaProgramTargets"] {
+        if let Some(val) = doc.get(meta_key).filter(|v| v.is_array() && !v.as_array().unwrap().is_empty()) {
+            tx.execute(
+                "INSERT INTO model_document (key, value) VALUES (?1, ?2)
+                 ON CONFLICT(key) DO UPDATE SET value = ?2",
+                params![meta_key, val.to_string()],
+            )
+            .map_err(|e| e.to_string())?;
+        } else {
+            tx.execute("DELETE FROM model_document WHERE key = ?1", params![meta_key])
+                .map_err(|e| e.to_string())?;
+        }
+    }
+
     for table in [
         "level",
         "grid",
@@ -480,6 +494,16 @@ pub fn ambd_read(path: String) -> Result<Option<String>, String> {
     {
         root.insert("spec".into(), spec_val);
     }
+    for meta_key in ["designOptionSets", "projectParameters", "customFamilies", "viewTemplates", "federatedLinks", "areaProgramTargets"] {
+        if let Some(val) = meta
+            .get(meta_key)
+            .and_then(|v| v.as_str())
+            .and_then(|s| serde_json::from_str::<Value>(s).ok())
+            .filter(|v| !v.is_null())
+        {
+            root.insert(meta_key.into(), val);
+        }
+    }
 
     for (field, table) in PHASE3_5_TABLES {
         root.insert(field.into(), Value::Array(read_json_col(table, "data")?));
@@ -567,6 +591,24 @@ mod tests {
                 "project": { "name": "Tower A", "number": "2026-01" },
                 "items": []
             },
+            "designOptionSets": [
+                { "id": "DS1", "name": "Facade", "primaryOptionId": "O1", "options": [{ "id": "O1", "name": "Brick" }] }
+            ],
+            "projectParameters": [
+                { "id": "PP1", "name": "AcousticZone", "kind": "text", "binding": "instance", "categories": ["wall"] }
+            ],
+            "customFamilies": [
+                { "id": "CF1", "name": "Lab Bench", "discipline": "equipment", "widthMm": 1800, "depthMm": 750, "heightMm": 900, "elevationOffsetMm": 0, "symbolic2D": [], "solids3D": [] }
+            ],
+            "viewTemplates": [
+                { "id": "VT1", "name": "Fire Strategy", "scale": 100, "detailLevel": "medium", "pocheStyle": "solid", "showMasses": false, "filterIds": [], "overrides": [] }
+            ],
+            "federatedLinks": [
+                { "id": "FL1", "name": "Struct.ifc", "format": "ifc", "sourcePath": "struct.ifc", "discipline": "structural", "visible": true, "halftone": true, "loaded": false, "offsetX": 0, "offsetY": 0, "offsetZ": 0, "rotationDeg": 0 }
+            ],
+            "areaProgramTargets": [
+                { "id": "AP1", "department": "Office", "policy": "rentable", "targetAreaM2": 120.0 }
+            ],
             "quantityLinks": [
                 { "id": "QL1", "name": "Ext Walls", "measure": "area" }
             ],
@@ -596,6 +638,12 @@ mod tests {
         assert_eq!(back["titleblocks"], doc["titleblocks"]);
         assert_eq!(back["phases"], doc["phases"]);
         assert_eq!(back["spec"], doc["spec"]);
+        assert_eq!(back["designOptionSets"], doc["designOptionSets"]);
+        assert_eq!(back["projectParameters"], doc["projectParameters"]);
+        assert_eq!(back["customFamilies"], doc["customFamilies"]);
+        assert_eq!(back["viewTemplates"], doc["viewTemplates"]);
+        assert_eq!(back["federatedLinks"], doc["federatedLinks"]);
+        assert_eq!(back["areaProgramTargets"], doc["areaProgramTargets"]);
         assert_eq!(back["quantityLinks"], doc["quantityLinks"]);
         assert_eq!(back["authoredEntities"], doc["authoredEntities"]);
 

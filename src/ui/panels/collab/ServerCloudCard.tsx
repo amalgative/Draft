@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { t } from "../../../i18n/t";
+import type { DiscoveredLanServer } from "../../../ipc/commands";
 import {
   fetchServerInfo,
   parseConnectUri,
@@ -8,17 +9,20 @@ import {
 
 /**
  * Displays `/info` server version, resumable-upload support, optional
- * `capabilities.cloud` flags from Amalgative Server v0.2.5+, and one-click
- * `amalgative://connect` pairing link copy/apply controls.
+ * `capabilities.cloud` flags from Amalgative Server v0.2.5+, one-click
+ * `amalgative://connect` pairing link copy/apply controls, and optional
+ * desktop LAN mDNS server discovery.
  */
 export function ServerCloudCard({
   serverUrl,
   onApplyServerUrl,
   onInfoChange,
+  onDiscoverLan,
 }: {
   serverUrl: string;
   onApplyServerUrl?: (url: string) => void;
   onInfoChange?: (info: ServerInfo | null) => void;
+  onDiscoverLan?: () => Promise<readonly DiscoveredLanServer[]>;
 }) {
   const [info, setInfo] = useState<ServerInfo | null>(null);
   const [checked, setChecked] = useState(false);
@@ -26,6 +30,9 @@ export function ServerCloudCard({
   const [copied, setCopied] = useState(false);
   const [pairDraft, setPairDraft] = useState("");
   const [pairError, setPairError] = useState<string | null>(null);
+  const [scanningLan, setScanningLan] = useState(false);
+  const [lanScanned, setLanScanned] = useState(false);
+  const [lanServers, setLanServers] = useState<readonly DiscoveredLanServer[]>([]);
 
   const probe = async () => {
     setChecking(true);
@@ -78,6 +85,21 @@ export function ServerCloudCard({
     setPairError(null);
     setPairDraft("");
     onApplyServerUrl?.(parsed.serverUrl);
+  };
+
+  const scanLan = async () => {
+    if (!onDiscoverLan) return;
+    setScanningLan(true);
+    try {
+      const found = await onDiscoverLan();
+      setLanServers(found);
+      setLanScanned(true);
+    } catch {
+      setLanServers([]);
+      setLanScanned(true);
+    } finally {
+      setScanningLan(false);
+    }
   };
 
   const badgeStyle: React.CSSProperties = {
@@ -183,6 +205,71 @@ export function ServerCloudCard({
           </div>
           {pairError && (
             <div style={{ fontSize: 10.5, color: "var(--danger, #e5534b)" }}>{pairError}</div>
+          )}
+        </div>
+      )}
+      {onDiscoverLan && (
+        <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+          <div className="collab-actions collab-actions--1">
+            <button
+              type="button"
+              data-testid="server-scan-lan"
+              className="collab-btn"
+              disabled={scanningLan}
+              title={t("collabPanel.server.scanLan")}
+              onClick={() => void scanLan().catch(() => {})}
+            >
+              {scanningLan
+                ? t("collabPanel.server.scanningLan")
+                : t("collabPanel.server.scanLan")}
+            </button>
+          </div>
+          {lanScanned && lanServers.length === 0 && (
+            <div data-testid="server-lan-empty" style={{ fontSize: 10.5, color: "var(--text-dim)" }}>
+              {t("collabPanel.server.lanNone")}
+            </div>
+          )}
+          {lanServers.length > 0 && (
+            <div data-testid="server-lan-list" style={{ display: "flex", flexDirection: "column", gap: 3 }}>
+              {lanServers.map((srv) => {
+                const hostPort = [srv.host, String(srv.port)].join(":");
+                const addrLine = srv.version ? [hostPort, srv.version].join(" · ") : hostPort;
+                return (
+                  <div
+                    key={srv.url}
+                    data-testid={`server-lan-item-${srv.port}`}
+                    style={{
+                      display: "grid",
+                      gridTemplateColumns: "minmax(0, 1fr) auto",
+                      gap: 4,
+                      alignItems: "center",
+                      padding: "3px 5px",
+                      border: "1px solid var(--border)",
+                      borderRadius: 3,
+                      background: "var(--bg)",
+                      fontSize: 10.5,
+                    }}
+                  >
+                    <div style={{ minWidth: 0, display: "flex", flexDirection: "column", gap: 1 }}>
+                      <span style={{ fontWeight: 600, color: "var(--text)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                        {srv.name}
+                      </span>
+                      <span style={{ fontSize: 10, color: "var(--text-dim)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                        {addrLine}
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      data-testid={`server-lan-use-${srv.port}`}
+                      className="collab-btn collab-btn--inline"
+                      onClick={() => onApplyServerUrl?.(srv.url)}
+                    >
+                      {t("collabPanel.server.lanUse")}
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
           )}
         </div>
       )}

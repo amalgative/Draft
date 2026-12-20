@@ -834,6 +834,22 @@ function Workspace({
             open: () => session.run(openDef),
             import: () => session.run(importDef),
             template: () => session.run(templateDef),
+            connect: async (serverUrl) => {
+              useSettingsStore.getState().setDrafting({ collabServerUrl: serverUrl });
+              const collabDef = registry.get("panel.collab");
+              if (collabDef) await session.run(collabDef);
+            },
+            openResource: async (resource) => {
+              const patch: Record<string, string> = {};
+              if (resource.serverUrl) patch.collabServerUrl = resource.serverUrl;
+              if (resource.kind === "planroom" && resource.code) patch.linkedPlanroomCode = resource.code;
+              if (resource.kind === "sequence_room") patch.linkedSequenceRoomId = resource.id;
+              if (Object.keys(patch).length > 0) {
+                useSettingsStore.getState().setDrafting(patch);
+              }
+              const collabDef = registry.get("panel.collab");
+              if (collabDef) await session.run(collabDef);
+            },
           },
           session.echo.bind(session),
         ).catch((err: unknown) => {

@@ -9,10 +9,13 @@
 import {
   makeCircle,
   makeLine,
+  makePolyline,
   makeText,
   type Entity,
 } from "../../engine/scene/entity";
+import type { Element } from "../element/element";
 import type { ElementModel } from "../element/model";
+import { resolveRoom, roomLabel, roomPoint } from "../element/room";
 import {
   makeView,
   paperToModel,
@@ -111,7 +114,86 @@ function drawBubble(
 }
 
 /**
- * Emit live associative section, callout, and elevation markers onto a plan view.
+ * Create (or refresh) a linked 4-way set of interior room elevation views (`N`, `E`, `S`, `W`)
+ * cropped around the room's enclosing bounds, anchored at the room's interior center.
+ */
+export function createInteriorElevationSet(
+  model: ElementModel,
+  room: Element,
+  parentView?: View,
+  scale = 50,
+): View[] {
+  const geom = resolveRoom(model, room);
+  let center = roomPoint(room) ?? { x: 0, y: 0 };
+  let cropBox: ViewCropBox = {
+    minX: center.x - 2500,
+    minY: center.y - 2500,
+    maxX: center.x + 2500,
+    maxY: center.y + 2500,
+  };
+  if (geom.loop && geom.loop.length >= 3) {
+    let minX = Infinity;
+    let minY = Infinity;
+    let maxX = -Infinity;
+    let maxY = -Infinity;
+    let sx = 0;
+    let sy = 0;
+    for (const p of geom.loop) {
+      if (p.x < minX) minX = p.x;
+      if (p.y < minY) minY = p.y;
+      if (p.x > maxX) maxX = p.x;
+      if (p.y > maxY) maxY = p.y;
+      sx += p.x;
+      sy += p.y;
+    }
+    center = { x: sx / geom.loop.length, y: sy / geom.loop.length };
+    const pad = 300;
+    cropBox = { minX: minX - pad, minY: minY - pad, maxX: maxX + pad, maxY: maxY + pad };
+  }
+
+  const label = roomLabel(room);
+  const dirs: readonly { readonly dir: ElevationDirection; readonly suffix: string }[] = [
+    { dir: "north", suffix: "N" },
+    { dir: "east", suffix: "E" },
+    { dir: "south", suffix: "S" },
+    { dir: "west", suffix: "W" },
+  ];
+  const existing = model
+    .views()
+    .filter((v) => v.type === "elevation" && v.roomId === room.id);
+
+  const out: View[] = [];
+  for (const { dir, suffix } of dirs) {
+    const found = existing.find((v) => v.elevationDirection === dir);
+    if (found) {
+      found.interiorOrigin = { x: center.x, y: center.y };
+      found.cropBox = cropBox;
+      found.level = room.level;
+      if (parentView) found.parentViewId = parentView.id;
+      out.push(found);
+      continue;
+    }
+    const v = makeView(model.mint(), `${label} ${suffix}`, "elevation", room.level);
+    v.elevationDirection = dir;
+    v.roomId = room.id;
+    v.interiorOrigin = { x: center.x, y: center.y };
+    v.cropBox = cropBox;
+    v.scale = scale;
+    v.detailLevel = "fine";
+    if (parentView) {
+      v.parentViewId = parentView.id;
+      v.phaseId = parentView.phaseId;
+      v.phaseFilterId = parentView.phaseFilterId;
+    }
+    model.addView(v);
+    out.push(v);
+  }
+  return out;
+}
+
+/**
+ * Emit live associative section, callout, exterior elevation, and 4-way interior elevation
+ * markers onto a plan view.
  */
 export function emitCdPlanMarkers(model: ElementModel, activeView: View): Entity[] {
   if (activeView.type !== "plan" && activeView.type !== "reflectedCeilingPlan") {
@@ -120,6 +202,10 @@ export function emitCdPlanMarkers(model: ElementModel, activeView: View): Entity
   const out: Entity[] = [];
   const bubbleR = paperToModel(4.5, activeView);
   const elevationOffset = paperToModel(16, activeView);
+  const interiorGroups = new Map<
+    string,
+    { origin: { x: number; y: number }; views: View[] }
+  >();
 
   for (const v of model.views()) {
     if (v.id === activeView.id) continue;
@@ -168,6 +254,20 @@ export function emitCdPlanMarkers(model: ElementModel, activeView: View): Entity
     }
 
     if (v.type === "elevation" && v.elevationDirection) {
+      if (v.interiorOrigin !== undefined) {
+        if (!v.level || v.level === activeView.level) {
+          const gKey =
+            v.roomId ??
+            `${Math.round(v.interiorOrigin.x)},${Math.round(v.interiorOrigin.y)}`;
+          const group = interiorGroups.get(gKey) ?? {
+            origin: { x: v.interiorOrigin.x, y: v.interiorOrigin.y },
+            views: [],
+          };
+          group.views.push(v);
+          interiorGroups.set(gKey, group);
+        }
+        continue;
+      }
       const dir: ElevationDirection = v.elevationDirection;
       const pos =
         dir === "north"
@@ -178,6 +278,62 @@ export function emitCdPlanMarkers(model: ElementModel, activeView: View): Entity
               ? { x: elevationOffset, y: 0 }
               : { x: -elevationOffset, y: 0 };
       drawBubble(out, `cd:elev:${v.id}`, pos.x, pos.y, bubbleR, numLabel, sheetLabel);
+    }
+  }
+
+  // Render grouped 4-way interior elevation marker hubs (circle + directional pointer arrows).
+  for (const [gKey, group] of interiorGroups.entries()) {
+    const { x: cx, y: cy } = group.origin;
+    const hubId = `cd:ielev:${gKey}`;
+    out.push({
+      ...makeCircle(`${hubId}:hub`, { x: cx, y: cy }, bubbleR, EMIT_LAYER),
+      generatedBy: CD_MARKERS_OWNER,
+    } as Entity);
+    const th = bubbleR * 0.44;
+    for (const v of group.views) {
+      const dir = v.elevationDirection;
+      if (!dir) continue;
+      const ref = resolveSheetRef(model, v.id);
+      const lbl = ref ? `${ref.viewportIndex}/${ref.sheetNumber}` : dir[0]!.toUpperCase();
+      const angle =
+        dir === "east"
+          ? 0
+          : dir === "north"
+            ? Math.PI / 2
+            : dir === "west"
+              ? Math.PI
+              : -Math.PI / 2;
+      const ux = Math.cos(angle);
+      const uy = Math.sin(angle);
+      const px = -uy;
+      const py = ux;
+      const baseR = bubbleR;
+      const tipR = bubbleR * 1.55;
+      const halfW = bubbleR * 0.48;
+      out.push({
+        ...makePolyline(
+          `${hubId}:ptr:${dir}`,
+          [
+            { x: cx + ux * tipR, y: cy + uy * tipR, bulge: 0 },
+            { x: cx + ux * baseR + px * halfW, y: cy + uy * baseR + py * halfW, bulge: 0 },
+            { x: cx + ux * baseR - px * halfW, y: cy + uy * baseR - py * halfW, bulge: 0 },
+          ],
+          true,
+          EMIT_LAYER,
+        ),
+        generatedBy: CD_MARKERS_OWNER,
+      } as Entity);
+      out.push({
+        ...makeText(
+          `${hubId}:lbl:${dir}`,
+          { x: cx + ux * (tipR + bubbleR * 0.55), y: cy + uy * (tipR + bubbleR * 0.55) },
+          lbl,
+          th,
+          EMIT_LAYER,
+          { hAlign: "center", vAlign: "middle" },
+        ),
+        generatedBy: CD_MARKERS_OWNER,
+      } as Entity);
     }
   }
 

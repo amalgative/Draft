@@ -110,6 +110,19 @@ export function revisionsOnSheet(
   return sortedRevisions(revisions.filter((r) => cited.has(r.id)));
 }
 
+/** Return every sheet whose placed viewports contain at least one cloud citing `revisionId`. */
+export function sheetsCitingRevision(
+  revisionId: string,
+  sheets: readonly Sheet[],
+  clouds: readonly RevisionCloud[],
+): Sheet[] {
+  const viewIds = new Set(clouds.filter((c) => c.revisionId === revisionId).map((c) => c.viewId));
+  if (viewIds.size === 0) return [];
+  return sheets
+    .filter((s) => s.viewports.some((vp) => viewIds.has(vp.viewId)))
+    .sort((a, b) => a.number.localeCompare(b.number, undefined, { numeric: true }));
+}
+
 /**
  * The revision schedule as a titleblock reads it — one line per revision, latest last.
  *

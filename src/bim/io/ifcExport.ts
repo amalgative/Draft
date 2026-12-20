@@ -20,10 +20,29 @@ import type { Element } from "../element/element";
 import { resolveFoundation } from "../element/foundation";
 import type { Issue } from "../element/issue";
 import type { ElementModel } from "../element/model";
-import { DISTANCE_PARAMETER, HEIGHT_PARAMETER, SILL_PARAMETER, WIDTH_PARAMETER, cutsItsHost, hostedOpenings } from "../element/opening";
+import {
+  DISTANCE_PARAMETER,
+  HEIGHT_PARAMETER,
+  SILL_PARAMETER,
+  WIDTH_PARAMETER,
+  WRAPPING_PARAMETER,
+  cutsItsHost,
+  hostedOpenings,
+  readWrapping,
+} from "../element/opening";
 import { resolveRooms, roomPoint } from "../element/room";
 import { elementOfEmitted, regenerate } from "../element/solve";
 import { isStructural } from "../element/structural";
+import { resolveProjectParamValue } from "../element/projectParam";
+import { isGeoreferenced, mapConversionAxes } from "../element/coordinates";
+import { FAMILY_ID_PARAMETER } from "../element/family";
+import { SLAB_SLOPE_PARAMETER, readSlabSlope, slabSlopeGrade } from "../element/slabSlope";
+import {
+  STACKED_SUBWALLS_PARAMETER,
+  WALL_PROFILES_PARAMETER,
+  readStackedSubWalls,
+  readWallProfiles,
+} from "../element/wallProfile";
 import { totalThickness, readLayers, LAYERS_PARAMETER } from "../element/wallType";
 
 export interface IfcExportOptions {
@@ -457,6 +476,35 @@ export function exportModelToIfc4(
     `#${worldAx}`,
     "$",
   );
+  const coords = model.project.sharedCoordinates;
+  if (coords && isGeoreferenced(coords)) {
+    const crsName = coords.crsName?.trim() || "LOCAL";
+    const geoDatum = coords.geodeticDatum?.trim() ? stepStr(coords.geodeticDatum.trim()) : "$";
+    const vertDatum = coords.verticalDatum?.trim() ? stepStr(coords.verticalDatum.trim()) : "$";
+    const crsId = sb.add(
+      "IFCPROJECTEDCRS",
+      stepStr(crsName),
+      "$",
+      geoDatum,
+      vertDatum,
+      "$",
+      "$",
+      "$",
+    );
+    const axes = mapConversionAxes(coords.trueNorthDeg);
+    const mapScale = coords.mapScale && coords.mapScale > 0 ? coords.mapScale : 1;
+    sb.add(
+      "IFCMAPCONVERSION",
+      "#" + String(ctx3d),
+      "#" + String(crsId),
+      stepNum(coords.surveyPoint.easting),
+      stepNum(coords.surveyPoint.northing),
+      stepNum(coords.surveyPoint.elevation),
+      stepNum(axes.xAxisAbscissa),
+      stepNum(axes.xAxisOrdinate),
+      stepNum(mapScale),
+    );
+  }
   const bodySubCtx = sb.add(
     "IFCGEOMETRICREPRESENTATIONSUBCONTEXT",
     "'Body'",
@@ -707,6 +755,180 @@ export function exportModelToIfc4(
       `(#${productId})`,
       `#${psetId}`,
     );
+
+    const projectDefs = model.projectParametersForCategory(element.category);
+    if (projectDefs.length > 0) {
+      const customPropIds: number[] = [];
+      for (const def of projectDefs) {
+        const val = resolveProjectParamValue(model, element, def);
+        if (val === null) continue;
+        let ifcVal: string;
+        if (typeof val === "boolean") {
+          ifcVal = val ? "IFCBOOLEAN(.T.)" : "IFCBOOLEAN(.F.)";
+        } else if (typeof val === "number" && Number.isFinite(val)) {
+          ifcVal =
+            def.kind === "length"
+              ? `IFCLENGTHMEASURE(${stepNum(val)})`
+              : def.kind === "area"
+                ? `IFCAREAMEASURE(${stepNum(val)})`
+                : `IFCREAL(${stepNum(val)})`;
+        } else {
+          ifcVal = `IFCLABEL(${stepStr(String(val))})`;
+        }
+        customPropIds.push(
+          sb.add("IFCPROPERTYSINGLEVALUE", stepStr(def.name), "$", ifcVal, "$"),
+        );
+      }
+      if (customPropIds.length > 0) {
+        const projPsetId = sb.add(
+          "IFCPROPERTYSET",
+          stepStr(ifcGlobalId(`pset:proj:${element.id}`)),
+          `#${owner}`,
+          "'Pset_AmalgativeProject'",
+          "$",
+          `(${customPropIds.map((id) => `#${id}`).join(",")})`,
+        );
+        sb.add(
+          "IFCRELDEFINESBYPROPERTIES",
+          stepStr(ifcGlobalId(`reldef:proj:${element.id}`)),
+          `#${owner}`,
+          "$",
+          "$",
+          `(#${productId})`,
+          `#${projPsetId}`,
+        );
+      }
+    }
+
+    // Phase B: slab slope angle Pset for sloped floors.
+    if (element.category === "floor") {
+      const slopeSpec = readSlabSlope(element.parameters[SLAB_SLOPE_PARAMETER] ?? null);
+      if (slopeSpec?.kind === "arrow") {
+        const { angleRad } = slabSlopeGrade(slopeSpec);
+        const pitchDeg = (angleRad * 180) / Math.PI;
+        const slopeProp = sb.add(
+          "IFCPROPERTYSINGLEVALUE",
+          "'PitchAngle'",
+          "$",
+          `IFCPLANEANGLEMEASURE(${stepNum(pitchDeg)})`,
+          "$",
+        );
+        const slopePset = sb.add(
+          "IFCPROPERTYSET",
+          stepStr(ifcGlobalId(`pset:slope:${element.id}`)),
+          `#${owner}`,
+          "'Pset_AmalgativeSlabSlope'",
+          "$",
+          `(#${slopeProp})`,
+        );
+        sb.add(
+          "IFCRELDEFINESBYPROPERTIES",
+          stepStr(ifcGlobalId(`reldef:slope:${element.id}`)),
+          `#${owner}`,
+          "$",
+          "$",
+          `(#${productId})`,
+          `#${slopePset}`,
+        );
+      }
+    }
+
+    // Phase B: wall envelope metadata (wrapping, stacked wall tiers, sweeps & reveals).
+    if (element.category === "wall") {
+      const typeObj = model.type(element.typeId);
+      const wrap = readWrapping(typeObj?.values[WRAPPING_PARAMETER] ?? null);
+      const stacked = readStackedSubWalls(
+        element.parameters[STACKED_SUBWALLS_PARAMETER] ??
+          typeObj?.values[STACKED_SUBWALLS_PARAMETER] ??
+          null,
+      );
+      const profiles = readWallProfiles(
+        element.parameters[WALL_PROFILES_PARAMETER] ??
+          typeObj?.values[WALL_PROFILES_PARAMETER] ??
+          null,
+      );
+      if (wrap !== "none" || stacked.length > 0 || profiles.length > 0) {
+        const sweepCount = profiles.filter((p) => p.kind === "sweep").length;
+        const revealCount = profiles.filter((p) => p.kind === "reveal").length;
+        const envProps = [
+          sb.add("IFCPROPERTYSINGLEVALUE", "'Wrapping'", "$", `IFCLABEL(${stepStr(wrap)})`, "$"),
+          sb.add(
+            "IFCPROPERTYSINGLEVALUE",
+            "'StackedTierCount'",
+            "$",
+            `IFCINTEGER(${stacked.length})`,
+            "$",
+          ),
+          sb.add("IFCPROPERTYSINGLEVALUE", "'SweepCount'", "$", `IFCINTEGER(${sweepCount})`, "$"),
+          sb.add("IFCPROPERTYSINGLEVALUE", "'RevealCount'", "$", `IFCINTEGER(${revealCount})`, "$"),
+        ];
+        const envPset = sb.add(
+          "IFCPROPERTYSET",
+          stepStr(ifcGlobalId(`pset:env:${element.id}`)),
+          `#${owner}`,
+          "'Pset_AmalgativeWallEnvelope'",
+          "$",
+          `(${envProps.map((id) => `#${id}`).join(",")})`,
+        );
+        sb.add(
+          "IFCRELDEFINESBYPROPERTIES",
+          stepStr(ifcGlobalId(`reldef:env:${element.id}`)),
+          `#${owner}`,
+          "$",
+          "$",
+          `(#${productId})`,
+          `#${envPset}`,
+        );
+      }
+    }
+
+    // Phase C: custom .amfam family metadata Pset.
+    if (element.category === "genericModel") {
+      const typeObj = model.type(element.typeId);
+      const famId = String(
+        element.parameters[FAMILY_ID_PARAMETER] ?? typeObj?.values[FAMILY_ID_PARAMETER] ?? "",
+      );
+      const customFam = famId ? model.customFamily(famId) : undefined;
+      if (customFam) {
+        const ifcCls = customFam.ifcClass ?? "IfcBuildingElementProxy";
+        const connCount = customFam.connectors?.length ?? 0;
+        const famProps = [
+          sb.add("IFCPROPERTYSINGLEVALUE", "'FamilyId'", "$", "IFCLABEL(" + stepStr(customFam.id) + ")", "$"),
+          sb.add("IFCPROPERTYSINGLEVALUE", "'FamilyName'", "$", "IFCLABEL(" + stepStr(customFam.name) + ")", "$"),
+          sb.add(
+            "IFCPROPERTYSINGLEVALUE",
+            "'IfcClass'",
+            "$",
+            "IFCLABEL(" + stepStr(ifcCls) + ")",
+            "$",
+          ),
+          sb.add(
+            "IFCPROPERTYSINGLEVALUE",
+            "'ConnectorCount'",
+            "$",
+            "IFCINTEGER(" + String(connCount) + ")",
+            "$",
+          ),
+        ];
+        const famPset = sb.add(
+          "IFCPROPERTYSET",
+          stepStr(ifcGlobalId(`pset:fam:${element.id}`)),
+          `#${owner}`,
+          "'Pset_AmalgativeFamily'",
+          "$",
+          `(${famProps.map((id) => `#${id}`).join(",")})`,
+        );
+        sb.add(
+          "IFCRELDEFINESBYPROPERTIES",
+          stepStr(ifcGlobalId(`reldef:fam:${element.id}`)),
+          `#${owner}`,
+          "$",
+          "$",
+          `(#${productId})`,
+          `#${famPset}`,
+        );
+      }
+    }
   };
 
   // Pass 1: Non-opening elements

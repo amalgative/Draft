@@ -107,15 +107,17 @@ import { resolveRoomFillColor } from "../views/roomScheme";
 import type { ElementCutRole } from "../views/query";
 import { at, subtractIntervals } from "./join/clip";
 import {
+  WRAPPING_PARAMETER,
   FLIP_FACING_PARAMETER,
   FLIP_HAND_PARAMETER,
-  WRAPPING_PARAMETER,
+  endWrapLines,
   openingsIn,
   readWrapping,
   revealLines,
   shaftCuts,
   slabOpeningLoops,
   subtractRectangularHoles,
+  wrapsAtEnds,
   type OpeningSpan,
 } from "./opening";
 import {
@@ -123,11 +125,26 @@ import {
   ALIGNMENT_PARAMETER,
   LAYERS_PARAMETER,
   boundaryOffsets,
+  layerPriorities,
   readAlignment,
   resolvedStack,
   totalThickness,
   type WallLayer,
 } from "./wallType";
+import {
+  SLAB_SLOPE_PARAMETER,
+  emitSlabSlopePlanEntities,
+  readSlabSlope,
+  triangulateSlopedSlab,
+} from "./slabSlope";
+import {
+  STACKED_SUBWALLS_PARAMETER,
+  WALL_PROFILES_PARAMETER,
+  readStackedSubWalls,
+  readWallProfiles,
+  resolveStackedBands,
+  resolveWallSweepSolids,
+} from "./wallProfile";
 import type { WallGeom } from "./join/junctions";
 import { resolveBimMaterialId, BIM_MATERIAL_IDS } from "./materials";
 import type { Grid } from "./datum/grid";
@@ -1083,6 +1100,38 @@ function emitFloor(model: ElementModel, element: Element): EmitResult {
     // refusing the wall case, and the same consequence one axis over.
     return { entities: [], refusal: `Floor ${element.id}: ${placed.refusal}` };
   }
+  const slopeSpec = readSlabSlope(element.parameters[SLAB_SLOPE_PARAMETER] ?? null);
+  if (slopeSpec) {
+    entities.push(...emitSlabSlopePlanEntities(element.id, key, points, slopeSpec, 120));
+    const facets = triangulateSlopedSlab(points, slopeSpec);
+    layers.forEach((layer, i) => {
+      const base = placed.offsets[i + 1];
+      facets.forEach((facet, fIdx) => {
+        const solid: SolidEntity = {
+          id: `${element.id}:L${i}.s${fIdx}`,
+          type: "solid",
+          layerId: EMIT_LAYER,
+          ...DEFAULT_APPEARANCE,
+          at: { x: facet.origin.x, y: facet.origin.y },
+          rotation: 0,
+          elevation: levelBase + base + facet.originOffset,
+          ...(Math.abs(facet.tiltAngle) > 1e-6
+            ? { tilt: tiltAbout(facet.tiltAxis, facet.tiltAngle) }
+            : {}),
+          primitive: {
+            kind: "extrusion",
+            profileId: key,
+            loop: toLocal(facet.origin, 0, facet.loop),
+            height: layer.thickness,
+          },
+          generatedBy: key,
+        };
+        entities.push(solid);
+      });
+    });
+    return { entities, refusal: null };
+  }
+
   layers.forEach((layer, i) => {
     // Layer `i` runs from `offsets[i]` down to `offsets[i + 1]`, relative to the level.
     const base = placed.offsets[i + 1];
@@ -2616,6 +2665,7 @@ export function regenerate(model: ElementModel, view?: RegenView): RegenResult {
       end: loc.end,
       boundaries: offsets,
       functions: layers.map((l) => l.function),
+      priorities: layerPriorities(layers),
     });
     wallsByLevel.set(element.level, levelWalls);
   }
@@ -2630,6 +2680,14 @@ export function regenerate(model: ElementModel, view?: RegenView): RegenResult {
     joined.walls.push(...res.walls);
     joined.junctions.push(...res.junctions);
     joined.failures.push(...res.failures);
+  }
+  const joinedStarts = new Set<string>();
+  const joinedEnds = new Set<string>();
+  for (const j of joined.junctions) {
+    for (const m of j.members) {
+      if (m.at === "start") joinedStarts.add(m.id);
+      else if (m.at === "end") joinedEnds.add(m.id);
+    }
   }
   const elementsById = new Map(model.elements().map((e) => [e.id, e]));
 
@@ -2665,26 +2723,116 @@ export function regenerate(model: ElementModel, view?: RegenView): RegenResult {
       const length = straight ? Math.hypot(straight.end.x - straight.start.x, straight.end.y - straight.start.y) : 0;
       const full = wallHeight(model, element);
       const pieces = solidPieces(openings, length, full);
-      // §6.2's *"walls attach to a roof"*, resolved once per wall rather than per piece.
-      const profile = straight ? attachedProfile(model, element, straight, full) : null;
-      for (const piece of pieces) {
-        // ⚠ **Only pieces that REACH THE TOP follow the roof.** A sill under a window stops at
-        // the cill and has nothing to do with the roof; giving it the profile would push it up
-        // through the opening above it. `base + height` reaching the wall's own height is what
-        // "this piece is the top of the wall here" means.
-        const reachesTop = profile && piece.base + piece.height >= full - 1e-6;
-        const solid = reachesTop
-          ? profiledPiece(
-              model,
-              element,
-              wall.footprint,
-              key,
-              piece,
-              clampProfile(profile, piece.fromT, piece.toT, piece.base),
-            )
-          : pieceSolid(model, element, wall.footprint, key, piece);
-        if (solid) {
-          entities.push(...withElementMaterials(model, element, [solid]));
+      const typeObj = model.type(element.typeId);
+      const stackedDefs = readStackedSubWalls(
+        element.parameters[STACKED_SUBWALLS_PARAMETER] ??
+          typeObj?.values[STACKED_SUBWALLS_PARAMETER] ??
+          null,
+      );
+      const stackedBands =
+        straight && stackedDefs.length > 0 ? resolveStackedBands(stackedDefs, full) : [];
+
+      if (straight && stackedBands.length > 0) {
+        const baseZ = model.level(element.level)?.elevation ?? 0;
+        const dx = straight.end.x - straight.start.x;
+        const dy = straight.end.y - straight.start.y;
+        const uLen = Math.hypot(dx, dy) || 1;
+        const ux = dx / uLen;
+        const uy = dy / uLen;
+        const nx = -uy;
+        const ny = ux;
+        const wpt = (u: number, v: number): Point => ({
+          x: straight.start.x + ux * u + nx * v,
+          y: straight.start.y + uy * u + ny * v,
+        });
+        stackedBands.forEach((band, bIdx) => {
+          const bTop = band.baseZ + band.height;
+          const vHigh = band.offset + band.thickness / 2;
+          const vLow = band.offset - band.thickness / 2;
+          pieces.forEach((piece, pIdx) => {
+            const z0 = Math.max(piece.base, band.baseZ);
+            const z1 = Math.min(piece.base + piece.height, bTop);
+            const h = z1 - z0;
+            if (!(h > 1e-3) || !(piece.toT - piece.fromT > 1e-3)) return;
+            const loop = [
+              wpt(piece.fromT, vLow),
+              wpt(piece.toT, vLow),
+              wpt(piece.toT, vHigh),
+              wpt(piece.fromT, vHigh),
+            ];
+            const origin = loop[0]!;
+            const solid: SolidEntity = {
+              id: `${element.id}:stk${bIdx}.${pIdx}`,
+              type: "solid",
+              layerId: EMIT_LAYER,
+              ...DEFAULT_APPEARANCE,
+              at: { x: origin.x, y: origin.y },
+              rotation: 0,
+              elevation: baseZ + z0,
+              primitive: {
+                kind: "extrusion",
+                profileId: key,
+                loop: toLocal(origin, 0, loop),
+                height: h,
+              },
+              generatedBy: key,
+            };
+            entities.push(...withElementMaterials(model, element, [solid]));
+          });
+        });
+      } else {
+        // §6.2's *"walls attach to a roof"*, resolved once per wall rather than per piece.
+        const profile = straight ? attachedProfile(model, element, straight, full) : null;
+        for (const piece of pieces) {
+          // ⚠ **Only pieces that REACH THE TOP follow the roof.** A sill under a window stops at
+          // the cill and has nothing to do with the roof; giving it the profile would push it up
+          // through the opening above it. `base + height` reaching the wall's own height is what
+          // "this piece is the top of the wall here" means.
+          const reachesTop = profile && piece.base + piece.height >= full - 1e-6;
+          const solid = reachesTop
+            ? profiledPiece(
+                model,
+                element,
+                wall.footprint,
+                key,
+                piece,
+                clampProfile(profile, piece.fromT, piece.toT, piece.base),
+              )
+            : pieceSolid(model, element, wall.footprint, key, piece);
+          if (solid) {
+            entities.push(...withElementMaterials(model, element, [solid]));
+          }
+        }
+      }
+
+      if (straight) {
+        const profileEntries = readWallProfiles(
+          element.parameters[WALL_PROFILES_PARAMETER] ??
+            typeObj?.values[WALL_PROFILES_PARAMETER] ??
+            null,
+        );
+        if (profileEntries.length > 0) {
+          const { layers: pLayers } = stackOf(model, element);
+          const pAlign = readAlignment(typeObj?.values[ALIGNMENT_PARAMETER] ?? null);
+          const { offsets: pOffsets } = boundaryOffsets(pLayers, pAlign);
+          if (pOffsets.length >= 2) {
+            const baseZ = model.level(element.level)?.elevation ?? 0;
+            const maxOff = Math.max(...pOffsets);
+            const minOff = Math.min(...pOffsets);
+            entities.push(
+              ...resolveWallSweepSolids(
+                wall.id,
+                key,
+                straight,
+                baseZ,
+                full,
+                maxOff,
+                minOff,
+                openings,
+                profileEntries,
+              ),
+            );
+          }
         }
       }
     }
@@ -2723,6 +2871,29 @@ export function regenerate(model: ElementModel, view?: RegenView): RegenResult {
       const wallCutRole = view?.cutRoles?.get(wall.id) ?? "cut";
       if (wallPoche !== "none" && wallCutRole === "cut") {
         entities.push(...emitWallPoche(wall.id, key, straight, offsets, cuts, wallPoche, view?.scale ?? 100));
+      }
+
+      if (drawsReveals(detail) && wrapsAtEnds(wrapping)) {
+        const wallLen = Math.hypot(straight.end.x - straight.start.x, straight.end.y - straight.start.y);
+        const wraps = endWrapLines(
+          wallLen,
+          offsets,
+          layers,
+          wrapping,
+          !joinedStarts.has(wall.id),
+          !joinedEnds.has(wall.id),
+        );
+        wraps.forEach((line, n) => {
+          entities.push({
+            ...makeLine(
+              `${wall.id}:ew.${n}`,
+              wallPoint(straight, line.fromU, line.fromV),
+              wallPoint(straight, line.toU, line.toV),
+              EMIT_LAYER,
+            ),
+            generatedBy: key,
+          });
+        });
       }
 
       openings.forEach((span, i) => {

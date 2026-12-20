@@ -50,7 +50,7 @@ describe("BIM view switching, section refresh, schedules & Record handoff", () =
     syncEmitted(drawing, state.model, "Activate Section");
 
     const beforeSig = [...drawing.modelSpace().all()]
-      .filter((e) => e.generatedBy?.includes(`view:${sectionView.id}`))
+      .filter((e) => e.generatedBy?.startsWith("element:") || e.generatedBy?.startsWith("level:"))
       .map((e) => JSON.stringify(e));
     expect(beforeSig.length).toBeGreaterThan(0);
 
@@ -64,7 +64,7 @@ describe("BIM view switching, section refresh, schedules & Record handoff", () =
     syncEmitted(drawing, state.model, "Move Wall");
 
     const afterSig = [...drawing.modelSpace().all()]
-      .filter((e) => e.generatedBy?.includes(`view:${sectionView.id}`))
+      .filter((e) => e.generatedBy?.startsWith("element:") || e.generatedBy?.startsWith("level:"))
       .map((e) => JSON.stringify(e));
     expect(afterSig.length).toBeGreaterThan(0);
     expect(afterSig).not.toEqual(beforeSig);

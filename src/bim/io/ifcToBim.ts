@@ -15,6 +15,7 @@ import { BRACE_END_PARAMETER, BRACE_START_PARAMETER, writeBraceEnd } from "../el
 import { GRID_A_PARAMETER, GRID_B_PARAMETER, SECTION_DEPTH_PARAMETER, SECTION_WIDTH_PARAMETER } from "../element/column";
 import { DISTANCE_PARAMETER, HEIGHT_PARAMETER, SILL_PARAMETER, WIDTH_PARAMETER } from "../element/opening";
 import { ensureDefaultElementTypeFromModel } from "../commands/bimTypeUtil";
+import { trueNorthDegFromAxes } from "../element/coordinates";
 import type { Element } from "../element/element";
 import type { ElementModel } from "../element/model";
 import { STRUCTURAL_PARAMETER } from "../element/structural";
@@ -303,6 +304,51 @@ export async function importIfcToBim(
   }
 
   const bodies = bodiesRes.value;
+
+  // Phase D: parse IFC4 IFCPROJECTEDCRS & IFCMAPCONVERSION georeferencing when present.
+  try {
+    const stepRes = parseStepFile(stepText);
+    if (stepRes.ok) {
+      let crsName: string | undefined;
+      let geodeticDatum: string | undefined;
+      let verticalDatum: string | undefined;
+      let mapRow: readonly StepValue[] | null = null;
+      for (const inst of stepRes.value.instances.values()) {
+        const rec = inst.records[0];
+        if (!rec) continue;
+        const tName = rec.name.toUpperCase();
+        if (tName === "IFCPROJECTEDCRS") {
+          const nameArg = rec.params[0];
+          if (nameArg?.kind === "string" && nameArg.value.trim()) crsName = nameArg.value.trim();
+          const geoArg = rec.params[2];
+          if (geoArg?.kind === "string" && geoArg.value.trim()) geodeticDatum = geoArg.value.trim();
+          const vertArg = rec.params[3];
+          if (vertArg?.kind === "string" && vertArg.value.trim()) verticalDatum = vertArg.value.trim();
+        } else if (tName === "IFCMAPCONVERSION") {
+          mapRow = rec.params;
+        }
+      }
+      if (mapRow || crsName) {
+        const easting = stepNumValue(mapRow?.[2]) ?? 0;
+        const northing = stepNumValue(mapRow?.[3]) ?? 0;
+        const elevation = stepNumValue(mapRow?.[4]) ?? 0;
+        const ax = stepNumValue(mapRow?.[5]) ?? 1;
+        const ay = stepNumValue(mapRow?.[6]) ?? 0;
+        const scale = stepNumValue(mapRow?.[7]) ?? 1;
+        model.project.sharedCoordinates = {
+          projectBasePoint: { x: 0, y: 0, z: 0 },
+          surveyPoint: { easting, northing, elevation },
+          trueNorthDeg: trueNorthDegFromAxes(ax, ay),
+          ...(crsName ? { crsName } : {}),
+          ...(geodeticDatum ? { geodeticDatum } : {}),
+          ...(verticalDatum ? { verticalDatum } : {}),
+          ...(scale !== 1 ? { mapScale: scale } : {}),
+        };
+      }
+    }
+  } catch {
+    // Non-fatal: georeferencing stays absent on malformed/legacy STEP headers.
+  }
   const unitScale = bodies.report.unitScale || 1;
   const losses: string[] = [];
 

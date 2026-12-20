@@ -66,9 +66,49 @@ describe("⛔ which door a launched file goes through", () => {
       expect(launchRouteFor(uri), uri).toEqual({ door: "refuse", sentence: t("launch.refuse.notLocal", { uri }) });
     }
   });
+
+  it("routes valid amalgative://connect URIs to the pairing door and refuses invalid ones", () => {
+    expect(launchRouteFor("amalgative://connect?url=https%3A%2F%2Fsync.example.com&pki=%2Fpki")).toEqual({
+      door: "connect",
+      serverUrl: "https://sync.example.com",
+      pkiPath: "/pki",
+    });
+    expect(launchRouteFor("amalgative://other?url=https://sync.example.com").door).toBe("refuse");
+  });
+
+  it("routes v0.2.13 amalgative://open and amalgative-draft://open URIs to openResource", () => {
+    expect(launchRouteFor("amalgative://open?kind=draft_space&id=sp1&label=Main")).toEqual({
+      door: "openResource",
+      resource: { kind: "draft_space", id: "sp1", label: "Main" },
+    });
+    expect(launchRouteFor("amalgative-draft://open?kind=planroom&id=pr2&code=XY")).toEqual({
+      door: "openResource",
+      resource: { kind: "planroom", id: "pr2", code: "XY" },
+    });
+  });
 });
 
 describe("⛔ the files are handed to their commands, in order", () => {
+  it("invokes the connect door for amalgative://connect URIs and echoes paired server", async () => {
+    const paired: string[] = [];
+    const said: string[] = [];
+    const handed = await handLaunched(
+      ["amalgative://connect?url=http%3A%2F%2F10.0.0.9%3A8080"],
+      {
+        open: async () => {},
+        import: async () => {},
+        template: async () => {},
+        connect: async (url) => {
+          paired.push(url);
+        },
+      },
+      (text, kind) => said.push(`${kind}: ${text}`),
+    );
+    expect(handed).toBe(1);
+    expect(paired).toEqual(["http://10.0.0.9:8080"]);
+    expect(said).toEqual([`info: ${t("launch.echo.pairedServer", { url: "http://10.0.0.9:8080" })}`]);
+  });
+
   it("⛔ SEVERAL files, each to its door, in the order given; a refusal costs only itself", async () => {
     const ran: LaunchDoor[] = [];
     const said: string[] = [];

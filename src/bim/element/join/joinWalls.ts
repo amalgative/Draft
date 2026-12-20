@@ -57,6 +57,7 @@ import { dist, dot, normalize, perp, sub, type Point } from "../../../engine/geo
 import { at, insideInterval, subtractIntervals, wallBodyQuad, type Interval } from "./clip";
 import { bodySpan, findJunctions, rayFrom, type Junction, type WallGeom } from "./junctions";
 import type { ElementId } from "../ids";
+import { DEFAULT_LAYER_PRIORITIES } from "../wallType";
 
 /** How a junction should be resolved (spec.md §4.3). */
 export type JoinStyle =
@@ -197,6 +198,41 @@ function oriented(
     : { indices: indices.reverse(), functions: [...wall.functions].reverse() };
 }
 
+/** Resolved per-layer join priorities (lower = stronger). */
+function prioritiesOf(w: WallGeom): number[] {
+  if (w.priorities && w.priorities.length === w.functions.length) {
+    return [...w.priorities];
+  }
+  return w.functions.map((fn) => DEFAULT_LAYER_PRIORITIES[fn]);
+}
+
+/** Strongest (minimum) priority of the layer(s) adjacent to boundary `bIdx`. */
+function boundaryPriority(prios: readonly number[], bIdx: number): number {
+  if (prios.length === 0) return DEFAULT_LAYER_PRIORITIES.structure;
+  if (bIdx <= 0) return prios[0]!;
+  if (bIdx >= prios.length) return prios[prios.length - 1]!;
+  return Math.min(prios[bIdx - 1]!, prios[bIdx]!);
+}
+
+/** Group contiguous layer indices where `pred(layerIdx)` holds into `[startLayer, endLayer]` spans. */
+function contiguousLayerBands(
+  prios: readonly number[],
+  pred: (p: number) => boolean,
+): [number, number][] {
+  const bands: [number, number][] = [];
+  let start: number | null = null;
+  for (let i = 0; i < prios.length; i += 1) {
+    if (pred(prios[i]!)) {
+      if (start === null) start = i;
+    } else if (start !== null) {
+      bands.push([start, i - 1]);
+      start = null;
+    }
+  }
+  if (start !== null) bands.push([start, prios.length - 1]);
+  return bands;
+}
+
 /**
  * Solve every junction among a set of walls.
  *
@@ -221,10 +257,15 @@ export function joinWalls(
     clips.set(w.id, base.map(() => []));
   }
 
-  /** Clip every boundary of `self` by `other`'s body — what a butt and a cross both do. */
-  const clipByBody = (selfId: ElementId, other: WallGeom, only?: readonly number[]): void => {
-    const span = bodySpan(other);
-    const quad = wallBodyQuad(other.start, other.end, span.high, span.low);
+  /** Clip target boundaries of `self` by a specific signed-offset band of `other`. */
+  const clipByBand = (
+    selfId: ElementId,
+    other: WallGeom,
+    highOff: number,
+    lowOff: number,
+    only?: readonly number[],
+  ): void => {
+    const quad = wallBodyQuad(other.start, other.end, Math.max(highOff, lowOff), Math.min(highOff, lowOff));
     if (!quad) return;
     const selfFaces = faces.get(selfId);
     const selfClips = clips.get(selfId);
@@ -234,6 +275,12 @@ export function joinWalls(
       const inside = insideInterval(selfFaces[i].start, selfFaces[i].end, quad);
       if (inside) selfClips[i].push(inside);
     }
+  };
+
+  /** Clip every boundary of `self` by `other`'s body — what a butt and a cross both do. */
+  const clipByBody = (selfId: ElementId, other: WallGeom, only?: readonly number[]): void => {
+    const span = bodySpan(other);
+    clipByBand(selfId, other, span.high, span.low, only);
   };
 
   for (const junction of junctions) {
@@ -344,19 +391,95 @@ export function joinWalls(
       // Near boundary = the through wall's face on the side the incoming wall came from.
       const nearIndex = dot(arrival, perp(thrDir)) < 0 ? 0 : fThr.length - 1;
 
-      // Every one of the incoming wall's boundaries stops at that face.
+      if (fIn.length === 2 && fThr.length === 2) {
+        // Single-layer walls: every incoming boundary stops at the through wall's near face.
+        for (let i = 0; i < fIn.length; i += 1) {
+          const hit = faceIntersection(fIn[i], fThr[nearIndex]);
+          if (hit) fIn[i] = withEndMoved(fIn[i], junction.point, hit);
+        }
+        clipByBody(through.id, wIn, [nearIndex]);
+        continue;
+      }
+
+      // Multi-layer composite priority cleanup: stronger incoming skins penetrate past weaker
+      // through-wall skins (e.g. structure cuts through finish to meet the through core).
+      const inPrios = prioritiesOf(wIn);
+      const thrPrios = prioritiesOf(wThr);
+      const step = nearIndex === 0 ? 1 : -1;
+      const lastThr = fThr.length - 1;
+      let deepestOffset = 0;
+
       for (let i = 0; i < fIn.length; i += 1) {
-        const hit = faceIntersection(fIn[i], fThr[nearIndex]);
+        const pIn = boundaryPriority(inPrios, i);
+        let stopIdx = nearIndex;
+        let depth = 0;
+        while (true) {
+          const layerIdx = step === 1 ? stopIdx : stopIdx - 1;
+          if (layerIdx < 0 || layerIdx >= thrPrios.length) break;
+          if (thrPrios[layerIdx]! > pIn) {
+            stopIdx += step;
+            depth += 1;
+            if (stopIdx < 0 || stopIdx > lastThr) {
+              stopIdx -= step;
+              depth -= 1;
+              break;
+            }
+          } else {
+            break;
+          }
+        }
+        if (depth > deepestOffset) deepestOffset = depth;
+        const hit = faceIntersection(fIn[i], fThr[stopIdx]);
         if (hit) fIn[i] = withEndMoved(fIn[i], junction.point, hit);
       }
-      // And that face is interrupted across the incoming wall's body.
+
+      // Clip the near face across the entire incoming wall body.
       clipByBody(through.id, wIn, [nearIndex]);
+      // Clip any penetrated interior through-wall boundaries across only the stronger incoming layer bands.
+      for (let d = 1; d <= deepestOffset; d += 1) {
+        const b = nearIndex + step * d;
+        const pThr = boundaryPriority(thrPrios, b);
+        const bands = contiguousLayerBands(inPrios, (p) => p <= pThr);
+        for (const [lo, hi] of bands) {
+          const offA = wIn.boundaries[lo];
+          const offB = wIn.boundaries[hi + 1];
+          if (offA !== undefined && offB !== undefined) {
+            clipByBand(through.id, wIn, offA, offB, [b]);
+          }
+        }
+      }
       continue;
     }
 
-    // Cross — both run through, and each interrupts every boundary of the other.
-    clipByBody(ma.id, wb);
-    clipByBody(mb.id, wa);
+    // Cross — single-layer clips every boundary by the other's full body; multi-layer clips
+    // each boundary only against contiguous bands of equal or stronger priority.
+    if (fa.length === 2 && fb.length === 2) {
+      clipByBody(ma.id, wb);
+      clipByBody(mb.id, wa);
+    } else {
+      const priosA = prioritiesOf(wa);
+      const priosB = prioritiesOf(wb);
+      for (let i = 0; i < fa.length; i += 1) {
+        const pA = boundaryPriority(priosA, i);
+        for (const [lo, hi] of contiguousLayerBands(priosB, (p) => p <= pA)) {
+          const offA = wb.boundaries[lo];
+          const offB = wb.boundaries[hi + 1];
+          if (offA !== undefined && offB !== undefined) {
+            clipByBand(ma.id, wb, offA, offB, [i]);
+          }
+        }
+      }
+      for (let j = 0; j < fb.length; j += 1) {
+        const pB = boundaryPriority(priosB, j);
+        for (const [lo, hi] of contiguousLayerBands(priosA, (p) => p <= pB)) {
+          const offA = wa.boundaries[lo];
+          const offB = wa.boundaries[hi + 1];
+          if (offA !== undefined && offB !== undefined) {
+            clipByBand(mb.id, wa, offA, offB, [j]);
+          }
+        }
+      }
+    }
   }
 
   const solved: SolvedWall[] = [];

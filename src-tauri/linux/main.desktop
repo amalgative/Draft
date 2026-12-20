@@ -24,5 +24,7 @@ Name={{name}}
 Terminal=false
 Type=Application
 {{#if mime_type}}
-MimeType={{mime_type}}
+MimeType={{mime_type}}x-scheme-handler/amalgative;x-scheme-handler/amalgative-draft;
+{{else}}
+MimeType=x-scheme-handler/amalgative;x-scheme-handler/amalgative-draft;
 {{/if}}

@@ -10,7 +10,7 @@ import { generateAssocViewEntities } from "../../engine/render3d/assocViews";
 import { PRESET_VIEWS, type ViewAngles } from "../../engine/render3d/views";
 import { graphKey } from "../element/ids";
 import type { ElementModel } from "../element/model";
-import { regenerate } from "../element/solve";
+import { elementOfEmitted, regenerate } from "../element/solve";
 import { paperToModel, type ElevationDirection, type SectionCut, type View } from "./view";
 
 function elevationAngles(dir: ElevationDirection = "south"): ViewAngles {
@@ -90,12 +90,42 @@ export function projectBimSectionOrElevation(
       ? { detailLevel: view.detailLevel, scale: view.scale, visible: visibleIds }
       : undefined,
   );
-  const solids = regen.entities.filter((e): e is SolidEntity => e.type === "solid");
+  let solids = regen.entities.filter((e): e is SolidEntity => e.type === "solid");
+  if (view.type === "elevation" && view.cropBox) {
+    const pad = 500;
+    const minX = Math.min(view.cropBox.minX, view.cropBox.maxX) - pad;
+    const maxX = Math.max(view.cropBox.minX, view.cropBox.maxX) + pad;
+    const minY = Math.min(view.cropBox.minY, view.cropBox.maxY) - pad;
+    const maxY = Math.max(view.cropBox.minY, view.cropBox.maxY) + pad;
+    solids = solids.filter((s) => {
+      let sMinX = Infinity;
+      let sMaxX = -Infinity;
+      let sMinY = Infinity;
+      let sMaxY = -Infinity;
+      for (const face of solidFacesOf(s, 1)) {
+        for (const p of face) {
+          if (p.x < sMinX) sMinX = p.x;
+          if (p.x > sMaxX) sMaxX = p.x;
+          if (p.y < sMinY) sMinY = p.y;
+          if (p.y > sMaxY) sMaxY = p.y;
+        }
+      }
+      if (!Number.isFinite(sMinX)) return true;
+      return sMaxX >= minX && sMinX <= maxX && sMaxY >= minY && sMinY <= maxY;
+    });
+  }
   const ownerKey = graphKey("grid", `view:${view.id}`);
 
-  const tmp = new Drawing(`bim-proj-${view.id}`, view.name);
+  // Group solids by source BIM element so clicking any line in a live section/elevation
+  // selects the real BIM element in the Inspector instead of the section view frame.
+  const groups = new Map<string, { tag: string; solids: SolidEntity[] }>();
   for (const s of solids) {
-    tmp.modelSpace().put({ ...s, generatedBy: undefined } as Entity);
+    const elId = elementOfEmitted(s);
+    const el = elId ? model.element(elId) : undefined;
+    const tag = el ? graphKey("element", el.id) : ownerKey;
+    const g = groups.get(tag) ?? { tag, solids: [] };
+    g.solids.push(s);
+    groups.set(tag, g);
   }
 
   let seq = 0;
@@ -103,54 +133,60 @@ export function projectBimSectionOrElevation(
   const out: Entity[] = [];
 
   if (solids.length > 0) {
-    if (view.type === "elevation") {
-      const angles = elevationAngles(view.elevationDirection);
-      const gen = generateAssocViewEntities(
-        tmp,
-        { kind: "base", view: angles, scale: 1, curvedHlr: true },
-        nextId,
-      );
-      for (const ent of gen.entities) {
-        out.push({ ...ent, generatedBy: ownerKey } as Entity);
-      }
-    } else {
-      const cut: SectionCut = view.sectionCut ?? defaultCutThroughSolids(solids);
-      const dx = cut.end.x - cut.start.x;
-      const dy = cut.end.y - cut.start.y;
-      const len = Math.hypot(dx, dy) || 1;
-      const sign = cut.flip ? -1 : 1;
-      const nx = (dy / len) * sign;
-      const ny = (-dx / len) * sign;
-      const offset = nx * cut.start.x + ny * cut.start.y;
-      const angles: ViewAngles = { azimuth: Math.atan2(ny, nx), elevation: 0 };
+    const cut: SectionCut = view.sectionCut ?? defaultCutThroughSolids(solids);
+    const dx = cut.end.x - cut.start.x;
+    const dy = cut.end.y - cut.start.y;
+    const len = Math.hypot(dx, dy) || 1;
+    const sign = cut.flip ? -1 : 1;
+    const nx = (dy / len) * sign;
+    const ny = (-dx / len) * sign;
+    const offset = nx * cut.start.x + ny * cut.start.y;
+    const sectionAngles: ViewAngles = { azimuth: Math.atan2(ny, nx), elevation: 0 };
 
-      const cutGen = generateAssocViewEntities(
-        tmp,
-        {
-          kind: "section",
-          view: angles,
-          scale: 1,
-          sectionPlane: { normal: { x: nx, y: ny, z: 0 }, offset },
-        },
-        nextId,
-      );
-      for (const ent of cutGen.entities) {
-        out.push({ ...ent, lineweight: 0.5, generatedBy: ownerKey } as Entity);
+    for (const group of groups.values()) {
+      const tmp = new Drawing(`bim-proj-${view.id}`, view.name);
+      for (const s of group.solids) {
+        tmp.modelSpace().put({ ...s, generatedBy: undefined } as Entity);
       }
+      if (view.type === "elevation") {
+        const angles = elevationAngles(view.elevationDirection);
+        const gen = generateAssocViewEntities(
+          tmp,
+          { kind: "base", view: angles, scale: 1, curvedHlr: true },
+          nextId,
+        );
+        for (const ent of gen.entities) {
+          out.push({ ...ent, generatedBy: group.tag } as Entity);
+        }
+      } else {
+        const cutGen = generateAssocViewEntities(
+          tmp,
+          {
+            kind: "section",
+            view: sectionAngles,
+            scale: 1,
+            sectionPlane: { normal: { x: nx, y: ny, z: 0 }, offset },
+          },
+          nextId,
+        );
+        for (const ent of cutGen.entities) {
+          out.push({ ...ent, lineweight: 0.5, generatedBy: group.tag } as Entity);
+        }
 
-      // Add subtle background elevation edges so openings/walls behind the cut plane read clearly.
-      const bgGen = generateAssocViewEntities(
-        tmp,
-        { kind: "base", view: angles, scale: 1, curvedHlr: false },
-        nextId,
-      );
-      for (const ent of bgGen.entities) {
-        out.push({
-          ...ent,
-          ...DEFAULT_APPEARANCE,
-          lineweight: 0.18,
-          generatedBy: ownerKey,
-        } as Entity);
+        // Add subtle background elevation edges so openings/walls behind the cut plane read clearly.
+        const bgGen = generateAssocViewEntities(
+          tmp,
+          { kind: "base", view: sectionAngles, scale: 1, curvedHlr: false },
+          nextId,
+        );
+        for (const ent of bgGen.entities) {
+          out.push({
+            ...ent,
+            ...DEFAULT_APPEARANCE,
+            lineweight: 0.18,
+            generatedBy: group.tag,
+          } as Entity);
+        }
       }
     }
   }

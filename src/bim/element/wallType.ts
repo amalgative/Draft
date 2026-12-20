@@ -22,14 +22,46 @@ export const LAYER_FUNCTIONS = ["structure", "substrate", "thermal", "membrane",
 
 export type LayerFunction = (typeof LAYER_FUNCTIONS)[number];
 
+/**
+ * Default composite skin priority per layer function (standard BIM priority order).
+ * Lower number = stronger priority: structure cuts through substrate/thermal/membrane/finish.
+ */
+export const DEFAULT_LAYER_PRIORITIES: Readonly<Record<LayerFunction, number>> = {
+  structure: 1,
+  substrate: 2,
+  thermal: 3,
+  membrane: 4,
+  finish: 5,
+};
+
 export interface WallLayer {
   /** A material's name (§1.6). ⚠ Materials are project-level objects; this names one. */
   readonly material: string;
   /** Millimetres, or whatever the project's length unit is (§1.9). Must be > 0. */
   readonly thickness: number;
   readonly function: LayerFunction;
+  /** Optional join cleanup priority (1 = strongest core, 5 = weakest finish). */
+  readonly priority?: number;
   /** Optional specification item ID from `.amspec` linked during design. */
   readonly specItemId?: string;
+}
+
+/** Resolved join cleanup priority for a single layer (lower wins). */
+export function layerPriority(layer: Pick<WallLayer, "function" | "priority">): number {
+  if (
+    typeof layer.priority === "number" &&
+    Number.isInteger(layer.priority) &&
+    layer.priority >= 1 &&
+    layer.priority <= 5
+  ) {
+    return layer.priority;
+  }
+  return DEFAULT_LAYER_PRIORITIES[layer.function];
+}
+
+/** Resolved join cleanup priorities for a stack, exterior first. */
+export function layerPriorities(layers: readonly WallLayer[]): number[] {
+  return layers.map(layerPriority);
 }
 
 /**
@@ -219,10 +251,18 @@ export function readLayers(value: ParameterValue): { layers: WallLayer[]; droppe
         typeof l.specItemId === "string" && l.specItemId.trim().length > 0
           ? l.specItemId.trim()
           : undefined;
+      const prio =
+        typeof l.priority === "number" &&
+        Number.isInteger(l.priority) &&
+        l.priority >= 1 &&
+        l.priority <= 5
+          ? l.priority
+          : undefined;
       layers.push({
         material: l.material,
         thickness: l.thickness,
         function: l.function as LayerFunction,
+        ...(prio !== undefined ? { priority: prio } : {}),
         ...(specId ? { specItemId: specId } : {}),
       });
     } else {

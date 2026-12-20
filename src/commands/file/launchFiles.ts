@@ -3,6 +3,7 @@ import { preselectImportPath } from "./transferCommands";
 import { preselectTemplatePath } from "./templateCommands";
 import { isTemplateExtension, opensDirectly, pathExtension } from "./openFormats";
 import { importFormatFor } from "./importFormats";
+import { parseConnectUri, parseOpenResourceUri, type ParsedOpenResourceUri } from "../../net/serverAuth";
 import { t } from "../../i18n/t";
 import type { CommandContext } from "../types";
 
@@ -46,6 +47,8 @@ export type LaunchDoor = "open" | "import" | "template";
 
 export type LaunchRoute =
   | { readonly door: LaunchDoor }
+  | { readonly door: "connect"; readonly serverUrl: string; readonly pkiPath?: string }
+  | { readonly door: "openResource"; readonly resource: ParsedOpenResourceUri }
   | { readonly door: "refuse"; readonly sentence: string };
 
 /** `scheme://…` that Rust could not turn into a local path. A drive letter is not a scheme. */
@@ -56,6 +59,18 @@ const leaf = (path: string): string => path.split(/[\\/]/).pop() || path;
 
 /** Which door a launched file goes through, or the sentence that refuses it. */
 export function launchRouteFor(path: string): LaunchRoute {
+  const paired = parseConnectUri(path);
+  if (paired) {
+    return {
+      door: "connect",
+      serverUrl: paired.serverUrl,
+      ...(paired.pkiPath ? { pkiPath: paired.pkiPath } : {}),
+    };
+  }
+  const opened = parseOpenResourceUri(path);
+  if (opened) {
+    return { door: "openResource", resource: opened };
+  }
   if (NOT_LOCAL.test(path)) return { door: "refuse", sentence: t("launch.refuse.notLocal", { uri: path }) };
   const extension = pathExtension(path);
   if (opensDirectly(extension)) return { door: "open" };
@@ -64,11 +79,13 @@ export function launchRouteFor(path: string): LaunchRoute {
   return { door: "refuse", sentence: t("launch.refuse.unknownFormat", { name: leaf(path), extension }) };
 }
 
-/** The three commands a launched file can be handed to. Each runs its command. */
+/** The three commands a launched file can be handed to, plus optional server pairing. */
 export interface LaunchDoors {
   open(): Promise<unknown>;
   import(): Promise<unknown>;
   template(): Promise<unknown>;
+  connect?(serverUrl: string, pkiPath?: string): void | Promise<unknown>;
+  openResource?(resource: ParsedOpenResourceUri): void | Promise<unknown>;
 }
 
 const PRESELECT: Record<LaunchDoor, (path: string | null) => void> = {
@@ -92,6 +109,24 @@ export async function handLaunched(
     const route = launchRouteFor(path);
     if (route.door === "refuse") {
       echo(route.sentence, "error");
+      continue;
+    }
+    if (route.door === "connect") {
+      await doors.connect?.(route.serverUrl, route.pkiPath);
+      echo(t("launch.echo.pairedServer", { url: route.serverUrl }), "info");
+      handed++;
+      continue;
+    }
+    if (route.door === "openResource") {
+      await doors.openResource?.(route.resource);
+      echo(
+        t("launch.echo.openedResource", {
+          kind: route.resource.kind,
+          id: route.resource.label || route.resource.id,
+        }),
+        "info",
+      );
+      handed++;
       continue;
     }
     const preselect = PRESELECT[route.door];

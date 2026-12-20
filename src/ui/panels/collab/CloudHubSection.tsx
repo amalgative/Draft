@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { t } from "../../../i18n/t";
 import { errorText } from "../../../commands/errorText";
+import { draftHost } from "../../../licensing/draftHost";
 import {
   fetchCloudMe,
   fetchCloudNotifications,
@@ -238,10 +239,23 @@ export function CloudHubSection({
                       {link.kind === "draft_space" && onOpenDraftSpace ? (
                         <button
                           type="button"
+                          data-testid={`cloud-link-open-${link.resourceId}`}
                           className="collab-btn collab-btn--inline"
                           onClick={() => onOpenDraftSpace(link.resourceId)}
                         >
-                          {link.kind}
+                          {t("collabPanel.cloud.openLink")}
+                        </button>
+                      ) : link.openUrl || link.webOpenUrl ? (
+                        <button
+                          type="button"
+                          data-testid={`cloud-link-open-${link.resourceId}`}
+                          className="collab-btn collab-btn--inline"
+                          onClick={() => {
+                            const href = link.openUrl ?? link.webOpenUrl;
+                            if (href) void draftHost.openExternal(href).catch(() => {});
+                          }}
+                        >
+                          {t("collabPanel.cloud.openLink")}
                         </button>
                       ) : (
                         <span

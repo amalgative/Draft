@@ -102,6 +102,51 @@ export function wrapsAtInserts(wrapping: Wrapping): boolean {
   return wrapping === "inserts" || wrapping === "both";
 }
 
+/** Whether a wall type wraps its layers at a FREE WALL END, per §5.3. */
+export function wrapsAtEnds(wrapping: Wrapping): boolean {
+  return wrapping === "ends" || wrapping === "both";
+}
+
+/**
+ * Cap and return lines for free wall ends when `wrapping` includes `"ends"` or `"both"` (§5.3).
+ *
+ * Finish and membrane layers wrap cleanly across the exposed wall end, returning inward along
+ * their inner boundary by their own thickness to meet the core.
+ */
+export function endWrapLines(
+  wallLength: number,
+  boundaries: readonly number[],
+  layers: readonly WallLayer[],
+  wrapping: Wrapping,
+  freeStart: boolean,
+  freeEnd: boolean,
+): RevealLine[] {
+  if (!wrapsAtEnds(wrapping) || layers.length < 2 || wallLength <= 0) return [];
+  const ends: [number, number][] = [];
+  if (freeStart) ends.push([0, 1]);
+  if (freeEnd) ends.push([wallLength, -1]);
+  if (ends.length === 0) return [];
+
+  const lines: RevealLine[] = [];
+  for (const [u, inward] of ends) {
+    for (let j = 0; j < layers.length; j += 1) {
+      const layer = layers[j]!;
+      const outer = boundaries[j];
+      const inner = boundaries[j + 1];
+      if (outer === undefined || inner === undefined) continue;
+      if (WRAPPING_FUNCTIONS.has(layer.function)) {
+        const inset = Math.min(layer.thickness, wallLength * 0.25) * inward;
+        lines.push({ fromU: u, fromV: outer, toU: u, toV: inner });
+        lines.push({ fromU: u, fromV: inner, toU: u + inset, toV: inner });
+        lines.push({ fromU: u + inset, fromV: outer, toU: u + inset, toV: inner });
+      } else {
+        lines.push({ fromU: u, fromV: outer, toU: u, toV: inner });
+      }
+    }
+  }
+  return lines;
+}
+
 /** How far a layer returns into the reveal — its own thickness, or nothing. */
 export function revealInset(layer: WallLayer, wrapping: Wrapping): number {
   if (!wrapsAtInserts(wrapping)) return 0;

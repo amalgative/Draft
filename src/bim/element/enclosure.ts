@@ -145,10 +145,29 @@ export function enclosingLoopEdges(
   };
   for (const wall of boundingElements(model, bounding)) {
     const loc = wall.location;
-    if (!loc || loc.kind !== "line") continue;
-    rawSegs.push({ a: loc.start, b: loc.end, elementId: wall.id });
-    recordPt(loc.start);
-    recordPt(loc.end);
+    if (!loc) continue;
+    if (loc.kind === "line") {
+      rawSegs.push({ a: loc.start, b: loc.end, elementId: wall.id });
+      recordPt(loc.start);
+      recordPt(loc.end);
+    } else if (loc.kind === "arc" && loc.radius > 0 && Math.abs(loc.endAngle - loc.startAngle) > 1e-6) {
+      const segs = Math.max(8, Math.ceil(Math.abs(loc.endAngle - loc.startAngle) / (Math.PI / 12)));
+      let prev: Point = {
+        x: loc.center.x + Math.cos(loc.startAngle) * loc.radius,
+        y: loc.center.y + Math.sin(loc.startAngle) * loc.radius,
+      };
+      recordPt(prev);
+      for (let s = 1; s <= segs; s += 1) {
+        const theta = loc.startAngle + ((loc.endAngle - loc.startAngle) * s) / segs;
+        const curr: Point = {
+          x: loc.center.x + Math.cos(theta) * loc.radius,
+          y: loc.center.y + Math.sin(theta) * loc.radius,
+        };
+        rawSegs.push({ a: prev, b: curr, elementId: wall.id });
+        recordPt(curr);
+        prev = curr;
+      }
+    }
   }
   // Split at crossing segments as well as T-junction endpoints so interior partitions form closed faces.
   for (let i = 0; i < rawSegs.length; i++) {
@@ -258,7 +277,7 @@ function boundingElements(model: ElementModel, bounding?: BoundsPredicate) {
   if (!bounding) return walls;
   // ⚠ Every category is offered to the predicate, not just walls — §9.1 names curtain walls
   // and low partitions, and a predicate that never sees them cannot include them.
-  return model.elements().filter((e) => e.location?.kind === "line" && bounding(e));
+  return model.elements().filter((e) => (e.location?.kind === "line" || e.location?.kind === "arc") && bounding(e));
 }
 
 /**
@@ -274,8 +293,23 @@ export function wallGaps(model: ElementModel, at: Point, bounding?: BoundsPredic
   const degree = new Map<string, { at: Point; n: number }>();
   for (const wall of boundingElements(model, bounding)) {
     const loc = wall.location;
-    if (!loc || loc.kind !== "line") continue;
-    for (const p of [loc.start, loc.end]) {
+    if (!loc) continue;
+    const pts: Point[] =
+      loc.kind === "line"
+        ? [loc.start, loc.end]
+        : loc.kind === "arc"
+          ? [
+              {
+                x: loc.center.x + Math.cos(loc.startAngle) * loc.radius,
+                y: loc.center.y + Math.sin(loc.startAngle) * loc.radius,
+              },
+              {
+                x: loc.center.x + Math.cos(loc.endAngle) * loc.radius,
+                y: loc.center.y + Math.sin(loc.endAngle) * loc.radius,
+              },
+            ]
+          : [];
+    for (const p of pts) {
       const key = nodeKey(p);
       const found = degree.get(key);
       if (found) found.n += 1;

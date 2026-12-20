@@ -3,6 +3,7 @@ import { t } from "../../i18n/t";
 import { useLanguage } from "../../i18n/useLanguage";
 import type { Drawing } from "../../engine/scene/drawing";
 import { detectBimClashes } from "../element/clash";
+import { exportBimClashesToBcf3 } from "../io/bcf3";
 import { auditModelSpecs } from "../element/specLink";
 import { isMuted, severityOf } from "../element/issue";
 import { sortedIssues } from "../element/issues";
@@ -22,6 +23,7 @@ export function BimIssuesPanel({ drawing }: { drawing: Drawing }) {
   useLanguage();
   const [, bump] = useState(0);
   const [checking, setChecking] = useState(false);
+  const [bcfNotice, setBcfNotice] = useState<string | null>(null);
   useEffect(() => subscribeBimState(drawing, () => bump((n) => n + 1)), [drawing]);
 
   const state = getBimState(drawing);
@@ -68,6 +70,35 @@ export function BimIssuesPanel({ drawing }: { drawing: Drawing }) {
         >
           {t("bim.issues.specAudit")}
         </button>
+        <button
+          type="button"
+          data-testid="bim-issues-bcf3-export"
+          title={t("bim.bcf3.heading")}
+          style={clashBtnStyle}
+          onClick={() => {
+            const json = exportBimClashesToBcf3(
+              clashes,
+              list,
+              state.model.project.name || "Amalgative",
+            );
+            try {
+              if (typeof URL !== "undefined" && typeof URL.createObjectURL === "function") {
+                const blob = new Blob([json], { type: "application/json" });
+                const url = URL.createObjectURL(blob);
+                const a = document.createElement("a");
+                a.href = url;
+                a.download = "bim-issues.bcf.json";
+                a.click();
+                URL.revokeObjectURL(url);
+              }
+            } catch {
+              // Headless/jsdom environments may omit createObjectURL
+            }
+            setBcfNotice(t("bim.bcf3.exported", { count: clashes.length + list.length }));
+          }}
+        >
+          {t("bim.bcf3.export")}
+        </button>
         {(clashes.length > 0 || specFindings.length > 0) && (
           <button
             type="button"
@@ -81,6 +112,10 @@ export function BimIssuesPanel({ drawing }: { drawing: Drawing }) {
           </button>
         )}
       </div>
+
+      {bcfNotice && (
+        <div style={{ fontSize: 11, color: "var(--text-dim)" }}>{bcfNotice}</div>
+      )}
 
       {list.length === 0 ? (
         <div style={{ fontSize: 12, color: "var(--text-dim)" }}>

@@ -3,6 +3,7 @@ import { t, tPlural } from "../../i18n/t";
 import { useLanguage } from "../../i18n/useLanguage";
 import { bus } from "../../ipc/bus";
 import { draftHost } from "../../licensing/draftHost";
+import { discoverLanServers, hasTauri } from "../../ipc/commands";
 import { registry } from "../../commands/registry";
 import type { CommandContext } from "../../commands/types";
 import type { CommandSession } from "../../commands/session";
@@ -759,6 +760,7 @@ export function CollabPanel({
           serverUrl={activeServer}
           onApplyServerUrl={applyServerUrl}
           onInfoChange={setServerInfo}
+          onDiscoverLan={hasTauri() ? () => discoverLanServers(1200) : undefined}
         />
       </SectionBox>
 

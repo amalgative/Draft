@@ -68,7 +68,7 @@ describe("BIM section & elevation views", () => {
     syncEmitted(drawing, model, "Switch Elevation");
     const before = [...drawing.modelSpace().all()];
     expect(before.some((e) => e.generatedBy?.startsWith("level:"))).toBe(true);
-    expect(before.some((e) => e.generatedBy?.startsWith("grid:view:"))).toBe(true);
+    expect(before.some((e) => e.generatedBy?.startsWith("element:"))).toBe(true);
 
     // Raise wall height and verify projection refreshes cleanly
     const wall = model.elementsOfCategory("wall")[0]!;

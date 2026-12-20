@@ -185,6 +185,27 @@ export async function takeLaunchFiles(): Promise<string[]> {
   }
 }
 
+/** One Amalgative Server instance discovered over LAN mDNS (`_amalgative._tcp.local`). */
+export interface DiscoveredLanServer {
+  readonly name: string;
+  readonly host: string;
+  readonly port: number;
+  readonly url: string;
+  readonly version: string | null;
+  readonly path: string;
+  readonly pki: boolean;
+}
+
+/** Probe the local network for Amalgative Server instances via Rust mDNS discovery. */
+export async function discoverLanServers(timeoutMs = 1200): Promise<DiscoveredLanServer[]> {
+  if (!hasTauri()) return [];
+  try {
+    return await invoke<DiscoveredLanServer[]>("discover_lan_servers", { timeoutMs });
+  } catch {
+    return [];
+  }
+}
+
 /** `REVEAL_TOOL_MISSING` in `src-tauri/src/commands/mod.rs`, which writes it. */
 const REVEAL_TOOL_MISSING = "reveal-tool-missing:";
 

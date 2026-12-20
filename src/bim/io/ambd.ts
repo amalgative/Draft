@@ -36,6 +36,11 @@ import {
   PhaseSchema,
   QuantityLinkSchema,
   DesignOptionSetSchema,
+  ProjectParameterDefSchema,
+  CustomFamilyDefSchema,
+  CustomViewTemplateSchema,
+  FederatedLinkSchema,
+  AreaProgramTargetSchema,
   ViewFilterSchema,
   ViewSchema,
   ProjectInfoSchema,
@@ -48,11 +53,15 @@ import type { Grid } from "../element/datum/grid";
 import type { Level } from "../element/datum/level";
 import type { IssueMute } from "../element/issue";
 import type { JoinStyle } from "../element/join/joinWalls";
-import type { View, ViewFilter } from "../views/view";
+import type { View, ViewFilter, CustomViewTemplate } from "../views/view";
 import type { Sheet, Titleblock } from "../views/sheet";
 import type { Annotation } from "../views/annotation";
 import type { Phase } from "../element/phase";
 import type { DesignOptionSet } from "../element/designOption";
+import type { ProjectParameterDef } from "../element/projectParam";
+import type { CustomFamilyDef } from "../element/customFamily";
+import type { FederatedLink } from "../element/federation";
+import type { AreaProgramTarget } from "../views/areaPlan";
 import type { QuantityLink } from "../element/quantityLink";
 import type { Revision, RevisionCloud } from "../views/revision";
 import {
@@ -119,6 +128,16 @@ export const ModelDocumentSchema = z.object({
   quantityLinks: lenientRows(QuantityLinkSchema).default([]),
   /** Track 1 Phase 4 design option sets — optional and defaulted for backward compatibility. */
   designOptionSets: lenientRows(DesignOptionSetSchema).default([]),
+  /** BIM 3.0 Phase A project & shared parameters — optional and defaulted. */
+  projectParameters: lenientRows(ProjectParameterDefSchema).default([]),
+  /** BIM 3.0 Phase C custom `.amfam` families — optional and defaulted. */
+  customFamilies: lenientRows(CustomFamilyDefSchema).default([]),
+  /** BIM 3.0 Phase C custom reusable View Templates — optional and defaulted. */
+  viewTemplates: lenientRows(CustomViewTemplateSchema).default([]),
+  /** BIM 3.0 Phase D linked federated models — optional and defaulted. */
+  federatedLinks: lenientRows(FederatedLinkSchema).default([]),
+  /** BIM 3.0 Phase D area program targets — optional and defaulted. */
+  areaProgramTargets: lenientRows(AreaProgramTargetSchema).default([]),
   /** Optional `.amspec` Project Specification linked to this model. */
   spec: SpecDocumentSchema.nullable().optional().catch(null),
 });
@@ -157,6 +176,11 @@ export interface ModelDocumentDto {
   phases: (Phase | null)[];
   quantityLinks: (QuantityLink | null)[];
   designOptionSets?: (DesignOptionSet | null)[];
+  projectParameters?: (ProjectParameterDef | null)[];
+  customFamilies?: (CustomFamilyDef | null)[];
+  viewTemplates?: (CustomViewTemplate | null)[];
+  federatedLinks?: (FederatedLink | null)[];
+  areaProgramTargets?: (AreaProgramTarget | null)[];
   spec?: SpecDocument | null;
 }
 
@@ -290,6 +314,11 @@ export function toDocument(model: ElementModel, name: string): ModelDocumentDto 
     phases: model.phases(),
     quantityLinks: model.quantityLinks(),
     ...(model.designOptionSets().length > 0 ? { designOptionSets: model.designOptionSets() } : {}),
+    ...(model.projectParameters().length > 0 ? { projectParameters: model.projectParameters() } : {}),
+    ...(model.customFamilies().length > 0 ? { customFamilies: model.customFamilies() } : {}),
+    ...(model.viewTemplates().length > 0 ? { viewTemplates: model.viewTemplates() } : {}),
+    ...(model.federatedLinks().length > 0 ? { federatedLinks: model.federatedLinks() } : {}),
+    ...(model.areaProgramTargets().length > 0 ? { areaProgramTargets: model.areaProgramTargets() } : {}),
     ...(model.spec() ? { spec: model.spec() } : {}),
   };
 }
@@ -372,6 +401,21 @@ export function fromDocument(doc: ModelDocumentDto): { model: ElementModel; drop
   }
   for (const ds of doc.designOptionSets ?? []) {
     if (ds) model.addDesignOptionSet(ds);
+  }
+  for (const pp of doc.projectParameters ?? []) {
+    if (pp) model.addProjectParameter(pp);
+  }
+  for (const cf of doc.customFamilies ?? []) {
+    if (cf) model.addCustomFamily(cf);
+  }
+  for (const vt of doc.viewTemplates ?? []) {
+    if (vt) model.addViewTemplate(vt);
+  }
+  for (const fl of doc.federatedLinks ?? []) {
+    if (fl) model.addFederatedLink(fl);
+  }
+  for (const at of doc.areaProgramTargets ?? []) {
+    if (at) model.addAreaProgramTarget(at);
   }
   if (doc.spec) model.setSpec(doc.spec);
   minter.observe(model.allIds());

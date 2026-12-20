@@ -34,11 +34,28 @@ export interface ServerResumableUploadInfo {
   readonly maxChunkBytes: number;
 }
 
+export interface ServerDeepLinkInfo {
+  readonly enabled: boolean;
+  readonly openPath: string;
+  readonly scheme: string;
+}
+
+export type OpenResourceKind = "planroom" | "huddle" | "draft_space" | "sequence_room";
+
+export interface ParsedOpenResourceUri {
+  readonly kind: OpenResourceKind;
+  readonly id: string;
+  readonly code?: string;
+  readonly label?: string;
+  readonly serverUrl?: string;
+}
+
 export interface ServerInfo {
   readonly version: string;
   readonly product?: string;
   readonly connectUri?: string;
   readonly resumableUploads?: ServerResumableUploadInfo;
+  readonly deepLinks?: ServerDeepLinkInfo;
   readonly cloud?: ServerCloudCapabilities;
 }
 
@@ -116,6 +133,60 @@ export function parseConnectUri(raw: string): ParsedConnectUri | null {
   return {
     serverUrl: wsToHttpBase(targetUrl.toString()),
     ...(pkiRaw ? { pkiPath: pkiRaw } : {}),
+  };
+}
+
+const OPEN_RESOURCE_KINDS = new Set<string>([
+  "planroom",
+  "huddle",
+  "draft_space",
+  "sequence_room",
+]);
+
+/** Parse an `amalgative://open?kind=...&id=...` or `amalgative-draft://open?...` deep link. */
+export function parseOpenResourceUri(raw: string): ParsedOpenResourceUri | null {
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    return null;
+  }
+  const proto = parsed.protocol.toLowerCase();
+  if (proto !== "amalgative:" && proto !== "amalgative-draft:") return null;
+  const host = parsed.hostname.toLowerCase();
+  const pathPart = parsed.pathname.replace(/^\/+/, "").toLowerCase();
+  const isOpenTarget = host === "open" && (pathPart === "" || pathPart === "/");
+  const isSlashOpenTarget = host === "" && pathPart === "open";
+  if (!isOpenTarget && !isSlashOpenTarget) return null;
+
+  const kind = parsed.searchParams.get("kind")?.trim() ?? "";
+  const id = parsed.searchParams.get("id")?.trim() ?? "";
+  if (!OPEN_RESOURCE_KINDS.has(kind) || !id) return null;
+
+  const code = parsed.searchParams.get("code")?.trim() || undefined;
+  const label = parsed.searchParams.get("label")?.trim() || undefined;
+  const urlRaw = parsed.searchParams.get("url")?.trim();
+  let serverUrl: string | undefined;
+  if (urlRaw) {
+    try {
+      const target = new URL(urlRaw);
+      const tProto = target.protocol.toLowerCase();
+      if (tProto === "http:" || tProto === "https:" || tProto === "ws:" || tProto === "wss:") {
+        serverUrl = wsToHttpBase(target.toString());
+      }
+    } catch {
+      serverUrl = undefined;
+    }
+  }
+
+  return {
+    kind: kind as OpenResourceKind,
+    id,
+    ...(code ? { code } : {}),
+    ...(label ? { label } : {}),
+    ...(serverUrl ? { serverUrl } : {}),
   };
 }
 
@@ -422,6 +493,15 @@ export async function fetchServerInfo(
             : 8 * 1024 * 1024,
       };
     }
+    let deepLinks: ServerDeepLinkInfo | undefined;
+    if (raw.deepLinks && typeof raw.deepLinks === "object") {
+      const dl = raw.deepLinks as Record<string, unknown>;
+      deepLinks = {
+        enabled: dl.enabled !== false,
+        openPath: typeof dl.openPath === "string" && dl.openPath.trim() ? dl.openPath.trim() : "/open/resource",
+        scheme: typeof dl.scheme === "string" && dl.scheme.trim() ? dl.scheme.trim() : "amalgative://open",
+      };
+    }
     const caps = raw.capabilities;
     let cloud: ServerCloudCapabilities | undefined;
     if (caps && typeof caps === "object") {
@@ -443,6 +523,7 @@ export async function fetchServerInfo(
       ...(product ? { product } : {}),
       ...(connectUri ? { connectUri } : {}),
       ...(resumableUploads ? { resumableUploads } : {}),
+      ...(deepLinks ? { deepLinks } : {}),
       ...(cloud ? { cloud } : {}),
     };
   } catch {

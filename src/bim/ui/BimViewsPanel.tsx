@@ -13,22 +13,33 @@ import { bus } from "../../ipc/bus";
 import { useSettingsStore } from "../../state/settingsStore";
 import { Select } from "../../ui/common/Select";
 import { syncEmitted } from "../element/sync";
+import { updateLevelElevation } from "../element/directEdit";
 import {
+  applyCustomViewTemplate,
+  applyTemplateToViews,
   applyViewTemplate,
   BIM_VIEW_TEMPLATE_IDS,
+  captureViewTemplate,
   DEFAULT_PLAN_VIEW_RANGE,
   DEFAULT_RCP_VIEW_RANGE,
   DETAIL_LEVELS,
+  FILTER_OPERATORS,
   makeView,
   paperToModel,
   POCHE_STYLES,
   ROOM_COLOR_SCHEMES,
+  VIEW_ORIENTATIONS,
   type BimViewTemplateId,
   type DetailLevel,
+  type FilterOperator,
   type PocheStyle,
   type RoomColorScheme,
+  type ViewOrientation,
   type ViewRange,
 } from "../views/view";
+import { DEFAULT_SHARED_COORDINATES } from "../element/coordinates";
+import { LINK_DISCIPLINES, type LinkDiscipline } from "../element/federation";
+import { sheetsCitingRevision } from "../views/revision";
 import {
   buildRoomLegendEntities,
   collectRoomLegendEntries,
@@ -37,7 +48,7 @@ import {
 import { resolveRooms } from "../element/room";
 import { publishSheet, publishSheetSet } from "../views/publish";
 import { createGridChain, createWallOpeningChain, equalizeChain, tagAllInView } from "../views/dimTools";
-import { createCalloutView } from "../views/cdMarkers";
+import { createCalloutView, createInteriorElevationSet } from "../views/cdMarkers";
 import {
   emitDoorWindowLegend,
   emitWallAssemblyLegend,
@@ -90,6 +101,13 @@ export function BimViewsPanel({ drawing }: { drawing: Drawing }) {
   const [presetNotice, setPresetNotice] = useState<string | null>(null);
   const [newPhaseName, setNewPhaseName] = useState<string>("");
   const [newOptionSetName, setNewOptionSetName] = useState<string>("");
+  const [tplName, setTplName] = useState<string>("");
+  const [ruleParam, setRuleParam] = useState<string>("fireRating");
+  const [ruleOp, setRuleOp] = useState<FilterOperator>("equals");
+  const [ruleVal, setRuleVal] = useState<string>("2 hr");
+  const [ruleColor, setRuleColor] = useState<string>("#ef4444");
+  const [linkName, setLinkName] = useState<string>("");
+  const [linkDisc, setLinkDisc] = useState<LinkDiscipline>("structural");
 
   useEffect(() => subscribeBimState(drawing, () => bump((n) => n + 1)), [drawing]);
   useEffect(() => bus.on("view3d:lighting", setRig), []);
@@ -407,6 +425,85 @@ export function BimViewsPanel({ drawing }: { drawing: Drawing }) {
         </div>
       </div>
 
+      {/* Inline Level Elevations (BIM 3.0 Phase A) */}
+      {levels.length > 0 && (
+        <div
+          data-testid="bim-levels-section"
+          style={{
+            display: "flex",
+            flexDirection: "column",
+            gap: 4,
+            padding: 6,
+            borderRadius: 4,
+            border: "1px solid var(--border)",
+            background: "var(--bg-panel)",
+          }}
+        >
+          <div style={{ fontSize: 10.5, fontWeight: 600, color: "var(--text-dim)", textTransform: "uppercase" }}>
+            {t("bim.views.levelsHeading")}
+          </div>
+          {levels.map((lv) => {
+            const levelName = lv.name;
+            return (
+              <div
+                key={lv.id}
+                data-testid={`bim-level-row-${lv.id}`}
+                style={{
+                  display: "grid",
+                  gridTemplateColumns: "minmax(0, 1fr) 76px",
+                  gap: 4,
+                  alignItems: "center",
+                  fontSize: 11,
+                }}
+              >
+                <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                  {levelName}
+                </span>
+                <input
+                  type="number"
+                  aria-label={t("bim.views.levelElevation", { name: levelName })}
+                  data-testid={`bim-level-elev-${lv.id}`}
+                  defaultValue={String(lv.elevation)}
+                  key={`${lv.id}:${lv.elevation}`}
+                  style={{
+                    minWidth: 0,
+                    width: "100%",
+                    boxSizing: "border-box",
+                    padding: "2px 4px",
+                    borderRadius: 3,
+                    border: "1px solid var(--border)",
+                    background: "var(--bg)",
+                    color: "var(--text)",
+                    fontSize: 11,
+                    fontVariantNumeric: "tabular-nums",
+                  }}
+                  onBlur={(e) => {
+                    const nextElev = Number(e.target.value);
+                    if (!Number.isFinite(nextElev) || nextElev === lv.elevation) return;
+                    const res = updateLevelElevation(state.model, lv.id, nextElev);
+                    if (res.ok) {
+                      notifyBimState(drawing);
+                      syncEmitted(drawing, state.model, t("bim.views.levelsHeading"));
+                    }
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") {
+                      const nextElev = Number(e.currentTarget.value);
+                      if (!Number.isFinite(nextElev) || nextElev === lv.elevation) return;
+                      const res = updateLevelElevation(state.model, lv.id, nextElev);
+                      if (res.ok) {
+                        notifyBimState(drawing);
+                        syncEmitted(drawing, state.model, t("bim.views.levelsHeading"));
+                      }
+                    }
+                  }}
+                />
+              </div>
+            );
+          })}
+        </div>
+      )}
+
       {/* Active View Scale */}
       {active && (
         <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
@@ -493,15 +590,166 @@ export function BimViewsPanel({ drawing }: { drawing: Drawing }) {
                   options={[
                     { value: "", label: t("bim.views.templateNone") },
                     ...BIM_VIEW_TEMPLATE_IDS.map((id) => ({ value: id, label: t(tplLabelKey(id)) })),
+                    ...state.model.viewTemplates().map((tpl) => ({
+                      value: "custom:" + tpl.id,
+                      label: tpl.name,
+                    })),
                   ]}
                   onChange={(val) => {
                     if (!val) return;
-                    applyViewTemplate(active, val as BimViewTemplateId);
+                    if (val.startsWith("custom:")) {
+                      const customTpl = state.model.viewTemplate(val.slice("custom:".length));
+                      if (customTpl) applyCustomViewTemplate(active, customTpl);
+                    } else {
+                      applyViewTemplate(active, val as BimViewTemplateId);
+                    }
                     notifyBimState(drawing);
                     syncEmitted(drawing, state.model, "View Template");
                   }}
                 />
               </div>
+            </div>
+            <div style={{ display: "flex", gap: 4 }}>
+              <input
+                type="text"
+                value={tplName}
+                placeholder={t("bim.viewTemplates.namePlaceholder")}
+                onChange={(e) => setTplName(e.target.value)}
+                style={{ flex: 1, minWidth: 0, padding: "2px 4px", borderRadius: 3, border: "1px solid var(--border)", background: "var(--bg)", color: "var(--text)", fontSize: 10.5 }}
+              />
+              <button
+                type="button"
+                data-testid="bim-view-template-save"
+                style={{ ...smallBtn, flexShrink: 0 }}
+                onClick={() => {
+                  const name = tplName.trim() || active.name;
+                  const tpl = captureViewTemplate(
+                    state.model.mint(),
+                    name,
+                    active,
+                    state.model.project.cutPocheDefault,
+                  );
+                  state.model.addViewTemplate(tpl);
+                  setTplName("");
+                  notifyBimState(drawing);
+                }}
+              >
+                {t("bim.viewTemplates.save")}
+              </button>
+              <button
+                type="button"
+                data-testid="bim-view-template-apply-all"
+                style={{ ...smallBtn, flexShrink: 0 }}
+                onClick={() => {
+                  const saved = state.model.viewTemplates();
+                  const tpl =
+                    saved[saved.length - 1] ??
+                    captureViewTemplate(
+                      state.model.mint(),
+                      active.name,
+                      active,
+                      state.model.project.cutPocheDefault,
+                    );
+                  const count = applyTemplateToViews(state.model.views(), tpl);
+                  setPresetNotice(t("bim.viewTemplates.applied", { count }));
+                  notifyBimState(drawing);
+                  syncEmitted(drawing, state.model, t("bim.views.templateLabel"));
+                }}
+              >
+                {t("bim.viewTemplates.applyAll")}
+              </button>
+            </div>
+            <div
+              data-testid="bim-rule-filters-section"
+              style={{ display: "flex", flexDirection: "column", gap: 4, paddingTop: 4, borderTop: "1px solid var(--border)" }}
+            >
+              <div style={{ fontSize: 10, textTransform: "uppercase", color: "var(--text-dim)" }}>
+                {t("bim.ruleFilters.heading")}
+              </div>
+              <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr) auto minmax(0, 1fr) auto auto", gap: 3, alignItems: "center" }}>
+                <input
+                  type="text"
+                  value={ruleParam}
+                  placeholder={t("bim.ruleFilters.paramPlaceholder")}
+                  onChange={(e) => setRuleParam(e.target.value)}
+                  style={{ minWidth: 0, padding: "2px 4px", borderRadius: 3, border: "1px solid var(--border)", background: "var(--bg)", color: "var(--text)", fontSize: 10.5 }}
+                />
+                <Select
+                  value={ruleOp}
+                  ariaLabel={t("bim.ruleFilters.heading")}
+                  options={FILTER_OPERATORS.map((op) => ({ value: op, label: op }))}
+                  onChange={(v) => setRuleOp(v as FilterOperator)}
+                />
+                <input
+                  type="text"
+                  value={ruleVal}
+                  placeholder={t("bim.ruleFilters.valuePlaceholder")}
+                  onChange={(e) => setRuleVal(e.target.value)}
+                  style={{ minWidth: 0, padding: "2px 4px", borderRadius: 3, border: "1px solid var(--border)", background: "var(--bg)", color: "var(--text)", fontSize: 10.5 }}
+                />
+                <input
+                  type="color"
+                  value={ruleColor}
+                  onChange={(e) => setRuleColor(e.target.value)}
+                  style={{ width: 22, height: 22, padding: 0, border: "1px solid var(--border)", background: "transparent" }}
+                />
+                <button
+                  type="button"
+                  data-testid="bim-rule-filter-add"
+                  style={{ ...smallBtn, flexShrink: 0 }}
+                  onClick={() => {
+                    const param = ruleParam.trim();
+                    if (!param) return;
+                    const fid = state.model.mint();
+                    state.model.addFilter({
+                      id: fid,
+                      name: [param, ruleOp, ruleVal].join(" "),
+                      categories: [],
+                      typeIds: [],
+                      rules: [{ parameter: param, operator: ruleOp, value: ruleVal }],
+                      matchMode: "all",
+                      hide: false,
+                    });
+                    active.overrides = [
+                      ...active.overrides,
+                      { target: { kind: "filter", filterId: fid }, lineColor: ruleColor },
+                    ];
+                    notifyBimState(drawing);
+                    syncEmitted(drawing, state.model, t("bim.ruleFilters.heading"));
+                  }}
+                >
+                  {t("bim.ruleFilters.add")}
+                </button>
+              </div>
+            </div>
+            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 4 }}>
+              {(["elevation", "coordinate", "slope"] as const).map((sk) => (
+                <button
+                  key={sk}
+                  type="button"
+                  data-testid={"bim-spot-add-" + sk}
+                  style={{ ...smallBtn, fontSize: 10 }}
+                  onClick={() => {
+                    state.model.addAnnotation({
+                      kind: "spot",
+                      id: state.model.mint(),
+                      viewId: active.id,
+                      spotKind: sk,
+                      at: { x: 0, y: 0 },
+                    });
+                    notifyBimState(drawing);
+                    syncEmitted(drawing, state.model, sk);
+                  }}
+                >
+                  {t(
+                    sk === "elevation"
+                      ? "bim.spot.elevation"
+                      : sk === "coordinate"
+                        ? "bim.spot.coordinate"
+                        : "bim.spot.slope",
+                  )}
+                </button>
+              ))}
             </div>
             <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 4 }}>
               <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>
@@ -629,6 +877,26 @@ export function BimViewsPanel({ drawing }: { drawing: Drawing }) {
                 {t("bim.views.roomScheme.placeLegend")}
               </button>
             </div>
+            {(active.type === "plan" || active.type === "reflectedCeilingPlan") &&
+              state.model.elementsOfCategory("room").some((r) => !active.level || r.level === active.level) && (
+                <button
+                  type="button"
+                  data-testid="bim-views-interior-elevs"
+                  style={{ ...smallBtn, width: "100%" }}
+                  onClick={() => {
+                    const levelRooms = state.model
+                      .elementsOfCategory("room")
+                      .filter((r) => !active.level || r.level === active.level);
+                    for (const room of levelRooms) {
+                      createInteriorElevationSet(state.model, room, active);
+                    }
+                    notifyBimState(drawing);
+                    syncEmitted(drawing, state.model, t("bim.interiorElev.create"));
+                  }}
+                >
+                  {t("bim.interiorElev.create")}
+                </button>
+              )}
             <svg
               data-testid="bim-view-range-diagram"
               viewBox="0 0 180 76"
@@ -847,7 +1115,238 @@ export function BimViewsPanel({ drawing }: { drawing: Drawing }) {
           >
             {t("bim.revisions.issue")}
           </button>
+          <button
+            type="button"
+            data-testid="bim-revision-add-cloud"
+            style={smallBtn}
+            disabled={!active || !state.model.revisions().some((r) => !r.issued)}
+            onClick={() => {
+              const rev = state.model.revisions().find((r) => !r.issued);
+              if (!active || !rev) return;
+              state.model.addCloud({
+                id: state.model.mint(),
+                viewId: active.id,
+                revisionId: rev.id,
+                from: { x: 0, y: 0 },
+                to: { x: 2000, y: 1500 },
+              });
+              notifyBimState(drawing);
+              syncEmitted(drawing, state.model, t("bim.revisions.addCloud"));
+            }}
+          >
+            {t("bim.revisions.addCloud")}
+          </button>
         </div>
+      </div>
+      {state.model.revisions().length > 0 && (
+        <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>
+          {state.model.revisions().map((rev) => {
+            const clouds = state.model.clouds().filter((c) => c.revisionId === rev.id);
+            const linkedSheets = sheetsCitingRevision(rev.id, sheets, state.model.clouds())
+              .map((s) => s.number)
+              .join(", ");
+            const revNum = rev.number;
+            return (
+              <div
+                key={rev.id}
+                style={{ fontSize: 10.5, color: "var(--text-dim)", display: "flex", justifyContent: "space-between", gap: 6 }}
+              >
+                <span>{revNum}</span>
+                <span>
+                  {[t("bim.revisions.cloudsSummary", { count: clouds.length }), linkedSheets]
+                    .filter(Boolean)
+                    .join(" · ")}
+                </span>
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      <div
+        data-testid="bim-coords-section"
+        style={{
+          display: "flex",
+          flexDirection: "column",
+          gap: 4,
+          marginTop: 6,
+          padding: 6,
+          borderRadius: 3,
+          border: "1px solid var(--border)",
+          background: "var(--bg-panel)",
+        }}
+      >
+        <div style={{ fontSize: 10.5, textTransform: "uppercase", color: "var(--text-dim)" }}>
+          {t("bim.coords.heading")}
+        </div>
+        <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr) minmax(0, 1fr)", gap: 4 }}>
+          <label style={{ display: "flex", flexDirection: "column", gap: 2, fontSize: 10, color: "var(--text-dim)", minWidth: 0 }}>
+            <span>{t("bim.coords.trueNorth")}</span>
+            <input
+              type="number"
+              data-testid="bim-coords-true-north"
+              value={String(state.model.project.sharedCoordinates?.trueNorthDeg ?? 0)}
+              onChange={(e) => {
+                const deg = Number(e.target.value);
+                const prev = state.model.project.sharedCoordinates ?? DEFAULT_SHARED_COORDINATES;
+                state.model.project.sharedCoordinates = {
+                  ...prev,
+                  trueNorthDeg: Number.isFinite(deg) ? deg : 0,
+                };
+                notifyBimState(drawing);
+              }}
+              style={{ width: "100%", minWidth: 0, boxSizing: "border-box", padding: "2px 4px", borderRadius: 3, border: "1px solid var(--border)", background: "var(--bg)", color: "var(--text)", fontSize: 11 }}
+            />
+          </label>
+          <label style={{ display: "flex", flexDirection: "column", gap: 2, fontSize: 10, color: "var(--text-dim)", minWidth: 0 }}>
+            <span>{t("bim.coords.crs")}</span>
+            <input
+              type="text"
+              data-testid="bim-coords-crs"
+              value={state.model.project.sharedCoordinates?.crsName ?? ""}
+              placeholder="EPSG:27700"
+              onChange={(e) => {
+                const prev = state.model.project.sharedCoordinates ?? DEFAULT_SHARED_COORDINATES;
+                state.model.project.sharedCoordinates = {
+                  ...prev,
+                  crsName: e.target.value.trim() || undefined,
+                };
+                notifyBimState(drawing);
+              }}
+              style={{ width: "100%", minWidth: 0, boxSizing: "border-box", padding: "2px 4px", borderRadius: 3, border: "1px solid var(--border)", background: "var(--bg)", color: "var(--text)", fontSize: 11 }}
+            />
+          </label>
+        </div>
+        {active && (
+          <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+            <span style={{ fontSize: 10, color: "var(--text-dim)", whiteSpace: "nowrap" }}>
+              {t("bim.coords.orientation")}
+            </span>
+            <div style={{ flex: 1, minWidth: 0 }} data-testid="bim-view-orientation">
+              <Select
+                ariaLabel={t("bim.coords.orientation")}
+                value={active.orientation ?? "projectNorth"}
+                options={VIEW_ORIENTATIONS.map((o) => ({
+                  value: o,
+                  label: t(
+                    o === "trueNorth" ? "bim.coords.trueNorthLabel" : "bim.coords.projectNorth",
+                  ),
+                }))}
+                onChange={(val) => {
+                  active.orientation = val as ViewOrientation;
+                  notifyBimState(drawing);
+                  syncEmitted(drawing, state.model, t("bim.coords.orientation"));
+                }}
+              />
+            </div>
+          </div>
+        )}
+      </div>
+
+      <div
+        data-testid="bim-federation-section"
+        style={{
+          display: "flex",
+          flexDirection: "column",
+          gap: 4,
+          marginTop: 6,
+          padding: 6,
+          borderRadius: 3,
+          border: "1px solid var(--border)",
+          background: "var(--bg-panel)",
+        }}
+      >
+        <div style={{ fontSize: 10.5, textTransform: "uppercase", color: "var(--text-dim)" }}>
+          {t("bim.federation.heading")}
+        </div>
+        <div style={{ display: "flex", gap: 4 }}>
+          <input
+            type="text"
+            value={linkName}
+            placeholder={t("bim.federation.namePlaceholder")}
+            onChange={(e) => setLinkName(e.target.value)}
+            style={{ flex: 1, minWidth: 0, padding: "2px 4px", borderRadius: 3, border: "1px solid var(--border)", background: "var(--bg)", color: "var(--text)", fontSize: 10.5 }}
+          />
+          <Select
+            ariaLabel={t("bim.federation.heading")}
+            value={linkDisc}
+            options={LINK_DISCIPLINES.map((d) => ({ value: d, label: d }))}
+            onChange={(v) => setLinkDisc(v as LinkDiscipline)}
+          />
+          <button
+            type="button"
+            data-testid="bim-federation-add"
+            style={{ ...smallBtn, flexShrink: 0 }}
+            onClick={() => {
+              const name = linkName.trim() || "Model.ifc";
+              state.model.addFederatedLink({
+                id: state.model.mint(),
+                name,
+                format: name.toLowerCase().endsWith(".ambd") ? "ambd" : "ifc",
+                sourcePath: name,
+                discipline: linkDisc,
+                visible: true,
+                halftone: true,
+                loaded: false,
+                offsetX: 0,
+                offsetY: 0,
+                offsetZ: 0,
+                rotationDeg: 0,
+              });
+              setLinkName("");
+              notifyBimState(drawing);
+            }}
+          >
+            {t("bim.federation.add")}
+          </button>
+        </div>
+        {state.model.federatedLinks().length === 0 ? (
+          <div style={{ fontSize: 10.5, color: "var(--text-dim)" }}>{t("bim.federation.empty")}</div>
+        ) : (
+          state.model.federatedLinks().map((lnk) => {
+            const lnkName = lnk.name;
+            return (
+              <div
+                key={lnk.id}
+                style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 4, fontSize: 10.5 }}
+              >
+                <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", flex: 1 }}>
+                  {lnkName}
+                </span>
+                <button
+                  type="button"
+                  style={{ ...smallBtn, padding: "1px 4px", fontSize: 10 }}
+                  onClick={() => {
+                    state.model.updateFederatedLink(lnk.id, { visible: !lnk.visible });
+                    notifyBimState(drawing);
+                  }}
+                >
+                  {t("bim.federation.visible")}
+                </button>
+                <button
+                  type="button"
+                  style={{ ...smallBtn, padding: "1px 4px", fontSize: 10 }}
+                  onClick={() => {
+                    state.model.updateFederatedLink(lnk.id, { halftone: !lnk.halftone });
+                    notifyBimState(drawing);
+                  }}
+                >
+                  {t("bim.federation.halftone")}
+                </button>
+                <button
+                  type="button"
+                  style={{ ...smallBtn, padding: "1px 4px", fontSize: 10 }}
+                  onClick={() => {
+                    state.model.removeFederatedLink(lnk.id);
+                    notifyBimState(drawing);
+                  }}
+                >
+                  {t("bim.federation.remove")}
+                </button>
+              </div>
+            );
+          })
+        )}
       </div>
 
       <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginTop: 4 }}>

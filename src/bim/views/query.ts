@@ -14,10 +14,11 @@
 
 import type { Element } from "../element/element";
 import type { ElementModel } from "../element/model";
-import { DEFAULT_RCP_VIEW_RANGE, type GraphicOverride, type View, type ViewCropBox, type ViewFilter } from "./view";
+import { DEFAULT_RCP_VIEW_RANGE, type GraphicOverride, type View, type ViewCropBox, type ViewFilter, type ViewFilterRule } from "./view";
 import { levelAbove } from "../element/datum/level";
 import { isElementVisibleInOptions } from "../element/designOption";
 import { phaseStatusOf, type PhaseStatus } from "../element/phase";
+import { resolveProjectParamValue } from "../element/projectParam";
 import { ruleFor } from "./phaseFilter";
 
 /** How an element sits relative to a plan or RCP view's horizontal cut range. */
@@ -191,7 +192,76 @@ export interface ViewContents {
  * hide every category — otherwise a half-written filter would blank the drawing and read as a
  * broken model rather than an unfinished filter.
  */
-export function filterAdmits(filter: ViewFilter, element: Element): boolean {
+function parseRuleNumber(v: unknown): number | null {
+  if (typeof v === "number" && Number.isFinite(v)) return v;
+  if (typeof v === "string") {
+    const m = v.trim().match(/^-?\d+(?:\.\d+)?/);
+    if (m) {
+      const n = Number(m[0]);
+      if (Number.isFinite(n)) return n;
+    }
+  }
+  return null;
+}
+
+function resolveRuleParam(
+  element: Element,
+  paramName: string,
+  model?: ElementModel,
+): unknown {
+  if (paramName === "category") return element.category;
+  if (paramName === "typeName") return model?.type(element.typeId)?.name ?? "";
+  if (paramName === "levelName") return model?.level(element.level)?.name ?? "";
+  if (paramName in element.parameters && element.parameters[paramName] !== undefined) {
+    return element.parameters[paramName];
+  }
+  const typeVal = model?.type(element.typeId)?.values[paramName];
+  if (typeVal !== undefined) return typeVal;
+  if (model) {
+    const projDef = model
+      .projectParametersForCategory(element.category)
+      .find((d) => d.name === paramName || d.id === paramName);
+    if (projDef) return resolveProjectParamValue(model, element, projDef);
+  }
+  return undefined;
+}
+
+function evalFilterRule(
+  rule: ViewFilterRule,
+  element: Element,
+  model?: ElementModel,
+): boolean {
+  const actual = resolveRuleParam(element, rule.parameter, model);
+  if (actual === undefined || actual === null) {
+    return rule.operator === "notEquals";
+  }
+  switch (rule.operator) {
+    case "equals":
+      return actual === rule.value || String(actual) === String(rule.value);
+    case "notEquals":
+      return actual !== rule.value && String(actual) !== String(rule.value);
+    case "contains":
+      return String(actual).toLowerCase().includes(String(rule.value).toLowerCase());
+    case "gt":
+    case "gte":
+    case "lt":
+    case "lte": {
+      const a = parseRuleNumber(actual);
+      const b = parseRuleNumber(rule.value);
+      if (a === null || b === null) return false;
+      if (rule.operator === "gt") return a > b;
+      if (rule.operator === "gte") return a >= b;
+      if (rule.operator === "lt") return a < b;
+      return a <= b;
+    }
+  }
+}
+
+export function filterAdmits(
+  filter: ViewFilter,
+  element: Element,
+  model?: ElementModel,
+): boolean {
   const byCategory = !filter.categories.length || filter.categories.includes(element.category);
   const byType = !filter.typeIds.length || filter.typeIds.includes(element.typeId);
   let byParameter = true;
@@ -199,7 +269,14 @@ export function filterAdmits(filter: ViewFilter, element: Element): boolean {
     const value = element.parameters[filter.parameter.name];
     byParameter = value === filter.parameter.equals;
   }
-  const matches = byCategory && byType && byParameter;
+  let byRules = true;
+  if (filter.rules && filter.rules.length > 0) {
+    byRules =
+      filter.matchMode === "any"
+        ? filter.rules.some((r) => evalFilterRule(r, element, model))
+        : filter.rules.every((r) => evalFilterRule(r, element, model));
+  }
+  const matches = byCategory && byType && byParameter && byRules;
   // §11.4's "whether the element is visible at all", expressed on the filter itself.
   return filter.hide ? !matches : matches;
 }
@@ -332,7 +409,7 @@ export function resolveView(
     }
 
     // 2. FILTER (§11.3). Every active filter must admit it.
-    return active.every((f) => filterAdmits(f, element));
+    return active.every((f) => filterAdmits(f, element, model));
   });
 
   // 3. OVERRIDES (§11.4). ⚠ Later entries win, so a filter-targeted override can refine a
@@ -365,7 +442,7 @@ export function resolveView(
       }
     }
     for (const o of view.overrides) {
-      if (!overrideTargets(o, element, byId)) continue;
+      if (!overrideTargets(o, element, byId, model)) continue;
       if (o.hidden) hidden = true;
       g = {
         ...g,
@@ -388,10 +465,11 @@ function overrideTargets(
   o: GraphicOverride,
   element: Element,
   filters: Map<string, ViewFilter>,
+  model?: ElementModel,
 ): boolean {
   if (o.target.kind === "category") return o.target.category === element.category;
   const f = filters.get(o.target.filterId);
-  return f ? filterAdmits(f, element) : false;
+  return f ? filterAdmits(f, element, model) : false;
 }
 
 /**

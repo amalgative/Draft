@@ -35,6 +35,14 @@ import type { Element } from "../element/element";
 import type { ElementModel } from "../element/model";
 import { resolveElementKeynote, resolveElementSpecItem } from "../element/specLink";
 import { LAYERS_PARAMETER, readLayers, totalThickness } from "../element/wallType";
+import {
+  SLAB_SLOPE_PARAMETER,
+  evaluateSlabOffsetAt,
+  readSlabSlope,
+  slabSlopeGrade,
+} from "../element/slabSlope";
+import { roofSlope } from "../element/roof";
+import type { View } from "./view";
 
 export const TAG_SHAPES = ["plain", "auto", "pill", "hexagon", "circle", "diamond", "box"] as const;
 export type TagShape = (typeof TAG_SHAPES)[number];
@@ -143,7 +151,67 @@ export interface AnnotationText {
   heightMm: number;
 }
 
-export type Annotation = Dimension | Tag | AnnotationText;
+export const SPOT_KINDS = ["elevation", "coordinate", "slope"] as const;
+export type SpotKind = (typeof SPOT_KINDS)[number];
+
+/** Auto-updating Spot Elevation, Spot Coordinate, or Spot Slope annotation (BIM 3.0 Phase C). */
+export interface SpotAnnotation {
+  readonly kind: "spot";
+  readonly id: string;
+  readonly viewId: string;
+  readonly spotKind: SpotKind;
+  at: Point;
+  elementId?: string;
+  offsetMm?: { x: number; y: number };
+}
+
+export type Annotation = Dimension | Tag | AnnotationText | SpotAnnotation;
+
+/** Compute the live formatted text for a spot annotation against the current model state. */
+export function resolveSpotText(
+  model: ElementModel,
+  spot: SpotAnnotation,
+  view: View,
+): string {
+  if (spot.spotKind === "coordinate") {
+    return ["E", String(Math.round(spot.at.x)), "/", "N", String(Math.round(spot.at.y)), "mm"].join(" ");
+  }
+
+  const el = spot.elementId ? model.element(spot.elementId) : undefined;
+  if (spot.spotKind === "slope") {
+    if (el?.category === "floor") {
+      const spec = readSlabSlope(el.parameters[SLAB_SLOPE_PARAMETER] ?? null);
+      if (spec?.kind === "arrow") {
+        return `${slabSlopeGrade(spec).percent.toFixed(1)}%`;
+      }
+    }
+    if (el?.category === "roof") {
+      const pct = Math.tan(roofSlope(model, el)) * 100;
+      return `${pct.toFixed(1)}%`;
+    }
+    return "0.0%";
+  }
+
+  // "elevation"
+  let z = 0;
+  if (el) {
+    const levelZ = model.level(el.level)?.elevation ?? 0;
+    z = levelZ;
+    if (el.category === "floor" && el.location?.kind === "boundary") {
+      const spec = readSlabSlope(el.parameters[SLAB_SLOPE_PARAMETER] ?? null);
+      if (spec) {
+        z = levelZ + evaluateSlabOffsetAt(spec, spot.at, el.location.points);
+      }
+    } else if (typeof el.parameters["elevationOffset"] === "number") {
+      z = levelZ + el.parameters["elevationOffset"];
+    }
+  } else if (view.level) {
+    z = model.level(view.level)?.elevation ?? 0;
+  }
+  const rounded = Math.round(z);
+  const sign = rounded > 0 ? "+" : "";
+  return ["EL", sign + String(rounded), "mm"].join(" ");
+}
 
 /** Annotations in a stable order — deterministic, invariant 11. */
 export function sortedAnnotations(items: readonly Annotation[]): Annotation[] {

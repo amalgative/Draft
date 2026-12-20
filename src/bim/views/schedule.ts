@@ -27,6 +27,7 @@ import type { ElementModel } from "../element/model";
 import type { ParameterValue } from "../element/parameter";
 import { resolveElementKeynote, resolveElementSpecItem } from "../element/specLink";
 import { isStructural } from "../element/structural";
+import { resolveProjectParamValue, setProjectParamValue } from "../element/projectParam";
 import { resolveView } from "./query";
 import { viewRefusal, type View } from "./view";
 
@@ -156,6 +157,10 @@ export function cellValue(model: ElementModel, element: Element, key: string): P
       // schedule useful: an instance value is this one's, and a type value is what every
       // instance of it shares. Reading only the instance would leave a fire-rating column
       // empty on every door whose rating is on its type.
+      const customDef = model.projectParameterByName(key);
+      if (customDef && customDef.categories.includes(element.category)) {
+        return resolveProjectParamValue(model, element, customDef);
+      }
       const own = element.parameters[key];
       if (own !== undefined) return own;
       return model.type(element.typeId)?.values[key] ?? null;
@@ -312,6 +317,18 @@ export function editScheduleCell(
           `typed over. Edit the formula, or the parameters it reads.`,
       };
     }
+  }
+
+  const customDef = model.projectParameterByName(key);
+  if (customDef) {
+    let changed = 0;
+    for (const e of elements) {
+      if (!customDef.categories.includes(e.category)) continue;
+      const res = setProjectParamValue(model, e, customDef, value);
+      if (!res.ok) return { refused: res.reason };
+      changed += 1;
+    }
+    return { changed };
   }
 
   for (const e of elements) e.parameters[key] = value;

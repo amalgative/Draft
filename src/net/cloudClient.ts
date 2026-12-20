@@ -32,6 +32,8 @@ export interface CloudProjectLink {
   readonly resourceId: string;
   readonly label: string;
   readonly linkedAt: number;
+  readonly openUrl?: string;
+  readonly webOpenUrl?: string;
 }
 
 export interface CloudProject {
