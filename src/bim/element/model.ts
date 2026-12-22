@@ -33,6 +33,7 @@ import type { CustomFamilyDef } from "./customFamily";
 import type { CustomViewTemplate } from "../views/view";
 import type { SharedCoordinates } from "./coordinates";
 import type { FederatedLink } from "./federation";
+import type { BimWorkset } from "./workset";
 import type { AreaProgramTarget } from "../views/areaPlan";
 import { defaultPhaseFilters, type PhaseFilter } from "../views/phaseFilter";
 import { linkRefusal, type QuantityLink } from "./quantityLink";
@@ -124,6 +125,7 @@ export interface ModelSnapshot {
   readonly viewTemplates?: [string, CustomViewTemplate][];
   readonly federatedLinks?: [string, FederatedLink][];
   readonly areaProgramTargets?: [string, AreaProgramTarget][];
+  readonly worksets?: [string, BimWorkset][];
   readonly activeViewId: string | null;
   readonly project: ProjectInfo;
   readonly spec: SpecDocument | null;
@@ -205,6 +207,7 @@ export class ElementModel {
   private readonly viewTemplatesById = new Map<string, CustomViewTemplate>();
   private readonly federatedLinksById = new Map<string, FederatedLink>();
   private readonly areaProgramTargetsById = new Map<string, AreaProgramTarget>();
+  private readonly worksetsById = new Map<string, BimWorkset>();
   /**
    * Which view the drawing is currently showing.
    *
@@ -826,6 +829,47 @@ export class ElementModel {
     return [...this.federatedLinksById.values()].sort((a, b) => a.name.localeCompare(b.name));
   }
 
+  // ---- Worksets / zone ownership -------------------------------------------
+
+  addWorkset(workset: BimWorkset): void {
+    this.worksetsById.set(workset.id, structuredClone(workset));
+  }
+
+  updateWorkset(id: string, patch: Partial<Omit<BimWorkset, "id">>): void {
+    const existing = this.worksetsById.get(id);
+    if (!existing) return;
+    this.worksetsById.set(id, structuredClone({ ...existing, ...patch }));
+  }
+
+  removeWorkset(id: string): boolean {
+    return this.worksetsById.delete(id);
+  }
+
+  workset(id: string): BimWorkset | undefined {
+    return this.worksetsById.get(id);
+  }
+
+  worksets(): BimWorkset[] {
+    return [...this.worksetsById.values()].sort((a, b) => a.name.localeCompare(b.name));
+  }
+
+  checkoutWorkset(id: string, user: string): boolean {
+    const existing = this.worksetsById.get(id);
+    const trimmed = user.trim();
+    if (!existing || !trimmed) return false;
+    if (existing.lockedBy && existing.lockedBy.toLowerCase() !== trimmed.toLowerCase()) return false;
+    this.worksetsById.set(id, { ...existing, lockedBy: trimmed });
+    return true;
+  }
+
+  releaseWorkset(id: string): boolean {
+    const existing = this.worksetsById.get(id);
+    if (!existing) return false;
+    const { lockedBy: _drop, ...rest } = existing;
+    this.worksetsById.set(id, rest);
+    return true;
+  }
+
   addAreaProgramTarget(target: AreaProgramTarget): void {
     this.areaProgramTargetsById.set(target.id, structuredClone(target));
   }
@@ -991,6 +1035,7 @@ export class ElementModel {
       viewTemplates: structuredClone([...this.viewTemplatesById.entries()]),
       federatedLinks: structuredClone([...this.federatedLinksById.entries()]),
       areaProgramTargets: structuredClone([...this.areaProgramTargetsById.entries()]),
+      worksets: structuredClone([...this.worksetsById.entries()]),
       activeViewId: this.activeViewId,
       project: structuredClone(this.project),
       spec: this.specDoc ? cloneSpecDocument(this.specDoc) : null,
@@ -1083,6 +1128,10 @@ export class ElementModel {
     for (const [k, v] of structuredClone(snap.areaProgramTargets ?? [])) {
       this.areaProgramTargetsById.set(k, v);
     }
+    this.worksetsById.clear();
+    for (const [k, v] of structuredClone(snap.worksets ?? [])) {
+      this.worksetsById.set(k, v);
+    }
     this.activeViewId = snap.activeViewId;
     this.project = structuredClone(snap.project);
     this.specDoc = snap.spec ? cloneSpecDocument(snap.spec) : null;
@@ -1115,6 +1164,7 @@ export class ElementModel {
       ...this.viewTemplatesById.keys(),
       ...this.federatedLinksById.keys(),
       ...this.areaProgramTargetsById.keys(),
+      ...this.worksetsById.keys(),
     ];
   }
 }

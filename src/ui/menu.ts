@@ -347,8 +347,9 @@ function authoredMenus(): Menu[] {
           label: "Ribbon",
           labelKey: "interface.showRibbon.label",
         },
-        ...VISIBLE_PANELS.filter((p) => !WINDOW_NOT_PANEL.has(p.id)).map((p, idx) => ({
-          ...item(`panel.${p.id}`, panelLabelCanonical(p), idx === 0, panelLabelKey(p.id) as StringKey),
+        { header: true, label: "Panels", labelKey: "menu.window.panelsHeader", separatorBefore: true },
+        ...VISIBLE_PANELS.filter((p) => !WINDOW_NOT_PANEL.has(p.id) && p.group !== "workspace").map((p) => ({
+          ...item(`panel.${p.id}`, panelLabelCanonical(p), false, panelLabelKey(p.id) as StringKey),
           ...(isPanelBadged(p) ? { preview: true } : {}),
         })),
         // §17.7's node editor as a floating window. ⚠ It is HERE rather than
@@ -357,6 +358,11 @@ function authoredMenus(): Menu[] {
         // window most of them will never see. The corner row stays — it is the
         // fast path from the pane it belongs to — and both ask `NODEWINDOW`.
         item("graph.nodeWindow", "Node Graph Window", true, "menuItem.graph.nodeWindow"),
+        { header: true, label: "Workspaces", labelKey: "menu.window.workspacesHeader", separatorBefore: true },
+        ...VISIBLE_PANELS.filter((p) => !WINDOW_NOT_PANEL.has(p.id) && p.group === "workspace").map((p) => ({
+          ...item(`panel.${p.id}`, panelLabelCanonical(p), false, panelLabelKey(p.id) as StringKey),
+          ...(isPanelBadged(p) ? { preview: true } : {}),
+        })),
         item("view.vports", "Viewports…", true, "menuItem.view.vports"),
         item("view.workspacemode", "Workflow Mode…", true, "menuItem.view.workspacemode"),
         item("settings.workspace", "Workspaces…", false, "menuItem.settings.workspace"),
@@ -525,8 +531,8 @@ export function aliasOf(i: MenuItem): string {
  * type: the whole point of a two-letter alias is that it is what the hand
  * learns.
  *
- * **218 of the 397 commands this menu names have one**, out of 249 in the whole
- * registry of 499 — the shorthands re-measured 2026-12-19, across all commands
+ * **218 of the 398 commands this menu names have one**, out of 249 in the whole
+ * registry of 500 — the shorthands re-measured 2026-12-19, across all commands
  * below, with `shorthandAlias(def, registry.aliasOverrides()) !== ""`.
  *
  * ⚠ 2026-12-14 (Track 2): `SURFREBUILD` (`srebuild`), `SURFEXTRACTISO` (`sextractiso`),

@@ -284,6 +284,8 @@ pub fn run() {
             commands::write_text_file,
             commands::write_file_bytes,
             commands::print_staging_path,
+            commands::graph_staging_path,
+            commands::open_in_external_editor,
             commands::font_for,
             commands::fonts_available,
             print::printers_list,

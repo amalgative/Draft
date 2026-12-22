@@ -5,7 +5,7 @@ import { useAvailability } from "./useAvailability";
 import { COMMAND_CATEGORIES, type CommandCategory } from "../commands/categories";
 import type { CommandGroup } from "../commands/groups";
 import { ribbonTabsForMode, workspaceMode } from "../engine/workspaceModes";
-import { activeWorkspaceMode, subscribeWorkspaceMode } from "../state/documents";
+import { activeDocument, activeWorkspaceMode, subscribeDocuments, subscribeWorkspaceMode } from "../state/documents";
 import { canonicalAlias, shorthandAlias } from "../commands/aliases";
 import { CommandIcon } from "./commandIcons";
 import type { CommandSession } from "../commands/session";
@@ -61,6 +61,7 @@ import {
   visibleGroups,
 } from "./ribbonCustom";
 import { commandTitle } from "../commands/commandTitle";
+import { dispatchUiCommand } from "./dialogFirst";
 import { t, tPlural } from "../i18n/t";
 import { categoryTitle, commandGroupTitle } from "./shellText";
 
@@ -221,9 +222,54 @@ export function Ribbon({ session }: { session: CommandSession }) {
   const unavailable = useAvailability(session);
 
   const run = (id: string) => {
-    const def = registry.get(id);
-    if (def) void session.run(def);
+    dispatchUiCommand(id, session);
   };
+
+  // Track active selection for the context-sensitive Ribbon strip.
+  const activeDoc = useSyncExternalStore(subscribeDocuments, activeDocument, activeDocument);
+  const activeDrawing = activeDoc?.drawing;
+  const [, setSelTick] = useState(0);
+  useEffect(() => {
+    if (!activeDrawing) return;
+    return activeDrawing.subscribe(() => setSelTick((n) => n + 1));
+  }, [activeDrawing]);
+  const selectedIds = activeDrawing?.selected;
+  const contextStrip = (() => {
+    if (!activeDrawing || !selectedIds || selectedIds.size === 0) return null;
+    const kinds = new Set<string>();
+    for (const id of selectedIds) {
+      const e = activeDrawing.get(id);
+      if (e) kinds.add(e.type);
+    }
+    if (kinds.size === 0) return null;
+    const pick = (): { labelKey: StringKey; commands: readonly string[] } => {
+      if (kinds.size === 1 && kinds.has("hatch")) {
+        return { labelKey: "ribbon.context.hatch", commands: ["annotate.hatchedit", "modify.move", "modify.copy"] };
+      }
+      if ([...kinds].every((k) => k === "text" || k === "mtext")) {
+        return { labelKey: "ribbon.context.text", commands: ["modify.textedit", "draw.style", "modify.move"] };
+      }
+      if (kinds.size === 1 && kinds.has("dimension")) {
+        return { labelKey: "ribbon.context.dimension", commands: ["annotate.dimstyle", "annotate.dimoverride", "modify.move"] };
+      }
+      if ([...kinds].every((k) => k === "solid" || k === "mesh" || k === "brep")) {
+        return { labelKey: "ribbon.context.solid", commands: ["draw3d.union", "draw3d.subtract", "draw3d.shell"] };
+      }
+      if (kinds.size === 1 && kinds.has("viewport")) {
+        return { labelKey: "ribbon.context.viewport", commands: ["layout.vplock", "layout.vpclip", "view.vports"] };
+      }
+      if (kinds.size === 1 && kinds.has("blockref")) {
+        return { labelKey: "ribbon.context.block", commands: ["block.edit", "block.explode", "modify.move"] };
+      }
+      return { labelKey: "ribbon.context.selection", commands: ["modify.move", "modify.copy", "modify.rotate", "modify.array"] };
+    };
+    const info = pick();
+    return {
+      heading: t(info.labelKey),
+      count: selectedIds.size,
+      commands: info.commands.filter((id) => registry.get(id) !== undefined),
+    };
+  })();
 
   const hidden = useSettingsStore((st) => st.drafting.hiddenRibbon);
   const order = useSettingsStore((st) => st.drafting.ribbonOrder);
@@ -838,6 +884,33 @@ export function Ribbon({ session }: { session: CommandSession }) {
           </button>
         ))}
         <span className="ribbon-spacer" />
+        {contextStrip && !vertical && (
+          <div
+            className="ribbon-context-strip"
+            data-testid="ribbon-context-strip"
+            aria-label={contextStrip.heading}
+          >
+            <span className="ribbon-context-label">
+              {contextStrip.heading} ({contextStrip.count})
+            </span>
+            {contextStrip.commands.map((id) => {
+              const def = registry.get(id)!;
+              const why = unavailable(id);
+              return (
+                <button
+                  key={id}
+                  type="button"
+                  className="ribbon-context-btn"
+                  disabled={why !== null}
+                  title={why ?? commandTitle(def)}
+                  onClick={() => run(id)}
+                >
+                  {commandTitle(def)}
+                </button>
+              );
+            })}
+          </div>
+        )}
         <button
           type="button"
           className="ribbon-collapse"

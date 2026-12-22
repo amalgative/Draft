@@ -86,6 +86,8 @@ const SAFE_IDS = new Set([
   "file.newSystem",
   "file.newBim",
   "file.openVersion",
+  "version.auth",
+  "panel.collab",
 ]);
 
 export function runsWithoutADrawing(id: string): boolean {

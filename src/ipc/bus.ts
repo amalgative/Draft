@@ -134,6 +134,16 @@ export type AppEvents = {
   /** Cursor position in world space, or null when outside the drawing area. */
   /** Theme changed — viewports repaint (grid, crosshair, snap marker colours). */
   "theme:changed": void;
+  /** Open the Sun, Moon & Visual Settings dialog. */
+  "dialog:sunVisual": void;
+  /** Open the Dimension Styles dialog. */
+  "dialog:dimStyle": void;
+  /** Open the Text Styles dialog. */
+  "dialog:textStyle": void;
+  /** Open the Hatch dialog. */
+  "dialog:hatch": void;
+  /** Open the Array dialog. */
+  "dialog:array": void;
   /** Dock layout changed (panel added/removed/moved). */
   "layout:changed": void;
   /** A line for the command line's execution log (spec.md §10.4). */

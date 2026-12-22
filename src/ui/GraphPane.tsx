@@ -9,6 +9,7 @@ import type { CommandSession } from "../commands/session";
 import { runGesture } from "../commands/gesture";
 import { GraphToolbar } from "./GraphToolbar";
 import { GraphRail } from "./GraphRail";
+import { GraphCodeTab } from "./GraphCodeTab";
 import { Select } from "./common/Select";
 import { groupKey, nodeGroup } from "./nodePalette";
 import {
@@ -454,7 +455,15 @@ function InlineInspectorField({
   );
 }
 
-export function GraphPane({ drawing, session }: { drawing: Drawing; session: CommandSession }) {
+export function GraphPane({
+  drawing,
+  session,
+  hideViewToggle = false,
+}: {
+  drawing: Drawing;
+  session: CommandSession;
+  hideViewToggle?: boolean;
+}) {
   useLanguage();
   const ref = useRef<HTMLCanvasElement | null>(null);
   const inspectorInputRef = useRef<HTMLDivElement | null>(null);
@@ -470,6 +479,7 @@ export function GraphPane({ drawing, session }: { drawing: Drawing; session: Com
   const [marquee, setMarquee] = useState<Marquee | null>(null);
   const [leftCollapsed, setLeftCollapsed] = useState(false);
   const [rightCollapsed, setRightCollapsed] = useState(false);
+  const [viewMode, setViewMode] = useState<"graph" | "split" | "code">("graph");
   const [contextMenu, setContextMenu] = useState<ContextMenuState | null>(null);
   const [quickAdd, setQuickAdd] = useState<{ screen: { x: number; y: number }; query: string; index: number } | null>(
     null,
@@ -658,6 +668,60 @@ export function GraphPane({ drawing, session }: { drawing: Drawing; session: Com
             flexDirection: "column",
           }}
         >
+          <div style={{ position: "relative", flex: "1 1 auto", minHeight: 0, display: "flex", flexDirection: "column" }}>
+          {!hideViewToggle && (
+            <div
+              data-testid="graph-view-bar"
+              style={{
+                display: "flex",
+                alignItems: "center",
+                gap: 4,
+                padding: "4px 8px",
+                borderBottom: "1px solid var(--border, #2a2d33)",
+                background: "var(--bg-panel)",
+                flex: "0 0 auto",
+              }}
+            >
+              {(
+                [
+                  { id: "graph", key: "graphWindow.tab.graph" },
+                  { id: "split", key: "graphPane.view.split" },
+                  { id: "code", key: "graphPane.view.code" },
+                ] as const
+              ).map((m) => (
+                <button
+                  key={m.id}
+                  type="button"
+                  data-graph-view={m.id}
+                  aria-pressed={viewMode === m.id}
+                  onClick={() => setViewMode(m.id)}
+                  style={{
+                    font: "11.5px system-ui, sans-serif",
+                    padding: "2px 8px",
+                    borderRadius: 3,
+                    border: viewMode === m.id ? "1px solid var(--accent)" : "1px solid var(--border, #2a2d33)",
+                    background: viewMode === m.id ? "color-mix(in srgb, var(--accent) 18%, transparent)" : "transparent",
+                    color: viewMode === m.id ? "var(--text)" : "var(--text-dim, #9aa0a6)",
+                    fontWeight: viewMode === m.id ? 600 : 400,
+                    cursor: "pointer",
+                  }}
+                >
+                  {t(m.key)}
+                </button>
+              ))}
+            </div>
+          )}
+          <div style={{ position: "relative", flex: "1 1 auto", minHeight: 0, display: "flex" }}>
+          <div
+            style={{
+              position: "relative",
+              flex: viewMode === "split" ? "1 1 55%" : "1 1 auto",
+              minWidth: 0,
+              minHeight: 0,
+              display: viewMode === "code" ? "none" : "flex",
+              flexDirection: "column",
+            }}
+          >
           <div style={{ position: "relative", flex: "1 1 auto", minHeight: 0 }}>
             <canvas
               ref={ref}
@@ -1219,13 +1283,32 @@ export function GraphPane({ drawing, session }: { drawing: Drawing; session: Com
               )}
             </div>
           )}
+          </div>
+          {viewMode !== "graph" && (
+            <div
+              data-testid="graph-code-pane"
+              style={{
+                position: "relative",
+                flex: viewMode === "split" ? "1 1 45%" : "1 1 auto",
+                minWidth: 0,
+                minHeight: 0,
+                borderLeft: viewMode === "split" ? "1px solid var(--border, #2a2d33)" : undefined,
+              }}
+            >
+              <GraphCodeTab drawing={drawing} session={session} />
+            </div>
+          )}
+          </div>
+          </div>
         </div>
-        <GraphToolbar
-          session={session}
-          selected={primarySelected}
-          collapsed={rightCollapsed}
-          onToggleCollapse={() => setRightCollapsed((v) => !v)}
-        />
+        {viewMode === "graph" && (
+          <GraphToolbar
+            session={session}
+            selected={primarySelected}
+            collapsed={rightCollapsed}
+            onToggleCollapse={() => setRightCollapsed((v) => !v)}
+          />
+        )}
       </div>
     </div>
   );

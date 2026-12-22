@@ -44,6 +44,17 @@ import { Select } from "../common/Select";
 import { PanelMenu, usePanelMenu } from "./panelMenu";
 import { panelLevelItems } from "./panelLevelMenu";
 import { CamSimulatorModal } from "./CamSimulatorModal";
+import { WorkspaceHeader } from "./WorkspaceHeader";
+import {
+  DEFAULT_FDM_SETTINGS,
+  FDM_MATERIALS,
+  FDM_PRINTER_PRESETS,
+  analyzeFdmPart,
+  generateFdmGcode,
+  type FdmMaterialId,
+  type FdmPrintSettings,
+  type FdmPrinterPresetId,
+} from "../../engine/cam/fdmPrint";
 
 const CAM_ACTIONS: readonly { readonly id: string; readonly labelKey: "camPanel.act.check" | "camPanel.act.preview" | "camPanel.act.dxf" | "camPanel.act.svg" | "camPanel.act.gcode" | "camPanel.act.pocket" | "camPanel.act.drill" | "camPanel.act.nest" }[] = [
   { id: "cam.profilecheck", labelKey: "camPanel.act.check" },
@@ -90,6 +101,8 @@ export function CamPanel({
   const [simTimeline, setSimTimeline] = useState<CamSimTimeline | null>(null);
   const [simOpen, setSimOpen] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
+  const [camMode, setCamMode] = useState<"cnc" | "fdm">("cnc");
+  const [fdm, setFdm] = useState<FdmPrintSettings>({ ...DEFAULT_FDM_SETTINGS });
   const toolImportRef = useRef<HTMLInputElement>(null);
 
   const setup = useSyncExternalStore(
@@ -262,6 +275,23 @@ export function CamPanel({
     setSimTimeline(buildCamSimulation(drawing, { ...setup, operations: setup.operations.map((o) => o.id === opId ? { ...o, startFraction: frac } : o) }, camTools));
   };
 
+  const fdmAnalysis = analyzeFdmPart(drawing, fdm);
+  const exportFdmGcode = () => {
+    const res = generateFdmGcode(drawing, fdm);
+    try {
+      const blob = new Blob([res.gcode], { type: "text/plain" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = "print.gcode";
+      a.click();
+      URL.revokeObjectURL(url);
+    } catch {
+      // Ignore in headless/jsdom
+    }
+    setNotice(t("camPanel.fdm.gcodeDone", { lines: res.lineCount, layers: res.layerCount }));
+  };
+
   return (
     <div
       data-testid="cam-workspace-panel"
@@ -280,6 +310,194 @@ export function CamPanel({
       {session && (
         <PanelMenu anchor={menu.anchor} onClose={menu.close} items={panelLevelItems(session, "cam")} />
       )}
+
+      <div style={{ margin: "-10px -10px 0" }}>
+        <WorkspaceHeader
+          title={t("panel.cam.label")}
+          testId="cam-workspace-header"
+          metrics={
+            camMode === "cnc"
+              ? [
+                  { label: t("camPanel.metric.ops"), value: String(setup.operations.length) },
+                  {
+                    label: t("camPanel.metric.status"),
+                    value: issues.length === 0 ? t("camPanel.metric.ready") : t("camPanel.metric.issues", { count: issues.length }),
+                    accent: issues.length === 0,
+                  },
+                ]
+              : [
+                  { label: t("camPanel.fdm.metric.size"), value: [fdmAnalysis.widthMm, fdmAnalysis.depthMm, fdmAnalysis.heightMm].join("×") },
+                  { label: t("camPanel.fdm.metric.layers"), value: String(fdmAnalysis.layerCount) },
+                  { label: t("camPanel.fdm.metric.filament"), value: [fdmAnalysis.filamentGrams, "g"].join(" ") },
+                  {
+                    label: t("camPanel.fdm.metric.bed"),
+                    value: fdmAnalysis.fitsBed ? t("camPanel.fdm.fitOk") : t("camPanel.fdm.fitWarn"),
+                    accent: fdmAnalysis.fitsBed,
+                  },
+                ]
+          }
+        />
+      </div>
+
+      <div
+        data-testid="cam-mode-switcher"
+        style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 4 }}
+      >
+        {(
+          [
+            { id: "cnc" as const, text: t("camPanel.mode.cnc") },
+            { id: "fdm" as const, text: t("camPanel.mode.fdm") },
+          ] as const
+        ).map((item) => (
+          <button
+            key={item.id}
+            type="button"
+            data-cam-mode={item.id}
+            aria-pressed={camMode === item.id}
+            onClick={() => setCamMode(item.id)}
+            style={{
+              padding: "4px 6px",
+              borderRadius: 4,
+              border: camMode === item.id ? "1px solid var(--accent)" : "1px solid var(--border)",
+              background: camMode === item.id ? "color-mix(in srgb, var(--accent) 18%, transparent)" : "var(--bg-elev)",
+              color: "var(--text)",
+              fontWeight: camMode === item.id ? 600 : 400,
+              fontSize: 11,
+              cursor: "pointer",
+            }}
+          >
+            {item.text}
+          </button>
+        ))}
+      </div>
+
+      {camMode === "fdm" ? (
+        <div data-testid="cam-fdm-view" style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+          <div style={cardStyle}>
+            <label style={{ display: "flex", flexDirection: "column", gap: 3, fontSize: 11 }}>
+              <span style={{ color: "var(--text-dim)" }}>{t("camPanel.fdm.printer")}</span>
+              <Select
+                ariaLabel={t("camPanel.fdm.printer")}
+                value={fdm.printerId}
+                options={FDM_PRINTER_PRESETS.map((p) => ({ value: p.id, label: p.name }))}
+                onChange={(v) => {
+                  const id = v as FdmPrinterPresetId;
+                  const preset = FDM_PRINTER_PRESETS.find((p) => p.id === id) ?? FDM_PRINTER_PRESETS[0];
+                  setFdm((prev) => ({
+                    ...prev,
+                    printerId: id,
+                    ...(id !== "custom" ? { bedX: preset.bedX, bedY: preset.bedY, bedZ: preset.bedZ } : {}),
+                  }));
+                }}
+              />
+            </label>
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(3, minmax(0, 1fr))", gap: 4 }}>
+              <input type="number" style={numInput} aria-label={`${t("camPanel.fdm.metric.bed")} X`} value={fdm.bedX} onChange={(e) => setFdm((p) => ({ ...p, printerId: "custom", bedX: Math.max(10, Number(e.target.value) || 220) }))} />
+              <input type="number" style={numInput} aria-label={`${t("camPanel.fdm.metric.bed")} Y`} value={fdm.bedY} onChange={(e) => setFdm((p) => ({ ...p, printerId: "custom", bedY: Math.max(10, Number(e.target.value) || 220) }))} />
+              <input type="number" style={numInput} aria-label={`${t("camPanel.fdm.metric.bed")} Z`} value={fdm.bedZ} onChange={(e) => setFdm((p) => ({ ...p, printerId: "custom", bedZ: Math.max(10, Number(e.target.value) || 250) }))} />
+            </div>
+            <label style={{ display: "flex", flexDirection: "column", gap: 3, fontSize: 11 }}>
+              <span style={{ color: "var(--text-dim)" }}>{t("camPanel.fdm.material")}</span>
+              <Select
+                ariaLabel={t("camPanel.fdm.material")}
+                value={fdm.materialId}
+                options={FDM_MATERIALS.map((m) => ({ value: m.id, label: m.name }))}
+                onChange={(v) => {
+                  const id = v as FdmMaterialId;
+                  const mat = FDM_MATERIALS.find((m) => m.id === id) ?? FDM_MATERIALS[0];
+                  setFdm((prev) => ({ ...prev, materialId: id, nozzleTempC: mat.nozzleTempC, bedTempC: mat.bedTempC }));
+                }}
+              />
+            </label>
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: 6, fontSize: 11 }}>
+              <label style={{ display: "flex", flexDirection: "column", gap: 2 }}>
+                <span style={{ color: "var(--text-dim)" }}>{t("camPanel.fdm.nozzle")}</span>
+                <input type="number" step={0.1} min={0.1} style={numInput} value={fdm.nozzleMm} onChange={(e) => setFdm((p) => ({ ...p, nozzleMm: Math.max(0.1, Number(e.target.value) || 0.4) }))} />
+              </label>
+              <label style={{ display: "flex", flexDirection: "column", gap: 2 }}>
+                <span style={{ color: "var(--text-dim)" }}>{t("camPanel.fdm.layerHeight")}</span>
+                <input type="number" step={0.04} min={0.05} style={numInput} value={fdm.layerHeightMm} onChange={(e) => setFdm((p) => ({ ...p, layerHeightMm: Math.max(0.05, Number(e.target.value) || 0.2) }))} />
+              </label>
+              <label style={{ display: "flex", flexDirection: "column", gap: 2 }}>
+                <span style={{ color: "var(--text-dim)" }}>{t("camPanel.fdm.walls")}</span>
+                <input type="number" step={1} min={1} style={numInput} value={fdm.wallLoops} onChange={(e) => setFdm((p) => ({ ...p, wallLoops: Math.max(1, parseInt(e.target.value, 10) || 2) }))} />
+              </label>
+              <label style={{ display: "flex", flexDirection: "column", gap: 2 }}>
+                <span style={{ color: "var(--text-dim)" }}>{t("camPanel.fdm.infill")}</span>
+                <input type="number" step={5} min={0} max={100} style={numInput} value={fdm.infillPct} onChange={(e) => setFdm((p) => ({ ...p, infillPct: Math.max(0, Math.min(100, Number(e.target.value) || 0)) }))} />
+              </label>
+              <label style={{ display: "flex", flexDirection: "column", gap: 2 }}>
+                <span style={{ color: "var(--text-dim)" }}>{t("camPanel.fdm.nozzleTemp")}</span>
+                <input type="number" step={5} style={numInput} value={fdm.nozzleTempC} onChange={(e) => setFdm((p) => ({ ...p, nozzleTempC: Number(e.target.value) || 210 }))} />
+              </label>
+              <label style={{ display: "flex", flexDirection: "column", gap: 2 }}>
+                <span style={{ color: "var(--text-dim)" }}>{t("camPanel.fdm.bedTemp")}</span>
+                <input type="number" step={5} style={numInput} value={fdm.bedTempC} onChange={(e) => setFdm((p) => ({ ...p, bedTempC: Number(e.target.value) || 60 }))} />
+              </label>
+            </div>
+            <label style={{ display: "flex", flexDirection: "column", gap: 2, fontSize: 11 }}>
+              <span style={{ color: "var(--text-dim)" }}>{t("camPanel.fdm.speed")}</span>
+              <input type="number" step={10} min={10} style={numInput} value={fdm.printSpeedMmS} onChange={(e) => setFdm((p) => ({ ...p, printSpeedMmS: Math.max(10, Number(e.target.value) || 100) }))} />
+            </label>
+            <div style={{ display: "flex", gap: 14, fontSize: 11 }}>
+              <label style={{ display: "flex", alignItems: "center", gap: 4 }}>
+                <input type="checkbox" checked={fdm.supports} onChange={(e) => setFdm((p) => ({ ...p, supports: e.target.checked }))} />
+                {t("camPanel.fdm.supports")}
+              </label>
+              <label style={{ display: "flex", alignItems: "center", gap: 4 }}>
+                <input type="checkbox" checked={fdm.brim} onChange={(e) => setFdm((p) => ({ ...p, brim: e.target.checked }))} />
+                {t("camPanel.fdm.brim")}
+              </label>
+            </div>
+          </div>
+
+          {fdmAnalysis.warnings.length > 0 && (
+            <div style={{ display: "flex", flexDirection: "column", gap: 3, fontSize: 10.5, color: "var(--danger, #e06c75)" }}>
+              {fdmAnalysis.warnings.map((w) => (
+                <div key={w}>
+                  {t(
+                    w === "no_geometry"
+                      ? "camPanel.fdm.warn.noGeometry"
+                      : w === "exceeds_bed"
+                        ? "camPanel.fdm.warn.exceedsBed"
+                        : "camPanel.fdm.warn.layerTooThick",
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
+
+          <div style={cardStyle}>
+            <button
+              type="button"
+              data-testid="cam-fdm-export-gcode"
+              onClick={exportFdmGcode}
+              style={{
+                padding: "6px 10px",
+                borderRadius: 4,
+                border: "1px solid var(--accent)",
+                background: "var(--accent)",
+                color: "#fff",
+                fontWeight: 600,
+                cursor: "pointer",
+                fontSize: 11.5,
+              }}
+            >
+              {t("camPanel.fdm.exportGcode")}
+            </button>
+            <div style={{ display: "flex", gap: 4 }}>
+              <button type="button" style={miniBtn} disabled={!session} onClick={() => runCmd("file.threemfout")}>
+                {t("camPanel.fdm.export3mf")}
+              </button>
+              <button type="button" style={miniBtn} disabled={!session} onClick={() => runCmd("file.stlout")}>
+                {t("camPanel.fdm.stlExport")}
+              </button>
+            </div>
+            {notice && <div style={{ fontSize: 10.5, color: "var(--text-dim)" }}>{notice}</div>}
+          </div>
+        </div>
+      ) : (
+        <>
 
       {/* CAM Studio Card */}
       <div style={cardStyle}>
@@ -921,6 +1139,8 @@ export function CamPanel({
         onSetStartFraction={handleSetStartFraction}
         onClose={() => setSimOpen(false)}
       />
+        </>
+      )}
     </div>
   );
 }

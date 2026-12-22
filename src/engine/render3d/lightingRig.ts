@@ -28,6 +28,21 @@ export interface SolarStudyState {
   readonly northOffsetDeg: number;
 }
 
+export const SOLAR_LOCATION_PRESETS: readonly {
+  readonly id: string;
+  readonly name: string;
+  readonly latitudeDeg: number;
+}[] = [
+  { id: "new-york", name: "New York", latitudeDeg: 40.7 },
+  { id: "london", name: "London", latitudeDeg: 51.5 },
+  { id: "los-angeles", name: "Los Angeles", latitudeDeg: 34.1 },
+  { id: "tokyo", name: "Tokyo", latitudeDeg: 35.7 },
+  { id: "sydney", name: "Sydney", latitudeDeg: -33.9 },
+  { id: "reykjavik", name: "Reykjavik", latitudeDeg: 64.1 },
+  { id: "singapore", name: "Singapore", latitudeDeg: 1.3 },
+  { id: "cairo", name: "Cairo", latitudeDeg: 30.0 },
+];
+
 export const DEFAULT_SOLAR_STATE: SolarStudyState = {
   enabled: false,
   latitudeDeg: 40,
@@ -167,6 +182,9 @@ export interface LightingRigState {
   readonly clipPlane: ClipPlaneState;
   readonly sunAzimuth: number;
   readonly sunElevation: number;
+  readonly moonAzimuth: number;
+  readonly moonElevation: number;
+  readonly locationName: string;
   readonly exposure: number;
   readonly ambientIntensity: number;
   readonly hemisphereSky: number;
@@ -199,6 +217,9 @@ export interface LightingRigState {
 }
 
 const STUDIO_PHASE2_DEFAULTS = {
+  moonAzimuth: 315,
+  moonElevation: 35,
+  locationName: "New York",
   sectionBox: DEFAULT_SECTION_BOX,
   envRotationDeg: 0,
   customEnvUrl: null,
@@ -627,6 +648,9 @@ export function applyLightingPreset(preset: LightingPresetId): LightingRigState 
     aspectFrame: currentState.aspectFrame,
     clipPlane: { ...currentState.clipPlane },
     solar: { ...currentState.solar },
+    moonAzimuth: currentState.moonAzimuth,
+    moonElevation: currentState.moonElevation,
+    locationName: currentState.locationName,
     sectionBox: { ...currentState.sectionBox },
     customEnvUrl: currentState.customEnvUrl,
     customEnvName: currentState.customEnvName,
@@ -701,6 +725,9 @@ export function updateLightingState(
       : { ...currentState.clipPlane },
     sunAzimuth: sunAz,
     sunElevation: sunEl,
+    moonAzimuth: ((patch.moonAzimuth ?? currentState.moonAzimuth) % 360 + 360) % 360,
+    moonElevation: Math.max(5, Math.min(90, patch.moonElevation ?? currentState.moonElevation)),
+    locationName: patch.locationName ?? currentState.locationName,
     keyColor,
     hemisphereSky,
     exposure: Math.max(0.2, Math.min(3.0, patch.exposure ?? currentState.exposure)),

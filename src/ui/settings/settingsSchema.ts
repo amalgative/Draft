@@ -59,6 +59,7 @@ import {
 import type { StringKey } from "../../i18n/catalog";
 import { AUTOSAVE_MAX_MINUTES, AUTOSAVE_MIN_MINUTES } from "../../recovery/autosave";
 import { GCODE_POST_IDS, POST_PROCESSORS } from "../../engine/cam/postProcessors";
+import { EXTERNAL_EDITOR_PRESETS } from "../../engine/externalEditor";
 
 export type SettingControl =
   | { readonly kind: "toggle" }
@@ -282,7 +283,7 @@ export interface SettingSub {
    * what was accepted and when, and how long this build has left. Every row in
    * this file names a command that changes a value; none of that does.
    */
-  readonly surface?: "license" | "updates" | "paperSizes" | "languagePacks" | "camTools";
+  readonly surface?: "license" | "updates" | "paperSizes" | "languagePacks" | "camTools" | "viewportColors" | "dimStyles";
   /**
    * ⛔ **The ONE width every field of this sub is drawn at** — number, text and
    * dropdown alike (`.settings-w-m`/`-l`/`-xl` on the section, 160, 220 and
@@ -627,6 +628,12 @@ export const SETTINGS_TREE: readonly SettingGroup[] = [
         ],
       },
       {
+        sub: "Dimension Styles",
+        subKey: "settings.sub.dimStyles",
+        rows: [],
+        surface: "dimStyles",
+      },
+      {
         sub: "Points",
         subKey: "settings.sub.points",
         fieldWidth: "l",
@@ -789,13 +796,19 @@ export const SETTINGS_TREE: readonly SettingGroup[] = [
         sub: "Theme",
         subKey: "settings.sub.theme",
         rows: [
-          { key: "uiTheme", label: "Theme", hint: "Dark, Light, OLED (true black), or System — the desktop's light or dark. The drawing stays dark in every theme.", labelKey: "interface.uiTheme.label", hintKey: "interface.uiTheme.hint", command: "THEME", control: segmentedKeyed(THEME_CHOICES, [
+          { key: "uiTheme", label: "Theme", hint: "Dark, Light, OLED (true black), or System — the desktop's light or dark. Light uses a light drawing canvas by default; customize it in Viewport & Colors.", labelKey: "interface.uiTheme.label", hintKey: "interface.uiTheme.hint", command: "THEME", control: segmentedKeyed(THEME_CHOICES, [
             "interface.theme.dark",
             "interface.theme.light",
             "interface.theme.oled",
             "interface.theme.system",
           ]) },
         ],
+      },
+      {
+        sub: "Viewport & Colors",
+        subKey: "settings.sub.viewportColors",
+        rows: [],
+        surface: "viewportColors",
       },
       {
         // ⚠ NOT "Chrome", which is what this was called first. That is the
@@ -878,6 +891,48 @@ export const SETTINGS_TREE: readonly SettingGroup[] = [
             "interface.dock.top",
             "interface.dock.bottom",
           ]) },
+        ],
+      },
+      {
+        sub: "External Editor",
+        subKey: "settings.sub.externalEditor",
+        fieldWidth: "xl",
+        rows: [
+          {
+            key: "externalCodeEditor",
+            label: "External code editor",
+            hint: "Editor launched when opening a node graph (.graph.txt) outside Draft.",
+            labelKey: "settings.externalCodeEditor.label",
+            hintKey: "settings.externalCodeEditor.hint",
+            command: "NODETEXT",
+            control: choiceKeyed(EXTERNAL_EDITOR_PRESETS, [
+              "settings.editor.system",
+              "settings.editor.vscode",
+              "settings.editor.cursor",
+              "settings.editor.zed",
+              "settings.editor.sublime",
+              "settings.editor.codium",
+              "settings.editor.custom",
+            ]),
+          },
+          {
+            key: "externalCodeEditorCustom",
+            label: "Custom editor command",
+            hint: "Command line used when Custom is selected. Use {file} to place the path, or leave it off to append.",
+            labelKey: "settings.externalCodeEditorCustom.label",
+            hintKey: "settings.externalCodeEditorCustom.hint",
+            command: "NODETEXT",
+            control: text,
+          },
+        ],
+        actions: [
+          {
+            label: "Node Graph Window…",
+            hint: "Open the floating Node Graph editor with Graph, Split, and Code views.",
+            command: "NODEWINDOW",
+            labelKey: "settings.action.nodewindow.label",
+            hintKey: "settings.action.nodewindow.hint",
+          },
         ],
       },
       {

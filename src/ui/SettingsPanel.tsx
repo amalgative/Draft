@@ -18,6 +18,8 @@ import { SnapDiagram } from "./settings/SnapDiagram";
 import { CustomPaperSizesEditor } from "./settings/CustomPaperSizesEditor";
 import { LanguagePackManager } from "./settings/LanguagePackManager";
 import { CamToolsEditor } from "./settings/CamToolsEditor";
+import { ViewportColorsEditor } from "./settings/ViewportColorsEditor";
+import { DimStyleEditor } from "./settings/DimStyleEditor";
 import { t, tPlural } from "../i18n/t";
 import { useLanguage } from "../i18n/useLanguage";
 import { registry } from "../commands/registry";
@@ -33,6 +35,8 @@ function SubSurface({ surface }: { surface: string | undefined }) {
   if (surface === "paperSizes") return <CustomPaperSizesEditor />;
   if (surface === "languagePacks") return <LanguagePackManager />;
   if (surface === "camTools") return <CamToolsEditor />;
+  if (surface === "viewportColors") return <ViewportColorsEditor />;
+  if (surface === "dimStyles") return <DimStyleEditor />;
   return null;
 }
 

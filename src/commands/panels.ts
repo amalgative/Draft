@@ -92,6 +92,11 @@ export interface ActivityPanelDef {
    * toggle `Show all panels` from the Activity Bar context menu.
    */
   readonly workspaceModes?: readonly WorkspaceModeId[];
+  /**
+   * Section grouping in the Window menu: general drawing panels vs
+   * discipline/workspace panels. Defaults to `"panel"`.
+   */
+  readonly group?: "panel" | "workspace";
 }
 
 /**
@@ -233,67 +238,11 @@ export const ACTIVITY_PANELS: ActivityPanelDef[] = [
     workspaceModes: ["drafting", "modeling3d"],
   },
   {
-    id: "sheet",
-    icon: "sheet",
-    stage: "shipped",
-    minWidth: 280,
-    workspaceModes: ["drafting", "sheets", "bim"],
-  },
-  {
     id: "nodegraph",
     icon: "nodegraph",
     stage: "shipped",
     minWidth: 700,
     workspaceModes: ["drafting", "modeling3d"],
-  },
-  {
-    id: "bim",
-    icon: "bim",
-    stage: "shipped",
-    minWidth: 280,
-    workspaceModes: ["bim", "sheets"],
-  },
-  {
-    id: "cam",
-    icon: "cam",
-    stage: "shipped",
-    minWidth: 280,
-    workspaceModes: ["cam"],
-  },
-  {
-    id: "render",
-    icon: "render",
-    stage: "shipped",
-    minWidth: 280,
-    workspaceModes: ["render", "modeling3d"],
-  },
-  {
-    id: "coordination",
-    icon: "coordination",
-    stage: "shipped",
-    minWidth: 280,
-    workspaceModes: ["coordination", "bim"],
-  },
-  {
-    id: "millwork",
-    icon: "millwork",
-    stage: "shipped",
-    minWidth: 280,
-    workspaceModes: ["millwork", "cam"],
-  },
-  {
-    id: "site",
-    icon: "site",
-    stage: "shipped",
-    minWidth: 280,
-    workspaceModes: ["site", "bim"],
-  },
-  {
-    id: "mep",
-    icon: "mep",
-    stage: "shipped",
-    minWidth: 280,
-    workspaceModes: ["mep", "bim"],
   },
   {
     id: "filter",
@@ -329,6 +278,78 @@ export const ACTIVITY_PANELS: ActivityPanelDef[] = [
     stage: "shipped",
     minWidth: 260,
     aliases: ["collab"],
+  },
+  {
+    id: "sheet",
+    icon: "sheet",
+    stage: "shipped",
+    minWidth: 280,
+    workspaceModes: ["drafting", "sheets", "bim"],
+    group: "workspace",
+  },
+  {
+    id: "bim",
+    icon: "bim",
+    stage: "shipped",
+    minWidth: 280,
+    workspaceModes: ["bim", "sheets"],
+    group: "workspace",
+  },
+  {
+    id: "cam",
+    icon: "cam",
+    stage: "shipped",
+    minWidth: 280,
+    workspaceModes: ["cam"],
+    group: "workspace",
+  },
+  {
+    id: "render",
+    icon: "render",
+    stage: "shipped",
+    minWidth: 280,
+    workspaceModes: ["render", "modeling3d"],
+    group: "workspace",
+  },
+  {
+    id: "coordination",
+    icon: "coordination",
+    stage: "shipped",
+    minWidth: 280,
+    workspaceModes: ["coordination", "bim"],
+    group: "workspace",
+  },
+  {
+    id: "millwork",
+    icon: "millwork",
+    stage: "shipped",
+    minWidth: 280,
+    workspaceModes: ["millwork", "cam"],
+    group: "workspace",
+  },
+  {
+    id: "site",
+    icon: "site",
+    stage: "shipped",
+    minWidth: 280,
+    workspaceModes: ["site", "bim"],
+    group: "workspace",
+  },
+  {
+    id: "mep",
+    icon: "mep",
+    stage: "shipped",
+    minWidth: 280,
+    workspaceModes: ["mep", "bim"],
+    group: "workspace",
+  },
+  {
+    id: "specs",
+    icon: "forms",
+    stage: "shipped",
+    minWidth: 300,
+    workspaceModes: ["specs", "bim", "sheets"],
+    group: "workspace",
   },
 ];
 

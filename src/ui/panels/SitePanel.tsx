@@ -5,6 +5,7 @@ import { t } from "../../i18n/t";
 import { useLanguage } from "../../i18n/useLanguage";
 import { PanelMenu, usePanelMenu } from "./panelMenu";
 import { panelLevelItems } from "./panelLevelMenu";
+import { WorkspaceHeader } from "./WorkspaceHeader";
 import { historyFor } from "../../engine/commands/historyFor";
 import { ModifyEntitiesCommand } from "../../engine/commands/entityCommands";
 import {
@@ -102,7 +103,18 @@ export function SitePanel({
       style={{ display: "flex", flexDirection: "column", gap: 8, padding: 10, fontSize: 12 }}
     >
       <PanelMenu anchor={menu.anchor} onClose={menu.close} items={panelLevelItems(session, "site")} />
-      <div style={{ fontWeight: 600 }}>{t("site.title")}</div>
+      <WorkspaceHeader
+        title={t("site.title")}
+        testId="site-workspace-header"
+        metrics={[
+          { label: t("site.metric.interval"), value: [intervalRaw, "m"].join(" ") },
+          { label: t("site.metric.cutFill"), value: cutFill ? [cutFill.netVolumeM3.toFixed(1), "m³"].join(" ") : "—", accent: Boolean(cutFill) },
+          { label: t("site.metric.maxSlope"), value: slope ? slope.maxSlopePct.toFixed(1) + "%" : "—" },
+        ]}
+        actions={[
+          { label: t("site.metric.generate"), onClick: generateTopo, primary: true },
+        ]}
+      />
       <div style={{ fontSize: 11, color: "var(--text-dim)" }}>{t("site.desc")}</div>
 
       <label style={colStyle}>

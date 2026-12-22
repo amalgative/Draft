@@ -200,6 +200,9 @@ import { useAppStore } from "../state/appStore";
 import { resolveAppearance } from "../engine/scene/appearance";
 import { blockPartColours } from "../engine/render3d/partColours";
 import { useSettingsStore } from "../state/settingsStore";
+import { suppressesNativeMenu } from "./nativeContextMenu";
+import { resolve3dViewportBg } from "../theme/viewportColors";
+import { assignSelectionToNodeGraph } from "./assignToNodeGraph";
 import { wheelZoomFactor } from "../engine/viewport/zoomSpeed";
 import type { Drawing } from "../engine/scene/drawing";
 import type { Point } from "../engine/geometry/vec";
@@ -427,6 +430,7 @@ export function View3D({
    * wherever it happens.
    */
   const [snapMenu, setSnapMenu] = useState<{ x: number; y: number } | null>(null);
+  const [vpMenu, setVpMenu] = useState<{ x: number; y: number } | null>(null);
   const [cubeAngles, setCubeAngles] = useState<ViewAngles>(PRESET_VIEWS[DEFAULT_VIEW]);
   /**
    * §16.13's gizmo, in SCREEN coordinates.
@@ -513,8 +517,20 @@ export function View3D({
       "position:absolute; inset:0; display:block; pointer-events:none;";
     host.appendChild(overlay);
 
+    const resolveBgHex = () =>
+      resolve3dViewportBg(
+        useSettingsStore.getState().theme.preset,
+        useSettingsStore.getState().drafting,
+        initPaneStyle(paneId, useSettingsStore.getState().drafting.visualStyle),
+      );
+    const resolveBgNum = () => {
+      const hex = resolveBgHex().replace("#", "");
+      const n = parseInt(hex, 16);
+      return Number.isFinite(n) ? n : BACKGROUND;
+    };
+
     const scene = new Scene();
-    scene.background = new Color(BACKGROUND);
+    scene.background = new Color(resolveBgNum());
     const camera = new OrthographicCamera();
     const perspCamera = new PerspectiveCamera(45, 1, 0.1, 100000);
     const activeCamera = (): Camera =>
@@ -524,6 +540,7 @@ export function View3D({
       scene,
       renderer,
       background: BACKGROUND,
+      getBackground: resolveBgNum,
       getBasePbrMaterials: () => [solidPbr, surfacePbr],
       getClippedMaterials: () => [solidShade, solidPbr, surfaceShade, surfacePbr, xray, occlude],
       getLineMaterials: () => [...edges, ...silhouettes].map((m) => m.material),
@@ -1025,6 +1042,7 @@ export function View3D({
         axisY: cssVar("--grid3d-axis-y", "#56c07a"),
         axisZ: cssVar("--grid3d-axis-z", "#5aa6e0"),
       };
+      const bgHex = resolveBgHex();
       const key = JSON.stringify([
         parts,
         Math.round(fadeRadius * 1e3),
@@ -1036,6 +1054,7 @@ export function View3D({
         drawing.ucs.current,
         drawing.currentElevation,
         colors,
+        bgHex,
       ]);
       if (key === gridKey) return;
       gridKey = key;
@@ -1058,7 +1077,7 @@ export function View3D({
         // The pane's own background, passed in rather than looked up — the fade
         // moves a line towards the surface it is drawn on, and this module is
         // not the authority on what that surface is.
-        background: `#${BACKGROUND.toString(16).padStart(6, "0")}`,
+        background: bgHex,
         style,
         parts,
       });
@@ -1190,7 +1209,9 @@ export function View3D({
         lighting.headlight.target.position.copy(orbit.target);
         lighting.headlight.target.updateMatrixWorld();
       } else {
-        const [dx, dy, dz] = sunDirectionFromAngles(rig.sunAzimuth, rig.sunElevation);
+        const keyAz = rig.preset === "night" ? rig.moonAzimuth : rig.sunAzimuth;
+        const keyEl = rig.preset === "night" ? rig.moonElevation : rig.sunElevation;
+        const [dx, dy, dz] = sunDirectionFromAngles(keyAz, keyEl);
         const sunDist = Math.max(reach * 2, 100);
         lighting.headlight.position.set(
           orbit.target.x + dx * sunDist,
@@ -1295,6 +1316,7 @@ export function View3D({
       // THIS pane's style (§16.7, §16.18), not the app's — the four-up exists so
       // that the elevations can be Wireframe while the isometric is Shaded.
       const style = initPaneStyle(paneId, useSettingsStore.getState().drafting.visualStyle);
+      occlude.color.setHex(resolveBgNum());
       const traits = VISUAL_STYLE_TRAITS[style];
       const defaults = { color: "#d8dce3", lineweight: 0.25 };
       // Selected geometry draws in the selection colour, which is the whole of
@@ -1649,7 +1671,11 @@ export function View3D({
       ),
     );
 
-    const offStyle = bus.on("theme:changed", sync);
+    const offStyle = bus.on("theme:changed", () => {
+      lighting.apply(getLightingState());
+      sync();
+      draw();
+    });
     // §16.7's style is per PANE now, so a rebuild is triggered by the event that
     // names one — and only when it names THIS one. `theme:changed` still rebuilds
     // everything, because a colour change genuinely is everybody's business.
@@ -3312,9 +3338,17 @@ export function View3D({
      * of §4.6's right-button setting", which this pane does not implement anyway.
      */
     const onContextMenu = (e: MouseEvent) => {
-      if (!e.shiftKey) return;
+      if (!suppressesNativeMenu(e.target as unknown as { closest(s: string): unknown } | null)) {
+        return;
+      }
+      if (e.shiftKey) {
+        e.preventDefault();
+        setSnapMenu({ x: e.clientX, y: e.clientY });
+        return;
+      }
       e.preventDefault();
-      setSnapMenu({ x: e.clientX, y: e.clientY });
+      e.stopPropagation();
+      setVpMenu({ x: e.clientX, y: e.clientY });
     };
     host.addEventListener("contextmenu", onContextMenu);
     host.addEventListener("dblclick", onDblClick);
@@ -3832,6 +3866,101 @@ export function View3D({
             }}
           />
         </div>
+      )}
+      {vpMenu && (
+        <ContextMenu
+          hideTail
+          x={vpMenu.x}
+          y={vpMenu.y}
+          onClose={() => setVpMenu(null)}
+          items={[
+            {
+              label: t("vpMenu.sunVisual"),
+              onClick: () => {
+                setVpMenu(null);
+                bus.emit("dialog:sunVisual", undefined);
+              },
+            },
+            {
+              label: t("vpMenu.visualStyle"),
+              separatorBefore: true,
+              onClick: () => {},
+              choices: VISUAL_STYLES.map((s) => ({
+                label: visualStyleLabel(s),
+                checked: visualStyle === s,
+                onClick: () => {
+                  applyVisualStyle(s, paneId);
+                  bus.emit("theme:changed", undefined);
+                },
+              })),
+            },
+            {
+              label: t("vpMenu.projection"),
+              onClick: () => {},
+              choices: [
+                {
+                  label: t("vpMenu.orthographic"),
+                  checked: getLightingState().projection === "orthographic",
+                  onClick: () => updateLightingState({ projection: "orthographic" }),
+                },
+                {
+                  label: t("vpMenu.perspective"),
+                  checked: getLightingState().projection === "perspective",
+                  onClick: () => updateLightingState({ projection: "perspective" }),
+                },
+              ],
+            },
+            {
+              label: t("vpMenu.presetViews"),
+              separatorBefore: true,
+              onClick: () => {},
+              choices: (["top", "front", "right", "se", "sw"] as const).map((pv) => ({
+                label: presetLabel(pv),
+                checked: false,
+                onClick: () => bus.emit("view3d:preset", { view: pv, paneId }),
+              })),
+            },
+            {
+              label: t("vpMenu.toggleGrid3d"),
+              separatorBefore: true,
+              onClick: () => {
+                const st = useSettingsStore.getState();
+                st.setDrafting({ grid3dVisible: !st.drafting.grid3dVisible });
+                bus.emit("theme:changed", undefined);
+                setVpMenu(null);
+              },
+            },
+            {
+              label: t("vpMenu.toggleAxes"),
+              onClick: () => {
+                const st = useSettingsStore.getState();
+                st.setDrafting({ axesVisible: !st.drafting.axesVisible });
+                bus.emit("theme:changed", undefined);
+                setVpMenu(null);
+              },
+            },
+            {
+              label: t("vpMenu.viewportColors"),
+              separatorBefore: true,
+              onClick: () => {
+                setVpMenu(null);
+                bus.emit("settings:open", { group: "Interface" });
+              },
+            },
+            ...(drawing.selected.size > 0
+              ? [
+                  {
+                    label: t("vpMenu.assignNodeGraph"),
+                    separatorBefore: true,
+                    onClick: () => {
+                      setVpMenu(null);
+                      void assignSelectionToNodeGraph(drawing, session).catch(() => {});
+                    },
+                  },
+                ]
+              : []),
+          ]}
+        />
       )}
       {navMenu && (
         <ContextMenu

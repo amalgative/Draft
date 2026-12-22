@@ -45,6 +45,9 @@ export interface UcsIconColors {
   active: string;
   /** Behind the labels, so they stay readable over geometry. */
   background: string;
+  /** Optional per-axis arrow color overrides (world UCS only). */
+  axisX?: string;
+  axisY?: string;
 }
 
 /** Arm length in CSS pixels. Screen-space, like a grip: it is chrome, not geometry. */
@@ -66,7 +69,10 @@ export function drawUcsIcon(
   const onScreen =
     origin.x >= ARM && origin.x <= w - ARM && origin.y >= ARM && origin.y <= h - ARM;
   const at = onScreen ? origin : { x: INSET, y: h - INSET };
-  const color = isWorldUcs(ucs) ? colors.idle : colors.active;
+  const isWorld = isWorldUcs(ucs);
+  const color = isWorld ? colors.idle : colors.active;
+  const colorX = isWorld && colors.axisX ? colors.axisX : color;
+  const colorY = isWorld && colors.axisY ? colors.axisY : color;
   const broken = isEdgeOn(ucs.normal);
 
   // The frame's axes as the pane sees them: drop the world Z, since the pane is
@@ -93,21 +99,26 @@ export function drawUcsIcon(
   ctx.lineCap = "round";
   if (broken) ctx.setLineDash([4, 4]);
 
+  ctx.strokeStyle = colorX;
+  ctx.fillStyle = colorX;
   arrow(ctx, ax.x, ax.y, broken);
+  ctx.strokeStyle = colorY;
+  ctx.fillStyle = colorY;
   arrow(ctx, ay.x, ay.y, broken);
 
   // The ORIGIN CROSS — the box at the corner of the two arms — is what says the
   // icon is standing at 0,0. Dropped when it is not, which is the whole of the
   // difference between the two states.
   if (onScreen && !broken) {
+    ctx.strokeStyle = color;
     ctx.beginPath();
     ctx.rect(0, -7, 7, 7);
     ctx.stroke();
   }
   ctx.setLineDash([]);
 
-  label(ctx, "X", ax.x * 1.15, ax.y * 1.15, color, colors.background);
-  label(ctx, "Y", ay.x * 1.15, ay.y * 1.15, color, colors.background);
+  label(ctx, "X", ax.x * 1.15, ax.y * 1.15, colorX, colors.background);
+  label(ctx, "Y", ay.x * 1.15, ay.y * 1.15, colorY, colors.background);
   ctx.restore();
 }
 

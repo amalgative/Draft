@@ -1134,6 +1134,99 @@ pub fn print_staging_path(file_name: String) -> Result<String, String> {
     Ok(dir.join(safe).to_string_lossy().to_string())
 }
 
+/// Create and return a temp staging path for live external editing of a `.graph.txt` file.
+#[tauri::command]
+pub fn graph_staging_path(file_name: String) -> Result<String, String> {
+    let safe: String = file_name
+        .chars()
+        .map(|c| if c.is_alphanumeric() || c == '-' || c == '_' || c == '.' { c } else { '_' })
+        .collect();
+    let safe = safe.trim_matches('.').to_string();
+    let stem = if safe.is_empty() { "graph".to_string() } else { safe };
+    let final_name = if stem.to_ascii_lowercase().ends_with(".graph.txt") {
+        stem
+    } else {
+        format!("{stem}.graph.txt")
+    };
+    let dir = std::env::temp_dir().join("amalgative-draft-graphs");
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    Ok(dir.join(final_name).to_string_lossy().to_string())
+}
+
+fn split_command_tokens(raw: &str) -> Vec<String> {
+    let mut tokens = Vec::new();
+    let mut current = String::new();
+    let mut quote: Option<char> = None;
+    for ch in raw.chars() {
+        match quote {
+            Some(q) if ch == q => {
+                quote = None;
+            }
+            Some(_) => current.push(ch),
+            None if ch == '"' || ch == '\'' => {
+                quote = Some(ch);
+            }
+            None if ch.is_whitespace() => {
+                if !current.is_empty() {
+                    tokens.push(std::mem::take(&mut current));
+                }
+            }
+            None => current.push(ch),
+        }
+    }
+    if !current.is_empty() {
+        tokens.push(current);
+    }
+    tokens
+}
+
+/// Build the argv used to open `path` in an external code editor (or OS default).
+pub fn external_editor_argv(path: &str, editor: &str) -> Result<Vec<String>, String> {
+    let p = std::path::Path::new(path);
+    if !p.is_absolute() {
+        return Err("refusing to open a path that is not absolute".into());
+    }
+    if !p.exists() {
+        return Err(format!("there is no file at {path}"));
+    }
+    let trimmed = editor.trim();
+    if trimmed.is_empty() {
+        if cfg!(target_os = "macos") {
+            return Ok(vec!["open".into(), path.to_string()]);
+        }
+        if cfg!(target_os = "windows") {
+            return Ok(vec!["cmd".into(), "/C".into(), "start".into(), "".into(), path.to_string()]);
+        }
+        return Ok(vec!["xdg-open".into(), path.to_string()]);
+    }
+    let mut tokens = split_command_tokens(trimmed);
+    if tokens.is_empty() {
+        return Err("editor command is empty".into());
+    }
+    let mut replaced = false;
+    for tok in &mut tokens {
+        if tok.contains("{file}") {
+            *tok = tok.replace("{file}", path);
+            replaced = true;
+        }
+    }
+    if !replaced {
+        tokens.push(path.to_string());
+    }
+    Ok(tokens)
+}
+
+/// Launch an external code editor for a staged `.graph.txt` file.
+#[tauri::command]
+pub fn open_in_external_editor(path: String, editor: String) -> Result<(), String> {
+    let argv = external_editor_argv(&path, &editor)?;
+    std::process::Command::new(&argv[0])
+        .args(&argv[1..])
+        .spawn()
+        .map(|_| ())
+        .map_err(|e| e.to_string())
+}
+
 #[cfg(test)]
 mod atomic_write_tests {
     use super::*;

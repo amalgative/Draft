@@ -130,6 +130,10 @@ export const PANEL_LEVEL_MENU: Record<string, readonly PanelLevelEntry[]> = {
     { id: "view.workspacemode" },
     { id: "edit.undo", separatorBefore: true },
   ],
+  specs: [
+    { id: "view.workspacemode" },
+    { id: "edit.undo", separatorBefore: true },
+  ],
 };
 
 /**

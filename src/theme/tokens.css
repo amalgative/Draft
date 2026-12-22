@@ -4058,6 +4058,7 @@ input[type="checkbox"]:focus-visible {
 --------------------------------------------------------------------------- */
 :root {
   --canvas-bg: #14161a;
+  --sheet-backdrop: #14161a;
   /* ⛔ fix/119: TEXT on the canvas surface — an editor box, the active sheet tab,
      the graph's code view — light in EVERY theme, because the canvas is dark in
      every theme. `--text` follows the THEME and is dark in Light, which drew
@@ -4068,6 +4069,9 @@ input[type="checkbox"]:focus-visible {
   --grid-axis-x: #8c4444;
   --grid-axis-y: #3f8c56;
   --grid-axis-z: #3f6f8c;
+  --triad-x: #e5484d;
+  --triad-y: #46a758;
+  --triad-z: #3b82f6;
   /* §9's grid inside an ACTIVE viewport. A SECOND set, and the reason is the
      same one §8.2's mask gives: a colour has to match the surface it is drawn
      on, and this one is drawn on the SHEET rather than on the canvas. The
@@ -6582,22 +6586,22 @@ legend > .menu-chord {
 .gizmo-axis.axis-0,
 .gizmo-tip.axis-0,
 .gizmo-plane.axis-0 {
-  stroke: #e5484d;
-  fill: #e5484d;
+  stroke: var(--triad-x, #e5484d);
+  fill: var(--triad-x, #e5484d);
 }
 
 .gizmo-axis.axis-1,
 .gizmo-tip.axis-1,
 .gizmo-plane.axis-1 {
-  stroke: #46a758;
-  fill: #46a758;
+  stroke: var(--triad-y, #46a758);
+  fill: var(--triad-y, #46a758);
 }
 
 .gizmo-axis.axis-2,
 .gizmo-tip.axis-2,
 .gizmo-plane.axis-2 {
-  stroke: #3b82f6;
-  fill: #3b82f6;
+  stroke: var(--triad-z, #3b82f6);
+  fill: var(--triad-z, #3b82f6);
 }
 
 /* A plane handle is drawn hollow, so it reads as an area to grab rather than as
@@ -6649,6 +6653,23 @@ legend > .menu-chord {
 :root[data-surface="light"] {
   --cmd-keyword: #7a5200;
   --cmd-number: #0a6e47;
+  --canvas-bg: #f5f7fa;
+  --canvas-text: #1b1f27;
+  --sheet-backdrop: #dde2e9;
+  --grid-minor: #e2e6ed;
+  --grid-major: #cbd2dd;
+  --grid-axis-x: #c84b4b;
+  --grid-axis-y: #2f8a4e;
+  --grid-axis-z: #2f6fa3;
+  --grid3d-minor: #d9dfe8;
+  --grid3d-major: #bcc5d4;
+  --grid3d-axis-x: #d43f3f;
+  --grid3d-axis-y: #2c9652;
+  --grid3d-axis-z: #2b78c5;
+  --triad-x: #dc2626;
+  --triad-y: #16a34a;
+  --triad-z: #2563eb;
+  --crosshair: #334155;
 }
 
 /* Toggle switch -------------------------------------------------------------
@@ -7459,41 +7480,135 @@ legend > .menu-chord {
   text-align: start;
 }
 
-/* Blender-style workflow mode switcher strip in the menubar */
+/* Blender-style workflow mode switcher dropdown in the menubar */
 .workspace-mode-bar {
+  position: relative;
   display: inline-flex;
   align-items: center;
-  gap: 3px;
   padding: 0 4px;
   margin-inline-start: 6px;
 }
 
-.workspace-mode-pill {
-  height: calc(20px * var(--ui-scale));
-  padding: 0 8px;
-  background: transparent;
-  color: var(--text-dim, #9aa0a6);
-  border: 1px solid transparent;
-  border-radius: 3px;
+.workspace-mode-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: calc(22px * var(--ui-scale));
+  padding: 0 9px;
+  background: var(--bg-elev);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 4px;
   font: 11.5px/1 system-ui, -apple-system, Segoe UI, sans-serif;
+  font-weight: 500;
   white-space: nowrap;
   cursor: pointer;
 }
 
-.workspace-mode-pill:hover:not(:disabled) {
-  color: var(--text);
-  background: var(--bg-elev);
-  border-color: var(--border);
+.workspace-mode-trigger:hover,
+.workspace-mode-trigger.open {
+  border-color: var(--accent);
 }
 
-.workspace-mode-pill.active {
-  background: var(--accent);
-  color: var(--accent-fg);
-  border-color: var(--accent);
+.workspace-mode-caret {
+  font-size: 9px;
+  opacity: 0.75;
+}
+
+.workspace-mode-menu {
+  position: absolute;
+  top: calc(100% + 4px);
+  inset-inline-end: 4px;
+  min-width: 190px;
+  padding: 4px;
+  background: var(--bg-elev);
+  border: 1px solid var(--border-strong, var(--border));
+  border-radius: 6px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.28);
+  z-index: 950;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.workspace-mode-item {
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  padding: 5px 8px;
+  background: transparent;
+  color: var(--text);
+  border: 1px solid transparent;
+  border-radius: 4px;
+  font: 12px/1.2 system-ui, -apple-system, Segoe UI, sans-serif;
+  text-align: start;
+  cursor: pointer;
+}
+
+.workspace-mode-item:hover:not(:disabled) {
+  background: var(--bg-elev);
+}
+
+.workspace-mode-item.active {
+  background: color-mix(in srgb, var(--accent) 18%, transparent);
+  color: var(--text);
   font-weight: 600;
 }
 
-.workspace-mode-pill:disabled {
+.workspace-mode-item:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.workspace-mode-item-check {
+  color: var(--accent);
+  font-size: 11px;
+  text-align: center;
+}
+
+.workspace-mode-item-short {
+  color: var(--text-dim, #9aa0a6);
+  font-size: 10.5px;
+}
+
+/* Context-sensitive selection action strip in the Ribbon tab bar */
+.ribbon-context-strip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-inline-end: 6px;
+  padding: 1px 6px;
+  border-radius: 4px;
+  border: 1px solid color-mix(in srgb, var(--accent) 45%, var(--border));
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  white-space: nowrap;
+}
+
+.ribbon-context-label {
+  font: 10.5px/1 system-ui, -apple-system, Segoe UI, sans-serif;
+  font-weight: 600;
+  color: var(--accent);
+  padding-inline-end: 3px;
+}
+
+.ribbon-context-btn {
+  height: calc(18px * var(--ui-scale));
+  padding: 0 6px;
+  background: var(--bg-elev);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  font: 10.5px/1 system-ui, -apple-system, Segoe UI, sans-serif;
+  cursor: pointer;
+}
+
+.ribbon-context-btn:hover:not(:disabled) {
+  border-color: var(--accent);
+}
+
+.ribbon-context-btn:disabled {
   opacity: 0.45;
   cursor: not-allowed;
 }

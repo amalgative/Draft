@@ -131,6 +131,7 @@ const DELIBERATE_SUBSETS: Record<string, string> = {
   // Registered rather than "fixed": completing either would be the defect.
   IMPORTABLE: "the formats the router can actually bring in — a complete list would offer formats IMPORT then refuses",
   IDENTIFIED_ONLY: "the formats the router identifies but cannot convert — complete means it converts everything, which is the opposite claim",
+  SHOWCASE_SAMPLE_IDS: "Start Screen showcase modal curates architecture, 3D, and CAM highlights; legacy arch2d and plugin-workspace samples remain reachable via workspace panels and commands",
 };
 
 const UNIONS = literalUnions();

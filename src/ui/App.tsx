@@ -59,10 +59,16 @@ import {
   subscribeLog,
 } from "../state/commandLog";
 import { applyTheme, resolveTheme } from "../theme/themes";
+import { applyViewportColors } from "../theme/viewportColors";
 import { useSettingsStore } from "../state/settingsStore";
 import { isActivityPanelId, panelTitleById } from "./shellText";
 
 const SettingsPanel = lazy(() => import("./SettingsPanel").then((m) => ({ default: m.SettingsPanel })));
+const SunVisualDialog = lazy(() => import("./SunVisualDialog").then((m) => ({ default: m.SunVisualDialog })));
+const DimStyleDialog = lazy(() => import("./DimStyleDialog").then((m) => ({ default: m.DimStyleDialog })));
+const TextStyleDialog = lazy(() => import("./TextStyleDialog").then((m) => ({ default: m.TextStyleDialog })));
+const HatchDialog = lazy(() => import("./HatchDialog").then((m) => ({ default: m.HatchDialog })));
+const ArrayDialog = lazy(() => import("./ArrayDialog").then((m) => ({ default: m.ArrayDialog })));
 const HelpDialog = lazy(() => import("../licensing/ui/HelpDialogs").then((m) => ({ default: m.HelpDialog })));
 const PlotPreview = lazy(() => import("./PlotPreview").then((m) => ({ default: m.PlotPreview })));
 const ModelPlotDialog = lazy(() => import("./ModelPlotDialog").then((m) => ({ default: m.ModelPlotDialog })));
@@ -104,7 +110,10 @@ const LazySitePanel = lazy(() =>
 const LazyMepPanel = lazy(() =>
   import("./panels/MepPanel").then((m) => ({ default: m.MepPanel })),
 );
-import { workspaceMode, type WorkspaceModeId } from "../engine/workspaceModes";
+const LazySpecsPanel = lazy(() =>
+  import("./panels/SpecsPanel").then((m) => ({ default: m.SpecsPanel })),
+);
+import { showCurrentBarForMode, workspaceMode, type WorkspaceModeId } from "../engine/workspaceModes";
 import { syncModePanels } from "./shell/modePanels";
 import { syncModeViewport } from "./shell/modeViewport";
 import { CamPanel } from "./panels/CamPanel";
@@ -464,8 +473,23 @@ function Workspace({
 
   useEffect(() => {
     applyTheme(resolveTheme(theme));
+    applyViewportColors(theme.preset, drafting);
     bus.emit("theme:changed", undefined);
-  }, [theme]);
+  }, [
+    theme,
+    drafting.viewportBg2d,
+    drafting.viewportBg3d,
+    drafting.sheetBackdropColor,
+    drafting.gridMinorColor,
+    drafting.gridMajorColor,
+    drafting.axisXColor,
+    drafting.axisYColor,
+    drafting.axisZColor,
+    drafting.triadXColor,
+    drafting.triadYColor,
+    drafting.triadZColor,
+    drafting.visualStyleBackgrounds,
+  ]);
 
   /**
    * `cli:output` — a surface saying something at the command line.
@@ -1065,6 +1089,11 @@ function Workspace({
      */
     const offHelp = bus.on("help:open", (e) => setHelpDialog(e.kind));
     const offUpdate = bus.on("updater:open", () => setUpdateOpen(true));
+    const offSunVisual = bus.on("dialog:sunVisual", () => setSunVisualOpen(true));
+    const offDimStyle = bus.on("dialog:dimStyle", () => setDimStyleOpen(true));
+    const offTextStyle = bus.on("dialog:textStyle", () => setTextStyleOpen(true));
+    const offHatchDialog = bus.on("dialog:hatch", () => setHatchDialogOpen(true));
+    const offArrayDialog = bus.on("dialog:array", () => setArrayDialogOpen(true));
     const offSettings = bus.on("settings:open", (e) => {
       // The GROUP is what makes DS more than an alias of SETTINGS (§15): it
       // opens on Drafting, not on wherever the modal was left.
@@ -1187,6 +1216,11 @@ function Workspace({
       offPanelClose();
       offHelp();
       offUpdate();
+      offSunVisual();
+      offDimStyle();
+      offTextStyle();
+      offHatchDialog();
+      offArrayDialog();
       offSettings();
     };
   }, []);
@@ -1487,6 +1521,14 @@ function Workspace({
           </Suspense>
         );
       },
+      specs: () => {
+        const doc = useActiveDocument();
+        return (
+          <Suspense fallback={null}>
+            <LazySpecsPanel drawing={doc.drawing} session={doc.session} />
+          </Suspense>
+        );
+      },
       view3d: (props: { params?: { paneId?: string; initialView?: PresetView } }) => {
         const { drawing, session } = useActiveDocument();
         return (
@@ -1698,6 +1740,11 @@ function Workspace({
   const [publishOpen, setPublishOpen] = useState(false);
   useEffect(() => bus.on("publish:open", () => setPublishOpen(true)), []);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [sunVisualOpen, setSunVisualOpen] = useState(false);
+  const [dimStyleOpen, setDimStyleOpen] = useState(false);
+  const [textStyleOpen, setTextStyleOpen] = useState(false);
+  const [hatchDialogOpen, setHatchDialogOpen] = useState(false);
+  const [arrayDialogOpen, setArrayDialogOpen] = useState(false);
   const [helpDialog, setHelpDialog] = useState<HelpDialogKind | null>(null);
   /** `updates.md` §5's update panel. Opened by the drafter, never by a check. */
   const [updateOpen, setUpdateOpen] = useState(false);
@@ -2304,7 +2351,10 @@ function Workspace({
   // the same shape as `ribbon` directly above, and for the same reason.
   // ⚠ The SESSION travels with it since §11.6c: the running command decides
   //   which controls its second row offers.
-  const propBar = drafting.showPropertiesBar ? <PropertiesBar drawing={drawing} session={session} /> : null;
+  const propBar =
+    drafting.showPropertiesBar && (showCurrentBarForMode(activeMode) || drawing.selected.size > 0) ? (
+      <PropertiesBar drawing={drawing} session={session} />
+    ) : null;
 
   /**
    * §10.5's dock is a MOVE, and a move re-mounts the input — so the drafter's
@@ -2639,6 +2689,51 @@ function Workspace({
             openGroup={settingsGroup}
             onClose={() => setSettingsOpen(false)}
             session={session}
+          />
+        </Suspense>
+      )}
+      {sunVisualOpen && (
+        <Suspense fallback={null}>
+          <SunVisualDialog open={sunVisualOpen} onClose={() => setSunVisualOpen(false)} />
+        </Suspense>
+      )}
+      {dimStyleOpen && (
+        <Suspense fallback={null}>
+          <DimStyleDialog
+            open={dimStyleOpen}
+            drawing={drawing}
+            session={session}
+            onClose={() => setDimStyleOpen(false)}
+          />
+        </Suspense>
+      )}
+      {textStyleOpen && (
+        <Suspense fallback={null}>
+          <TextStyleDialog
+            open={textStyleOpen}
+            drawing={drawing}
+            session={session}
+            onClose={() => setTextStyleOpen(false)}
+          />
+        </Suspense>
+      )}
+      {hatchDialogOpen && (
+        <Suspense fallback={null}>
+          <HatchDialog
+            open={hatchDialogOpen}
+            drawing={drawing}
+            session={session}
+            onClose={() => setHatchDialogOpen(false)}
+          />
+        </Suspense>
+      )}
+      {arrayDialogOpen && (
+        <Suspense fallback={null}>
+          <ArrayDialog
+            open={arrayDialogOpen}
+            drawing={drawing}
+            session={session}
+            onClose={() => setArrayDialogOpen(false)}
           />
         </Suspense>
       )}

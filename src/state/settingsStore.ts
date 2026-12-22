@@ -12,6 +12,8 @@ import type { GcodePostId } from "../engine/cam/postProcessors";
 import { DEFAULT_CAM_TOOLS, type CamToolPreset } from "../engine/cam/toolLibrary";
 import type { ThemeColors, ThemePreset } from "../theme/themes";
 import { DEFAULT_SNAPS, type SnapSettings } from "../engine/snap/snap";
+import { EMPTY_VISUAL_STYLE_BACKGROUNDS } from "../theme/viewportColors";
+import type { ExternalEditorPreset } from "../engine/externalEditor";
 import {
   DEFAULT_VISUAL_STYLE,
   type VisualStyle,
@@ -485,6 +487,34 @@ export interface DraftingSettings {
    * hands it to `setTheme`. Read through `themeChoice()` (theme/themeChoice.ts).
    */
   uiTheme: "dark" | "light" | "oled" | "system";
+  /** Optional 2D model-space viewport background override (`""` = follow theme). */
+  viewportBg2d: string;
+  /** Optional 3D viewport background override (`""` = follow theme). */
+  viewportBg3d: string;
+  /** Optional Sheets (paper-space) surround backdrop override (`""` = follow theme). */
+  sheetBackdropColor: string;
+  /** Optional minor grid line color override (`""` = follow theme). */
+  gridMinorColor: string;
+  /** Optional major grid line color override (`""` = follow theme). */
+  gridMajorColor: string;
+  /** Optional X axis line color override (`""` = follow theme). */
+  axisXColor: string;
+  /** Optional Y axis line color override (`""` = follow theme). */
+  axisYColor: string;
+  /** Optional Z axis line color override (`""` = follow theme). */
+  axisZColor: string;
+  /** Optional X arrow / gizmo color override (`""` = follow theme). */
+  triadXColor: string;
+  /** Optional Y arrow / gizmo color override (`""` = follow theme). */
+  triadYColor: string;
+  /** Optional Z arrow / gizmo color override (`""` = follow theme). */
+  triadZColor: string;
+  /** Per-visual-style 3D background color overrides (`""` = follow 3D bg / theme). */
+  visualStyleBackgrounds: Record<VisualStyle, string>;
+  /** Preferred external code editor for `.graph.txt` live editing. */
+  externalCodeEditor: ExternalEditorPreset;
+  /** Custom executable/args template when `externalCodeEditor` is `"custom"`. */
+  externalCodeEditorCustom: string;
   /**
    * How many lines of the command-line LOG are visible (spec.md §10.5).
    *
@@ -1103,6 +1133,20 @@ export const useSettingsStore = create<SettingsStore>((set) => ({
     showActivityBar: true,
     activityBarPosition: "left",
     uiTheme: "dark",
+    viewportBg2d: "",
+    viewportBg3d: "",
+    sheetBackdropColor: "",
+    gridMinorColor: "",
+    gridMajorColor: "",
+    axisXColor: "",
+    axisYColor: "",
+    axisZColor: "",
+    triadXColor: "",
+    triadYColor: "",
+    triadZColor: "",
+    visualStyleBackgrounds: { ...EMPTY_VISUAL_STYLE_BACKGROUNDS },
+    externalCodeEditor: "system",
+    externalCodeEditorCustom: "",
     // ⚠ FOUR, by the ruling of 2026-09-29 — the owner asked for four lines at
     // start-up. It was five from 2026-08-11 ("a command that answers on two lines
     // and then prompts pushed its own question off the top at four"); that trade

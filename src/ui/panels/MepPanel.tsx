@@ -6,6 +6,7 @@ import { useLanguage } from "../../i18n/useLanguage";
 import { Select } from "../common/Select";
 import { PanelMenu, usePanelMenu } from "./panelMenu";
 import { panelLevelItems } from "./panelLevelMenu";
+import { WorkspaceHeader } from "./WorkspaceHeader";
 import { historyFor } from "../../engine/commands/historyFor";
 import { ModifyEntitiesCommand } from "../../engine/commands/entityCommands";
 import {
@@ -153,7 +154,18 @@ export function MepPanel({
       style={{ display: "flex", flexDirection: "column", gap: 8, padding: 10, fontSize: 12 }}
     >
       <PanelMenu anchor={menu.anchor} onClose={menu.close} items={panelLevelItems(session, "mep")} />
-      <div style={{ fontWeight: 600 }}>{t("mep.title")}</div>
+      <WorkspaceHeader
+        title={t("mep.title")}
+        testId="mep-workspace-header"
+        metrics={[
+          { label: t("mep.metric.system"), value: systemLabel(system) },
+          { label: t("mep.metric.size"), value: [sizeRaw, "mm"].join(" ") },
+          { label: t("mep.metric.runs"), value: String(runs.length), accent: runs.length > 0 },
+        ]}
+        actions={[
+          { label: t("mep.metric.autoSize"), onClick: autoSize, primary: true },
+        ]}
+      />
       <div style={{ fontSize: 11, color: "var(--text-dim)" }}>{t("mep.desc")}</div>
 
       <Select

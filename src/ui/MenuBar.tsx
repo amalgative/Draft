@@ -6,6 +6,7 @@ import { syncNativeMenu, useNativeMenuBar } from "./nativeMenu";
 import { aliasOf, keyOf, labelOf, menuBar, shorthandOf, type Menu, type MenuItem } from "./menu";
 import { registry } from "../commands/registry";
 import { bus } from "../ipc/bus";
+import { dispatchUiCommand } from "./dialogFirst";
 import { useAvailability } from "./useAvailability";
 import type { CommandSession } from "../commands/session";
 import { menuTitle } from "./shellText";
@@ -110,10 +111,8 @@ export function MenuBar({
       st.setDrafting({ showRibbon: !st.drafting.showRibbon });
       return;
     }
-    const def = registry.get(commandId);
-    // Cannot be null in practice — `menuBar()` drops unregistered ids — but the
-    // menu must not be the thing that throws if it ever is.
-    if (def) void session.run(def);
+    if (!registry.get(commandId)) return;
+    dispatchUiCommand(commandId, session);
   };
 
   /**

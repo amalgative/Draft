@@ -52,6 +52,7 @@ export interface CreateLightingOptions {
   readonly scene: Scene;
   readonly renderer: WebGLRenderer;
   readonly background: number;
+  readonly getBackground?: () => number;
   readonly getBasePbrMaterials: () => readonly MeshStandardMaterial[];
   readonly getClippedMaterials: () => readonly Material[];
   readonly getLineMaterials: () => readonly { clippingPlanes: Plane[] | null }[];
@@ -74,7 +75,8 @@ export interface LightingController {
  * environment generator, and section clipping plane state.
  */
 export function createLightingController(opts: CreateLightingOptions): LightingController {
-  const { scene, renderer, background } = opts;
+  const { scene, renderer, background, getBackground } = opts;
+  const resolveBg = () => (getBackground ? getBackground() : background);
 
   // There are no user-placed scene lights in Draft (§16.17): these define "shaded".
   const ambient = new AmbientLight(0xffffff, 0.85);
@@ -561,15 +563,15 @@ export function createLightingController(opts: CreateLightingOptions): LightingC
         scene.background = customEnvTex as unknown as CanvasTexture;
       } else {
         ensurePhysicalSky(rig);
-        scene.background = skyTex ?? new Color(background);
+        scene.background = skyTex ?? new Color(resolveBg());
       }
     } else if (rig.pbrEnabled && rig.skyMode === "physicalSky") {
       ensurePhysicalSky(rig);
-      scene.background = skyTex ?? new Color(background);
+      scene.background = skyTex ?? new Color(resolveBg());
     } else if (rig.pbrEnabled && rig.iblEnabled && rig.environmentBackground && (customEnvRt?.texture ?? envRt?.texture)) {
       scene.background = (customEnvRt?.texture ?? envRt?.texture)!;
     } else {
-      scene.background = new Color(background);
+      scene.background = new Color(resolveBg());
     }
     if (rig.fogEnabled && rig.fogDensity > 0) {
       const fogColor = rig.skyMode === "physicalSky" && rig.solar.enabled

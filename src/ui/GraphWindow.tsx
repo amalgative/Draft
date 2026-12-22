@@ -9,29 +9,9 @@ import { bus } from "../ipc/bus";
 import type { Drawing } from "../engine/scene/drawing";
 import type { CommandSession } from "../commands/session";
 
-/**
- * §17.7's node editor as a floating window over the drawing (added 2026-09-02).
- *
- * ⚠ **Beside the pane mode rather than instead of it**, which is §16.5's own
- * shape: 3D is a mode of the pane AND a floating window, chosen from the same
- * corner menu, because the two answer different questions. A drafter reading a
- * graph wants the whole viewport; one adjusting a number while watching the
- * geometry change wants both on screen at once, and only the window gives that.
- *
- * ⚠⚠ **The same `GraphPane`**, not a second renderer. Every gesture it routes
- * through the five §17.7 commands works here unchanged, and a window with its
- * own drawing code would be the second implementation §17.7 exists to forbid —
- * one that would drift the first time either was touched.
- */
-/**
- * ⚠ The tab labels' KEYS live here rather than in a ternary inside the JSX.
- * `jsxChildExpressions` reads a literal in a child expression as English prose —
- * it cannot tell a catalogue key from a sentence — and it flagged both of these.
- * An object field is where keys already legitimately live, and the guard covers
- * that shape separately.
- */
 const TAB_KEY = {
   graph: "graphWindow.tab.graph",
+  split: "graphPane.view.split",
   code: "graphWindow.tab.code",
 } as const;
 
@@ -48,13 +28,7 @@ export function GraphWindow({
   const setBox = (next: WindowBox) =>
     useSettingsStore.getState().setDrafting({ graphWindow: next });
 
-  /**
-   * ⚠ The tab is WINDOW state, not a setting. Which tab was last open is not
-   * something a drafter would expect to survive a restart the way a window's
-   * size does, and storing it would put a settings write behind every glance at
-   * the text.
-   */
-  const [tab, setTab] = useState<"graph" | "code">("graph");
+  const [tab, setTab] = useState<"graph" | "split" | "code">("graph");
 
   return (
     <FloatingWindow
@@ -62,11 +36,7 @@ export function GraphWindow({
       box={box}
       onChange={setBox}
       onClose={onClose}
-      // fix/116: back to the default place and size — the stored box removed.
       onReset={() => useSettingsStore.getState().setDrafting({ graphWindow: undefined })}
-      // ⛔ fix/116: the node graph's three places — this window, the drawing's own
-      //   pane (graph mode), or the docked panel. Each move closes the window
-      //   first, through the same event `NODEWINDOW` sends, so they are one action.
       places={[
         { key: "window.menu.place.window", current: true, go: () => {} },
         {
@@ -107,7 +77,7 @@ export function GraphWindow({
             flex: "0 0 auto",
           }}
         >
-          {(["graph", "code"] as const).map((id) => (
+          {(["graph", "split", "code"] as const).map((id) => (
             <button
               key={id}
               type="button"
@@ -120,10 +90,6 @@ export function GraphWindow({
                 cursor: "pointer",
                 border: "1px solid var(--border, #2a2d33)",
                 borderBottom: tab === id ? "1px solid transparent" : undefined,
-                // ⛔ fix/119: the active tab opens INTO the window's body, so it is
-                //   the body's `--bg-panel` — it was `--canvas-bg`, the dark canvas,
-                //   which matched only while the frame's undefined token kept the
-                //   whole window dark in every theme.
                 background: tab === id ? "var(--bg-panel)" : "transparent",
                 color: tab === id ? "var(--text, #e4e9ee)" : "var(--text-dim, #9aa0a6)",
               }}
@@ -132,15 +98,28 @@ export function GraphWindow({
             </button>
           ))}
         </div>
-        <div style={{ position: "relative", flex: "1 1 auto", minHeight: 0 }}>
-          {/* ⚠⚠ Both tabs are MOUNTED, and the hidden one is hidden rather than
-              unmounted. The code tab holds text a drafter has typed and not yet
-              applied; unmounting to glance at the graph would discard it, which
-              is the one thing a draft must not do. */}
-          <div style={{ position: "absolute", inset: 0, visibility: tab === "graph" ? "visible" : "hidden" }}>
-            <GraphPane drawing={drawing} session={session} />
+        <div style={{ position: "relative", flex: "1 1 auto", minHeight: 0, display: "flex" }}>
+          <div
+            style={{
+              position: "relative",
+              flex: tab === "split" ? "1 1 55%" : "1 1 auto",
+              minWidth: 0,
+              minHeight: 0,
+              display: tab === "code" ? "none" : "block",
+            }}
+          >
+            <GraphPane drawing={drawing} session={session} hideViewToggle />
           </div>
-          <div style={{ position: "absolute", inset: 0, visibility: tab === "code" ? "visible" : "hidden" }}>
+          <div
+            style={{
+              position: "relative",
+              flex: tab === "split" ? "1 1 45%" : "1 1 auto",
+              minWidth: 0,
+              minHeight: 0,
+              display: tab === "graph" ? "none" : "block",
+              borderLeft: tab === "split" ? "1px solid var(--border, #2a2d33)" : undefined,
+            }}
+          >
             <GraphCodeTab drawing={drawing} session={session} />
           </div>
         </div>

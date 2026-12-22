@@ -1,6 +1,6 @@
 import { t } from "../i18n/t";
 import { decodeTextDxf } from "../io/dxfEncoding";
-import { isEngineError } from "../failureText";
+import { failureText, isEngineError } from "../failureText";
 import {
   CONVERT_EXTENSIONS,
   OPEN_EXTENSIONS,
@@ -164,6 +164,27 @@ export async function revealPath(path: string): Promise<string | null> {
     return null;
   } catch (e) {
     return revealProblem(e);
+  }
+}
+
+/** Return a temp staging path for live external editing of a `.graph.txt` file. */
+export async function graphStagingPath(baseName: string): Promise<string | null> {
+  if (!hasTauri()) return null;
+  try {
+    return await invoke<string>("graph_staging_path", { fileName: baseName });
+  } catch {
+    return null;
+  }
+}
+
+/** Launch the configured external code editor on a staged `.graph.txt` path. */
+export async function openInExternalEditor(path: string, editorCmd: string): Promise<string | null> {
+  if (!hasTauri()) return t("graphCode.externalDesktopHint");
+  try {
+    await invoke("open_in_external_editor", { path, editor: editorCmd });
+    return null;
+  } catch (e) {
+    return failureText(e);
   }
 }
 

@@ -18,6 +18,25 @@ Versions are `X.Y.Z` with a channel suffix: **B**eta, **RC**, **R**elease.
 
 ---
 
+## 0.9.17 — 2026-12-22
+### Added
+
+- **Viewport Colors, Light Mode & Sun/Moon Dialog (Wave 1):** customizable 2D/3D viewport background, per-shade-mode background overrides, grid, X/Y/Z axis line & arrow colors, and sheet backdrop color in **Settings → Appearance**; automatic Light Mode canvas/ink contrast; dialog-first **Sun/Moon & Visual Settings** with geographic location, date/time solar/lunar positioning, and shadowless lighting; dedicated 2D and 3D viewport right-click menus; and a cleaner Start Screen with an **Examples…** modal.
+- **Workspace Chrome & Dialog-First Commands (Wave 2):** **Window** menu split into **Panels** and **Workspaces**; compact workspace switcher dropdown (`WorkspaceModeBar`); mode-scoped Current bar visibility; contextual Ribbon selection strip; dialog-first **Dimension Styles**, **Text Styles**, **Hatch**, and **Array** modals; and **Settings → Drawing → Dimension Styles**.
+- **Node Graph Code View, External Editor & Object Assignment (Wave 3):** `Graph | Split | <> Code` view toggle in the Node Graph editor; **Settings → Interface → External Editor** with desktop `.graph.txt` launch and live round-trip sync; one-click **Copy LLM Guide**; and right-click **Assign to Node Graph…** on 2D and 3D selections.
+- **Standalone Collaboration & BIM Worksets (Wave 4):** open **Collaboration / Server…** directly from the Start Screen without an open drawing; inline Email OTP sign-in, Draft Space create/join/copy code, create/upload drawings, and collaborator invites inside the Collaboration panel; and **BIM Worksets / Zone Ownership** with checkout locks persisted in `.ambd` models.
+- **Specifications Workspace, 3D Print (FDM) & Workspace KPI Headers (Wave 5):** dedicated **Specifications** workspace & panel supporting both BIM-linked and standalone `.amdr` CSI spec books (`.amspec`/CSV/keynote tables); **3D Print (FDM)** mode tab inside CAM with printer/material presets, bed fit, filament/layer estimates, Marlin `.gcode` export, and `.3MF`/`.STL` export; unified KPI & quick-action headers across Sheets, BIM, CAM, MEP, Site, Render, and Specifications; and complete translations across all 21 locales (`8,999` catalogue keys, `0` missing).
+
+### Changed
+
+- **Start Screen cleanup:** removed the legacy 2D Studio Plan default card in favor of the dedicated **Examples…** modal.
+
+### Fixed
+
+### Removed
+
+---
+
 ## 0.9.16 — 2026-12-19
 ### Added
 

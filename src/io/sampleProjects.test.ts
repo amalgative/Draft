@@ -27,9 +27,8 @@ describe("Built-in Sample Projects", () => {
     resetDocuments();
   });
 
-  it("exposes 8 localized sample cards across Drafting, BIM, Render, CAM, Coordination, Millwork, Site & MEP", () => {
+  it("exposes 7 localized sample cards without arch2d (Studio Plan 2D)", () => {
     expect(SAMPLE_PROJECTS.map((s) => s.id)).toEqual([
-      "arch2d",
       "bimStudio",
       "pavilion3d",
       "cncPlate",
@@ -39,7 +38,6 @@ describe("Built-in Sample Projects", () => {
       "mepRiser",
     ]);
     expect(SAMPLE_PROJECTS.map((s) => s.mode)).toEqual([
-      "drafting",
       "bim",
       "render",
       "cam",

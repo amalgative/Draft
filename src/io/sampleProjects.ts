@@ -64,15 +64,13 @@ export interface SampleProjectDef {
   readonly descKey: StringKey;
 }
 
+export const SHOWCASE_SAMPLE_IDS: readonly SampleProjectId[] = [
+  "bimStudio",
+  "pavilion3d",
+  "cncPlate",
+];
+
 export const SAMPLE_PROJECTS: readonly SampleProjectDef[] = [
-  {
-    id: "arch2d",
-    mode: "drafting",
-    docKind: "amdr",
-    badge: ".amdr",
-    titleKey: "start.sample.arch2d.title",
-    descKey: "start.sample.arch2d.desc",
-  },
   {
     id: "bimStudio",
     mode: "bim",

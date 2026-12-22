@@ -66,8 +66,9 @@ describe("Menus, Toolbars placement, Surfaces grouping & Ribbon labels toggle", 
     expect(win.items[0]?.children?.length).toBeGreaterThan(0);
     expect(win.items[1]?.chromeToggle).toBe("showRibbon");
     expect(win.items[1]?.label).toBe("Ribbon");
-    expect(win.items[2]?.command?.startsWith("panel.")).toBe(true);
+    expect(win.items[2]?.header).toBe(true);
     expect(win.items[2]?.separatorBefore).toBe(true);
+    expect(win.items[3]?.command?.startsWith("panel.")).toBe(true);
   });
 
   it("places showRibbon in Settings > Interface > Ribbon and removes it from Show & hide", () => {

@@ -32,9 +32,13 @@ export function withTail(items: ContextMenuItem[], tail: ContextMenuItem[]): Con
 }
 
 /** The shared menu, with the surrounding surface's rows after its own. */
-export function ContextMenu(props: ComponentProps<typeof BaseContextMenu>) {
+export function ContextMenu({
+  hideTail,
+  ...props
+}: ComponentProps<typeof BaseContextMenu> & { hideTail?: boolean }) {
   const tail = useContext(ContextMenuTailContext);
-  return <BaseContextMenu {...props} items={tail ? withTail(props.items, tail()) : props.items} />;
+  const items = !hideTail && tail ? withTail(props.items, tail()) : props.items;
+  return <BaseContextMenu {...props} items={items} />;
 }
 
 export type { ContextMenuItem };

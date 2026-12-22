@@ -29,6 +29,7 @@ import { Toggle } from "../common/Toggle";
 import { Select } from "../common/Select";
 import { ContextMenu } from "../SurfaceMenu";
 import { panelLevelItems } from "./panelLevelMenu";
+import { WorkspaceHeader } from "./WorkspaceHeader";
 import { toHex } from "./LayersPanel";
 import { historyFor } from "../../engine/commands/historyFor";
 import {
@@ -288,8 +289,29 @@ export function SheetPanel({ drawing, session }: { drawing: Drawing; session?: C
     bus.emit("cli:output", { text: pageSetupAppliedMessage(layout.name, name), kind: "info" });
   };
 
+  const lockedCount = viewports.filter((v) => v.locked).length;
   return (
     <div className="sheet-panel" style={root} onContextMenu={onMenu}>
+      <WorkspaceHeader
+        title={layout.name}
+        testId="sheet-workspace-header"
+        metrics={[
+          { label: t("sheetPanel.metric.paper"), value: paperKey ?? [layout.paper.width, layout.paper.height].join("×") },
+          { label: t("sheetPanel.metric.viewports"), value: String(viewports.length) },
+          { label: t("sheetPanel.metric.locked"), value: String(lockedCount), accent: lockedCount > 0 },
+        ]}
+        actions={
+          session
+            ? [
+                {
+                  label: t("sheetPanel.action.printPreview"),
+                  onClick: () => run("layout.plot", [], null),
+                  primary: true,
+                },
+              ]
+            : undefined
+        }
+      />
       {/* ── Viewports ─────────────────────────────────────────────────── */}
       <section aria-label={t("sheetPanel.section.viewports")}>
         <div style={heading}>

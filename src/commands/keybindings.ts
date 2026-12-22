@@ -56,6 +56,7 @@ export const KEY_CONTEXTS = [
   "modeMillwork",
   "modeSite",
   "modeMep",
+  "modeSpecs",
 ] as const;
 export type KeyContextName = (typeof KEY_CONTEXTS)[number];
 export type KeyContext = Readonly<Partial<Record<KeyContextName, boolean>>>;

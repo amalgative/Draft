@@ -34,6 +34,7 @@ import {
   type ViewFilter,
 } from "../views/view";
 import type { FederatedLink } from "./federation";
+import type { BimWorkset } from "./workset";
 import { AREA_PLAN_POLICIES, type AreaProgramTarget } from "../views/areaPlan";
 import {
   FAMILY_CONNECTOR_KINDS,
@@ -277,6 +278,25 @@ export const SharedCoordinatesSchema = z.object({
   geodeticDatum: z.string().optional(),
   verticalDatum: z.string().optional(),
   mapScale: z.number().finite().positive().optional(),
+});
+
+export const WorksetZoneBoundsSchema = z.object({
+  minX: z.number().finite(),
+  minY: z.number().finite(),
+  maxX: z.number().finite(),
+  maxY: z.number().finite(),
+});
+
+export const BimWorksetSchema = z.object({
+  id: z.string().min(1),
+  name: z.string().min(1),
+  discipline: z.enum(["architecture", "structure", "mep", "interiors", "site", "sheets", "coordination"]),
+  owner: z.string(),
+  color: z.string().min(1),
+  levelIds: z.array(z.string()),
+  zone: WorksetZoneBoundsSchema.optional(),
+  elementIds: z.array(z.string()),
+  lockedBy: z.string().optional(),
 });
 
 export const FederatedLinkSchema = z.object({
@@ -826,6 +846,10 @@ const _areaProgramTargetIsFullyPersisted: NothingUnpersisted<
   AreaProgramTarget,
   z.infer<typeof AreaProgramTargetSchema>
 > = true;
+const _bimWorksetIsFullyPersisted: NothingUnpersisted<
+  BimWorkset,
+  z.infer<typeof BimWorksetSchema>
+> = true;
 
 // Referenced so the declarations are not dead code to a linter, and so a future reader
 // sees they are assertions rather than unused constants.
@@ -852,4 +876,5 @@ export const PERSISTENCE_GUARDS = [
   _customViewTemplateIsFullyPersisted,
   _federatedLinkIsFullyPersisted,
   _areaProgramTargetIsFullyPersisted,
+  _bimWorksetIsFullyPersisted,
 ] as const;

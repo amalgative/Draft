@@ -10,6 +10,8 @@ import type { CommandSession } from "../../commands/session";
 import { errorText } from "../../commands/errorText";
 import type { Drawing } from "../../engine/scene/drawing";
 import { historyFor } from "../../engine/commands/historyFor";
+import { serialize } from "../../io/amdr";
+import { documentLabel, newDocument } from "../../state/documents";
 import { useSettingsStore } from "../../state/settingsStore";
 import {
   buildBrowserLoginUrl,
@@ -20,10 +22,25 @@ import {
   logoutServerAuth,
   onServerAuthChange,
   parseConnectUri,
+  setStoredServerSession,
+  startEmailAuth,
+  verifyEmailAuth,
   wsToHttpBase,
   type ServerAuthActiveSession,
   type ServerInfo,
 } from "../../net/serverAuth";
+import {
+  createDraftSpace,
+  createDraftSpaceDrawing,
+  inviteToDraftSpace,
+  joinDraftSpace,
+  listDraftSpaceInvites,
+  putDraftCheckpoint,
+  removeDraftSpaceInvite,
+  type DraftSpaceInvite,
+  type DraftSpaceInviteRole,
+  type DraftSpaceMode,
+} from "../../net/draftSpacesClient";
 import { currentPeers, currentShare, onPresenceChange, onShareChange } from "../../commands/version/shareCommands";
 import { PeerRosterSection } from "./collab/PeerRosterSection";
 import { ServerCloudCard } from "./collab/ServerCloudCard";
@@ -44,7 +61,9 @@ import {
   onDraftSpaceChange,
   openDraftSpaceDrawing,
   refreshDraftSpace,
+  setActiveDraftSpace,
 } from "../../commands/version/draftSpaceCommand";
+import { Select } from "../common/Select";
 import { PanelMenu, usePanelMenu } from "./panelMenu";
 import { panelLevelItems } from "./panelLevelMenu";
 
@@ -73,9 +92,13 @@ function SectionBox({ title, children }: { title: string; children: ReactNode })
 export function CollabPanel({
   drawing,
   session,
+  standalone = false,
+  onDrawingOpened,
 }: {
   drawing: Drawing;
   session: CommandSession;
+  standalone?: boolean;
+  onDrawingOpened?: () => void;
 }) {
   useLanguage();
   const menu = usePanelMenu();
@@ -120,6 +143,23 @@ export function CollabPanel({
     tableDiff: SequenceTableDiffResult;
     paramDiff: SequenceParamDiffResult;
   } | null>(null);
+
+  // Inline Email OTP state
+  const [otpEmail, setOtpEmail] = useState("");
+  const [otpChallengeId, setOtpChallengeId] = useState<string | null>(null);
+  const [otpCode, setOtpCode] = useState("");
+
+  // Inline Draft Space create/join/drawings/invites state
+  const [newSpaceTitle, setNewSpaceTitle] = useState("");
+  const [newSpaceMode, setNewSpaceMode] = useState<DraftSpaceMode>("invite");
+  const [joinCode, setJoinCode] = useState("");
+  const [joinPassword, setJoinPassword] = useState("");
+  const [newDrawingName, setNewDrawingName] = useState("");
+  const [uploadCurrent, setUploadCurrent] = useState(!standalone);
+  const [inviteEmail, setInviteEmail] = useState("");
+  const [inviteRole, setInviteRole] = useState<DraftSpaceInviteRole>("edit");
+  const [invites, setInvites] = useState<readonly DraftSpaceInvite[]>([]);
+  const [codeCopied, setCodeCopied] = useState(false);
 
   const activeServer = wsToHttpBase(collabServerUrl.trim() || FALLBACK_SERVER_URL);
   const storedSession = getStoredServerSession(activeServer);
@@ -231,12 +271,21 @@ export function CollabPanel({
     setBusy(true);
     setStatusError(null);
     try {
+      let targetDrawing = drawing;
+      let targetSession = session;
+      if (standalone) {
+        const created = newDocument();
+        if (created) {
+          targetDrawing = created.drawing;
+          targetSession = created.session;
+        }
+      }
       const ctxLike: CommandContext = {
-        drawing,
-        history: historyFor(drawing),
-        versions: session.versions,
-        idle: session.idle,
-        echo: session.echo.bind(session),
+        drawing: targetDrawing,
+        history: historyFor(targetDrawing),
+        versions: targetSession.versions,
+        idle: targetSession.idle,
+        echo: targetSession.echo.bind(targetSession),
         whenIdle: (fn: () => void) => {
           fn();
         },
@@ -246,11 +295,210 @@ export function CollabPanel({
         getSelection: async () => ({ kind: "cancelled" }),
         modify: () => {},
       } as unknown as CommandContext;
-      await openDraftSpaceDrawing(ctxLike, space, drawingId);
+      const ok = await openDraftSpaceDrawing(ctxLike, space, drawingId);
+      if (ok && standalone) onDrawingOpened?.();
     } catch (err) {
       setStatusError(t("collabPanel.error", { detail: errorText(err) }));
     } finally {
       setBusy(false);
+    }
+  };
+
+  const sendOtp = async () => {
+    const email = otpEmail.trim();
+    if (!email) return;
+    setBusy(true);
+    setStatusError(null);
+    try {
+      const res = await startEmailAuth(activeServer, email);
+      setOtpChallengeId(res.challengeId);
+    } catch (err) {
+      setStatusError(t("collabPanel.error", { detail: errorText(err) }));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const verifyOtp = async () => {
+    if (!otpChallengeId || !otpEmail.trim() || !otpCode.trim()) return;
+    setBusy(true);
+    setStatusError(null);
+    try {
+      const res = await verifyEmailAuth(activeServer, {
+        challengeId: otpChallengeId,
+        email: otpEmail.trim(),
+        code: otpCode.trim(),
+      });
+      setStoredServerSession(activeServer, {
+        baseUrl: activeServer,
+        token: res.token,
+        identity: res.session.identity,
+        provider: res.session.provider,
+        expiresAt: res.session.expiresAt,
+      });
+      setOtpChallengeId(null);
+      setOtpCode("");
+    } catch (err) {
+      setStatusError(t("collabPanel.error", { detail: errorText(err) }));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const createSpaceNow = async () => {
+    const title = newSpaceTitle.trim() || "Draft Project";
+    const identity = storedSession?.identity ?? (nameDraft.trim() || "drafter");
+    setBusy(true);
+    setStatusError(null);
+    try {
+      const created = await createDraftSpace(activeServer, {
+        title,
+        identity,
+        mode: newSpaceMode,
+        ...(storedSession?.token ? { adminToken: storedSession.token } : {}),
+      });
+      const joined = await joinDraftSpace(activeServer, {
+        code: created.code,
+        identity,
+        hostKey: created.hostKey,
+      });
+      setActiveDraftSpace({
+        baseUrl: activeServer,
+        spaceId: joined.spaceId,
+        title: joined.title,
+        code: created.code,
+        hostKey: created.hostKey,
+        ticket: joined.ticket,
+        role: joined.role,
+        mode: joined.mode,
+        drawings: joined.drawings,
+        assets: joined.assets,
+        assetCache: new Map(),
+      });
+      setNewSpaceTitle("");
+    } catch (err) {
+      setStatusError(t("collabPanel.error", { detail: errorText(err) }));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const joinSpaceNow = async () => {
+    const code = joinCode.trim();
+    if (!code) return;
+    const identity = storedSession?.identity ?? (nameDraft.trim() || "drafter");
+    setBusy(true);
+    setStatusError(null);
+    try {
+      const joined = await joinDraftSpace(activeServer, {
+        code,
+        identity,
+        ...(joinPassword.trim() ? { password: joinPassword.trim() } : {}),
+      });
+      setActiveDraftSpace({
+        baseUrl: activeServer,
+        spaceId: joined.spaceId,
+        title: joined.title,
+        code,
+        ticket: joined.ticket,
+        role: joined.role,
+        mode: joined.mode,
+        drawings: joined.drawings,
+        assets: joined.assets,
+        assetCache: new Map(),
+      });
+      setJoinCode("");
+      setJoinPassword("");
+    } catch (err) {
+      setStatusError(t("collabPanel.error", { detail: errorText(err) }));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const addSpaceDrawing = async () => {
+    if (!space) return;
+    const name = newDrawingName.trim() || documentLabel(drawing) || "Drawing";
+    setBusy(true);
+    setStatusError(null);
+    try {
+      const created = await createDraftSpaceDrawing(space.baseUrl, space.spaceId, space.ticket, name);
+      if (!standalone && uploadCurrent) {
+        await putDraftCheckpoint(space.baseUrl, space.spaceId, created.drawingId, space.ticket, {
+          branch: currentBranch,
+          seq: 0,
+          snapshot: serialize(drawing) as unknown as Record<string, unknown>,
+        });
+      }
+      setNewDrawingName("");
+      await refreshDraftSpace(space);
+    } catch (err) {
+      setStatusError(t("collabPanel.error", { detail: errorText(err) }));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const loadInvitesNow = async () => {
+    if (!space) return;
+    setBusy(true);
+    setStatusError(null);
+    try {
+      const res = await listDraftSpaceInvites(space.baseUrl, space.spaceId, space.ticket);
+      setInvites(res.invites);
+    } catch (err) {
+      setStatusError(t("collabPanel.error", { detail: errorText(err) }));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const sendInviteNow = async () => {
+    if (!space) return;
+    const email = inviteEmail.trim();
+    if (!email) return;
+    setBusy(true);
+    setStatusError(null);
+    try {
+      await inviteToDraftSpace(space.baseUrl, space.spaceId, space.ticket, {
+        email,
+        role: inviteRole,
+      });
+      setInviteEmail("");
+      const res = await listDraftSpaceInvites(space.baseUrl, space.spaceId, space.ticket);
+      setInvites(res.invites);
+    } catch (err) {
+      setStatusError(t("collabPanel.error", { detail: errorText(err) }));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const removeInviteNow = async (email: string) => {
+    if (!space) return;
+    setBusy(true);
+    setStatusError(null);
+    try {
+      await removeDraftSpaceInvite(space.baseUrl, space.spaceId, space.ticket, email);
+      const res = await listDraftSpaceInvites(space.baseUrl, space.spaceId, space.ticket);
+      setInvites(res.invites);
+    } catch (err) {
+      setStatusError(t("collabPanel.error", { detail: errorText(err) }));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const copySpaceCode = () => {
+    if (!space?.code) return;
+    const done = () => {
+      setCodeCopied(true);
+      window.setTimeout(() => setCodeCopied(false), 2000);
+    };
+    if (navigator.clipboard?.writeText) {
+      void navigator.clipboard.writeText(space.code).then(done).catch(() => {});
+    } else {
+      done();
     }
   };
 
@@ -407,6 +655,53 @@ export function CollabPanel({
           </div>
         )}
 
+        {!storedSession && (
+          <div style={{ display: "flex", flexDirection: "column", gap: 4, marginTop: 4 }} data-testid="collab-otp-form">
+            <div className="collab-field-row">
+              <input
+                type="email"
+                className="field collab-input"
+                value={otpEmail}
+                placeholder={t("collabPanel.otp.emailPlaceholder")}
+                onChange={(e) => setOtpEmail(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") void sendOtp().catch(() => {});
+                }}
+              />
+              <button
+                type="button"
+                className="collab-btn"
+                disabled={busy || !otpEmail.trim()}
+                onClick={() => void sendOtp().catch(() => {})}
+              >
+                {t("collabPanel.otp.sendCode")}
+              </button>
+            </div>
+            {otpChallengeId && (
+              <div className="collab-field-row">
+                <input
+                  type="text"
+                  className="field collab-input"
+                  value={otpCode}
+                  placeholder={t("collabPanel.otp.codePlaceholder")}
+                  onChange={(e) => setOtpCode(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") void verifyOtp().catch(() => {});
+                  }}
+                />
+                <button
+                  type="button"
+                  className="collab-btn collab-btn--primary"
+                  disabled={busy || !otpCode.trim()}
+                  onClick={() => void verifyOtp().catch(() => {})}
+                >
+                  {t("collabPanel.otp.verify")}
+                </button>
+              </div>
+            )}
+          </div>
+        )}
+
         {sessions && sessions.length > 0 && (
           <ul className="palette-list" style={{ marginTop: 4 }}>
             {sessions.map((s) => (
@@ -428,6 +723,7 @@ export function CollabPanel({
         )}
       </SectionBox>
 
+      {!standalone && (
       <SectionBox title={t("collabPanel.section.liveShare")}>
         <div style={{ fontSize: 11, color: share ? "var(--text)" : "var(--text-dim)" }}>
           {share
@@ -468,6 +764,7 @@ export function CollabPanel({
           </button>
         </div>
       </SectionBox>
+      )}
 
       <SectionBox title={t("collabPanel.section.spaces")}>
         {!space ? (
@@ -475,10 +772,65 @@ export function CollabPanel({
             <div style={{ fontSize: 11, color: "var(--text-dim)" }}>
               {t("collabPanel.status.noSpace")}
             </div>
-            <div className="collab-actions collab-actions--1">
+            <div style={{ display: "flex", flexDirection: "column", gap: 4, marginTop: 4 }} data-testid="collab-create-space-form">
+              <div className="collab-field-row">
+                <input
+                  type="text"
+                  className="field collab-input"
+                  value={newSpaceTitle}
+                  placeholder={t("collabPanel.space.titlePlaceholder")}
+                  onChange={(e) => setNewSpaceTitle(e.target.value)}
+                />
+                <div style={{ minWidth: 88, maxWidth: 88 }}>
+                  <Select
+                    ariaLabel={t("collabPanel.space.modeLabel")}
+                    value={newSpaceMode}
+                    options={[
+                      { value: "invite", label: t("collabPanel.space.modeInvite") },
+                      { value: "open", label: t("collabPanel.space.modeOpen") },
+                    ]}
+                    onChange={(v) => setNewSpaceMode(v as DraftSpaceMode)}
+                  />
+                </div>
+                <button
+                  type="button"
+                  className="collab-btn collab-btn--primary"
+                  disabled={busy}
+                  onClick={() => void createSpaceNow().catch(() => {})}
+                >
+                  {t("collabPanel.space.create")}
+                </button>
+              </div>
+              <div className="collab-field-row">
+                <input
+                  type="text"
+                  className="field collab-input"
+                  value={joinCode}
+                  placeholder={t("collabPanel.space.codePlaceholder")}
+                  onChange={(e) => setJoinCode(e.target.value)}
+                />
+                <input
+                  type="password"
+                  className="field collab-input"
+                  value={joinPassword}
+                  placeholder={t("collabPanel.space.passwordPlaceholder")}
+                  onChange={(e) => setJoinPassword(e.target.value)}
+                  style={{ maxWidth: 96 }}
+                />
+                <button
+                  type="button"
+                  className="collab-btn"
+                  disabled={busy || !joinCode.trim()}
+                  onClick={() => void joinSpaceNow().catch(() => {})}
+                >
+                  {t("collabPanel.space.join")}
+                </button>
+              </div>
+            </div>
+            <div className="collab-actions collab-actions--1" style={{ marginTop: 4 }}>
               <button
                 type="button"
-                className="collab-btn collab-btn--primary"
+                className="collab-btn"
                 title={t("collabPanel.button.manageSpace")}
                 onClick={() => runRegistered(session, "version.draftspace")}
               >
@@ -496,8 +848,11 @@ export function CollabPanel({
               })}
             </div>
             {space.code && (
-              <div style={{ fontSize: 11, color: "var(--text-dim)" }}>
-                {t("collabPanel.status.spaceCode", { code: space.code })}
+              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 6, fontSize: 11, color: "var(--text-dim)" }}>
+                <span>{t("collabPanel.status.spaceCode", { code: space.code })}</span>
+                <button type="button" className="collab-btn collab-btn--inline" onClick={copySpaceCode}>
+                  {codeCopied ? t("graphCode.copied") : t("collabPanel.space.copyCode")}
+                </button>
               </div>
             )}
             <div className="collab-actions collab-actions--3">
@@ -524,6 +879,7 @@ export function CollabPanel({
                 title={t("collabPanel.button.leaveSpace")}
                 onClick={() => {
                   leaveActiveDraftSpace();
+                  setInvites([]);
                   session.echo(t("draftSpace.echo.left"));
                 }}
               >
@@ -533,6 +889,35 @@ export function CollabPanel({
 
             <div style={{ fontSize: 11, fontWeight: 600, color: "var(--text-dim)", marginTop: 4 }}>
               {t("collabPanel.label.spaceDrawings")}
+            </div>
+            <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+              <div className="collab-field-row">
+                <input
+                  type="text"
+                  className="field collab-input"
+                  value={newDrawingName}
+                  placeholder={t("collabPanel.space.drawingNamePlaceholder")}
+                  onChange={(e) => setNewDrawingName(e.target.value)}
+                />
+                <button
+                  type="button"
+                  className="collab-btn collab-btn--primary"
+                  disabled={busy}
+                  onClick={() => void addSpaceDrawing().catch(() => {})}
+                >
+                  {t("collabPanel.space.addDrawing")}
+                </button>
+              </div>
+              {!standalone && (
+                <label style={{ display: "flex", alignItems: "center", gap: 5, fontSize: 11, color: "var(--text-dim)" }}>
+                  <input
+                    type="checkbox"
+                    checked={uploadCurrent}
+                    onChange={(e) => setUploadCurrent(e.target.checked)}
+                  />
+                  <span>{t("collabPanel.space.uploadCurrent")}</span>
+                </label>
+              )}
             </div>
             {space.drawings.length === 0 ? (
               <div style={{ fontSize: 11, color: "var(--text-dim)" }}>{t("draftSpace.echo.noDrawings")}</div>
@@ -557,6 +942,65 @@ export function CollabPanel({
               </ul>
             )}
 
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", fontSize: 11, fontWeight: 600, color: "var(--text-dim)", marginTop: 6 }}>
+              <span>{t("collabPanel.space.invitesHeading")}</span>
+              <button
+                type="button"
+                className="collab-btn collab-btn--inline"
+                disabled={busy}
+                onClick={() => void loadInvitesNow().catch(() => {})}
+              >
+                {t("collabPanel.button.refresh")}
+              </button>
+            </div>
+            <div className="collab-field-row">
+              <input
+                type="email"
+                className="field collab-input"
+                value={inviteEmail}
+                placeholder={t("collabPanel.space.inviteEmailPlaceholder")}
+                onChange={(e) => setInviteEmail(e.target.value)}
+              />
+              <div style={{ minWidth: 80, maxWidth: 80 }}>
+                <Select
+                  ariaLabel={t("collabPanel.space.inviteRoleLabel")}
+                  value={inviteRole}
+                  options={[
+                    { value: "edit", label: t("collabPanel.space.roleEdit") },
+                    { value: "view", label: t("collabPanel.space.roleView") },
+                  ]}
+                  onChange={(v) => setInviteRole(v as DraftSpaceInviteRole)}
+                />
+              </div>
+              <button
+                type="button"
+                className="collab-btn"
+                disabled={busy || !inviteEmail.trim()}
+                onClick={() => void sendInviteNow().catch(() => {})}
+              >
+                {t("collabPanel.space.invite")}
+              </button>
+            </div>
+            {invites.length > 0 && (
+              <ul className="palette-list">
+                {invites.map((inv) => (
+                  <li key={inv.email} className="palette-row" style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 6, fontSize: 11 }}>
+                    <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                      {inv.email} ({inv.role})
+                    </span>
+                    <button
+                      type="button"
+                      className="collab-btn collab-btn--inline collab-btn--danger"
+                      disabled={busy}
+                      onClick={() => void removeInviteNow(inv.email).catch(() => {})}
+                    >
+                      {t("collabPanel.space.removeInvite")}
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+
             <div style={{ fontSize: 11, fontWeight: 600, color: "var(--text-dim)", marginTop: 4 }}>
               {t("collabPanel.label.spaceAssets")}
             </div>
@@ -575,6 +1019,7 @@ export function CollabPanel({
         )}
       </SectionBox>
 
+      {!standalone && (
       <SectionBox title={t("collabPanel.section.linkedSuite")}>
         <div className="collab-kv-grid">
           <span style={{ color: "var(--text-dim)" }}>{t("collabPanel.label.planroomCode")}</span>
@@ -746,14 +1191,19 @@ export function CollabPanel({
           </div>
         )}
       </SectionBox>
+      )}
 
+      {!standalone && (
       <SectionBox title={t("collabPanel.section.suiteActivity")}>
         <SuiteActivitySection />
       </SectionBox>
+      )}
 
+      {!standalone && (
       <SectionBox title={t("collabPanel.section.peers", { count: peers.length })}>
         <PeerRosterSection sharing={!!share} peers={peers} />
       </SectionBox>
+      )}
 
       <SectionBox title={t("collabPanel.section.serverInfo")}>
         <ServerCloudCard
@@ -773,6 +1223,7 @@ export function CollabPanel({
         </SectionBox>
       )}
 
+      {!standalone && (
       <SectionBox title={t("collabPanel.section.preferences")}>
         <label style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 11 }}>
           <input
@@ -805,6 +1256,7 @@ export function CollabPanel({
           </button>
         </div>
       </SectionBox>
+      )}
     </div>
   );
 }

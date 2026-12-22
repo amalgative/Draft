@@ -31,6 +31,7 @@ describe("workspaceModes", () => {
       "millwork",
       "site",
       "mep",
+      "specs",
     ]);
     for (const m of BUILTIN_WORKSPACE_MODES) {
       expect(m.ribbonTabs.length).toBeGreaterThan(0);
@@ -54,6 +55,7 @@ describe("workspaceModes", () => {
       "millwork",
       "site",
       "mep",
+      "specs",
     ]);
   });
 

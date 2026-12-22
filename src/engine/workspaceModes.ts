@@ -23,6 +23,7 @@ export const WORKSPACE_MODE_IDS = [
   "millwork",
   "site",
   "mep",
+  "specs",
 ] as const;
 export type WorkspaceModeId = (typeof WORKSPACE_MODE_IDS)[number] | (string & {});
 
@@ -188,6 +189,20 @@ export const BUILTIN_WORKSPACE_MODES: readonly WorkspaceModeDef[] = [
     aliasPriority: "cad",
     available: true,
   },
+  {
+    id: "specs",
+    labelKey: "workspace.mode.specs",
+    shortLabelKey: "workspace.mode.specs.short",
+    descriptionKey: "workspace.mode.specs.desc",
+    defaultDocKind: "amdr",
+    compatibleDocKinds: ["amdr", "ambd"],
+    ribbonTabs: ["Annotate", "BIM", "Output"],
+    defaultRibbonTab: "Annotate",
+    defaultPanels: ["specs", "properties"],
+    keyContext: "modeSpecs",
+    aliasPriority: "cad",
+    available: true,
+  },
 ];
 
 const extraModes = new Map<string, WorkspaceModeDef>();
@@ -247,6 +262,21 @@ export function defaultModeForDocKind(docKind: DocumentKind): WorkspaceModeId {
     return bim && bim.available ? "bim" : "drafting";
   }
   return "drafting";
+}
+
+/**
+ * Whether the Current bar (`PropertiesBar`) shows by default in `modeId` when
+ * nothing is selected. Modes focused on rendering, toolpaths, coordination, or
+ * site review hide the drafting bar until an object is selected.
+ */
+export function showCurrentBarForMode(modeId: WorkspaceModeId): boolean {
+  return (
+    modeId !== "render" &&
+    modeId !== "cam" &&
+    modeId !== "coordination" &&
+    modeId !== "site" &&
+    modeId !== "specs"
+  );
 }
 
 /**

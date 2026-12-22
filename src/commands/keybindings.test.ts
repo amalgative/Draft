@@ -311,6 +311,7 @@ describe("document kind and workspace mode contexts", () => {
       "modeMillwork",
       "modeSite",
       "modeMep",
+      "modeSpecs",
     ]) {
       expect(whenRefusal(ctxName), ctxName).toBeNull();
     }

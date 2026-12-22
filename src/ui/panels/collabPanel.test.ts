@@ -183,7 +183,7 @@ describe("Collaboration panel registration & Settings overhaul", () => {
       expect(panel).not.toBeNull();
 
       const fieldRows = panel!.querySelectorAll(".collab-field-row");
-      expect(fieldRows.length).toBe(3);
+      expect(fieldRows.length).toBe(6);
       for (const row of fieldRows) {
         expect(row.querySelector("input.collab-input")).not.toBeNull();
         expect(row.querySelector("button.collab-btn")).not.toBeNull();
@@ -194,7 +194,7 @@ describe("Collaboration panel registration & Settings overhaul", () => {
       expect(panel!.querySelector(".collab-actions--1")).not.toBeNull();
       expect(panel!.querySelector(".collab-actions--2")).not.toBeNull();
 
-      const buttons = [...panel!.querySelectorAll("button")];
+      const buttons = [...panel!.querySelectorAll("button:not(.uisel)")];
       expect(buttons.length).toBeGreaterThanOrEqual(10);
       for (const btn of buttons) {
         expect(btn.classList.contains("collab-btn")).toBe(true);

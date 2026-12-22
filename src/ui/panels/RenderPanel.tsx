@@ -60,6 +60,7 @@ import { bus } from "../../ipc/bus";
 import { Select } from "../common/Select";
 import { PanelMenu, usePanelMenu } from "./panelMenu";
 import { panelLevelItems } from "./panelLevelMenu";
+import { WorkspaceHeader } from "./WorkspaceHeader";
 import { RenderPreviewModal, type RenderPreviewFrame } from "./RenderPreviewModal";
 import {
   buildTurntableAngles,
@@ -308,6 +309,22 @@ export function RenderPanel({
       {session && (
         <PanelMenu anchor={menu.anchor} onClose={menu.close} items={panelLevelItems(session, "render")} />
       )}
+      <WorkspaceHeader
+        title={t("panel.render.label")}
+        testId="render-workspace-header"
+        metrics={[
+          { label: t("renderPanel.metric.style"), value: visualStyleLabel(visualStyle) },
+          { label: t("renderPanel.metric.preset"), value: rig.preset },
+          { label: t("renderPanel.metric.lights"), value: String(rig.sceneLights.length), accent: rig.sceneLights.length > 0 },
+        ]}
+        actions={[
+          {
+            label: t("renderPanel.action.sunVisual"),
+            onClick: () => bus.emit("dialog:sunVisual", undefined),
+            primary: true,
+          },
+        ]}
+      />
 
       {/* Quick Studio Render */}
       <div style={cardStyle}>
@@ -531,7 +548,17 @@ export function RenderPanel({
       </div>
 
       <div>
-        <div style={headingStyle}>{t("renderPanel.section.lighting")}</div>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 6, marginBottom: 6 }}>
+          <div style={{ ...headingStyle, marginBottom: 0 }}>{t("renderPanel.section.lighting")}</div>
+          <button
+            type="button"
+            data-testid="render-open-sun-dialog"
+            style={smallBtn}
+            onClick={() => bus.emit("dialog:sunVisual", undefined)}
+          >
+            {t("sunDialog.openButton")}
+          </button>
+        </div>
         <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 6 }}>
           {PRESETS.map((p) => {
             const active = lightingPreset === p.id;

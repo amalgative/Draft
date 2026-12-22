@@ -1,4 +1,5 @@
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useModalFocus } from "./common/modalFocus";
 import { registry } from "../commands/registry";
 import { preselectOpenPath } from "../commands/file/fileCommands";
 import { loadRecent } from "../commands/file/recentFiles";
@@ -6,7 +7,7 @@ import { bus } from "../ipc/bus";
 import { isBrowserPath } from "../ipc/browserFiles";
 import { logLines, subscribeLog } from "../state/commandLog";
 import { shellDocument, setPendingNewMode, syncDefaultDrawingUnits } from "../state/documents";
-import { SAMPLE_PROJECTS, openSampleProject, type SampleProjectId } from "../io/sampleProjects";
+import { SAMPLE_PROJECTS, SHOWCASE_SAMPLE_IDS, openSampleProject, type SampleProjectId } from "../io/sampleProjects";
 import { workspaceModes } from "../engine/workspaceModes";
 import { useUpdaterStore } from "../state/updaterStore";
 import { indicatorLabel, type UpdateState } from "../updater/core/policy";
@@ -23,6 +24,9 @@ import {
 import { useSettingsStore } from "../state/settingsStore";
 import { languageLabel } from "./languageLabel";
 import { Select } from "./common/Select";
+import { CollabPanel } from "./panels/CollabPanel";
+import { getStoredServerSession, onServerAuthChange, wsToHttpBase } from "../net/serverAuth";
+import { currentDraftSpace, onDraftSpaceChange } from "../commands/version/draftSpaceCommand";
 
 /**
  * What the window shows with no drawing open (decided 2026-09-02: *there should
@@ -100,6 +104,53 @@ export function StartScreen() {
 
   const [busySample, setBusySample] = useState<SampleProjectId | null>(null);
   const [sampleError, setSampleError] = useState<string | null>(null);
+  const [examplesOpen, setExamplesOpen] = useState(false);
+  const [collabOpen, setCollabOpen] = useState(false);
+  const [, setCollabTick] = useState(0);
+  const examplesRef = useRef<HTMLDivElement>(null);
+  const collabRef = useRef<HTMLDivElement>(null);
+  useModalFocus(examplesRef, { open: examplesOpen });
+  useModalFocus(collabRef, { open: collabOpen });
+
+  useEffect(() => {
+    const offAuth = onServerAuthChange(() => setCollabTick((n) => n + 1));
+    const offSpace = onDraftSpaceChange(() => setCollabTick((n) => n + 1));
+    return () => {
+      offAuth();
+      offSpace();
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!collabOpen) return;
+    const onCollabKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.stopPropagation();
+        setCollabOpen(false);
+      }
+    };
+    window.addEventListener("keydown", onCollabKey);
+    return () => window.removeEventListener("keydown", onCollabKey);
+  }, [collabOpen]);
+
+  const collabServerUrl = useSettingsStore((s) => s.drafting.collabServerUrl);
+  const collabSession = getStoredServerSession(wsToHttpBase(collabServerUrl.trim() || "http://localhost:8080"));
+  const collabSpace = currentDraftSpace();
+  const shellDoc = shellDocument();
+
+  useEffect(() => {
+    if (!examplesOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.stopPropagation();
+        setExamplesOpen(false);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [examplesOpen]);
+
+  const showcaseSamples = SAMPLE_PROJECTS.filter((s) => SHOWCASE_SAMPLE_IDS.includes(s.id));
 
   const handleOpenSample = (id: SampleProjectId) => {
     setBusySample(id);
@@ -107,6 +158,7 @@ export function StartScreen() {
     void openSampleProject(id)
       .then((res) => {
         if (!res.ok) setSampleError(res.error);
+        else setExamplesOpen(false);
       })
       .catch((err) => setSampleError(failureText(err)))
       .finally(() => setBusySample(null));
@@ -180,6 +232,27 @@ export function StartScreen() {
           {t("start.open")}
         </button>
         <StartUpdateButton base={button} />
+        <button
+          type="button"
+          data-testid="start-examples-btn"
+          style={button}
+          onClick={() => setExamplesOpen(true)}
+        >
+          {t("start.examplesButton")}
+        </button>
+        <button
+          type="button"
+          data-testid="start-collab-btn"
+          style={{ ...button, display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}
+          onClick={() => setCollabOpen(true)}
+        >
+          <span>{t("start.collabButton")}</span>
+          {(collabSpace || collabSession) && (
+            <span style={{ fontSize: 11, color: "var(--accent)", whiteSpace: "nowrap" }}>
+              {collabSpace ? collabSpace.title : collabSession!.identity}
+            </span>
+          )}
+        </button>
 
         <div className="start-workflows-heading">{t("start.workflowsHeading")}</div>
         <div className="start-workflows">
@@ -212,28 +285,98 @@ export function StartScreen() {
           ))}
         </div>
 
-        <div className="start-workflows-heading">{t("start.samplesHeading")}</div>
-        <div className="start-workflows" data-testid="start-sample-cards">
-          {SAMPLE_PROJECTS.map((sample) => (
-            <button
-              key={sample.id}
-              type="button"
-              className="start-workflow-card"
-              data-sample-id={sample.id}
-              disabled={busySample !== null}
-              onClick={() => handleOpenSample(sample.id)}
+        {collabOpen && shellDoc && (
+          <div
+            className="modal-backdrop"
+            data-testid="start-collab-modal"
+            onMouseDown={(e) => {
+              if (e.target === e.currentTarget) setCollabOpen(false);
+            }}
+          >
+            <div
+              className="modal"
+              ref={collabRef}
+              role="dialog"
+              aria-modal="true"
+              aria-label={t("start.collabModalTitle")}
+              style={{ width: 460, maxWidth: "calc(100vw - 32px)", maxHeight: "calc(100vh - 48px)", display: "flex", flexDirection: "column" }}
             >
-              <div className="start-workflow-top">
-                <span className="start-workflow-title">{t(sample.titleKey)}</span>
-                <span className="start-workflow-badge" dir="ltr" style={{ unicodeBidi: "isolate" }}>{sample.badge}</span>
+              <div className="modal-head" style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                <span>{t("start.collabModalTitle")}</span>
+                <button type="button" className="btn-sm" onClick={() => setCollabOpen(false)} aria-label={t("dialog.close")}>
+                  ×
+                </button>
               </div>
-              <div className="start-workflow-desc">{t(sample.descKey)}</div>
-            </button>
-          ))}
-        </div>
-        {sampleError && (
-          <div style={{ color: "var(--danger, #e5484d)", fontSize: 12, marginTop: 8 }}>
-            {sampleError}
+              <div className="modal-body" style={{ overflowY: "auto", padding: 0, flex: "1 1 auto", minHeight: 0 }}>
+                <CollabPanel
+                  drawing={shellDoc.drawing}
+                  session={shellDoc.session}
+                  standalone
+                  onDrawingOpened={() => setCollabOpen(false)}
+                />
+              </div>
+            </div>
+          </div>
+        )}
+
+        {examplesOpen && (
+          <div
+            className="modal-backdrop"
+            data-testid="start-examples-modal"
+            onMouseDown={(e) => {
+              if (e.target === e.currentTarget) setExamplesOpen(false);
+            }}
+          >
+            <div
+              className="modal"
+              ref={examplesRef}
+              role="dialog"
+              aria-modal="true"
+              aria-label={t("start.examplesModalTitle")}
+              style={{ width: 540, maxWidth: "calc(100vw - 32px)", maxHeight: "calc(100vh - 48px)", display: "flex", flexDirection: "column" }}
+            >
+              <div className="modal-head" style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                <span>{t("start.examplesModalTitle")}</span>
+                <button
+                  type="button"
+                  className="btn-sm"
+                  aria-label={t("sunDialog.close")}
+                  onClick={() => setExamplesOpen(false)}
+                >
+                  ×
+                </button>
+              </div>
+              <div className="modal-body" style={{ overflowY: "auto", padding: "12px 16px" }}>
+                <div className="start-workflows" data-testid="start-sample-cards">
+                  {showcaseSamples.map((sample) => (
+                    <button
+                      key={sample.id}
+                      type="button"
+                      className="start-workflow-card"
+                      data-sample-id={sample.id}
+                      disabled={busySample !== null}
+                      onClick={() => handleOpenSample(sample.id)}
+                    >
+                      <div className="start-workflow-top">
+                        <span className="start-workflow-title">{t(sample.titleKey)}</span>
+                        <span className="start-workflow-badge" dir="ltr" style={{ unicodeBidi: "isolate" }}>{sample.badge}</span>
+                      </div>
+                      <div className="start-workflow-desc">{t(sample.descKey)}</div>
+                    </button>
+                  ))}
+                </div>
+                {sampleError && (
+                  <div style={{ color: "var(--danger, #e5484d)", fontSize: 12, marginTop: 8 }}>
+                    {sampleError}
+                  </div>
+                )}
+              </div>
+              <div className="modal-foot" style={{ display: "flex", justifyContent: "flex-end" }}>
+                <button type="button" onClick={() => setExamplesOpen(false)}>
+                  {t("sunDialog.close")}
+                </button>
+              </div>
+            </div>
           </div>
         )}
 

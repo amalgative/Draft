@@ -1,32 +1,28 @@
 import { useEffect, useRef, useState } from "react";
 import { matchesGraph, printGraph } from "../engine/graph/graphText";
+import { buildGraphLlmReference } from "../engine/graph/llmReference";
+import { resolveEditorCommand } from "../engine/externalEditor";
 import { nodeTextCommand } from "../commands/graph/nodeCommands";
 import { runGesture } from "../commands/gesture";
 import { t } from "../i18n/t";
 import { useLanguage } from "../i18n/useLanguage";
 import type { Drawing } from "../engine/scene/drawing";
 import { exportBaseName } from "../state/documents";
+import { useSettingsStore } from "../state/settingsStore";
+import {
+  graphStagingPath,
+  hasTauri,
+  openInExternalEditor,
+  readTextFile,
+  writeTextFile,
+} from "../ipc/commands";
 import type { CommandSession } from "../commands/session";
 
-/**
- * §17.7's graph as editable TEXT (added 2026-09-02).
- *
- * ⚠⚠ **Applying goes through `NODETEXT`, like every other editor gesture.** The
- * tab decides WHAT the text is; the command decides whether it is a graph and
- * writes the one undoable step. A tab that parsed and assigned the graph itself
- * would be the second implementation §17.7 exists to forbid, and it would skip
- * the refusals — which is exactly where a text editor most needs them.
- *
- * ⚠ **The text is a DRAFT until it is applied**, and that is deliberate rather
- * than a shortcut. Re-parsing on every keystroke would refuse a graph the
- * drafter is halfway through typing, and applying on every keystroke would put
- * a hundred steps on the undo stack for one edit.
- *
- * ⚠ It reloads from the graph whenever the graph changes UNDERNEATH it — a node
- * dragged on the other tab, a command typed at the prompt — but only while the
- * text is unedited. Overwriting what somebody is typing is the one thing a
- * synchronising editor must never do.
- */
+type WebFileHandle = {
+  getFile: () => Promise<File>;
+  createWritable: () => Promise<{ write: (data: string) => Promise<void>; close: () => Promise<void> }>;
+};
+
 export function GraphCodeTab({
   drawing,
   session,
@@ -36,56 +32,101 @@ export function GraphCodeTab({
 }) {
   useLanguage();
   const [text, setText] = useState(() => printGraph(drawing.nodeGraph()));
-  /** True once the drafter has typed, until they apply or revert. */
   const [dirty, setDirty] = useState(false);
   const dirtyRef = useRef(false);
-
-  useEffect(() => {
-    const refresh = () => {
-      // ⚠ From the REF, not from `dirty`: this closure is created once per
-      // subscription and would otherwise read the flag as it was when the
-      // effect ran, which is `false` for the whole life of the subscription.
-      if (dirtyRef.current) return;
-      setText(printGraph(drawing.nodeGraph()));
-    };
-    refresh();
-    return drawing.subscribe(refresh);
-  }, [drawing]);
+  const [copied, setCopied] = useState(false);
+  const [watchPath, setWatchPath] = useState<string | null>(null);
+  const watchPathRef = useRef<string | null>(null);
+  const webHandleRef = useRef<WebFileHandle | null>(null);
+  const webModRef = useRef<number>(0);
+  const [webWatching, setWebWatching] = useState(false);
+  const lastSyncedRef = useRef<string>(text);
 
   const setBoth = (next: boolean) => {
     dirtyRef.current = next;
     setDirty(next);
   };
 
+  useEffect(() => {
+    const refresh = () => {
+      if (dirtyRef.current) return;
+      const printed = printGraph(drawing.nodeGraph());
+      setText(printed);
+      if (watchPathRef.current && printed !== lastSyncedRef.current) {
+        lastSyncedRef.current = printed;
+        void writeTextFile(watchPathRef.current, printed).catch(() => {});
+      }
+    };
+    refresh();
+    return drawing.subscribe(refresh);
+  }, [drawing]);
+
+  // Desktop live file-watch polling for external editor round-trip
+  useEffect(() => {
+    if (!watchPath) return;
+    const timer = window.setInterval(() => {
+      const target = watchPathRef.current;
+      if (!target) return;
+      void readTextFile(target)
+        .then((diskText) => {
+          if (diskText === lastSyncedRef.current) return;
+          lastSyncedRef.current = diskText;
+          setText(diskText);
+          setBoth(false);
+          return runGesture(session, nodeTextCommand, [diskText]);
+        })
+        .catch(() => {});
+    }, 1200);
+    return () => window.clearInterval(timer);
+  }, [watchPath, session]);
+
+  // Browser File System Access API polling fallback when available
+  useEffect(() => {
+    if (!webWatching) return;
+    const timer = window.setInterval(() => {
+      const handle = webHandleRef.current;
+      if (!handle) return;
+      void handle
+        .getFile()
+        .then(async (file) => {
+          if (file.lastModified <= webModRef.current) return;
+          webModRef.current = file.lastModified;
+          const diskText = await file.text();
+          if (diskText === lastSyncedRef.current) return;
+          lastSyncedRef.current = diskText;
+          setText(diskText);
+          setBoth(false);
+          await runGesture(session, nodeTextCommand, [diskText]);
+        })
+        .catch(() => {});
+    }, 1500);
+    return () => window.clearInterval(timer);
+  }, [webWatching, session]);
+
+  const stopWatching = () => {
+    watchPathRef.current = null;
+    setWatchPath(null);
+    webHandleRef.current = null;
+    setWebWatching(false);
+  };
+
   const apply = async () => {
     await runGesture(session, nodeTextCommand, [text]);
-    /**
-     * ⚠⚠ **Cleared only if the graph now SAYS what the text says**, and the
-     * first version cleared it unconditionally. Found by driving: after a
-     * refused apply the flag went false, which greyed out Revert — so a drafter
-     * with a mistyped line had no way back but retyping — and, worse, left
-     * their unapplied text open to being silently overwritten the next time
-     * anything changed the graph.
-     *
-     * ⚠ Asking "does the graph match the text" rather than "did the command
-     * succeed" covers a parser refusal and an EVALUATION refusal with one
-     * comparison, and is still right when applying legitimately changed nothing.
-     */
-    if (matchesGraph(text, drawing.nodeGraph())) setBoth(false);
+    if (matchesGraph(text, drawing.nodeGraph())) {
+      lastSyncedRef.current = text;
+      setBoth(false);
+      if (watchPathRef.current) {
+        void writeTextFile(watchPathRef.current, text).catch(() => {});
+      }
+    }
   };
 
   const revert = () => {
-    setText(printGraph(drawing.nodeGraph()));
+    const printed = printGraph(drawing.nodeGraph());
+    setText(printed);
     setBoth(false);
   };
 
-  /**
-   * Open a file into the editor.
-   *
-   * ⚠ It replaces the TEXT, not the graph — nothing is applied until the drafter
-   * presses apply, so opening a file somebody sent is a thing you can look at
-   * before it changes your drawing.
-   */
   const openFile = (file: File) => {
     const reader = new FileReader();
     reader.onload = () => {
@@ -100,11 +141,72 @@ export function GraphCodeTab({
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    // ⚠ The name the TAB shows (`exportBaseName`), as every export offers.
     a.download = `${exportBaseName(drawing) || "graph"}.graph.txt`;
     a.click();
     URL.revokeObjectURL(url);
   };
+
+  const copyLlmGuide = () => {
+    const guide = buildGraphLlmReference(drawing.nodeGraph());
+    const finish = () => {
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 2000);
+    };
+    if (navigator.clipboard?.writeText) {
+      void navigator.clipboard.writeText(guide).then(finish).catch(() => {});
+    } else {
+      finish();
+    }
+  };
+
+  const openExternal = async () => {
+    const st = useSettingsStore.getState().drafting;
+    const editorCmd = resolveEditorCommand(st.externalCodeEditor, st.externalCodeEditorCustom);
+    const baseName = exportBaseName(drawing) || "graph";
+
+    if (hasTauri()) {
+      const staged = await graphStagingPath(baseName);
+      if (!staged) {
+        session.echo(t("graphCode.externalDesktopHint"), "error");
+        return;
+      }
+      await writeTextFile(staged, text);
+      lastSyncedRef.current = text;
+      watchPathRef.current = staged;
+      setWatchPath(staged);
+      const err = await openInExternalEditor(staged, editorCmd);
+      if (err) session.echo(t("graphCode.externalDesktopHint"), "error");
+      return;
+    }
+
+    const win = window as unknown as {
+      showSaveFilePicker?: (opts: unknown) => Promise<WebFileHandle>;
+    };
+    if (typeof win.showSaveFilePicker === "function") {
+      try {
+        const handle = await win.showSaveFilePicker({
+          suggestedName: `${baseName}.graph.txt`,
+          types: [{ description: "Graph Text", accept: { "text/plain": [".txt"] } }],
+        });
+        const writable = await handle.createWritable();
+        await writable.write(text);
+        await writable.close();
+        const file = await handle.getFile();
+        webHandleRef.current = handle;
+        webModRef.current = file.lastModified;
+        lastSyncedRef.current = text;
+        setWebWatching(true);
+        return;
+      } catch {
+        return;
+      }
+    }
+
+    saveFile();
+    session.echo(t("graphCode.externalDesktopHint"));
+  };
+
+  const watching = Boolean(watchPath) || webWatching;
 
   const button = {
     font: "12px system-ui, sans-serif",
@@ -112,7 +214,9 @@ export function GraphCodeTab({
     background: "var(--bg-panel)",
     color: "var(--text, #e4e9ee)",
     border: "1px solid var(--border, #2a2d33)",
+    borderRadius: 3,
     cursor: "pointer",
+    whiteSpace: "nowrap" as const,
   } as const;
 
   return (
@@ -128,6 +232,7 @@ export function GraphCodeTab({
       <div
         style={{
           display: "flex",
+          flexWrap: "wrap",
           gap: 6,
           alignItems: "center",
           padding: "5px 8px",
@@ -135,7 +240,7 @@ export function GraphCodeTab({
           flex: "0 0 auto",
         }}
       >
-        <button type="button" style={button} onClick={() => void apply()} disabled={!dirty}>
+        <button type="button" style={button} onClick={() => void apply().catch(() => {})} disabled={!dirty}>
           {t("graphCode.apply")}
         </button>
         <button type="button" style={button} onClick={revert} disabled={!dirty}>
@@ -143,9 +248,6 @@ export function GraphCodeTab({
         </button>
         <label style={{ ...button, display: "inline-block" }}>
           {t("graphCode.open")}
-          {/* ⚠ A hidden input inside the label rather than a scripted click on a
-              detached one: a file dialog opened without a real user gesture is
-              blocked by the browser, and the failure is silent. */}
           <input
             type="file"
             accept=".txt,.graph,.graph.txt,text/plain"
@@ -153,7 +255,6 @@ export function GraphCodeTab({
             onChange={(e) => {
               const f = e.target.files?.[0];
               if (f) openFile(f);
-              // Cleared so choosing the SAME file twice fires again.
               e.target.value = "";
             }}
           />
@@ -161,6 +262,35 @@ export function GraphCodeTab({
         <button type="button" style={button} onClick={saveFile}>
           {t("graphCode.save")}
         </button>
+        <button
+          type="button"
+          style={button}
+          data-testid="graph-copy-llm"
+          onClick={copyLlmGuide}
+        >
+          {copied ? t("graphCode.copied") : t("graphCode.copyLlm")}
+        </button>
+        <button
+          type="button"
+          style={button}
+          data-testid="graph-open-external"
+          onClick={() => void openExternal().catch(() => {})}
+        >
+          {t("graphCode.openExternal")}
+        </button>
+        {watching && (
+          <>
+            <span
+              data-testid="graph-watch-status"
+              style={{ font: "11px system-ui, sans-serif", color: "var(--accent)" }}
+            >
+              {t("graphCode.watching")}
+            </span>
+            <button type="button" style={button} onClick={stopWatching}>
+              {t("graphCode.stopWatching")}
+            </button>
+          </>
+        )}
         {dirty && (
           <span style={{ font: "11px system-ui, sans-serif", color: "var(--text-dim, #9aa0a6)" }}>
             {t("graphCode.unapplied")}
@@ -182,9 +312,8 @@ export function GraphCodeTab({
           border: "none",
           outline: "none",
           padding: 10,
-          background: "var(--canvas-bg, #14161a)",
-          // fix/119: text ON the canvas surface — `--text` is dark in Light.
-          color: "var(--canvas-text)",
+          background: "var(--bg-elev, var(--canvas-bg, #14161a))",
+          color: "var(--text, var(--canvas-text))",
           font: "12px ui-monospace, monospace",
           lineHeight: 1.5,
           tabSize: 2,

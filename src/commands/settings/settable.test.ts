@@ -107,6 +107,20 @@ const NOT_A_SETTING: Record<string, string> = {
   snaps: "§2.5's ten per-type toggles. Covered one level down: every KEY inside it is checked below",
   pointSize: "§5.7's {mode, value} pair, written whole by PDSIZE. Checked one level down",
   bimDefaultPoche: "Seed default for new BIM projects, edited via Settings schema row and per-project/view/print overrides",
+  viewportBg2d: "Edited via Settings → Appearance → Viewport Colors editor (computed-key setDrafting writes)",
+  viewportBg3d: "Edited via Settings → Appearance → Viewport Colors editor (computed-key setDrafting writes)",
+  sheetBackdropColor: "Edited via Settings → Appearance → Viewport Colors editor (computed-key setDrafting writes)",
+  gridMinorColor: "Edited via Settings → Appearance → Viewport Colors editor (computed-key setDrafting writes)",
+  gridMajorColor: "Edited via Settings → Appearance → Viewport Colors editor (computed-key setDrafting writes)",
+  axisXColor: "Edited via Settings → Appearance → Viewport Colors editor (computed-key setDrafting writes)",
+  axisYColor: "Edited via Settings → Appearance → Viewport Colors editor (computed-key setDrafting writes)",
+  axisZColor: "Edited via Settings → Appearance → Viewport Colors editor (computed-key setDrafting writes)",
+  triadXColor: "Edited via Settings → Appearance → Viewport Colors editor (computed-key setDrafting writes)",
+  triadYColor: "Edited via Settings → Appearance → Viewport Colors editor (computed-key setDrafting writes)",
+  triadZColor: "Edited via Settings → Appearance → Viewport Colors editor (computed-key setDrafting writes)",
+  visualStyleBackgrounds: "Edited via Settings → Appearance → Viewport Colors editor (computed-key setDrafting writes)",
+  externalCodeEditor: "Edited via Settings → Interface → External Editor schema row (computed-key setDrafting writes)",
+  externalCodeEditorCustom: "Edited via Settings → Interface → External Editor schema row (computed-key setDrafting writes)",
 };
 
 /**

@@ -4,6 +4,7 @@ import { useLanguage } from "../i18n/useLanguage";
 import { useEffect, useRef, useState } from "react";
 import { ContextMenu } from "./common/ContextMenu";
 import { rightClickMenu, type RightClickItem } from "../commands/rightClick";
+import { assignSelectionToNodeGraph } from "./assignToNodeGraph";
 import { snapOverrideMenu } from "../commands/snapOverride";
 import { armOverride, currentOverride } from "../engine/snap/armedOverride";
 import { CanvasStack } from "../engine/render/CanvasStack";
@@ -132,6 +133,7 @@ import { paneViewAnswer, paneViewGate } from "../engine/viewport/paneViewGate";
 import { activeDocumentId, subscribeDocuments } from "../state/documents";
 import type { EditTextRequest } from "../commands/types";
 import { useSettingsStore } from "../state/settingsStore";
+import { resolveAutoStroke } from "../theme/viewportColors";
 import { bus } from "../ipc/bus";
 import { onUnderlayPaintReady } from "../io/underlayHost";
 import { spellHasNoDictionary } from "./spellHost";
@@ -280,9 +282,11 @@ export function DrawingView({
   unitsRef.current = units;
 
   /** Open canvas context menu, when the right button is set to Menu (§4.6). */
-  const [menu, setMenu] = useState<{ x: number; y: number; items: RightClickItem[] } | null>(
-    null,
-  );
+  const [menu, setMenu] = useState<{
+    x: number;
+    y: number;
+    items: (RightClickItem | { kind: "assignGraph"; label: string; separatorBefore?: boolean })[];
+  } | null>(null);
   // §16.18: the active-viewport border on this pane — `useDrawingPaneBordered`.
   const bordered = useDrawingPaneBordered(drawing.id);
   /** Open Shift+right-click object-snap override menu (§2.5). */
@@ -559,18 +563,20 @@ export function DrawingView({
             gridParts,
           );
         }
+        const activeBg = cssVar("--canvas-bg", "#14161a");
+        const autoStroke = resolveAutoStroke(activeBg);
         drawEntities(
           ctx,
           cam,
           drawing,
           visibleBounds(cam, size.w, size.h),
           {
-            defaultStroke: cssVar("--text", "#e6e8ec"),
+            defaultStroke: autoStroke,
             selection: cssVar("--selection", "#a78bfa"),
             ...gripColors(),
             // §8.2's mask matches the surface it is drawn on, and on screen
             // that surface is the canvas.
-            canvasBackground: cssVar("--canvas-bg", "#14161a"),
+            canvasBackground: activeBg,
           },
           {
             // §7.2's LTSCALE is the DRAWING's, not a preference — see
@@ -639,13 +645,14 @@ export function DrawingView({
         body();
         ctx.restore();
       };
+      const activeBg = cssVar("--canvas-bg", "#14161a");
       const colors = {
-        defaultStroke: cssVar("--text", "#e6e8ec"),
+        defaultStroke: resolveAutoStroke(activeBg),
         // ⚠ One colour for every selection, a command's pending pick included
         // (`selectionHighlight.ts`). The CANVAS beside it is the surface the
         // highlight is measured against in model space; a sheet's is its paper.
         selection: cssVar("--selection", "#a78bfa"),
-        canvasBackground: cssVar("--canvas-bg", "#14161a"),
+        canvasBackground: activeBg,
         ...gripColors(),
       };
       const { gripSizePx: gripPx, gripStyle, gripLineWidthPx: gripLinePx } = useSettingsStore.getState().drafting;
@@ -947,6 +954,8 @@ export function DrawingView({
               idle: cssVar("--text-dim", "#8b93a1"),
               active: cssVar("--accent", "#a78bfa"),
               background: cssVar("--canvas-bg", "#14161a"),
+              axisX: cssVar("--triad-x", "") || undefined,
+              axisY: cssVar("--triad-y", "") || undefined,
             });
           } else {
             /**
@@ -956,7 +965,7 @@ export function DrawingView({
              */
             drawPaperSpaceIcon(ctx, cam, w, h, {
               ink: cssVar("--accent", "#a78bfa"),
-              background: cssVar("--canvas-bg", "#14161a"),
+              background: cssVar("--sheet-backdrop", "#14161a"),
             });
           }
         }
@@ -2536,13 +2545,36 @@ export function DrawingView({
        * and no command yet there is nothing contextual to offer, and a popup
        * holding one dead line teaches less than no popup.
        */
-      const items = rightClickMenu({
-        busy: session.isBusy,
-        keywords: session.keywords,
-        lastCommandTitle: session.lastCommandTitle,
-        selectionCount: drawing.selected.size,
-      });
+      const items: (RightClickItem | { kind: "assignGraph"; label: string; separatorBefore?: boolean })[] =
+        rightClickMenu({
+          busy: session.isBusy,
+          keywords: session.keywords,
+          lastCommandTitle: session.lastCommandTitle,
+          selectionCount: drawing.selected.size,
+        });
+      if (items.length && !session.isBusy && drawing.selected.size > 0) {
+        const deselectIdx = items.findIndex((it) => it.kind === "deselect");
+        const assignItem = {
+          kind: "assignGraph" as const,
+          label: t("vpMenu.assignNodeGraph"),
+          separatorBefore: true,
+        };
+        if (deselectIdx >= 0) items.splice(deselectIdx, 0, assignItem);
+        else items.push(assignItem);
+      }
       if (items.length) setMenu({ x: e.clientX, y: e.clientY, items });
+      else if (!session.isBusy) {
+        setMenu({
+          x: e.clientX,
+          y: e.clientY,
+          items: [
+            { kind: "command", label: t("vpMenu.zoomExtents"), id: "view.zoomExtents" },
+            { kind: "command", label: t("vpMenu.toggleGrid"), id: "settings.grid", separatorBefore: true },
+            { kind: "command", label: t("vpMenu.toggleAxes"), id: "settings.axes" },
+            { kind: "command", label: t("vpMenu.viewportColors"), id: "settings.panel", separatorBefore: true },
+          ],
+        });
+      }
     };
 
     host.addEventListener("wheel", onWheel, { passive: false });
@@ -2904,7 +2936,10 @@ export function DrawingView({
           position: "absolute",
           inset: 0,
           overflow: "hidden",
-          background: "var(--canvas-bg, #14161a)",
+          background:
+            drawing.activeSpace === MODEL_SPACE
+              ? "var(--canvas-bg, #14161a)"
+              : "var(--sheet-backdrop, var(--canvas-bg, #14161a))",
           cursor: "crosshair",
         }}
       />
@@ -2969,7 +3004,9 @@ export function DrawingView({
               if (item.kind === "cancel") session.cancel();
               else if (item.kind === "submit") session.submitText(item.text);
               else if (item.kind === "deselect") drawing.clearSelection();
-              else {
+              else if (item.kind === "assignGraph") {
+                void assignSelectionToNodeGraph(drawing, session).catch(() => {});
+              } else {
                 // ⚠ Through the registry by id, so the menu runs the SAME
                 // command the palette and the command line do.
                 const def = registry.get(item.id);

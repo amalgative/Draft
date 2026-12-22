@@ -76,6 +76,12 @@ export function resetDraftSpace(): void {
   notifySpaceListeners();
 }
 
+/** Set the active Draft Space membership and notify subscribers. */
+export function setActiveDraftSpace(space: ActiveDraftSpace): void {
+  activeSpace = space;
+  notifySpaceListeners();
+}
+
 function fileExtension(filename: string): string {
   const dot = filename.lastIndexOf(".");
   if (dot <= 0 || dot === filename.length - 1) return "bin";

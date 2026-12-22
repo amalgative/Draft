@@ -89,6 +89,7 @@ describe("Workflow modes on StartScreen, WorkspaceModeBar, and Ribbon", () => {
       "millwork",
       "site",
       "mep",
+      "specs",
     ]);
     const bimCard = cards.find((c) => c.dataset.workspaceMode === "bim")!;
     expect(bimCard.disabled).toBe(false);
@@ -128,6 +129,8 @@ describe("Workflow modes on StartScreen, WorkspaceModeBar, and Ribbon", () => {
       (["Draw", "Modify", "Annotate", "Structure", "Output"] as const).map(categoryTitle),
     );
 
+    const trigger = el.querySelector<HTMLButtonElement>('[data-testid="workspace-mode-trigger"]')!;
+    act(() => trigger.click());
     const camPill = el.querySelector<HTMLButtonElement>('[data-workspace-pill="cam"]')!;
     act(() => camPill.click());
     expect(activeWorkspaceMode()).toBe("cam");

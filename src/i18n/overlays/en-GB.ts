@@ -171,4 +171,9 @@ export const OVERLAY: LanguageOverlay = {
     "workspace.mode.render": "Visualisation & Render",
   "bim.schedule4d.colourUnknown": "Colour unscheduled elements",
   "camPanel.stock.originCenter": "Origin: Centre",
+  "dimStyle.centerMarkSize": "Centre mark",
+  "dimStyle.textPlacement.centered": "Centred",
+  "dimStyle.textHorizontal.centered": "Centred",
+  "arrayDialog.centerX": "Centre X",
+  "arrayDialog.centerY": "Centre Y",
 };

@@ -41,6 +41,7 @@ import {
   CustomViewTemplateSchema,
   FederatedLinkSchema,
   AreaProgramTargetSchema,
+  BimWorksetSchema,
   ViewFilterSchema,
   ViewSchema,
   ProjectInfoSchema,
@@ -62,6 +63,7 @@ import type { ProjectParameterDef } from "../element/projectParam";
 import type { CustomFamilyDef } from "../element/customFamily";
 import type { FederatedLink } from "../element/federation";
 import type { AreaProgramTarget } from "../views/areaPlan";
+import type { BimWorkset } from "../element/workset";
 import type { QuantityLink } from "../element/quantityLink";
 import type { Revision, RevisionCloud } from "../views/revision";
 import {
@@ -138,6 +140,8 @@ export const ModelDocumentSchema = z.object({
   federatedLinks: lenientRows(FederatedLinkSchema).default([]),
   /** BIM 3.0 Phase D area program targets — optional and defaulted. */
   areaProgramTargets: lenientRows(AreaProgramTargetSchema).default([]),
+  /** Wave 4 worksets & zone ownership — optional and defaulted. */
+  worksets: lenientRows(BimWorksetSchema).default([]),
   /** Optional `.amspec` Project Specification linked to this model. */
   spec: SpecDocumentSchema.nullable().optional().catch(null),
 });
@@ -181,6 +185,7 @@ export interface ModelDocumentDto {
   viewTemplates?: (CustomViewTemplate | null)[];
   federatedLinks?: (FederatedLink | null)[];
   areaProgramTargets?: (AreaProgramTarget | null)[];
+  worksets?: (BimWorkset | null)[];
   spec?: SpecDocument | null;
 }
 
@@ -319,6 +324,7 @@ export function toDocument(model: ElementModel, name: string): ModelDocumentDto 
     ...(model.viewTemplates().length > 0 ? { viewTemplates: model.viewTemplates() } : {}),
     ...(model.federatedLinks().length > 0 ? { federatedLinks: model.federatedLinks() } : {}),
     ...(model.areaProgramTargets().length > 0 ? { areaProgramTargets: model.areaProgramTargets() } : {}),
+    ...(model.worksets().length > 0 ? { worksets: model.worksets() } : {}),
     ...(model.spec() ? { spec: model.spec() } : {}),
   };
 }
@@ -416,6 +422,9 @@ export function fromDocument(doc: ModelDocumentDto): { model: ElementModel; drop
   }
   for (const at of doc.areaProgramTargets ?? []) {
     if (at) model.addAreaProgramTarget(at);
+  }
+  for (const ws of doc.worksets ?? []) {
+    if (ws) model.addWorkset(ws);
   }
   if (doc.spec) model.setSpec(doc.spec);
   minter.observe(model.allIds());

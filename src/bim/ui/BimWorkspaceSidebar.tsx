@@ -1,8 +1,10 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { t } from "../../i18n/t";
 import { useLanguage } from "../../i18n/useLanguage";
 import type { Drawing } from "../../engine/scene/drawing";
 import type { CommandSession } from "../../commands/session";
+import { WorkspaceHeader } from "../../ui/panels/WorkspaceHeader";
+import { getBimState, subscribeBimState } from "../state/bimDocumentStore";
 import { BimElementInspector } from "./BimElementInspector";
 import { BimViewsPanel } from "./BimViewsPanel";
 import { BimIssuesPanel } from "./BimIssuesPanel";
@@ -10,8 +12,9 @@ import { BimSchedule4DPanel } from "./BimSchedule4DPanel";
 import { BimSchedulesPanel } from "./BimSchedulesPanel";
 import { BimSpecPanel } from "./BimSpecPanel";
 import { BimFamiliesPanel } from "./BimFamiliesPanel";
+import { BimWorksetsPanel } from "./BimWorksetsPanel";
 
-type BimTab = "inspector" | "views" | "families" | "schedules" | "issues" | "specs" | "schedule4d";
+type BimTab = "inspector" | "views" | "families" | "schedules" | "issues" | "specs" | "schedule4d" | "worksets";
 
 export default function BimWorkspaceSidebar({
   drawing,
@@ -22,6 +25,9 @@ export default function BimWorkspaceSidebar({
 }) {
   useLanguage();
   const [tab, setTab] = useState<BimTab>("views");
+  const [, setTick] = useState(0);
+  useEffect(() => subscribeBimState(drawing, () => setTick((n) => n + 1)), [drawing]);
+  const bimModel = getBimState(drawing)?.model;
 
   return (
     <aside
@@ -37,6 +43,18 @@ export default function BimWorkspaceSidebar({
         minHeight: 0,
       }}
     >
+      {bimModel && (
+        <WorkspaceHeader
+          title={t("panel.bim.label")}
+          testId="bim-workspace-header"
+          metrics={[
+            { label: t("bim.metric.levels"), value: String(bimModel.levels().length) },
+            { label: t("bim.metric.elements"), value: String(bimModel.elements().length), accent: true },
+            { label: t("bim.metric.views"), value: String(bimModel.views().length) },
+            { label: t("bim.metric.worksets"), value: String(bimModel.worksets().length) },
+          ]}
+        />
+      )}
       <div style={{ display: "flex", flexWrap: "wrap", borderBottom: "1px solid var(--border)" }} role="tablist">
         {(
           [
@@ -47,12 +65,14 @@ export default function BimWorkspaceSidebar({
             ["issues", t("bim.tab.issues")],
             ["specs", t("bim.tab.specs")],
             ["schedule4d", t("bim.tab.schedule4d")],
+            ["worksets", t("bim.tab.worksets")],
           ] as const
         ).map(([id, label]) => (
           <button
             key={id}
             type="button"
             role="tab"
+            data-testid={`bim-tab-${id}`}
             aria-selected={tab === id}
             onClick={() => setTab(id)}
             style={{
@@ -80,6 +100,7 @@ export default function BimWorkspaceSidebar({
         {tab === "issues" && <BimIssuesPanel drawing={drawing} />}
         {tab === "specs" && <BimSpecPanel drawing={drawing} session={session} />}
         {tab === "schedule4d" && <BimSchedule4DPanel drawing={drawing} />}
+        {tab === "worksets" && <BimWorksetsPanel drawing={drawing} />}
       </div>
     </aside>
   );
