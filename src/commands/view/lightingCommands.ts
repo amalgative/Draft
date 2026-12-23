@@ -1,5 +1,7 @@
 import { t } from "../../i18n/t";
 import { bus } from "../../ipc/bus";
+import { consumeDialogBypass } from "../dialogBypass";
+import { replayInFlight } from "../replayState";
 import { currentCamera } from "../../engine/render3d/currentView";
 import {
   getCameraBookmark,
@@ -80,6 +82,10 @@ export const lightingCommand: CommandDef = {
   transparent: true,
 
   async run(ctx: CommandContext) {
+    if (!consumeDialogBypass("view.lighting") && !replayInFlight() && bus.hasListeners("dialog:sunVisual")) {
+      bus.emit("dialog:sunVisual", undefined);
+      return;
+    }
     echoLightingStatus(ctx, getLightingState());
 
     for (;;) {

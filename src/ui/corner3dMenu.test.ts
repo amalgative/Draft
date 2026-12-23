@@ -65,6 +65,12 @@ describe("what the menu offers", () => {
     const shown = items().slice(-VPORT_ARRANGEMENTS.length);
     expect(shown).toHaveLength(VPORT_ARRANGEMENTS.length);
   });
+
+  it("relabels the 3D menu row when in Paper Space", () => {
+    const ps = items({ mode: "2d", paperSpace: true });
+    expect(text(ps[1].label)).toBe(t("corner3d.menu.paperViewport3d"));
+    expect(ticked(ps[1].label)).toBe(false);
+  });
 });
 
 /**

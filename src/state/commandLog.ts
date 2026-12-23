@@ -90,6 +90,12 @@ export function resetLog(seed: readonly LogLine[] = []): void {
 }
 
 /**
+ * Previous-session inputs restored on reopen (oldest first), kept separate from
+ * the visible transcript `lines` so Up/Down can cycle into prior sessions.
+ */
+export const restoredInputs = (): readonly string[] => restored;
+
+/**
  * Exactly what the drafter TYPED, oldest first — §10.4's "input buffer".
  *
  * The stream a macro is cut from and the stream Up/Down cycles, which are the

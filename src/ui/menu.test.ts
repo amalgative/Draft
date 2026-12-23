@@ -240,14 +240,24 @@ describe("the category schema both surfaces read (spec.md §11.3, §11.5)", () =
   });
 
   it("heads every group in every submenu", () => {
-    // The headings are what make a twenty-two item menu scannable, and they are
-    // the whole reason `groups.ts` exists.
+    // The headings (or cascading submenus for BIM) are what make a large menu
+    // scannable, and they are the whole reason `groups.ts` exists.
     const commands = menuBar().find((m) => m.title === "Commands")!;
     for (const sub of commands.items) {
       const kids = sub.children!;
+      if (sub.label === "BIM") {
+        for (const g of COMMAND_GROUPS.BIM) {
+          expect(kids.some((k) => Array.isArray(k.children) && k.label === g.title)).toBe(true);
+        }
+        continue;
+      }
       expect(kids[0].header, `${sub.label} does not start with a heading`).toBe(true);
       for (const g of COMMAND_GROUPS[sub.label as CommandCategory]) {
-        expect(kids.some((k) => k.header && k.label === g.title)).toBe(true);
+        expect(
+          kids.some(
+            (k) => (k.header || Array.isArray(k.children)) && k.label === g.title,
+          ),
+        ).toBe(true);
       }
     }
   });

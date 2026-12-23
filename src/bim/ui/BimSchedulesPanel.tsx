@@ -29,6 +29,7 @@ import {
 } from "../views/schedule";
 import { columnHeading, formatCell } from "../views/scheduleTable";
 import { buildAreaPlanSchedule } from "../views/areaPlan";
+import { renumberMarksInSchedule } from "../views/cdAutomation";
 import { exportCobieSingleCsv } from "../io/cobieExport";
 
 type SchedulePresetId = "doors" | "windows" | "rooms" | "walls" | "structure" | "areaPlan";
@@ -386,6 +387,22 @@ export function BimSchedulesPanel({ drawing }: { drawing: Drawing }) {
             }}
           />
         </div>
+        {(preset.id === "doors" || preset.id === "windows") && (
+          <button
+            type="button"
+            data-testid="bim-schedule-renumber"
+            style={{ ...actionBtn, flex: "0 0 auto" }}
+            onClick={() => {
+              const cat = preset.id === "doors" ? "door" : "window";
+              const res = renumberMarksInSchedule(state.model, cat);
+              notifyBimState(drawing);
+              syncEmitted(drawing, state.model, "Auto-Number Marks");
+              setNotice(t("bim.schedule.marksRenumbered", { count: String(res.updated) }));
+            }}
+          >
+            {t("bim.schedule.renumberMarks")}
+          </button>
+        )}
         <button
           type="button"
           data-testid="bim-schedule-cobie-export"

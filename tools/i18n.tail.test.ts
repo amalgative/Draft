@@ -313,7 +313,7 @@ const CLASSIFIER_CASES: readonly [string, number, string, boolean][] = [
   // ⚠ 797 → 804 on 2026-10-30: fix/105 widened that units import to seven
   //   lines. Re-aimed on this guard's own instruction.
   // ⚠ 829 → 814 on 2026-12-12: `axisFor` moved out to `linearAxis` in `linearGeometry.ts`.
-  ["src/commands/annotate/dimCommands.ts", 814, "Dimension style fit", true],
+  ["src/commands/annotate/dimCommands.ts", 821, "Dimension style fit", true],
   /**
    * ⚠⚠ **The `graphEdit` helper, added 2026-09-02** — §17's whole command family
    * passes its undo label through it, and every one was unmeasured until a

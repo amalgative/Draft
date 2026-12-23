@@ -35,7 +35,12 @@ function menuPlaces(): Map<string, Place> {
     let heading = "";
     for (const i of sub.children ?? ([] as MenuItem[])) {
       if (i.header) heading = i.label ?? "";
-      else if (i.command) out.set(i.command, `${category} / ${heading}`);
+      else if (i.children) {
+        const subHeading = i.label ?? "";
+        for (const leaf of i.children) {
+          if (leaf.command) out.set(leaf.command, `${category} / ${subHeading}`);
+        }
+      } else if (i.command) out.set(i.command, `${category} / ${heading}`);
     }
   }
   return out;

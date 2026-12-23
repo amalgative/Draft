@@ -68,6 +68,16 @@ import {
   TURNTABLE_FRAME_OPTIONS,
   type TurntableFrameCount,
 } from "../../engine/render3d/turntablePlan";
+import { interpolateCameraPath } from "../../engine/render3d/walkthrough";
+import {
+  makePresetMaterial,
+  MATERIAL_PRESET_NAMES,
+  type MaterialPresetName,
+} from "../../engine/render3d/pbrMaterials";
+import { AddMaterialCommand } from "../../engine/commands/materialCommands";
+import { ModifyEntitiesCommand } from "../../engine/commands/entityCommands";
+import { historyFor } from "../../engine/commands/historyFor";
+import type { Entity } from "../../engine/scene/entity";
 
 const PRESETS: readonly { readonly id: LightingPresetId; readonly key: StringKey }[] = [
   { id: "draft", key: "renderPanel.preset.draft" },
@@ -154,11 +164,83 @@ export function RenderPanel({
   const [previewFrames, setPreviewFrames] = useState<RenderPreviewFrame[]>([]);
   const [previewOpen, setPreviewOpen] = useState(false);
   const [selectedAmren, setSelectedAmren] = useState("");
+  const [solarPlaying, setSolarPlaying] = useState(false);
+  const [walkPlaying, setWalkPlaying] = useState(false);
+  const [walkDurationSec, setWalkDurationSec] = useState(8);
+  const [walkProgress, setWalkProgress] = useState(0);
+  const [matNotice, setMatNotice] = useState<string | null>(null);
   const amrenInputRef = useRef<HTMLInputElement>(null);
   const hdriInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => subscribeLightingState(setRig), []);
   useEffect(() => onCameraBookmarksChange(() => bumpBookmarks((n) => n + 1)), []);
+
+  useEffect(() => {
+    if (!solarPlaying) return;
+    const id = window.setInterval(() => {
+      const cur = getLightingState().solar.hour;
+      const next = cur >= 20 ? 6 : Math.round((cur + 0.25) * 100) / 100;
+      updateLightingState({ solar: { enabled: true, hour: next } });
+    }, 120);
+    return () => window.clearInterval(id);
+  }, [solarPlaying]);
+
+  const emitWalkFrame = (progress: number) => {
+    if (!drawing) return;
+    const list = listCameraBookmarks(drawing.id);
+    const frame = interpolateCameraPath(list, progress);
+    if (!frame) return;
+    updateLightingState({ fov: frame.fov, projection: frame.projection });
+    bus.emit("view:restore", {
+      name: "Walkthrough",
+      azimuth: frame.orbit.azimuth,
+      elevation: frame.orbit.elevation,
+      roll: frame.orbit.roll,
+      halfHeight: frame.orbit.halfHeight,
+      target: { ...frame.orbit.target },
+      visualStyle: "shaded",
+      ucs: drawing.ucs.current,
+      space: drawing.activeSpace,
+    });
+  };
+
+  useEffect(() => {
+    if (!walkPlaying || !drawing) return;
+    const started = performance.now();
+    const totalMs = Math.max(1000, walkDurationSec * 1000);
+    const id = window.setInterval(() => {
+      const p = (performance.now() - started) / totalMs;
+      if (p >= 1) {
+        setWalkProgress(1);
+        emitWalkFrame(1);
+        setWalkPlaying(false);
+        return;
+      }
+      setWalkProgress(p);
+      emitWalkFrame(p);
+    }, 40);
+    return () => window.clearInterval(id);
+  }, [walkPlaying, walkDurationSec, drawing]);
+
+  const applyPresetSwatch = (presetName: MaterialPresetName) => {
+    if (!drawing) return;
+    const selected = [...drawing.selected]
+      .map((id) => drawing.get(id))
+      .filter((e): e is Entity => e !== undefined);
+    if (!selected.length) {
+      setMatNotice(t("renderPanel.materials.selectFirst"));
+      return;
+    }
+    const existing = drawing.materials().find((m) => m.name.toLowerCase() === presetName.toLowerCase());
+    if (!existing) {
+      const mat = makePresetMaterial(presetName, presetName);
+      historyFor(drawing).execute(new AddMaterialCommand(drawing, mat));
+    }
+    const matName = existing ? existing.name : presetName;
+    const next = selected.map((e) => ({ ...e, material: matName }));
+    historyFor(drawing).execute(new ModifyEntitiesCommand(drawing, selected, next, "Apply material"));
+    setMatNotice(t("renderPanel.materials.applied", { name: matName, count: String(selected.length) }));
+  };
 
   const runCmd = (id: string) => {
     if (!session) return;
@@ -401,6 +483,18 @@ export function RenderPanel({
       {/* Placeable Interior Scene Lights */}
       <div data-testid="render-scene-lights" style={cardStyle}>
         <div style={headingStyle}>{t("renderPanel.section.sceneLights")}</div>
+        <label style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 10.5, color: "var(--text-dim)" }}>
+          <input
+            type="checkbox"
+            data-testid="render-toggle-gizmos"
+            checked={rig.showGizmos}
+            onChange={(e) => updateLightingState({ showGizmos: e.target.checked })}
+          />
+          <span>{t("renderPanel.light.showGizmos")}</span>
+        </label>
+        {rig.showGizmos && (
+          <div style={{ fontSize: 10, color: "var(--text-dim)" }}>{t("renderPanel.light.gizmoHint")}</div>
+        )}
         <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 4 }}>
           <button
             type="button"
@@ -684,15 +778,36 @@ export function RenderPanel({
                 );
               })}
             </div>
-            <SliderRow
-              label={t("renderPanel.solar.time")}
-              value={rig.solar.hour}
-              valueLabel={formatSolarTime(rig.solar.hour) + " (" + Math.round(rig.sunElevation) + "° / " + Math.round(rig.sunAzimuth) + "°)"}
-              min={5}
-              max={20}
-              step={0.25}
-              onChange={(hour) => updateLightingState({ solar: { hour } })}
-            />
+            <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+              <div style={{ flex: 1 }}>
+                <SliderRow
+                  label={t("renderPanel.solar.time")}
+                  value={rig.solar.hour}
+                  valueLabel={formatSolarTime(rig.solar.hour) + " (" + Math.round(rig.sunElevation) + "° / " + Math.round(rig.sunAzimuth) + "°)"}
+                  min={5}
+                  max={20}
+                  step={0.25}
+                  onChange={(hour) => updateLightingState({ solar: { hour } })}
+                />
+              </div>
+              <button
+                type="button"
+                data-testid="render-solar-play"
+                onClick={() => setSolarPlaying((p) => !p)}
+                style={{
+                  padding: "3px 8px",
+                  borderRadius: 4,
+                  border: "1px solid var(--border)",
+                  background: solarPlaying ? "var(--accent)" : "var(--bg)",
+                  color: solarPlaying ? "var(--accent-fg)" : "var(--text)",
+                  fontSize: 10.5,
+                  cursor: "pointer",
+                  flexShrink: 0,
+                }}
+              >
+                {solarPlaying ? t("renderPanel.solar.pause") : t("renderPanel.solar.play")}
+              </button>
+            </div>
           </div>
         )}
 
@@ -1287,6 +1402,99 @@ export function RenderPanel({
               </button>
             </div>
           ))}
+          {bookmarks.length >= 2 && (
+            <div style={{ display: "flex", flexDirection: "column", gap: 4, marginTop: 4, paddingTop: 6, borderTop: "1px solid var(--border)" }}>
+              <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                <button
+                  type="button"
+                  data-testid="render-walkthrough-play"
+                  onClick={() => {
+                    if (!walkPlaying && walkProgress >= 1) setWalkProgress(0);
+                    setWalkPlaying((p) => !p);
+                  }}
+                  style={{
+                    padding: "3px 8px",
+                    borderRadius: 4,
+                    border: "1px solid var(--border)",
+                    background: walkPlaying ? "var(--accent)" : "var(--bg)",
+                    color: walkPlaying ? "var(--accent-fg)" : "var(--text)",
+                    fontSize: 10.5,
+                    cursor: "pointer",
+                  }}
+                >
+                  {walkPlaying ? t("renderPanel.walkthrough.stop") : t("renderPanel.walkthrough.play")}
+                </button>
+                <div style={{ display: "flex", gap: 3, marginLeft: "auto" }}>
+                  {[4, 8, 12].map((sec) => (
+                    <button
+                      key={sec}
+                      type="button"
+                      onClick={() => setWalkDurationSec(sec)}
+                      style={{
+                        padding: "2px 6px",
+                        borderRadius: 3,
+                        border: "1px solid var(--border)",
+                        background: walkDurationSec === sec ? "var(--accent)" : "var(--bg)",
+                        color: walkDurationSec === sec ? "var(--accent-fg)" : "var(--text-dim)",
+                        fontSize: 10,
+                        cursor: "pointer",
+                      }}
+                    >
+                      {sec}s
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <input
+                type="range"
+                aria-label={t("renderPanel.walkthrough.play")}
+                min={0}
+                max={1}
+                step={0.01}
+                value={walkProgress}
+                onChange={(e) => {
+                  const p = Number(e.target.value);
+                  setWalkPlaying(false);
+                  setWalkProgress(p);
+                  emitWalkFrame(p);
+                }}
+              />
+            </div>
+          )}
+        </div>
+      )}
+
+      {drawing && (
+        <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+          <div style={headingStyle}>{t("renderPanel.materials.heading")}</div>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: 4 }}>
+            {MATERIAL_PRESET_NAMES.map((presetName) => (
+              <button
+                key={presetName}
+                type="button"
+                data-material-swatch={presetName}
+                onClick={() => applyPresetSwatch(presetName)}
+                style={{
+                  padding: "4px 6px",
+                  borderRadius: 4,
+                  border: "1px solid var(--border)",
+                  background: "var(--bg)",
+                  color: "var(--text)",
+                  fontSize: 10.5,
+                  cursor: "pointer",
+                  textAlign: "left",
+                  overflow: "hidden",
+                  textOverflow: "ellipsis",
+                  whiteSpace: "nowrap",
+                }}
+              >
+                {presetName}
+              </button>
+            ))}
+          </div>
+          {matNotice && (
+            <div style={{ fontSize: 10.5, color: "var(--text-dim)" }}>{matNotice}</div>
+          )}
         </div>
       )}
 

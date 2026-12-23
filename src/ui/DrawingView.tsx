@@ -50,6 +50,16 @@ import {
   type BimInferenceResult,
 } from "../state/bimCanvasHooks";
 import { drawCamPreview, getCamPreview, subscribeCamPreview } from "../engine/cam/camPreviewStore";
+import {
+  appendMepRoutePoint,
+  clearWorkspaceCanvasTool,
+  getWorkspaceCanvasTool,
+  rotateMillworkTool,
+  setSitePadFirstCorner,
+  subscribeWorkspaceCanvasTool,
+} from "../state/workspaceCanvasTool";
+import { MEP_SYSTEM_COLORS } from "../engine/workspaces/mepSystems";
+import { buildCabinetFootprintPreview } from "../engine/workspaces/millwork";
 import { drawPaperSpaceIcon, drawUcsIcon } from "../engine/render/ucsIcon";
 import { constrain, type ConstraintSettings } from "../engine/snap/constrain";
 import { acquire, type Acquisition } from "../engine/snap/extension";
@@ -900,6 +910,133 @@ export function DrawingView({
             ctx.fillText(badge, bx + 5, by + 13);
             ctx.restore();
           }
+        }
+
+        const wsTool = getWorkspaceCanvasTool();
+        if (wsTool && wsTool.drawingId === drawing.id) {
+          const curWorld = lastHudCursorRef.current?.plan ?? null;
+          ctx.save();
+          if (wsTool.kind === "mepRoute") {
+            const col = MEP_SYSTEM_COLORS[wsTool.system];
+            const pts = wsTool.points;
+            if (pts.length > 0) {
+              const all = curWorld ? [...pts, curWorld] : pts;
+              const swathPx = Math.max(
+                2,
+                Math.abs(worldToScreen(cam, wsTool.sizeMm, 0).x - worldToScreen(cam, 0, 0).x),
+              );
+              ctx.strokeStyle = col;
+              ctx.globalAlpha = 0.25;
+              ctx.lineWidth = swathPx;
+              ctx.lineCap = "round";
+              ctx.lineJoin = "round";
+              ctx.beginPath();
+              all.forEach((p, idx) => {
+                const sp = worldToScreen(cam, p.x, p.y);
+                if (idx === 0) ctx.moveTo(sp.x, sp.y);
+                else ctx.lineTo(sp.x, sp.y);
+              });
+              ctx.stroke();
+              ctx.globalAlpha = 1;
+              ctx.lineWidth = 2;
+              ctx.setLineDash([6, 4]);
+              ctx.stroke();
+              ctx.setLineDash([]);
+              for (const p of pts) {
+                const sp = worldToScreen(cam, p.x, p.y);
+                ctx.fillStyle = col;
+                ctx.beginPath();
+                ctx.arc(sp.x, sp.y, 4, 0, Math.PI * 2);
+                ctx.fill();
+              }
+              if (curWorld) {
+                const last = pts[pts.length - 1]!;
+                const segLen = Math.hypot(curWorld.x - last.x, curWorld.y - last.y);
+                const sc = worldToScreen(cam, curWorld.x, curWorld.y);
+                const badge = [Math.round(segLen), "mm"].join(" ");
+                ctx.font = "600 11px ui-monospace, monospace";
+                const tw = ctx.measureText(badge).width;
+                ctx.fillStyle = cssVar("--bg-panel", "#1e222a");
+                ctx.strokeStyle = col;
+                ctx.fillRect(sc.x + 12, sc.y - 22, tw + 10, 18);
+                ctx.strokeRect(sc.x + 12, sc.y - 22, tw + 10, 18);
+                ctx.fillStyle = cssVar("--text", "#e6e9ef");
+                ctx.fillText(badge, sc.x + 17, sc.y - 9);
+              }
+            }
+          } else if (wsTool.kind === "sitePad" && wsTool.firstCorner && curWorld) {
+            const a = worldToScreen(cam, wsTool.firstCorner.x, wsTool.firstCorner.y);
+            const b = worldToScreen(cam, curWorld.x, curWorld.y);
+            const rx = Math.min(a.x, b.x);
+            const ry = Math.min(a.y, b.y);
+            const rw = Math.abs(b.x - a.x);
+            const rh = Math.abs(b.y - a.y);
+            ctx.fillStyle = "rgba(34, 197, 94, 0.14)";
+            ctx.strokeStyle = "#22c55e";
+            ctx.lineWidth = 1.5;
+            ctx.setLineDash([6, 4]);
+            ctx.fillRect(rx, ry, rw, rh);
+            ctx.strokeRect(rx, ry, rw, rh);
+            ctx.setLineDash([]);
+            const areaM2 =
+              (Math.abs(curWorld.x - wsTool.firstCorner.x) / 1000) *
+              (Math.abs(curWorld.y - wsTool.firstCorner.y) / 1000);
+            const badge = [areaM2.toFixed(1), "m\u00b2"].join(" ");
+            ctx.font = "600 11px ui-monospace, monospace";
+            const tw = ctx.measureText(badge).width;
+            ctx.fillStyle = cssVar("--bg-panel", "#1e222a");
+            ctx.fillRect(rx + 4, ry + 4, tw + 10, 18);
+            ctx.fillStyle = "#22c55e";
+            ctx.fillText(badge, rx + 9, ry + 17);
+          } else if (wsTool.kind === "siteSpot" && curWorld) {
+            const sc = worldToScreen(cam, curWorld.x, curWorld.y);
+            ctx.strokeStyle = "#22c55e";
+            ctx.lineWidth = 1.5;
+            ctx.beginPath();
+            ctx.moveTo(sc.x - 8, sc.y);
+            ctx.lineTo(sc.x + 8, sc.y);
+            ctx.moveTo(sc.x, sc.y - 8);
+            ctx.lineTo(sc.x, sc.y + 8);
+            ctx.stroke();
+            const badge = `Z=${wsTool.elevation}`;
+            ctx.font = "600 11px ui-monospace, monospace";
+            const tw = ctx.measureText(badge).width;
+            ctx.fillStyle = cssVar("--bg-panel", "#1e222a");
+            ctx.fillRect(sc.x + 10, sc.y - 20, tw + 8, 17);
+            ctx.fillStyle = "#22c55e";
+            ctx.fillText(badge, sc.x + 14, sc.y - 8);
+          } else if (wsTool.kind === "millworkPlace" && curWorld) {
+            const preview = buildCabinetFootprintPreview(wsTool.spec, curWorld, wsTool.rotationDeg);
+            const corners = preview.corners.map((p) => worldToScreen(cam, p.x, p.y));
+            ctx.fillStyle = "rgba(167, 139, 250, 0.16)";
+            ctx.strokeStyle = cssVar("--accent", "#a78bfa");
+            ctx.lineWidth = 1.5;
+            ctx.beginPath();
+            corners.forEach((p, idx) => {
+              if (idx === 0) ctx.moveTo(p.x, p.y);
+              else ctx.lineTo(p.x, p.y);
+            });
+            ctx.closePath();
+            ctx.fill();
+            ctx.stroke();
+            const f0 = worldToScreen(cam, preview.frontEdge[0].x, preview.frontEdge[0].y);
+            const f1 = worldToScreen(cam, preview.frontEdge[1].x, preview.frontEdge[1].y);
+            ctx.strokeStyle = "#f59e0b";
+            ctx.lineWidth = 2.5;
+            ctx.beginPath();
+            ctx.moveTo(f0.x, f0.y);
+            ctx.lineTo(f1.x, f1.y);
+            ctx.stroke();
+            const badge = `${wsTool.rotationDeg}\u00b0`;
+            const sc = worldToScreen(cam, curWorld.x, curWorld.y);
+            ctx.font = "600 11px ui-monospace, monospace";
+            const tw = ctx.measureText(badge).width;
+            ctx.fillStyle = cssVar("--bg-panel", "#1e222a");
+            ctx.fillRect(sc.x + 10, sc.y - 20, tw + 8, 17);
+            ctx.fillStyle = cssVar("--text", "#e6e9ef");
+            ctx.fillText(badge, sc.x + 14, sc.y - 8);
+          }
+          ctx.restore();
         }
 
         if (
@@ -1792,6 +1929,41 @@ export function DrawingView({
         return;
       }
 
+      // Active workspace canvas tool (MEP click-to-route, Site pad/spot, Millwork place).
+      const wsToolNow = getWorkspaceCanvasTool();
+      if (wsToolNow && wsToolNow.drawingId === drawing.id) {
+        e.preventDefault();
+        const r = host.getBoundingClientRect();
+        const pt = screenToWorld(icam(), e.clientX - r.left, e.clientY - r.top);
+        if (wsToolNow.kind === "mepRoute") {
+          if (e.detail >= 2 && wsToolNow.points.length >= 2) {
+            const pts = wsToolNow.points;
+            clearWorkspaceCanvasTool();
+            wsToolNow.onCommit(pts);
+          } else {
+            appendMepRoutePoint(pt);
+          }
+        } else if (wsToolNow.kind === "sitePad") {
+          if (!wsToolNow.firstCorner) {
+            setSitePadFirstCorner(pt);
+          } else {
+            const a = wsToolNow.firstCorner;
+            clearWorkspaceCanvasTool();
+            wsToolNow.onCommit(
+              Math.min(a.x, pt.x),
+              Math.min(a.y, pt.y),
+              Math.max(a.x, pt.x),
+              Math.max(a.y, pt.y),
+            );
+          }
+        } else if (wsToolNow.kind === "siteSpot") {
+          wsToolNow.onPlace(pt.x, pt.y);
+        } else if (wsToolNow.kind === "millworkPlace") {
+          wsToolNow.onPlace(pt.x, pt.y, wsToolNow.rotationDeg);
+        }
+        return;
+      }
+
       /**
        * ⚠⚠ **KEEP THE CARET IN THE COMMAND LINE.** Without this, mousedown's
        * default action moves focus off the input and onto `document.body`, and
@@ -2530,6 +2702,17 @@ export function DrawingView({
         setSnapMenu({ x: e.clientX, y: e.clientY });
         return;
       }
+      const wsToolMenu = getWorkspaceCanvasTool();
+      if (
+        wsToolMenu?.kind === "mepRoute" &&
+        wsToolMenu.drawingId === drawing.id &&
+        wsToolMenu.points.length >= 2
+      ) {
+        const pts = wsToolMenu.points;
+        clearWorkspaceCanvasTool();
+        wsToolMenu.onCommit(pts);
+        return;
+      }
       /**
        * ⚠⚠ **The canvas answers for itself — ruled 2026-08-19.** This
        * was a switch on a global `drafting.rightClick` mode that defaulted to
@@ -2614,6 +2797,32 @@ export function DrawingView({
       // command line of the tab the drafter is typing in, or swallow its Esc.
       // Only the active document's pane answers for its grips.
       if (drawing.id !== activeDocumentId()) return;
+
+      const wsToolKey = getWorkspaceCanvasTool();
+      if (wsToolKey && wsToolKey.drawingId === drawing.id) {
+        if (ev.key === "Escape") {
+          ev.preventDefault();
+          ev.stopPropagation();
+          clearWorkspaceCanvasTool();
+          return;
+        }
+        if (ev.key === "Enter" && wsToolKey.kind === "mepRoute" && wsToolKey.points.length >= 2) {
+          ev.preventDefault();
+          ev.stopPropagation();
+          const pts = wsToolKey.points;
+          clearWorkspaceCanvasTool();
+          wsToolKey.onCommit(pts);
+          return;
+        }
+        const inInput =
+          ev.target instanceof HTMLInputElement || ev.target instanceof HTMLTextAreaElement;
+        if (!inInput && wsToolKey.kind === "millworkPlace" && (ev.key === "r" || ev.key === "R")) {
+          ev.preventDefault();
+          ev.stopPropagation();
+          rotateMillworkTool(90);
+          return;
+        }
+      }
 
       // Space OR ENTER cycles the hot grip's mode (spec.md §6.11). Intercepted
       // in the capture phase and stopped, because both otherwise submit the
@@ -2860,6 +3069,7 @@ export function DrawingView({
     // changes no geometry, so nothing else would repaint them.
     const offState = bus.on("session:state", scheduleOverlay);
     const offCamPreview = subscribeCamPreview(scheduleOverlay);
+    const offWsTool = subscribeWorkspaceCanvasTool(scheduleOverlay);
 
     return () => {
       ro.disconnect();
@@ -2869,6 +3079,7 @@ export function DrawingView({
       offUnderlay();
       offState();
       offCamPreview();
+      offWsTool();
       if (staticFrame) cancelAnimationFrame(staticFrame);
       if (overlayFrame) cancelAnimationFrame(overlayFrame);
       host.removeEventListener("wheel", onWheel);

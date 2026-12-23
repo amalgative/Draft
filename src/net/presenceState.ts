@@ -8,6 +8,7 @@
 export interface PeerCursor {
   readonly x: number;
   readonly y: number;
+  readonly z?: number;
 }
 
 export interface PeerPresence {
@@ -16,6 +17,7 @@ export interface PeerPresence {
   readonly page?: number;
   readonly cursor?: PeerCursor;
   readonly selection?: readonly string[];
+  readonly worksetId?: string;
 }
 
 export interface PeerMember {
@@ -54,19 +56,22 @@ function asPresence(raw: unknown, fallbackId: string): PeerPresence | null {
       typeof c.x === "number" && Number.isFinite(c.x) &&
       typeof c.y === "number" && Number.isFinite(c.y)
     ) {
-      cursor = { x: c.x, y: c.y };
+      const z = typeof c.z === "number" && Number.isFinite(c.z) ? c.z : undefined;
+      cursor = { x: c.x, y: c.y, ...(z !== undefined ? { z } : {}) };
     }
   }
   const selection = Array.isArray(o.selection)
     ? o.selection.filter((id): id is string => typeof id === "string")
     : undefined;
   const page = typeof o.page === "number" && Number.isInteger(o.page) && o.page >= 0 ? o.page : undefined;
+  const worksetId = typeof o.worksetId === "string" && o.worksetId.trim() ? o.worksetId.trim() : undefined;
   return {
     name,
     color,
     ...(page !== undefined ? { page } : {}),
     ...(cursor !== undefined ? { cursor } : {}),
     ...(selection !== undefined ? { selection } : {}),
+    ...(worksetId !== undefined ? { worksetId } : {}),
   };
 }
 

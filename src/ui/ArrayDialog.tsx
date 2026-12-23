@@ -6,6 +6,7 @@ import { arrayPlacements, refusedPlacements, type ArrayParams } from "../engine/
 import { ModifyEntitiesCommand } from "../engine/commands/entityCommands";
 import { historyFor } from "../engine/commands/historyFor";
 import { registry } from "../commands/registry";
+import { bypassNextDialog } from "../commands/dialogBypass";
 import { useModalFocus } from "./common/modalFocus";
 import { t } from "../i18n/t";
 import { useLanguage } from "../i18n/useLanguage";
@@ -108,7 +109,10 @@ export function ArrayDialog({
   const runCli = () => {
     onClose();
     const def = registry.get("modify.array");
-    if (def) void session.run(def).catch(() => {});
+    if (def) {
+      bypassNextDialog("modify.array");
+      void session.run(def).catch(() => {});
+    }
   };
 
   const inputStyle: React.CSSProperties = {

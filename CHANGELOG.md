@@ -18,6 +18,32 @@ Versions are `X.Y.Z` with a channel suffix: **B**eta, **RC**, **R**elease.
 
 ---
 
+## 0.9.18 — 2026-12-22
+### Added
+
+- **Real 3D Print (FDM) Slicer & Layer Preview:** exact Z-slicing polygon slicer with concentric walls, grid/rectilinear/gyroid infill patterns, overhang supports, auto-arrange, and interactive View3D layer preview inside the CAM workspace.
+- **Live 3D Multiplayer & Server-Synced BIM Worksets:** live 3D peer cursors and selection boxes in View3D, server-backed BIM workset sync with checkout lock banners and disabled inspectors for locked elements, and shared Draft Space BIM/Sheet setup actions.
+- **Deep Canvas Interaction Across Workspaces:** draggable 3D light markers and 6 section-box face handles in Render; click-to-route sloped MEP runs with auto tees and route-from-selection; Draw Pad, Pick Spot, and Pad from Selection in Site; interactive rotated cabinet placement (`R` rotates 90°) in Millwork; and batch titleblock application and revision stamping across all layouts in Sheets.
+- **BIM CD Automation:** one-click **Auto-Dim Walls**, idempotent **Generate CD Set** (plans `A101+`, cardinal elevations `A201`, section `A301`, schedules `A601`, auto-dim and tags), and **Auto-Number Marks** for door/window schedules.
+- **Render & Presentation Upgrades:** **Solar Study Play/Pause** time-lapse in both `SunVisualDialog` and `RenderPanel`, **Walkthrough** camera keyframe playback (`4s`/`8s`/`12s` + live scrubber) across 2+ bookmarks, and one-click **Quick Material Swatches** applying PBR presets undoably to selected objects.
+- **Dimension Style Font & Typography Controls:** full **Font family** (populated from common, style, and installed OS/local fonts), **Width factor**, **Oblique angle**, and **Bold/Italic/Underline** controls in `DimStyleEditor` with live SVG preview, plus the same live font list in `TextStyleDialog`.
+
+### Changed
+
+- **BIM Ribbon & Menu Sub-Categories:** split the BIM ribbon into categorized panels (`Build`, `Spaces & Structure`, `Documentation`, `Coord & Specs`, `All Menus`) and cascaded `Commands → BIM` into 10 nested submenus.
+- **Unified Dialog-First Modals:** `DIMSTYLE`, `STYLE`, `HATCH`, `ARRAY`, and `LIGHTING` now open their modal dialogs first from the CLI, toolbars, settings, menus, and ribbon (with a one-shot **Command Line…** fallback and macro replay still taking the CLI route).
+- **Complete 21-Locale Parity:** `9,084` catalogue keys with `0` missing across all 21 locales.
+
+### Fixed
+
+- **3D ViewCube & HUD Contrast:** added dedicated theme tokens so the 3D ViewCube, Home button, and `Shaded`/`Daylight` HUD pickers stay crisp and high-contrast in both Light and Dark themes.
+- **Paper Space 3D Toggle:** clicking the 3D button or running `3D` while in Paper Space now toggles or adds a 3D isometric viewport on the sheet instead of replacing Paper Space with a full-pane 3D view; switching to a Sheet tab from 3D exits full-pane 3D cleanly.
+- **CLI Command History:** pressing `ArrowUp` / `ArrowDown` now walks through the entire current and previous-session command history (skipping blanks and consecutive duplicates) instead of stopping after one command.
+
+### Removed
+
+---
+
 ## 0.9.17 — 2026-12-22
 ### Added
 

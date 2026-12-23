@@ -11,6 +11,7 @@ import {
   type Entity,
   type SurfaceEntity,
 } from "../scene/entity";
+import type { Drawing } from "../scene/drawing";
 import type { SurfaceFace } from "../scene/surface";
 
 export interface SurveyPoint {
@@ -505,4 +506,53 @@ export function buildSetbackEntities(
     });
   }
   return entities;
+}
+
+/** Extract a rectangular GradingPad bounding box from selected polyline or circle entities. */
+export function extractPadFromSelection(
+  drawing: Drawing,
+  elevation: number,
+): GradingPad | null {
+  let minX = Infinity;
+  let minY = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+  let found = false;
+
+  for (const id of drawing.selected) {
+    const e = drawing.get(id);
+    if (!e) continue;
+    if (e.type === "polyline" && e.vertices.length >= 2) {
+      for (const v of e.vertices) {
+        if (v.x < minX) minX = v.x;
+        if (v.y < minY) minY = v.y;
+        if (v.x > maxX) maxX = v.x;
+        if (v.y > maxY) maxY = v.y;
+        found = true;
+      }
+    } else if (e.type === "circle") {
+      minX = Math.min(minX, e.center.x - e.radius);
+      minY = Math.min(minY, e.center.y - e.radius);
+      maxX = Math.max(maxX, e.center.x + e.radius);
+      maxY = Math.max(maxY, e.center.y + e.radius);
+      found = true;
+    }
+  }
+  if (!found || maxX - minX < 1 || maxY - minY < 1) return null;
+  return { minX, minY, maxX, maxY, elevation };
+}
+
+/** Append a formatted x,y,z[,label] survey spot point row to CSV text. */
+export function appendSurveySpotCsv(
+  csv: string,
+  x: number,
+  y: number,
+  z: number,
+  label?: string,
+): string {
+  const row = label
+    ? `${Math.round(x)},${Math.round(y)},${Number(z.toFixed(2))},${label}`
+    : `${Math.round(x)},${Math.round(y)},${Number(z.toFixed(2))}`;
+  const trimmed = csv.trimEnd();
+  return trimmed ? `${trimmed}\n${row}` : row;
 }

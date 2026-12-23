@@ -46,6 +46,7 @@ import {
   vpTitleGeneratedBy,
 } from "../../engine/scene/sheetOrganizer";
 import { pageSetupAppliedMessage } from "../../commands/layout/pageSetupOutput";
+import { setSpace } from "../../commands/layout/spaces";
 import { bus } from "../../ipc/bus";
 import { sheetMargins, sheetPenTable, sheetPlotSettings } from "../../engine/scene/plotPresets";
 import { printableArea } from "../../engine/scene/viewportArrangement";
@@ -66,7 +67,9 @@ import { plotTextNow } from "../plotPreviewState";
 import { TitleblockEditorModal } from "./TitleblockEditorModal";
 import { RedlineReviewSection } from "./RedlineReviewSection";
 import {
+  applyTitleblockToAllLayouts,
   buildTitleblockEntities,
+  stampRevisionOnAllLayouts,
   TITLEBLOCK_GENERATED_BY,
   type TitleblockConfig,
 } from "../../engine/scene/titleblockBuilder";
@@ -157,6 +160,9 @@ export function SheetPanel({ drawing, session }: { drawing: Drawing; session?: C
   const [tbOpen, setTbOpen] = useState(false);
   const [renumPrefix, setRenumPrefix] = useState("A");
   const [renumStart, setRenumStart] = useState("101");
+  const [batchRev, setBatchRev] = useState("R1");
+  const [batchNote, setBatchNote] = useState("");
+  const [batchNotice, setBatchNotice] = useState<string | null>(null);
 
   const layout = drawing.layout(drawing.activeSpace);
   const viewports = layout ? viewportsOf(layout) : [];
@@ -750,7 +756,7 @@ export function SheetPanel({ drawing, session }: { drawing: Drawing; session?: C
                   <button
                     type="button"
                     style={{ ...nameButton, flex: 1, textAlign: "left" }}
-                    onClick={() => drawing.setActiveSpace(l.id)}
+                    onClick={() => setSpace(drawing, l.id)}
                   >
                     {l.name}
                   </button>
@@ -820,6 +826,85 @@ export function SheetPanel({ drawing, session }: { drawing: Drawing; session?: C
               >
                 {t("sheetPanel.org.renumber")}
               </button>
+            </div>
+            <div
+              data-testid="sheet-batch-issue-row"
+              style={{
+                display: "flex",
+                flexDirection: "column",
+                gap: 4,
+                paddingTop: 6,
+                borderTop: "1px solid var(--border)",
+              }}
+            >
+              <div style={{ fontSize: 10.5, fontWeight: 600, color: "var(--text-dim)" }}>
+                {t("sheetPanel.batch.heading")}
+              </div>
+              <button
+                type="button"
+                data-testid="sheet-apply-tb-all-btn"
+                style={button}
+                onClick={() => {
+                  const count = applyTitleblockToAllLayouts(
+                    drawing,
+                    {
+                      layout: "right",
+                      paperWidth: layout.paper.width,
+                      paperHeight: layout.paper.height,
+                      projectName: t("bim.spec.pdf.untitledProject"),
+                      projectNumber: "A-001",
+                      sheetNumber: layout.name,
+                      sheetTitle: layout.name,
+                      clientName: "",
+                      scale: "1:100",
+                      drawnBy: "",
+                      issueDate: new Date().toISOString().slice(0, 10),
+                    },
+                    drawing.activeLayer,
+                  );
+                  setBatchNotice(t("sheetPanel.batch.tbApplied", { count: String(count) }));
+                }}
+              >
+                {t("sheetPanel.batch.applyTbAll")}
+              </button>
+              <div style={{ display: "flex", gap: 4, alignItems: "center" }}>
+                <input
+                  type="text"
+                  aria-label={t("sheetPanel.batch.revPlaceholder")}
+                  placeholder={t("sheetPanel.batch.revPlaceholder")}
+                  value={batchRev}
+                  onChange={(e) => setBatchRev(e.target.value)}
+                  style={{ ...input, width: 62 }}
+                />
+                <input
+                  type="text"
+                  aria-label={t("sheetPanel.batch.notePlaceholder")}
+                  placeholder={t("sheetPanel.batch.notePlaceholder")}
+                  value={batchNote}
+                  onChange={(e) => setBatchNote(e.target.value)}
+                  style={{ ...input, flex: 1, minWidth: 0 }}
+                />
+                <button
+                  type="button"
+                  data-testid="sheet-stamp-rev-all-btn"
+                  style={button}
+                  onClick={() => {
+                    const count = stampRevisionOnAllLayouts(
+                      drawing,
+                      batchRev,
+                      new Date().toISOString().slice(0, 10),
+                      batchNote,
+                      drawing.activeLayer,
+                    );
+                    setBatchNotice(t("sheetPanel.batch.revStamped", { count: String(count) }));
+                  }}
+                >
+                  {t("sheetPanel.batch.stampAll")}
+                </button>
+              </div>
+              {batchNotice && (
+                <div style={{ fontSize: 10.5, color: "var(--text-dim)" }}>{batchNotice}</div>
+              )}
             </div>
           </div>
         )}

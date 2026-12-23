@@ -1,7 +1,13 @@
 import type { Point } from "../geometry/vec";
-import { makeLine, makePolyline, makeText, type Entity } from "./entity";
+import { DEFAULT_APPEARANCE, makeLine, makePolyline, makeText, type Entity } from "./entity";
+import type { Drawing } from "./drawing";
+import type { SpaceId } from "./layout";
+import type { Command } from "../commands/history";
+import { historyFor } from "../commands/historyFor";
+import { t } from "../../i18n/t";
 
 export const TITLEBLOCK_GENERATED_BY = "titleblock:sheet";
+export const REVISION_STAMP_GENERATED_BY = "sheet:revisionStamp";
 
 export type TitleblockLayout = "right" | "bottom";
 
@@ -360,4 +366,164 @@ export function buildTitleblockEntities(
     );
   });
   return out;
+}
+
+/** Build a titleblock-aligned revision issue stamp near the bottom-right corner of a sheet. */
+export function buildRevisionStampEntities(
+  paperWidth: number,
+  paperHeight: number,
+  revCode: string,
+  issueDate: string,
+  note: string,
+  layerId: string,
+  idPrefix = "revstamp",
+): Entity[] {
+  const w = Math.max(10, paperWidth);
+  const h = Math.max(10, paperHeight);
+  const minDim = Math.min(w, h);
+  const margin = Math.max(0.5, minDim * 0.025);
+  const boxW = Math.min(w * 0.24, Math.max(minDim * 0.16, 48));
+  const boxH = Math.min(h * 0.09, Math.max(minDim * 0.055, 16));
+  const x1 = w - margin;
+  const x0 = x1 - boxW;
+  const y0 = margin + boxH * 0.2;
+  const y1 = y0 + boxH;
+  const lineH = Math.max(1.2, boxH * 0.24);
+  const label = [revCode.trim() || "REV", issueDate.trim()].filter(Boolean).join(" · ");
+  const sub = note.trim();
+  const tag = (e: Entity): Entity => ({
+    ...e,
+    ...DEFAULT_APPEARANCE,
+    color: "#ef4444",
+    generatedBy: REVISION_STAMP_GENERATED_BY,
+  });
+  const out: Entity[] = [
+    tag(
+      makePolyline(
+        `${idPrefix}:box`,
+        [
+          { x: x0, y: y0, bulge: 0 },
+          { x: x1, y: y0, bulge: 0 },
+          { x: x1, y: y1, bulge: 0 },
+          { x: x0, y: y1, bulge: 0 },
+        ],
+        true,
+        layerId,
+      ),
+    ),
+    tag(
+      makeText(
+        `${idPrefix}:hdr`,
+        { x: x0 + boxW * 0.06, y: y1 - boxH * 0.34 },
+        label,
+        lineH,
+        layerId,
+        { vAlign: "middle", hAlign: "left" },
+      ),
+    ),
+  ];
+  if (sub) {
+    out.push(
+      tag(
+        makeText(
+          `${idPrefix}:note`,
+          { x: x0 + boxW * 0.06, y: y0 + boxH * 0.28 },
+          sub,
+          lineH * 0.8,
+          layerId,
+          { vAlign: "middle", hAlign: "left", wrapWidth: Math.max(1, boxW * 0.88) },
+        ),
+      ),
+    );
+  }
+  return out;
+}
+
+interface LayoutBatchDelta {
+  readonly spaceId: SpaceId;
+  readonly prev: readonly Entity[];
+  readonly next: readonly Entity[];
+}
+
+class BatchLayoutsEntitiesCommand implements Command {
+  readonly label: string;
+  constructor(
+    private readonly drawing: Drawing,
+    private readonly deltas: readonly LayoutBatchDelta[],
+    label: string,
+  ) {
+    this.label = label;
+  }
+  do(): void {
+    for (const d of this.deltas) {
+      const sp = this.drawing.layout(d.spaceId)?.space;
+      if (sp && d.prev.length > 0) sp.remove(d.prev.map((e) => e.id));
+      if (d.next.length > 0) this.drawing.addManyTo(d.spaceId, d.next);
+    }
+  }
+  undo(): void {
+    for (const d of this.deltas) {
+      const sp = this.drawing.layout(d.spaceId)?.space;
+      if (sp && d.next.length > 0) sp.remove(d.next.map((e) => e.id));
+      if (d.prev.length > 0) this.drawing.addManyTo(d.spaceId, d.prev);
+    }
+  }
+}
+
+/** Apply a titleblock configuration to every sheet layout in a single undoable command. */
+export function applyTitleblockToAllLayouts(
+  drawing: Drawing,
+  baseCfg: TitleblockConfig,
+  layerId: string,
+): number {
+  const layouts = drawing.layouts();
+  if (layouts.length === 0) return 0;
+  const deltas: LayoutBatchDelta[] = layouts.map((layout) => {
+    const prev = [...layout.space.all()].filter((e) => e.generatedBy === TITLEBLOCK_GENERATED_BY);
+    const next = buildTitleblockEntities(
+      {
+        ...baseCfg,
+        paperWidth: layout.paper.width,
+        paperHeight: layout.paper.height,
+        sheetNumber: layout.name,
+        sheetTitle: layout.name,
+      },
+      layerId,
+      `tb:${layout.id}`,
+    );
+    return { spaceId: layout.id, prev, next };
+  });
+  historyFor(drawing).execute(
+    new BatchLayoutsEntitiesCommand(drawing, deltas, t("sheetPanel.batch.applyTbAll")),
+  );
+  return deltas.length;
+}
+
+/** Stamp a revision issue badge onto every sheet layout in a single undoable command. */
+export function stampRevisionOnAllLayouts(
+  drawing: Drawing,
+  revCode: string,
+  issueDate: string,
+  note: string,
+  layerId: string,
+): number {
+  const layouts = drawing.layouts();
+  if (layouts.length === 0) return 0;
+  const deltas: LayoutBatchDelta[] = layouts.map((layout) => {
+    const prev = [...layout.space.all()].filter((e) => e.generatedBy === REVISION_STAMP_GENERATED_BY);
+    const next = buildRevisionStampEntities(
+      layout.paper.width,
+      layout.paper.height,
+      revCode,
+      issueDate,
+      note,
+      layerId,
+      `revstamp:${layout.id}`,
+    );
+    return { spaceId: layout.id, prev, next };
+  });
+  historyFor(drawing).execute(
+    new BatchLayoutsEntitiesCommand(drawing, deltas, t("sheetPanel.batch.stampAll")),
+  );
+  return deltas.length;
 }

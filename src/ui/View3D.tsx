@@ -56,10 +56,21 @@ import {
   getLightingState,
   LIGHTING_PRESET_IDS,
   lightingPresetLabel,
+  subscribeLightingState,
   sunDirectionFromAngles,
   updateLightingState,
+  updateSceneLight,
   type LightingPresetId,
 } from "../engine/render3d/lightingRig";
+import {
+  applySectionBoxHandleDrag,
+  hitSceneLight,
+  hitScreenHandle,
+  sceneLightMarkerSegments,
+  sectionBoxHandles,
+  sectionBoxWireframeEdges,
+  type SectionBoxAxis,
+} from "../engine/render3d/renderGizmos";
 import { createLightingController } from "./view3d/setupLighting";
 import { computeAspectCropRect, compositionGuideSegments } from "../engine/render3d/compositionGuides";
 import {
@@ -72,6 +83,7 @@ import {
 } from "../engine/render3d/pbrMaterials";
 import { registerRender3DCapture } from "../engine/render3d/renderCapture";
 import { getCamPreview, subscribeCamPreview } from "../engine/cam/camPreviewStore";
+import { currentPeers, onPresenceChange, publishLocalPresence } from "../commands/version/shareCommands";
 import { buildStockHeightmap, heightmapToMeshData } from "../engine/cam/heightmapSim";
 import { materialAssignMessage } from "../commands/material/materialAssignCommand";
 import { capture3DViewportPng } from "./view3d/capture3d";
@@ -536,6 +548,10 @@ export function View3D({
     const activeCamera = (): Camera =>
       getLightingState().projection === "perspective" ? perspCamera : camera;
     let lastSceneBounds: { minX: number; minY: number; minZ: number; maxX: number; maxY: number; maxZ: number } | null = null;
+    type RenderGizmoDrag =
+      | { kind: "light"; id: string; startX: number; startY: number; startPos: { x: number; y: number; z: number } }
+      | { kind: "section"; axis: SectionBoxAxis; sign: -1 | 1; startX: number; startY: number; startBox: ReturnType<typeof getLightingState>["sectionBox"] };
+    const renderGizmoDragRef: { current: RenderGizmoDrag | null } = { current: null };
     const lighting = createLightingController({
       scene,
       renderer,
@@ -598,6 +614,91 @@ export function View3D({
         });
     };
     let camStockMesh: Mesh | null = null;
+    let fdmPreviewGroup: Group | null = null;
+    const disposeFdmGroup = () => {
+      if (!fdmPreviewGroup) return;
+      scene.remove(fdmPreviewGroup);
+      fdmPreviewGroup.traverse((obj) => {
+        const mesh = obj as LineSegments;
+        if (mesh.geometry) mesh.geometry.dispose();
+        if (mesh.material) {
+          if (Array.isArray(mesh.material)) {
+            for (const m of mesh.material) m.dispose();
+          } else {
+            mesh.material.dispose();
+          }
+        }
+      });
+      fdmPreviewGroup = null;
+    };
+    const syncFdmPreview = () => {
+      disposeFdmGroup();
+      const pv = getCamPreview()?.fdmPreview;
+      if (!pv || pv.layers.length === 0) return;
+      const group = new Group();
+      // Build plate outline & subtle grid at Z=0 + build-volume bounds.
+      const bx = pv.bedX;
+      const by = pv.bedY;
+      const bz = pv.bedZ;
+      const plateVerts: number[] = [
+        0, 0, 0, bx, 0, 0, bx, 0, 0, bx, by, 0, bx, by, 0, 0, by, 0, 0, by, 0, 0, 0, 0,
+        0, 0, bz, bx, 0, bz, bx, 0, bz, bx, by, bz, bx, by, bz, 0, by, bz, 0, by, bz, 0, 0, bz,
+        0, 0, 0, 0, 0, bz, bx, 0, 0, bx, 0, bz, bx, by, 0, bx, by, bz, 0, by, 0, 0, by, bz,
+      ];
+      const gridStep = 25;
+      for (let gx = gridStep; gx < bx; gx += gridStep) {
+        plateVerts.push(gx, 0, 0, gx, by, 0);
+      }
+      for (let gy = gridStep; gy < by; gy += gridStep) {
+        plateVerts.push(0, gy, 0, bx, gy, 0);
+      }
+      const plateGeo = new BufferGeometry();
+      plateGeo.setAttribute("position", new BufferAttribute(new Float32Array(plateVerts), 3));
+      const plateMat = new LineBasicMaterial({ color: 0x64748b, transparent: true, opacity: 0.45 });
+      group.add(new LineSegments(plateGeo, plateMat));
+
+      const limit = Math.max(1, Math.min(pv.layers.length, pv.maxLayer));
+      let segCount = 0;
+      for (let i = 0; i < limit; i++) segCount += pv.layers[i]!.segments.length;
+      if (segCount > 0) {
+        const pos = new Float32Array(segCount * 6);
+        const col = new Float32Array(segCount * 6);
+        const tmpColor = new Color();
+        let o = 0;
+        for (let i = 0; i < limit; i++) {
+          const layer = pv.layers[i]!;
+          const z = layer.zMm;
+          const isTop = i === limit - 1;
+          for (const s of layer.segments) {
+            if (s.role === "wallOuter") tmpColor.setHex(isTop ? 0xfdba74 : 0xf97316);
+            else if (s.role === "wallInner") tmpColor.setHex(0xeab308);
+            else if (s.role === "infill") tmpColor.setHex(0x06b6d4);
+            else if (s.role === "brim") tmpColor.setHex(0x22c55e);
+            else tmpColor.setHex(0xa855f7);
+            pos[o] = s.x1;
+            pos[o + 1] = s.y1;
+            pos[o + 2] = z;
+            pos[o + 3] = s.x2;
+            pos[o + 4] = s.y2;
+            pos[o + 5] = z;
+            col[o] = tmpColor.r;
+            col[o + 1] = tmpColor.g;
+            col[o + 2] = tmpColor.b;
+            col[o + 3] = tmpColor.r;
+            col[o + 4] = tmpColor.g;
+            col[o + 5] = tmpColor.b;
+            o += 6;
+          }
+        }
+        const tpGeo = new BufferGeometry();
+        tpGeo.setAttribute("position", new BufferAttribute(pos, 3));
+        tpGeo.setAttribute("color", new BufferAttribute(srgbToLinearInPlace(col), 3));
+        const tpMat = new LineBasicMaterial({ vertexColors: true });
+        group.add(new LineSegments(tpGeo, tpMat));
+      }
+      fdmPreviewGroup = group;
+      scene.add(fdmPreviewGroup);
+    };
     const syncCamStockMesh = () => {
       const pv = getCamPreview();
       if (!pv?.simulation || !pv.show3dStock) {
@@ -632,6 +733,86 @@ export function View3D({
     const offCamPreview = subscribeCamPreview(() => {
       if (disposed) return;
       syncCamStockMesh();
+      syncFdmPreview();
+      draw();
+    });
+
+    let peerMarkersGroup: Group | null = null;
+    const disposePeerMarkers = () => {
+      if (!peerMarkersGroup) return;
+      scene.remove(peerMarkersGroup);
+      peerMarkersGroup.traverse((obj) => {
+        const ls = obj as LineSegments;
+        if (ls.geometry) ls.geometry.dispose();
+        if (ls.material) {
+          if (Array.isArray(ls.material)) {
+            for (const m of ls.material) m.dispose();
+          } else {
+            ls.material.dispose();
+          }
+        }
+      });
+      peerMarkersGroup = null;
+    };
+    const syncPeerMarkers = () => {
+      disposePeerMarkers();
+      const peers = currentPeers();
+      if (peers.length === 0) return;
+      const group = new Group();
+      const pos: number[] = [];
+      const col: number[] = [];
+      const tmpColor = new Color();
+      const pushSeg = (x1: number, y1: number, z1: number, x2: number, y2: number, z2: number) => {
+        pos.push(x1, y1, z1, x2, y2, z2);
+        col.push(tmpColor.r, tmpColor.g, tmpColor.b, tmpColor.r, tmpColor.g, tmpColor.b);
+      };
+      for (const peer of peers) {
+        tmpColor.set(peer.presence.color || "#3b82f6");
+        const cur = peer.presence.cursor;
+        if (cur) {
+          const cz = cur.z ?? 0;
+          const arm = 0.6;
+          pushSeg(cur.x - arm, cur.y, cz, cur.x + arm, cur.y, cz);
+          pushSeg(cur.x, cur.y - arm, cz, cur.x, cur.y + arm, cz);
+          pushSeg(cur.x, cur.y, cz, cur.x, cur.y, cz + 1.5);
+        }
+        const selIds = peer.presence.selection;
+        if (selIds && selIds.length > 0) {
+          for (const id of selIds) {
+            const ent = drawing.get(id);
+            if (!ent) continue;
+            const b = drawing.drawnBounds(ent);
+            if (!b) continue;
+            const z0 = ent.elevation ?? 0;
+            const z1 = z0 + 1;
+            pushSeg(b.minX, b.minY, z0, b.maxX, b.minY, z0);
+            pushSeg(b.maxX, b.minY, z0, b.maxX, b.maxY, z0);
+            pushSeg(b.maxX, b.maxY, z0, b.minX, b.maxY, z0);
+            pushSeg(b.minX, b.maxY, z0, b.minX, b.minY, z0);
+            pushSeg(b.minX, b.minY, z1, b.maxX, b.minY, z1);
+            pushSeg(b.maxX, b.minY, z1, b.maxX, b.maxY, z1);
+            pushSeg(b.maxX, b.maxY, z1, b.minX, b.maxY, z1);
+            pushSeg(b.minX, b.maxY, z1, b.minX, b.minY, z1);
+            pushSeg(b.minX, b.minY, z0, b.minX, b.minY, z1);
+            pushSeg(b.maxX, b.minY, z0, b.maxX, b.minY, z1);
+            pushSeg(b.maxX, b.maxY, z0, b.maxX, b.maxY, z1);
+            pushSeg(b.minX, b.maxY, z0, b.minX, b.maxY, z1);
+          }
+        }
+      }
+      if (pos.length > 0) {
+        const geo = new BufferGeometry();
+        geo.setAttribute("position", new BufferAttribute(new Float32Array(pos), 3));
+        geo.setAttribute("color", new BufferAttribute(srgbToLinearInPlace(new Float32Array(col)), 3));
+        const mat = new LineBasicMaterial({ vertexColors: true, depthTest: false, transparent: true, opacity: 0.9 });
+        group.add(new LineSegments(geo, mat));
+        peerMarkersGroup = group;
+        scene.add(peerMarkersGroup);
+      }
+    };
+    const offPeers3d = onPresenceChange(() => {
+      if (disposed) return;
+      syncPeerMarkers();
       draw();
     });
     /**
@@ -2304,6 +2485,45 @@ export function View3D({
         ctx.restore();
       }
       drawGhost(ctx);
+      const livePeers3d = currentPeers();
+      if (livePeers3d.length > 0) {
+        const project = projector();
+        ctx.save();
+        ctx.font = "600 10.5px system-ui, -apple-system, sans-serif";
+        ctx.textBaseline = "middle";
+        for (const peer of livePeers3d) {
+          let wx: number | null = null;
+          let wy: number | null = null;
+          let wz = 0;
+          if (peer.presence.cursor) {
+            wx = peer.presence.cursor.x;
+            wy = peer.presence.cursor.y;
+            wz = (peer.presence.cursor.z ?? 0) + 1.5;
+          } else if (peer.presence.selection && peer.presence.selection.length > 0) {
+            const firstEnt = drawing.get(peer.presence.selection[0]!);
+            const b = firstEnt ? drawing.drawnBounds(firstEnt) : null;
+            if (b) {
+              wx = (b.minX + b.maxX) / 2;
+              wy = (b.minY + b.maxY) / 2;
+              wz = (firstEnt?.elevation ?? 0) + 1;
+            }
+          }
+          if (wx === null || wy === null) continue;
+          const sp = project({ x: wx, y: wy, z: wz });
+          if (!sp) continue;
+          const label = peer.presence.name;
+          const tw = ctx.measureText(label).width;
+          const pw = tw + 10;
+          const ph = 16;
+          ctx.fillStyle = peer.presence.color || "#3b82f6";
+          ctx.beginPath();
+          ctx.roundRect(sp.x - pw / 2, sp.y - ph / 2, pw, ph, 4);
+          ctx.fill();
+          ctx.fillStyle = "#ffffff";
+          ctx.fillText(label, sp.x - tw / 2, sp.y);
+        }
+        ctx.restore();
+      }
       // §6.11's grips on a selected SOLID: an arrow per face, radius and height,
       // a diamond per corner. The gizmo still moves the whole body; these edit it.
       const { gripSizePx: gripPx, gripStyle, gripLineWidthPx: gripLinePx } = useSettingsStore.getState().drafting;
@@ -2401,6 +2621,86 @@ export function View3D({
         }
         ctx.restore();
       }
+      if (guideRig.showGizmos) {
+        const proj = projector();
+        if (guideRig.sectionBox.enabled && lastSceneBounds) {
+          const edges = sectionBoxWireframeEdges(guideRig.sectionBox, lastSceneBounds);
+          ctx.save();
+          ctx.strokeStyle = cssVar("--accent", "#a78bfa");
+          ctx.lineWidth = 1.25;
+          ctx.setLineDash([5, 4]);
+          ctx.beginPath();
+          for (const [pa, pb] of edges) {
+            const sa = proj(pa);
+            const sb = proj(pb);
+            if (!sa || !sb) continue;
+            ctx.moveTo(sa.x, sa.y);
+            ctx.lineTo(sb.x, sb.y);
+          }
+          ctx.stroke();
+          ctx.setLineDash([]);
+          for (const h of sectionBoxHandles(guideRig.sectionBox, lastSceneBounds)) {
+            const sh = proj(h.point);
+            if (!sh) continue;
+            ctx.fillStyle = h.color;
+            ctx.strokeStyle = "#ffffff";
+            ctx.lineWidth = 1.5;
+            ctx.beginPath();
+            ctx.moveTo(sh.x, sh.y - 6);
+            ctx.lineTo(sh.x + 6, sh.y);
+            ctx.lineTo(sh.x, sh.y + 6);
+            ctx.lineTo(sh.x - 6, sh.y);
+            ctx.closePath();
+            ctx.fill();
+            ctx.stroke();
+          }
+          ctx.restore();
+        }
+        if (guideRig.sceneLights.length > 0) {
+          const lightScale = lastSceneBounds
+            ? Math.max(
+                0.5,
+                Math.hypot(
+                  lastSceneBounds.maxX - lastSceneBounds.minX,
+                  lastSceneBounds.maxY - lastSceneBounds.minY,
+                  lastSceneBounds.maxZ - lastSceneBounds.minZ,
+                ) * 0.04,
+              )
+            : 1;
+          ctx.save();
+          ctx.font = "600 10px ui-sans-serif, system-ui, sans-serif";
+          ctx.textBaseline = "middle";
+          for (const light of guideRig.sceneLights) {
+            const col = light.enabled ? "#f59e0b" : "#64748b";
+            ctx.strokeStyle = col;
+            ctx.lineWidth = 1.4;
+            ctx.beginPath();
+            for (const [pa, pb] of sceneLightMarkerSegments(light, lightScale)) {
+              const sa = proj(pa);
+              const sb = proj(pb);
+              if (!sa || !sb) continue;
+              ctx.moveTo(sa.x, sa.y);
+              ctx.lineTo(sb.x, sb.y);
+            }
+            ctx.stroke();
+            const sl = proj({ x: light.x, y: light.y, z: light.z });
+            if (!sl) continue;
+            ctx.fillStyle = col;
+            ctx.strokeStyle = "#ffffff";
+            ctx.lineWidth = 1.5;
+            ctx.beginPath();
+            ctx.arc(sl.x, sl.y, 5, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.stroke();
+            const tw = ctx.measureText(light.name).width;
+            ctx.fillStyle = "rgba(15, 23, 42, 0.82)";
+            ctx.fillRect(sl.x + 8, sl.y - 8, tw + 8, 16);
+            ctx.fillStyle = "#f8fafc";
+            ctx.fillText(light.name, sl.x + 12, sl.y);
+          }
+          ctx.restore();
+        }
+      }
     };
 
     redrawChrome = drawOverlay;
@@ -2480,6 +2780,45 @@ export function View3D({
           }
           answerPoint(at);
           return;
+        }
+        // Render Studio 3D light & section-box gizmo drags before solid grips.
+        const rigNow = getLightingState();
+        if (rigNow.showGizmos) {
+          const proj = projector();
+          const lightHit = hitSceneLight(rigNow.sceneLights, proj, at, 14);
+          if (lightHit) {
+            e.preventDefault();
+            renderGizmoDragRef.current = {
+              kind: "light",
+              id: lightHit.id,
+              startX: e.clientX,
+              startY: e.clientY,
+              startPos: { x: lightHit.x, y: lightHit.y, z: lightHit.z },
+            };
+            host.setPointerCapture?.(e.pointerId);
+            return;
+          }
+          if (rigNow.sectionBox.enabled && lastSceneBounds) {
+            const boxHit = hitScreenHandle(
+              sectionBoxHandles(rigNow.sectionBox, lastSceneBounds),
+              proj,
+              at,
+              12,
+            );
+            if (boxHit) {
+              e.preventDefault();
+              renderGizmoDragRef.current = {
+                kind: "section",
+                axis: boxHit.axis,
+                sign: boxHit.sign,
+                startX: e.clientX,
+                startY: e.clientY,
+                startBox: rigNow.sectionBox,
+              };
+              host.setPointerCapture?.(e.pointerId);
+              return;
+            }
+          }
         }
         // A SOLID's grip (§6.11) before the gizmo: it RUNS its edit as a command,
         // so the preview, typed values, snaps and this pane's tracking along the
@@ -2713,6 +3052,50 @@ export function View3D({
         orbit.target
           .addScaledVector(right, -dx * perPixel)
           .addScaledVector(up, dy * perPixel);
+        draw();
+        drawOverlay();
+        return;
+      }
+      const rgDrag = renderGizmoDragRef.current;
+      if (rgDrag) {
+        const dx = e.clientX - rgDrag.startX;
+        const dy = e.clientY - rgDrag.startY;
+        const { h } = size();
+        const perPixel = (orbit.halfHeight * 2) / Math.max(1, h);
+        const right = new Vector3();
+        const up = new Vector3();
+        camera.matrixWorld.extractBasis(right, up, new Vector3());
+        const worldShift = right
+          .clone()
+          .multiplyScalar(dx * perPixel)
+          .addScaledVector(up, -dy * perPixel);
+        if (rgDrag.kind === "light") {
+          const sp = rgDrag.startPos;
+          if (e.shiftKey) {
+            updateSceneLight(rgDrag.id, { z: Number((sp.z - dy * perPixel).toFixed(2)) });
+          } else {
+            updateSceneLight(rgDrag.id, {
+              x: Number((sp.x + worldShift.x).toFixed(2)),
+              y: Number((sp.y + worldShift.y).toFixed(2)),
+              z: Number((sp.z + worldShift.z).toFixed(2)),
+            });
+          }
+        } else if (lastSceneBounds) {
+          const axisDelta =
+            rgDrag.axis === "x"
+              ? worldShift.x
+              : rgDrag.axis === "y"
+                ? worldShift.y
+                : worldShift.z;
+          const nextBox = applySectionBoxHandleDrag(
+            rgDrag.startBox,
+            lastSceneBounds,
+            rgDrag.axis,
+            rgDrag.sign,
+            axisDelta,
+          );
+          updateLightingState({ sectionBox: nextBox });
+        }
         draw();
         drawOverlay();
         return;
@@ -3292,6 +3675,10 @@ export function View3D({
         solidGripFrom = null;
         if (Math.hypot(at.x - from.x, at.y - from.y) >= 4 && session.pickIsAnswer) answerPoint(at);
       }
+      if (renderGizmoDragRef.current) {
+        renderGizmoDragRef.current = null;
+        return;
+      }
       endGizmoDrag(e);
       endDrag(e);
     };
@@ -3362,10 +3749,18 @@ export function View3D({
 
     const observer = new ResizeObserver(resize);
     observer.observe(host);
-    const unsubscribe = drawing.subscribe(sync);
+    const unsubscribe = drawing.subscribe(() => {
+      sync();
+      if (currentPeers().length > 0 || drawing.selected.size > 0) {
+        publishLocalPresence(undefined, [...drawing.selected]);
+      }
+    });
     const offActiveRefPlane = onActiveRefPlaneChange(() => {
       syncRefPlanes();
       draw();
+    });
+    const offRenderGizmoLight = subscribeLightingState(() => {
+      drawOverlay();
     });
 
     dropMaterialRef.current = (clientX: number, clientY: number, matId: string) => {
@@ -3392,6 +3787,7 @@ export function View3D({
     return () => {
       unsubscribe();
       offActiveRefPlane();
+      offRenderGizmoLight();
       clearRefPlanes();
       offPreset();
       offRestore();
@@ -3426,6 +3822,9 @@ export function View3D({
       offPaneStyle();
       offCapture();
       offCamPreview();
+      offPeers3d();
+      disposePeerMarkers();
+      disposeFdmGroup();
       dropMaterialRef.current = null;
       if (camStockMesh) {
         scene.remove(camStockMesh);
@@ -3767,9 +4166,11 @@ export function View3D({
           gridTemplateColumns: "repeat(2, auto)",
           gap: 3,
           padding: 5,
-          borderRadius: 4,
-          background: "rgba(20,22,26,0.82)",
-          border: "1px solid var(--border, #2a2e36)",
+          borderRadius: 5,
+          background: "var(--hud-bg)",
+          border: "1px solid var(--hud-border)",
+          boxShadow: "var(--hud-shadow)",
+          backdropFilter: "blur(6px)",
         }}
       >
         {presets.map((v) => (
@@ -3779,7 +4180,7 @@ export function View3D({
             title={presetLabel(v)}
             onClick={() => bus.emit("view3d:preset", { view: v, paneId })}
             style={{
-              font: "11px/1 ui-monospace, SFMono-Regular, Menlo, monospace",
+              font: "600 11px/1 ui-monospace, SFMono-Regular, Menlo, monospace",
               padding: "3px 6px",
               borderRadius: 3,
               border: "1px solid transparent",
@@ -3837,9 +4238,12 @@ export function View3D({
             top: 120,
             right: 8,
             padding: 5,
-            borderRadius: 4,
-            background: "rgba(20,22,26,0.82)",
-            border: "1px solid var(--border, #2a2e36)",
+            minWidth: 102,
+            borderRadius: 5,
+            background: "var(--hud-bg)",
+            border: "1px solid var(--hud-border)",
+            boxShadow: "var(--hud-shadow)",
+            backdropFilter: "blur(6px)",
             display: "flex",
             flexDirection: "column",
             gap: 3,

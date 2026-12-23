@@ -24,6 +24,9 @@ import {
 import { formatSolarTime } from "../engine/render3d/solarCalc";
 import { useSettingsStore } from "../state/settingsStore";
 import { applyVisualStyle } from "../commands/view/visualStyleCommands";
+import type { CommandSession } from "../commands/session";
+import { registry } from "../commands/registry";
+import { bypassNextDialog } from "../commands/dialogBypass";
 import { bus } from "../ipc/bus";
 import { t } from "../i18n/t";
 import { useLanguage } from "../i18n/useLanguage";
@@ -31,17 +34,34 @@ import { useLanguage } from "../i18n/useLanguage";
 export function SunVisualDialog({
   open,
   onClose,
+  session,
 }: {
   open: boolean;
   onClose: () => void;
+  session?: CommandSession;
 }) {
   useLanguage();
   const [rig, setRig] = useState<LightingRigState>(() => getLightingState());
+  const [solarPlaying, setSolarPlaying] = useState(false);
   const visualStyle = useSettingsStore((s) => s.drafting.visualStyle);
   const dialogRef = useRef<HTMLDivElement>(null);
   useModalFocus(dialogRef, { open });
 
   useEffect(() => subscribeLightingState(setRig), []);
+
+  useEffect(() => {
+    if (!open && solarPlaying) setSolarPlaying(false);
+  }, [open, solarPlaying]);
+
+  useEffect(() => {
+    if (!solarPlaying || !open) return;
+    const id = window.setInterval(() => {
+      const cur = getLightingState().solar.hour;
+      const next = cur >= 20 ? 6 : Math.round((cur + 0.25) * 100) / 100;
+      updateLightingState({ solar: { enabled: true, hour: next } });
+    }, 120);
+    return () => window.clearInterval(id);
+  }, [solarPlaying, open]);
 
   useEffect(() => {
     if (!open) return;
@@ -301,14 +321,25 @@ export function SunVisualDialog({
           </div>
           <div style={rowStyle}>
             <span style={{ color: "var(--text-dim)" }}>{t("renderPanel.solar.time")}</span>
-            <input
-              type="range"
-              min={0}
-              max={23.75}
-              step={0.25}
-              value={rig.solar.hour}
-              onChange={(e) => updateLightingState({ solar: { enabled: true, hour: Number(e.target.value) } })}
-            />
+            <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+              <input
+                type="range"
+                style={{ flex: 1 }}
+                min={0}
+                max={23.75}
+                step={0.25}
+                value={rig.solar.hour}
+                onChange={(e) => updateLightingState({ solar: { enabled: true, hour: Number(e.target.value) } })}
+              />
+              <button
+                type="button"
+                className="btn-sm"
+                data-testid="sun-dialog-solar-play"
+                onClick={() => setSolarPlaying((p) => !p)}
+              >
+                {solarPlaying ? t("renderPanel.solar.pause") : t("renderPanel.solar.play")}
+              </button>
+            </div>
             <span style={{ minWidth: 42, textAlign: "right", fontSize: 11 }}>{formatSolarTime(rig.solar.hour)}</span>
           </div>
           <div style={rowStyle}>
@@ -347,6 +378,23 @@ export function SunVisualDialog({
           </div>
         </div>
         <div className="modal-foot" style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>
+          {session && (
+            <button
+              type="button"
+              className="btn-sm"
+              style={{ marginRight: "auto" }}
+              onClick={() => {
+                onClose();
+                const def = registry.get("view.lighting");
+                if (def) {
+                  bypassNextDialog("view.lighting");
+                  void session.run(def).catch(() => {});
+                }
+              }}
+            >
+              {t("dialog.commandLine")}
+            </button>
+          )}
           <button type="button" onClick={onClose}>
             {t("sunDialog.close")}
           </button>

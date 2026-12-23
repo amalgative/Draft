@@ -155,6 +155,11 @@ describe("⛔ the panels down a side", () => {
       const tabs = [...el.querySelectorAll<HTMLElement>(".ribbon-tab")];
       COMMAND_CATEGORIES.forEach((cat, i) => {
         if (i > 0) click(tabs[i]!);
+        if (cat === "BIM") {
+          const subTabs = [...el.querySelectorAll<HTMLElement>("button.ribbon-subtab")];
+          const allMenus = subTabs[subTabs.length - 1];
+          if (allMenus) click(allMenus);
+        }
         const want = visibleGroups(cat, DEFAULTS.hiddenRibbon, (id) => registry.get(id) !== undefined).map((g) =>
           commandGroupTitle(cat, g.title),
         );
@@ -163,9 +168,11 @@ describe("⛔ the panels down a side", () => {
         // first tab the overflow shows one panel and holds the rest behind the
         // `»` — whose hint names them, in order. Strip, then flyout, is the
         // order a drafter meets them in.
-        const strip = [...el.querySelectorAll(":scope > .ribbon-panels > .ribbon-panel > .ribbon-panel-title")].map(
-          (t) => t.textContent,
-        );
+        const strip = [
+          ...el.querySelectorAll(
+            ":scope > .ribbon-panels > .ribbon-panel > .ribbon-panel-title, :scope > .ribbon-panels > .ribbon-panel .ribbon-collapsed-label",
+          ),
+        ].map((t) => t.textContent);
         const more = el.querySelector(".ribbon-more")?.getAttribute("title");
         const got = [...strip, ...(more ? more.split(", ") : [])];
         expect(got, `${dock} / ${cat}`).toEqual(want);

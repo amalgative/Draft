@@ -23,6 +23,7 @@ import { DimStyleEditor } from "./settings/DimStyleEditor";
 import { t, tPlural } from "../i18n/t";
 import { useLanguage } from "../i18n/useLanguage";
 import { registry } from "../commands/registry";
+import { dispatchUiCommand } from "./dialogFirst";
 import { bus } from "../ipc/bus";
 import { hasTauri } from "../ipc/commands";
 import { syncDefaultDrawingUnits } from "../state/documents";
@@ -374,7 +375,7 @@ function Action({
         disabled={!def}
         onClick={() => {
           onClose();
-          if (def) void session.run(def);
+          if (def) dispatchUiCommand(def.id, session);
         }}
       >
         {t("settings.action.open")}

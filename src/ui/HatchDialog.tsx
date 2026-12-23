@@ -7,6 +7,7 @@ import type { IslandMode } from "../engine/hatch/clip";
 import { ModifyEntitiesCommand } from "../engine/commands/entityCommands";
 import { historyFor } from "../engine/commands/historyFor";
 import { registry } from "../commands/registry";
+import { bypassNextDialog } from "../commands/dialogBypass";
 import { useModalFocus } from "./common/modalFocus";
 import { Select } from "./common/Select";
 import { HatchSwatch } from "./HatchSwatch";
@@ -94,7 +95,10 @@ export function HatchDialog({
     saveCurrent();
     onClose();
     const def = registry.get("annotate.hatch");
-    if (def) void session.run(def).catch(() => {});
+    if (def) {
+      bypassNextDialog("annotate.hatch");
+      void session.run(def).catch(() => {});
+    }
   };
 
   const inputStyle: React.CSSProperties = {

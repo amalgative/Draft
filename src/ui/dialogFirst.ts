@@ -13,6 +13,7 @@ export const DIALOG_FIRST_COMMANDS: Readonly<Record<string, string>> = {
   "draw.style": "dialog:textStyle",
   "annotate.hatch": "dialog:hatch",
   "modify.array": "dialog:array",
+  "view.lighting": "dialog:sunVisual",
 };
 
 /**
@@ -43,6 +44,12 @@ export function dispatchUiCommand(commandId: string, session: CommandSession): v
     case "modify.array":
       if (bus.hasListeners("dialog:array")) {
         bus.emit("dialog:array", undefined);
+        return;
+      }
+      break;
+    case "view.lighting":
+      if (bus.hasListeners("dialog:sunVisual")) {
+        bus.emit("dialog:sunVisual", undefined);
         return;
       }
       break;

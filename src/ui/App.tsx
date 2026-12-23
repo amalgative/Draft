@@ -140,6 +140,7 @@ import { EdgeBars, FloatingToolbars, ToolbarEdge } from "./Toolbars";
 import { ActivityBar } from "./panels/ActivityBar";
 import { ACTIVITY_PANELS, isPanelEnabled, panelMinWidth } from "../commands/panels";
 import { MODEL_SPACE } from "../engine/scene/layout";
+import { togglePaperSpaceViewport3d } from "../commands/layout/paperSpace3d";
 import { SheetPanelAuto } from "./panels/sheetPanelAuto";
 import {
   recordDrag,
@@ -1316,6 +1317,10 @@ function Workspace({
         const named = useDocument(props.params?.documentId);
         const active = useActiveDocument();
         const doc = named ?? (props.params?.documentId ? null : active);
+        const activeSpace = useSyncExternalStore(
+          (cb) => (doc ? doc.drawing.subscribe(cb) : () => {}),
+          () => (doc ? doc.drawing.activeSpace : MODEL_SPACE),
+        );
         if (!doc) return null;
         const { drawing, session } = doc;
         /**
@@ -1325,6 +1330,7 @@ function Workspace({
          */
         const raw = props.params?.mode;
         const mode = raw === "3d" ? "3d" : raw === "graph" ? "graph" : "2d";
+        const effectiveMode = mode === "3d" && activeSpace !== MODEL_SPACE ? "2d" : mode;
         return (
         <div style={{ position: "absolute", inset: 0, display: "flex", flexDirection: "column" }}>
           <div style={{ position: "relative", flex: 1, minHeight: 0 }}>
@@ -1344,9 +1350,9 @@ function Workspace({
               hidden tab then applied every ZOOM into zero pixels (found driving,
               2026-10-03; `hiddenTabViews.test.tsx`).
             */}
-            {mode === "2d" ? (
+            {effectiveMode === "2d" ? (
               <DrawingView drawing={drawing} session={session} />
-            ) : mode === "graph" ? (
+            ) : effectiveMode === "graph" ? (
               /* §17.7's node editor, swapped IN PLACE like 3D — see the note
                  above: at most one view is ever mounted. */
               <GraphPane drawing={drawing} session={session} />
@@ -1364,7 +1370,7 @@ function Workspace({
             )}
             {/* §16.5's 3D view, floating in the corner of the drawing it belongs
                 to rather than taking a tab beside the documents. */}
-            <Corner3D drawing={drawing} session={session} mode={mode} />
+            <Corner3D drawing={drawing} session={session} mode={effectiveMode} />
           </div>
           <SpaceTabs drawing={drawing} session={session} />
         </div>
@@ -1725,6 +1731,16 @@ function Workspace({
       // so the toggle a drafter already knows is always a way OUT rather than a
       // no-op they cannot explain.
       const next = mode === "toggle" ? (current === "2d" ? "3d" : "2d") : mode;
+      const doc = documents().find((d) => d.drawing.id === documentId);
+      if (next === "3d" && doc && doc.drawing.activeSpace !== MODEL_SPACE) {
+        if (current !== "2d") {
+          panel.api.updateParameters({ ...(panel.params ?? {}), mode: "2d" });
+          bus.emit("layout:changed", undefined);
+        }
+        const res = togglePaperSpaceViewport3d(doc.drawing);
+        bus.emit("cli:output", { text: res.message, kind: res.changed ? "info" : "error" });
+        return;
+      }
       panel.api.updateParameters({ ...(panel.params ?? {}), mode: next });
       bus.emit("layout:changed", undefined);
     });
@@ -2694,7 +2710,7 @@ function Workspace({
       )}
       {sunVisualOpen && (
         <Suspense fallback={null}>
-          <SunVisualDialog open={sunVisualOpen} onClose={() => setSunVisualOpen(false)} />
+          <SunVisualDialog open={sunVisualOpen} session={session} onClose={() => setSunVisualOpen(false)} />
         </Suspense>
       )}
       {dimStyleOpen && (

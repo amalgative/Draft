@@ -214,6 +214,7 @@ export interface LightingRigState {
   readonly aoEnabled: boolean;
   readonly aoIntensity: number;
   readonly sceneLights: readonly SceneLightSpec[];
+  readonly showGizmos: boolean;
 }
 
 const STUDIO_PHASE2_DEFAULTS = {
@@ -230,6 +231,7 @@ const STUDIO_PHASE2_DEFAULTS = {
   aoEnabled: false,
   aoIntensity: 0.85,
   sceneLights: [] as readonly SceneLightSpec[],
+  showGizmos: true,
 };
 
 export const LIGHTING_PRESETS: Record<LightingPresetId, LightingRigState> = {
@@ -661,6 +663,7 @@ export function applyLightingPreset(preset: LightingPresetId): LightingRigState 
     aoEnabled: currentState.aoEnabled,
     aoIntensity: currentState.aoIntensity,
     sceneLights: currentState.sceneLights,
+    showGizmos: currentState.showGizmos,
   };
   emitLightingState();
   return currentState;

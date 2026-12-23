@@ -79,6 +79,186 @@ export interface MepClearanceIssue {
   readonly minDistanceMm: number;
 }
 
+export interface MepTeeFitting {
+  readonly at: MepPoint3;
+  readonly mainRunId: string;
+  readonly branchRunId: string;
+  readonly sizeMm: number;
+  readonly color: string;
+}
+
+/** Build sloped 3D waypoints from 2D vertices, dropping along cumulative run length when slopePct > 0. */
+export function buildSlopedMepPoints(
+  pts2d: readonly { readonly x: number; readonly y: number }[],
+  startZ: number,
+  slopePct = 0,
+): MepPoint3[] {
+  const out: MepPoint3[] = [];
+  let accum = 0;
+  for (let i = 0; i < pts2d.length; i++) {
+    const p = pts2d[i]!;
+    if (i > 0) {
+      const prev = pts2d[i - 1]!;
+      accum += Math.hypot(p.x - prev.x, p.y - prev.y);
+    }
+    const z = startZ - accum * (slopePct / 100);
+    out.push({ x: p.x, y: p.y, z });
+  }
+  return out;
+}
+
+/**
+ * Extract ordered 3D MEP waypoints from the active selection (a polyline or a
+ * connected chain of line entities). Returns null if no suitable curve is selected.
+ */
+export function extractMepRouteFromSelection(
+  drawing: Drawing,
+  elevationMm: number,
+  slopePct = 0,
+): MepPoint3[] | null {
+  const selected = [...drawing.selected]
+    .map((id) => drawing.get(id))
+    .filter((e): e is Entity => e !== undefined);
+  if (selected.length === 0) return null;
+
+  const poly = selected.find((e) => e.type === "polyline");
+  if (poly && poly.type === "polyline" && poly.vertices.length >= 2) {
+    const pts2d = poly.vertices.map((v) => ({ x: v.x, y: v.y }));
+    if (poly.closed && pts2d.length >= 3) pts2d.push({ ...pts2d[0]! });
+    return buildSlopedMepPoints(pts2d, elevationMm, slopePct);
+  }
+
+  const lines = selected.filter((e) => e.type === "line");
+  if (lines.length === 0) return null;
+
+  const tol = 1e-2;
+  const near = (a: { x: number; y: number }, b: { x: number; y: number }) =>
+    Math.hypot(a.x - b.x, a.y - b.y) <= tol;
+
+  const remaining = lines.map((l) => ({ a: l.a, b: l.b }));
+  const first = remaining.shift()!;
+  const chain: { x: number; y: number }[] = [{ x: first.a.x, y: first.a.y }, { x: first.b.x, y: first.b.y }];
+
+  let progressed = true;
+  while (progressed && remaining.length > 0) {
+    progressed = false;
+    const head = chain[0]!;
+    const tail = chain[chain.length - 1]!;
+    for (let i = 0; i < remaining.length; i++) {
+      const seg = remaining[i]!;
+      if (near(tail, seg.a)) {
+        chain.push({ x: seg.b.x, y: seg.b.y });
+        remaining.splice(i, 1);
+        progressed = true;
+        break;
+      }
+      if (near(tail, seg.b)) {
+        chain.push({ x: seg.a.x, y: seg.a.y });
+        remaining.splice(i, 1);
+        progressed = true;
+        break;
+      }
+      if (near(head, seg.b)) {
+        chain.unshift({ x: seg.a.x, y: seg.a.y });
+        remaining.splice(i, 1);
+        progressed = true;
+        break;
+      }
+      if (near(head, seg.a)) {
+        chain.unshift({ x: seg.b.x, y: seg.b.y });
+        remaining.splice(i, 1);
+        progressed = true;
+        break;
+      }
+    }
+  }
+  return chain.length >= 2 ? buildSlopedMepPoints(chain, elevationMm, slopePct) : null;
+}
+
+/** Detect 3D Tee junctions where one run's start or end terminates on another run's interior segment. */
+export function detectMepTees(
+  runs: readonly MepRun[],
+  toleranceMm = 180,
+): MepTeeFitting[] {
+  const tees: MepTeeFitting[] = [];
+  const seen = new Set<string>();
+  for (const branch of runs) {
+    if (branch.points.length < 2) continue;
+    const endpoints = [branch.points[0]!, branch.points[branch.points.length - 1]!];
+    for (const ep of endpoints) {
+      for (const main of runs) {
+        if (main.id === branch.id || main.points.length < 2) continue;
+        const xyTol = Math.max(toleranceMm, main.sizeMm * 0.75);
+        const zTol = Math.max(toleranceMm, main.sizeMm);
+        for (let i = 0; i + 1 < main.points.length; i++) {
+          const a = main.points[i]!;
+          const b = main.points[i + 1]!;
+          const dx = b.x - a.x;
+          const dy = b.y - a.y;
+          const len2 = dx * dx + dy * dy;
+          if (len2 < 1e-4) continue;
+          const t = ((ep.x - a.x) * dx + (ep.y - a.y) * dy) / len2;
+          // Strictly interior so collinear end-to-end segments stay elbows/joins, not tees.
+          if (t < 0.06 || t > 0.94) continue;
+          const px = a.x + dx * t;
+          const py = a.y + dy * t;
+          const pz = a.z + (b.z - a.z) * t;
+          if (Math.hypot(ep.x - px, ep.y - py) > xyTol) continue;
+          if (Math.abs(ep.z - pz) > zTol) continue;
+          const key = [Math.round(px / 25), Math.round(py / 25), Math.round(pz / 25)].join(",");
+          if (seen.has(key)) continue;
+          seen.add(key);
+          tees.push({
+            at: { x: px, y: py, z: pz },
+            mainRunId: main.id,
+            branchRunId: branch.id,
+            sizeMm: Math.max(main.sizeMm, branch.sizeMm),
+            color: MEP_SYSTEM_COLORS[main.system],
+          });
+          break;
+        }
+      }
+    }
+  }
+  return tees;
+}
+
+/** Build 3D cross/tee fitting solids tagged with MEP_OWNER. */
+export function buildMepTeeEntities(
+  tees: readonly MepTeeFitting[],
+  layerId: string,
+): Entity[] {
+  const out: Entity[] = [];
+  tees.forEach((tee, idx) => {
+    const fw = Math.max(40, tee.sizeMm * 1.35);
+    const fh = Math.max(40, tee.sizeMm * 1.25);
+    const solid: SolidEntity = {
+      id: `mep:tee:${idx}`,
+      type: "solid",
+      layerId,
+      ...DEFAULT_APPEARANCE,
+      color: tee.color,
+      at: { x: tee.at.x, y: tee.at.y },
+      rotation: 0,
+      primitive: {
+        kind: "extrusion",
+        profileId: `mep:tee:${idx}`,
+        loop: [
+          { x: -fw * 0.5, y: -fw * 0.5 },
+          { x: fw * 0.5, y: -fw * 0.5 },
+          { x: fw * 0.5, y: fw * 0.5 },
+          { x: -fw * 0.5, y: fw * 0.5 },
+        ],
+        height: fh,
+      },
+      generatedBy: MEP_OWNER,
+    };
+    const fz = tee.at.z - fh * 0.5;
+    out.push(fz !== 0 ? { ...solid, elevation: fz } : solid);
+  });
+  return out;
+}
+
 export const MEP_OWNER = "workspace:mep";
 
 const STD_DUCT_MM = [100, 125, 150, 200, 250, 300, 350, 400, 450, 500, 600];

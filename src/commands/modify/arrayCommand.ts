@@ -7,6 +7,9 @@ import { arrayPlacements, refusedPlacements, type ArrayParams } from "../../engi
 import { pathOf, pathRefusal } from "../../engine/scene/sweep";
 import type { Point } from "../../engine/geometry/vec";
 import { noteTiltedPlane } from "../planeGuard";
+import { bus } from "../../ipc/bus";
+import { consumeDialogBypass } from "../dialogBypass";
+import { replayInFlight } from "../replayState";
 import { angleFromUcs, isTiltedUcs } from "../../engine/scene/ucs";
 
 /**
@@ -210,6 +213,10 @@ export const arrayCommand: CommandDef = {
   aliases: ["array", "ar"],
 
   async run(ctx) {
+    if (!consumeDialogBypass("modify.array") && !replayInFlight() && bus.hasListeners("dialog:array")) {
+      bus.emit("dialog:array", undefined);
+      return;
+    }
     noteTiltedPlane(ctx, "plane.thing.array");
     const sel = await ctx.getSelection({ prompt: t("array.prompt.select"), useExisting: true });
     if (sel.kind !== "selection" || !sel.ids.length) return;

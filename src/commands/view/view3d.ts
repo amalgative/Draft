@@ -1,6 +1,9 @@
-import { t } from "../../i18n/t";
+import { MODEL_SPACE } from "../../engine/scene/layout";
+import { presetLabel } from "../../engine/render3d/views";
+import { t, tPlural } from "../../i18n/t";
 import { bus } from "../../ipc/bus";
 import { activeDocumentId } from "../../state/documents";
+import { togglePaperSpaceViewport3d } from "../layout/paperSpace3d";
 import type { CommandDef } from "../types";
 
 /**
@@ -29,6 +32,16 @@ export const view3dCommand: CommandDef = {
   transparent: true,
 
   async run(ctx) {
+    if (ctx.drawing.activeSpace !== MODEL_SPACE) {
+      const res = togglePaperSpaceViewport3d(ctx.drawing);
+      const o = res.outcome;
+      if (o.kind === "gone") ctx.echo(t("layout.refuse.spaceGone"), "error");
+      else if (o.kind === "noRoom") ctx.echo(t("layout.refuse.marginsLeaveNothing", { name: o.name }), "error");
+      else if (o.kind === "added") ctx.echo(t("layout.echo.viewport3dAdded", { vpview: "VPVIEW" }));
+      else if (o.kind === "toPlan") ctx.echo(tPlural("layout.echo.viewportsPlanAgain", o.count));
+      else ctx.echo(tPlural("layout.echo.viewportsShow", o.count, { view: presetLabel("sw") }));
+      return;
+    }
     const id = activeDocumentId();
     if (!id) return;
     bus.emit("pane:mode", { documentId: id, mode: "toggle" });

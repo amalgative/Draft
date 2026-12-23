@@ -48,6 +48,7 @@ import {
 import { resolveRooms } from "../element/room";
 import { publishSheet, publishSheetSet } from "../views/publish";
 import { createGridChain, createWallOpeningChain, equalizeChain, tagAllInView } from "../views/dimTools";
+import { autoDimensionAllWallsInView, generateCdSheetSet } from "../views/cdAutomation";
 import { createCalloutView, createInteriorElevationSet } from "../views/cdMarkers";
 import {
   emitDoorWindowLegend,
@@ -998,6 +999,24 @@ export function BimViewsPanel({ drawing }: { drawing: Drawing }) {
               <button
                 type="button"
                 style={smallBtn}
+                data-testid="bim-auto-dim-walls"
+                onClick={() => {
+                  const res = autoDimensionAllWallsInView(state.model, active.id);
+                  notifyBimState(drawing);
+                  syncEmitted(drawing, state.model, "Auto-Dim Walls");
+                  setPresetNotice(
+                    t("bim.cd.autoDimDone", {
+                      chains: String(res.wallChains + res.gridChains),
+                      dims: String(res.dimsAdded),
+                    }),
+                  );
+                }}
+              >
+                {t("bim.cd.autoDimWalls")}
+              </button>
+              <button
+                type="button"
+                style={smallBtn}
                 onClick={() => {
                   const chains = state.model
                     .annotations(active.id)
@@ -1354,6 +1373,27 @@ export function BimViewsPanel({ drawing }: { drawing: Drawing }) {
           {t("bim.sheets.heading")} ({sheets.length})
         </span>
         <div style={{ display: "flex", gap: 4 }}>
+          <button
+            type="button"
+            style={smallBtn}
+            data-testid="bim-generate-cd-set"
+            onClick={() => {
+              const res = generateCdSheetSet(state.model);
+              notifyBimState(drawing);
+              syncEmitted(drawing, state.model, "Generate CD Set");
+              setRedlineNotice({
+                kind: "ok",
+                message: t("bim.cd.setGenerated", {
+                  sheets: String(res.sheetsCreated),
+                  views: String(res.viewsCreated),
+                  dims: String(res.dimsAdded),
+                  tags: String(res.tagsAdded),
+                }),
+              });
+            }}
+          >
+            {t("bim.cd.generateSet")}
+          </button>
           <button type="button" style={smallBtn} onClick={() => setTbOpen(true)}>
             {t("titleblock.button")}
           </button>

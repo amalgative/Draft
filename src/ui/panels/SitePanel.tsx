@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type { Drawing } from "../../engine/scene/drawing";
 import type { CommandSession } from "../../commands/session";
 import { t } from "../../i18n/t";
@@ -9,7 +9,14 @@ import { WorkspaceHeader } from "./WorkspaceHeader";
 import { historyFor } from "../../engine/commands/historyFor";
 import { ModifyEntitiesCommand } from "../../engine/commands/entityCommands";
 import {
+  clearWorkspaceCanvasTool,
+  getWorkspaceCanvasTool,
+  setWorkspaceCanvasTool,
+  subscribeWorkspaceCanvasTool,
+} from "../../state/workspaceCanvasTool";
+import {
   analyzeTopoSlope,
+  appendSurveySpotCsv,
   buildGradingPadEntities,
   buildSetbackEntities,
   buildTopoEntities,
@@ -17,6 +24,7 @@ import {
   buildTopoSurfaceEntity,
   computeCutFill,
   extractContours,
+  extractPadFromSelection,
   parseSurveyCsv,
   SAMPLE_TOPO_POINTS,
   SITE_OWNER,
@@ -49,9 +57,24 @@ export function SitePanel({
   const [cutFill, setCutFill] = useState<CutFillResult | null>(null);
   const [slope, setSlope] = useState<SlopeAnalysis | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [padBounds, setPadBounds] = useState<{
+    minX: number;
+    minY: number;
+    maxX: number;
+    maxY: number;
+  } | null>(null);
+  const [toolSnap, setToolSnap] = useState(() => getWorkspaceCanvasTool());
 
-  const generateTopo = () => {
-    const pts = parseSurveyCsv(csvText);
+  useEffect(() => subscribeWorkspaceCanvasTool(() => setToolSnap(getWorkspaceCanvasTool())), []);
+
+  const padToolActive = toolSnap?.kind === "sitePad" && toolSnap.drawingId === drawing.id;
+  const spotToolActive = toolSnap?.kind === "siteSpot" && toolSnap.drawingId === drawing.id;
+
+  const generateTopo = (
+    overrideCsv?: string,
+    overridePad?: { minX: number; minY: number; maxX: number; maxY: number } | null,
+  ) => {
+    const pts = parseSurveyCsv(overrideCsv ?? csvText);
     if (pts.length < 3) {
       setNotice(t("site.needPoints"));
       return;
@@ -60,13 +83,16 @@ export function SitePanel({
     const interval = Math.max(0.1, Number(intervalRaw) || 0.5);
     const contours = extractContours(grid, interval);
     const padElev = Number(padElevRaw) || 101.8;
-    const pad = {
-      minX: grid.minX + (grid.maxX - grid.minX) * 0.25,
-      maxX: grid.minX + (grid.maxX - grid.minX) * 0.75,
-      minY: grid.minY + (grid.maxY - grid.minY) * 0.25,
-      maxY: grid.minY + (grid.maxY - grid.minY) * 0.75,
-      elevation: padElev,
-    };
+    const customPad = overridePad === undefined ? padBounds : overridePad;
+    const pad = customPad
+      ? { ...customPad, elevation: padElev }
+      : {
+          minX: grid.minX + (grid.maxX - grid.minX) * 0.25,
+          maxX: grid.minX + (grid.maxX - grid.minX) * 0.75,
+          minY: grid.minY + (grid.maxY - grid.minY) * 0.25,
+          maxY: grid.minY + (grid.maxY - grid.minY) * 0.75,
+          elevation: padElev,
+        };
     const cf = computeCutFill(grid, pad);
     const sl = analyzeTopoSlope(grid);
     setCutFill(cf);
@@ -96,6 +122,60 @@ export function SitePanel({
     setNotice(t("site.topoSummary", { count: String(contours.length) }));
   };
 
+  const toggleDrawPad = () => {
+    if (padToolActive) {
+      clearWorkspaceCanvasTool();
+      return;
+    }
+    const padElev = Number(padElevRaw) || 101.8;
+    setWorkspaceCanvasTool({
+      kind: "sitePad",
+      drawingId: drawing.id,
+      elevation: padElev,
+      firstCorner: null,
+      onCommit: (minX, minY, maxX, maxY) => {
+        const nextBounds = { minX, minY, maxX, maxY };
+        setPadBounds(nextBounds);
+        generateTopo(csvText, nextBounds);
+      },
+    });
+  };
+
+  const togglePickSpot = () => {
+    if (spotToolActive) {
+      clearWorkspaceCanvasTool();
+      return;
+    }
+    const padElev = Number(padElevRaw) || 101.8;
+    setWorkspaceCanvasTool({
+      kind: "siteSpot",
+      drawingId: drawing.id,
+      elevation: padElev,
+      onPlace: (x, y) => {
+        const nextCsv = appendSurveySpotCsv(csvText, x, y, padElev);
+        setCsvText(nextCsv);
+        generateTopo(nextCsv, padBounds);
+      },
+    });
+  };
+
+  const padFromSelection = () => {
+    const padElev = Number(padElevRaw) || 101.8;
+    const extracted = extractPadFromSelection(drawing, padElev);
+    if (!extracted) {
+      setNotice(t("site.padNoSelection"));
+      return;
+    }
+    const nextBounds = {
+      minX: extracted.minX,
+      minY: extracted.minY,
+      maxX: extracted.maxX,
+      maxY: extracted.maxY,
+    };
+    setPadBounds(nextBounds);
+    generateTopo(csvText, nextBounds);
+  };
+
   return (
     <div
       data-testid="site-workspace-panel"
@@ -112,7 +192,7 @@ export function SitePanel({
           { label: t("site.metric.maxSlope"), value: slope ? slope.maxSlopePct.toFixed(1) + "%" : "—" },
         ]}
         actions={[
-          { label: t("site.metric.generate"), onClick: generateTopo, primary: true },
+          { label: t("site.metric.generate"), onClick: () => generateTopo(), primary: true },
         ]}
       />
       <div style={{ fontSize: 11, color: "var(--text-dim)" }}>{t("site.desc")}</div>
@@ -127,7 +207,7 @@ export function SitePanel({
             padding: 6,
             borderRadius: 3,
             border: "1px solid var(--border)",
-            background: "var(--bg)",
+            background: "var(--bg-app)",
             color: "var(--text)",
             fontFamily: "monospace",
             fontSize: 10.5,
@@ -186,7 +266,43 @@ export function SitePanel({
         </div>
       )}
 
-      <button type="button" data-testid="site-generate-btn" style={btnPrimary} onClick={generateTopo}>
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(3, minmax(0, 1fr))", gap: 4 }}>
+        <button
+          type="button"
+          data-testid="site-draw-pad-btn"
+          style={padToolActive ? btnPrimary : btnStyle}
+          onClick={toggleDrawPad}
+        >
+          {t("site.drawPadBtn")}
+        </button>
+        <button
+          type="button"
+          data-testid="site-pick-spot-btn"
+          style={spotToolActive ? btnPrimary : btnStyle}
+          onClick={togglePickSpot}
+        >
+          {t("site.pickSpotBtn")}
+        </button>
+        <button
+          type="button"
+          data-testid="site-pad-from-sel-btn"
+          style={btnStyle}
+          onClick={padFromSelection}
+        >
+          {t("site.padFromSelBtn")}
+        </button>
+      </div>
+
+      {padToolActive && (
+        <div style={{ fontSize: 10.5, color: "var(--accent)" }}>{t("site.drawPadHint")}</div>
+      )}
+      {spotToolActive && (
+        <div style={{ fontSize: 10.5, color: "var(--accent)" }}>
+          {t("site.pickSpotHint", { elev: padElevRaw })}
+        </div>
+      )}
+
+      <button type="button" data-testid="site-generate-btn" style={btnPrimary} onClick={() => generateTopo()}>
         {t("site.generateBtn")}
       </button>
 
@@ -238,9 +354,19 @@ const numInput: React.CSSProperties = {
   padding: "3px 6px",
   borderRadius: 3,
   border: "1px solid var(--border)",
-  background: "var(--bg)",
+  background: "var(--bg-app)",
   color: "var(--text)",
   fontSize: 11,
+};
+
+const btnStyle: React.CSSProperties = {
+  padding: "4px 6px",
+  borderRadius: 3,
+  border: "1px solid var(--border)",
+  background: "var(--bg-elev)",
+  color: "var(--text)",
+  cursor: "pointer",
+  fontSize: 10.5,
 };
 
 const btnPrimary: React.CSSProperties = {

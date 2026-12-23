@@ -30,6 +30,9 @@ import type { Layout, PaperSize } from "../../engine/scene/layout";
 /** What a tab or `LAYOUT Set` does. Returns what to tell the drafter. */
 export function setSpace(drawing: Drawing, space: SpaceId): string {
   drawing.setActiveSpace(space);
+  if (space !== MODEL_SPACE) {
+    bus.emit("pane:mode", { documentId: drawing.id, mode: "2d" });
+  }
   // ⚠ Not decoration: a sheet is drawn in PAPER units around the origin and the
   // model may be anywhere, so switching without re-framing lands on empty canvas
   // often enough to read as "the sheet is blank".

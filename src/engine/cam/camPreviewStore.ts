@@ -3,6 +3,15 @@ import type { PolyVertex } from "../scene/entity";
 import type { CameraState } from "../viewport/camera";
 import { worldToScreen } from "../viewport/camera";
 import { sampleCamSimulation, stockRectOf, type CamSimTimeline } from "./camSimulation";
+import type { FdmSlicedLayer } from "./fdmSlicer";
+
+export interface FdmPreviewData {
+  readonly layers: readonly FdmSlicedLayer[];
+  readonly maxLayer: number;
+  readonly bedX: number;
+  readonly bedY: number;
+  readonly bedZ: number;
+}
 
 export interface CamPreviewLead {
   readonly from: Point;
@@ -32,6 +41,7 @@ export interface CamPreviewData {
     readonly progress: number;
   };
   readonly show3dStock?: boolean;
+  readonly fdmPreview?: FdmPreviewData;
 }
 
 let activePreview: CamPreviewData | null = null;

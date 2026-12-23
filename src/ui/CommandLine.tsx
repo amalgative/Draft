@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ContextMenu } from "./common/ContextMenu";
-import { appendLog } from "../state/commandLog";
+import { appendLog, restoredInputs } from "../state/commandLog";
 import type { CommandSession } from "../commands/session";
 import { spaceCommits } from "./spaceCommits";
 import { registry } from "../commands/registry";
@@ -216,7 +216,16 @@ export function CommandLine({
   }, []);
   const lines = shownCommandLines(dragLines ?? commandLines, windowPx, logLinePx);
 
-  const inputHistory = log.filter((l) => l.kind === "input").map((l) => l.text);
+  const inputHistory = useMemo(() => {
+    const raw = [...restoredInputs(), ...log.filter((l) => l.kind === "input").map((l) => l.text)];
+    const out: string[] = [];
+    for (const entry of raw) {
+      if (!entry.trim()) continue;
+      if (out[out.length - 1] === entry) continue;
+      out.push(entry);
+    }
+    return out;
+  }, [log]);
 
   /**
    * The transcript as drawn. ⛔ The scroll below follows THIS, not `log` (DRIVE
@@ -244,8 +253,8 @@ export function CommandLine({
    * `enterChoice`, which works from the text being submitted.
    */
   const suggestions = useMemo(
-    () => (busy || !text.trim() ? [] : registry.search(text)),
-    [text, busy],
+    () => (busy || historyIdx !== null || !text.trim() ? [] : registry.search(text)),
+    [text, busy, historyIdx],
   );
   const highlight = arrowed && arrowed.query === text ? arrowed.index : 0;
 
@@ -272,7 +281,7 @@ export function CommandLine({
    * for show.
    */
   const enterChoice = (typed: string): string => {
-    if (busy || !typed.trim()) return typed;
+    if (busy || historyIdx !== null || !typed.trim()) return typed;
     const found = registry.search(typed);
     const overrides = registry.aliasOverrides();
     if (arrowed && arrowed.query === typed && arrowed.index > 0 && arrowed.index < found.length) {
@@ -302,6 +311,7 @@ export function CommandLine({
       e.preventDefault();
       if (text) {
         setText("");
+        setHistoryIdx(null);
         setArrowed(null);
       } else {
         onCancel();
@@ -604,7 +614,10 @@ export function CommandLine({
           <input
             ref={inputRef}
             value={text}
-            onChange={(e) => setText(e.target.value)}
+            onChange={(e) => {
+              setText(e.target.value);
+              if (historyIdx !== null) setHistoryIdx(null);
+            }}
             onKeyDown={onKeyDown}
             onCompositionStart={() => {
               composingRef.current = true;

@@ -28,7 +28,9 @@ import {
   exportStackGcode,
   type CamSimTimeline,
 } from "../../engine/cam/camSimulation";
-import { setCamPreview } from "../../engine/cam/camPreviewStore";
+import { clearCamPreview, getCamPreview, setCamPreview } from "../../engine/cam/camPreviewStore";
+import { exportBaseName } from "../../state/documents";
+import { export3mf } from "../../io/threeMfIo";
 import {
   mergeToolLibraries,
   parseToolLibrary,
@@ -51,9 +53,13 @@ import {
   FDM_PRINTER_PRESETS,
   analyzeFdmPart,
   generateFdmGcode,
+  sliceDrawingForFdm,
+  sliceToGcode,
+  type FdmInfillPattern,
   type FdmMaterialId,
   type FdmPrintSettings,
   type FdmPrinterPresetId,
+  type FdmSliceResult,
 } from "../../engine/cam/fdmPrint";
 
 const CAM_ACTIONS: readonly { readonly id: string; readonly labelKey: "camPanel.act.check" | "camPanel.act.preview" | "camPanel.act.dxf" | "camPanel.act.svg" | "camPanel.act.gcode" | "camPanel.act.pocket" | "camPanel.act.drill" | "camPanel.act.nest" }[] = [
@@ -103,6 +109,9 @@ export function CamPanel({
   const [notice, setNotice] = useState<string | null>(null);
   const [camMode, setCamMode] = useState<"cnc" | "fdm">("cnc");
   const [fdm, setFdm] = useState<FdmPrintSettings>({ ...DEFAULT_FDM_SETTINGS });
+  const [fdmSlice, setFdmSlice] = useState<FdmSliceResult | null>(null);
+  const [fdmLayer, setFdmLayer] = useState(1);
+  const [fdmShow3d, setFdmShow3d] = useState(true);
   const toolImportRef = useRef<HTMLInputElement>(null);
 
   const setup = useSyncExternalStore(
@@ -276,20 +285,97 @@ export function CamPanel({
   };
 
   const fdmAnalysis = analyzeFdmPart(drawing, fdm);
+  const fdmLayerReadout = fdmSlice && fdmSlice.layers.length > 0
+    ? [fdmLayer, "/", fdmSlice.layers.length, " · Z ", fdmSlice.layers[Math.min(fdmSlice.layers.length - 1, Math.max(0, fdmLayer - 1))]?.zMm.toFixed(2), " mm"].join("")
+    : "";
+  const fdmPlateReadout = fdmSlice ? [t("camPanel.fdm.plateCount"), ": ", fdmSlice.plateItems.length].join("") : "";
+  const fdmTimeReadout = fdmSlice ? [t("camPanel.fdm.estTime"), ": ", fdmSlice.estimatedMinutes, " min"].join("") : "";
+  const pushFdmPreview = (slice: FdmSliceResult | null, layer: number, show: boolean) => {
+    const prev = getCamPreview();
+    if (!slice || !show || slice.layers.length === 0) {
+      if (prev?.fdmPreview) {
+        const next = { ...prev };
+        delete (next as { fdmPreview?: unknown }).fdmPreview;
+        if (next.paths.length || next.rapids.length || next.simulation) {
+          setCamPreview(next);
+        } else {
+          clearCamPreview();
+        }
+      }
+      return;
+    }
+    setCamPreview({
+      paths: prev?.paths ?? [],
+      rapids: prev?.rapids ?? [],
+      leadIns: prev?.leadIns ?? [],
+      tabs: prev?.tabs ?? [],
+      mode: prev?.mode ?? "profile",
+      ...(prev?.simulation ? { simulation: prev.simulation } : {}),
+      ...(prev?.show3dStock ? { show3dStock: prev.show3dStock } : {}),
+      fdmPreview: {
+        layers: slice.layers,
+        maxLayer: Math.max(1, Math.min(slice.layers.length, layer)),
+        bedX: fdm.bedX,
+        bedY: fdm.bedY,
+        bedZ: fdm.bedZ,
+      },
+    });
+  };
+  const runFdmSlice = () => {
+    const slice = sliceDrawingForFdm(drawing, fdm);
+    setFdmSlice(slice);
+    const maxL = Math.max(1, slice.layers.length);
+    setFdmLayer(maxL);
+    pushFdmPreview(slice, maxL, fdmShow3d);
+    setNotice(
+      t("camPanel.fdm.sliceDone", {
+        layers: slice.layers.length,
+        moves: slice.totalMoves,
+        minutes: slice.estimatedMinutes,
+      }),
+    );
+  };
   const exportFdmGcode = () => {
-    const res = generateFdmGcode(drawing, fdm);
+    const slice = fdmSlice ?? sliceDrawingForFdm(drawing, fdm);
+    const res = slice.layers.length > 0 ? sliceToGcode(slice, fdm) : generateFdmGcode(drawing, fdm);
+    if (!fdmSlice && slice.layers.length > 0) {
+      setFdmSlice(slice);
+      setFdmLayer(slice.layers.length);
+      pushFdmPreview(slice, slice.layers.length, fdmShow3d);
+    }
     try {
       const blob = new Blob([res.gcode], { type: "text/plain" });
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = url;
-      a.download = "print.gcode";
+      a.download = [drawing ? exportBaseName(drawing) || "print" : "print", ".gcode"].join("");
       a.click();
       URL.revokeObjectURL(url);
     } catch {
       // Ignore in headless/jsdom
     }
     setNotice(t("camPanel.fdm.gcodeDone", { lines: res.lineCount, layers: res.layerCount }));
+  };
+  const exportFdm3mf = () => {
+    if (!drawing) return;
+    if (session) {
+      runCmd("file.threemfout");
+      return;
+    }
+    const res = export3mf(drawing, "millimeter");
+    try {
+      const copy = new Uint8Array(res.bytes.byteLength);
+      copy.set(res.bytes);
+      const blob = new Blob([copy], { type: "model/3mf" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = [exportBaseName(drawing) || "print", ".3mf"].join("");
+      a.click();
+      URL.revokeObjectURL(url);
+    } catch {
+      // Ignore in headless/jsdom
+    }
   };
 
   return (
@@ -326,13 +412,18 @@ export function CamPanel({
                   },
                 ]
               : [
-                  { label: t("camPanel.fdm.metric.size"), value: [fdmAnalysis.widthMm, fdmAnalysis.depthMm, fdmAnalysis.heightMm].join("×") },
-                  { label: t("camPanel.fdm.metric.layers"), value: String(fdmAnalysis.layerCount) },
-                  { label: t("camPanel.fdm.metric.filament"), value: [fdmAnalysis.filamentGrams, "g"].join(" ") },
+                  {
+                    label: t("camPanel.fdm.metric.size"),
+                    value: fdmSlice
+                      ? [fdmSlice.widthMm, fdmSlice.depthMm, fdmSlice.heightMm].join("×")
+                      : [fdmAnalysis.widthMm, fdmAnalysis.depthMm, fdmAnalysis.heightMm].join("×"),
+                  },
+                  { label: t("camPanel.fdm.metric.layers"), value: String(fdmSlice ? fdmSlice.layers.length : fdmAnalysis.layerCount) },
+                  { label: t("camPanel.fdm.metric.filament"), value: [fdmSlice ? fdmSlice.filamentGrams : fdmAnalysis.filamentGrams, "g"].join(" ") },
                   {
                     label: t("camPanel.fdm.metric.bed"),
-                    value: fdmAnalysis.fitsBed ? t("camPanel.fdm.fitOk") : t("camPanel.fdm.fitWarn"),
-                    accent: fdmAnalysis.fitsBed,
+                    value: (fdmSlice ? fdmSlice.fitsBed : fdmAnalysis.fitsBed) ? t("camPanel.fdm.fitOk") : t("camPanel.fdm.fitWarn"),
+                    accent: fdmSlice ? fdmSlice.fitsBed : fdmAnalysis.fitsBed,
                   },
                 ]
           }
@@ -354,7 +445,11 @@ export function CamPanel({
             type="button"
             data-cam-mode={item.id}
             aria-pressed={camMode === item.id}
-            onClick={() => setCamMode(item.id)}
+            onClick={() => {
+              setCamMode(item.id);
+              if (item.id === "cnc") pushFdmPreview(null, 1, false);
+              else if (fdmSlice) pushFdmPreview(fdmSlice, fdmLayer, fdmShow3d);
+            }}
             style={{
               padding: "4px 6px",
               borderRadius: 4,
@@ -439,7 +534,20 @@ export function CamPanel({
               <span style={{ color: "var(--text-dim)" }}>{t("camPanel.fdm.speed")}</span>
               <input type="number" step={10} min={10} style={numInput} value={fdm.printSpeedMmS} onChange={(e) => setFdm((p) => ({ ...p, printSpeedMmS: Math.max(10, Number(e.target.value) || 100) }))} />
             </label>
-            <div style={{ display: "flex", gap: 14, fontSize: 11 }}>
+            <label style={{ display: "flex", flexDirection: "column", gap: 3, fontSize: 11 }}>
+              <span style={{ color: "var(--text-dim)" }}>{t("camPanel.fdm.infillPattern")}</span>
+              <Select
+                ariaLabel={t("camPanel.fdm.infillPattern")}
+                value={fdm.infillPattern}
+                options={[
+                  { value: "gyroid", label: t("camPanel.fdm.pattern.gyroid") },
+                  { value: "grid", label: t("camPanel.fdm.pattern.grid") },
+                  { value: "rectilinear", label: t("camPanel.fdm.pattern.rectilinear") },
+                ]}
+                onChange={(v) => setFdm((p) => ({ ...p, infillPattern: v as FdmInfillPattern }))}
+              />
+            </label>
+            <div style={{ display: "flex", gap: 14, flexWrap: "wrap", fontSize: 11 }}>
               <label style={{ display: "flex", alignItems: "center", gap: 4 }}>
                 <input type="checkbox" checked={fdm.supports} onChange={(e) => setFdm((p) => ({ ...p, supports: e.target.checked }))} />
                 {t("camPanel.fdm.supports")}
@@ -447,6 +555,10 @@ export function CamPanel({
               <label style={{ display: "flex", alignItems: "center", gap: 4 }}>
                 <input type="checkbox" checked={fdm.brim} onChange={(e) => setFdm((p) => ({ ...p, brim: e.target.checked }))} />
                 {t("camPanel.fdm.brim")}
+              </label>
+              <label style={{ display: "flex", alignItems: "center", gap: 4 }}>
+                <input type="checkbox" checked={fdm.autoArrange} onChange={(e) => setFdm((p) => ({ ...p, autoArrange: e.target.checked }))} />
+                {t("camPanel.fdm.autoArrange")}
               </label>
             </div>
           </div>
@@ -467,7 +579,86 @@ export function CamPanel({
             </div>
           )}
 
+          {fdmSlice && fdmSlice.layers.length > 0 && (
+            <div data-testid="cam-fdm-layer-card" style={cardStyle}>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", fontSize: 11 }}>
+                <span style={{ fontWeight: 600 }}>{t("camPanel.fdm.layerPreview")}</span>
+                <span style={{ fontVariantNumeric: "tabular-nums", color: "var(--text-dim)" }}>
+                  {fdmLayerReadout}
+                </span>
+              </div>
+              <input
+                type="range"
+                data-testid="cam-fdm-layer-slider"
+                min={1}
+                max={fdmSlice.layers.length}
+                value={Math.min(fdmSlice.layers.length, fdmLayer)}
+                onChange={(e) => {
+                  const next = Number(e.target.value) || 1;
+                  setFdmLayer(next);
+                  pushFdmPreview(fdmSlice, next, fdmShow3d);
+                }}
+              />
+              <div style={{ display: "flex", justifyContent: "space-between", fontSize: 10.5, color: "var(--text-dim)" }}>
+                <span>{fdmPlateReadout}</span>
+                <span>{fdmTimeReadout}</span>
+              </div>
+              <label style={{ display: "flex", alignItems: "center", gap: 4, fontSize: 11 }}>
+                <input
+                  type="checkbox"
+                  data-testid="cam-fdm-show-3d"
+                  checked={fdmShow3d}
+                  onChange={(e) => {
+                    const next = e.target.checked;
+                    setFdmShow3d(next);
+                    pushFdmPreview(fdmSlice, fdmLayer, next);
+                  }}
+                />
+                {t("camPanel.fdm.showIn3d")}
+              </label>
+              <div style={{ display: "flex", flexWrap: "wrap", gap: 8, fontSize: 10 }}>
+                <span style={{ display: "inline-flex", alignItems: "center", gap: 3 }}>
+                  <span style={{ width: 8, height: 8, borderRadius: 2, background: "#f97316", display: "inline-block" }} />
+                  {t("camPanel.fdm.legend.outer")}
+                </span>
+                <span style={{ display: "inline-flex", alignItems: "center", gap: 3 }}>
+                  <span style={{ width: 8, height: 8, borderRadius: 2, background: "#eab308", display: "inline-block" }} />
+                  {t("camPanel.fdm.legend.inner")}
+                </span>
+                <span style={{ display: "inline-flex", alignItems: "center", gap: 3 }}>
+                  <span style={{ width: 8, height: 8, borderRadius: 2, background: "#06b6d4", display: "inline-block" }} />
+                  {t("camPanel.fdm.legend.infill")}
+                </span>
+                <span style={{ display: "inline-flex", alignItems: "center", gap: 3 }}>
+                  <span style={{ width: 8, height: 8, borderRadius: 2, background: "#a855f7", display: "inline-block" }} />
+                  {t("camPanel.fdm.legend.support")}
+                </span>
+                <span style={{ display: "inline-flex", alignItems: "center", gap: 3 }}>
+                  <span style={{ width: 8, height: 8, borderRadius: 2, background: "#22c55e", display: "inline-block" }} />
+                  {t("camPanel.fdm.legend.brim")}
+                </span>
+              </div>
+            </div>
+          )}
+
           <div style={cardStyle}>
+            <button
+              type="button"
+              data-testid="cam-fdm-slice-btn"
+              onClick={runFdmSlice}
+              style={{
+                padding: "6px 10px",
+                borderRadius: 4,
+                border: "1px solid var(--border)",
+                background: "var(--bg-elev)",
+                color: "var(--text)",
+                fontWeight: 600,
+                cursor: "pointer",
+                fontSize: 11.5,
+              }}
+            >
+              {t("camPanel.fdm.slicePreview")}
+            </button>
             <button
               type="button"
               data-testid="cam-fdm-export-gcode"
@@ -486,7 +677,7 @@ export function CamPanel({
               {t("camPanel.fdm.exportGcode")}
             </button>
             <div style={{ display: "flex", gap: 4 }}>
-              <button type="button" style={miniBtn} disabled={!session} onClick={() => runCmd("file.threemfout")}>
+              <button type="button" style={miniBtn} disabled={!drawing} onClick={exportFdm3mf}>
                 {t("camPanel.fdm.export3mf")}
               </button>
               <button type="button" style={miniBtn} disabled={!session} onClick={() => runCmd("file.stlout")}>

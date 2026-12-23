@@ -601,7 +601,7 @@ export const COMMAND_GROUPS: Record<CommandCategory, readonly CommandGroup[]> = 
       ],
     },
     {
-      title: "Architecture",
+      title: "Floors & Roofs",
       commands: [
         "bim.floor",
         "bim.roof",
@@ -609,6 +609,11 @@ export const COMMAND_GROUPS: Record<CommandCategory, readonly CommandGroup[]> = 
         "bim.detachRoof",
         "bim.roofTrim",
         "bim.ceiling",
+      ],
+    },
+    {
+      title: "Circulation & Massing",
+      commands: [
         "bim.room",
         "bim.stair",
         "bim.ramp",
@@ -630,27 +635,39 @@ export const COMMAND_GROUPS: Record<CommandCategory, readonly CommandGroup[]> = 
       ],
     },
     {
-      title: "Docs & 4D",
+      title: "Views & Callouts",
       commands: [
         "bim.view",
-        "bim.sheet",
-        "bim.place",
-        "bim.publish",
-        "bim.phase",
-        "bim.demolish",
-        "bim.takeoff",
-        "bim.dim",
-        "bim.tagAll",
         "bim.section",
         "bim.elevation",
         "bim.callout",
         "bim.legend",
-        "bim.designOption",
-        "bim.clash",
-        "bim.ifcOut",
-        "bim.ifcIn",
+        "bim.dim",
+      ],
+    },
+    {
+      title: "Sheets & Tags",
+      commands: [
+        "bim.sheet",
+        "bim.place",
+        "bim.tagAll",
+        "bim.publish",
         "bim.dwgSheet",
       ],
+    },
+    {
+      title: "Phasing & Coordination",
+      commands: [
+        "bim.phase",
+        "bim.demolish",
+        "bim.designOption",
+        "bim.takeoff",
+        "bim.clash",
+      ],
+    },
+    {
+      title: "IFC Exchange",
+      commands: ["bim.ifcIn", "bim.ifcOut"],
     },
     {
       title: "Specs",

@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { registry } from "../commands/registry";
+import { dispatchUiCommand } from "./dialogFirst";
 import { useAvailability } from "./useAvailability";
 import { canonicalAlias, shorthandAlias } from "../commands/aliases";
 import { CommandIcon } from "./commandIcons";
@@ -228,10 +229,7 @@ function ToolbarStrip({
   const showName = useSettingsStore((st) => st.drafting.toolbarShowNames === true);
   const name = t(TOOLBAR_DEFS[id].shortKey);
 
-  const run = (cmd: string) => {
-    const def = registry.get(cmd);
-    if (def) void session.run(def);
-  };
+  const run = (cmd: string) => dispatchUiCommand(cmd, session);
 
   return (
     <div

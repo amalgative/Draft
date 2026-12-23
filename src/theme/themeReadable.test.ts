@@ -74,3 +74,51 @@ describe("dim by TOKEN, never by opacity", () => {
     expect(readFileSync("src/ui/View3D.tsx", "utf8") as string).toMatch(/className="view3d-presets"/);
   });
 });
+
+function rgbToHex(raw: string): string {
+  const m = /rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/.exec(raw);
+  if (!m) return raw;
+  return `#${[m[1], m[2], m[3]].map((n) => Number(n).toString(16).padStart(2, "0")).join("")}`;
+}
+
+describe("3D ViewCube and visual-style HUD contrast", () => {
+  const requiredTokens = [
+    "--hud-bg",
+    "--hud-border",
+    "--hud-text",
+    "--hud-text-dim",
+    "--hud-control-bg",
+    "--viewcube-face-bg",
+    "--viewcube-face-border",
+    "--viewcube-label",
+  ];
+
+  it("defines all ViewCube and HUD tokens in both dark (:root) and light surfaces", () => {
+    const dark = block(":root");
+    const light = block(':root[data-surface="light"]');
+    for (const tok of requiredTokens) {
+      expect(value(dark, tok), `dark ${tok}`).not.toBe("");
+      expect(value(light, tok), `light ${tok}`).not.toBe("");
+    }
+  });
+
+  it("clears WCAG AA (4.5:1) for ViewCube labels and HUD picker text in light and dark modes", () => {
+    const dark = block(":root");
+    const light = block(':root[data-surface="light"]');
+
+    expect(contrastRatio(value(light, "--viewcube-label"), rgbToHex(value(light, "--viewcube-face-bg")))).toBeGreaterThanOrEqual(4.5);
+    expect(contrastRatio(value(light, "--hud-text"), value(light, "--hud-control-bg"))).toBeGreaterThanOrEqual(4.5);
+    expect(contrastRatio(value(light, "--hud-text-dim"), value(light, "--hud-control-bg"))).toBeGreaterThanOrEqual(4.5);
+    expect(contrastRatio(value(light, "--hud-text"), rgbToHex(value(light, "--hud-bg")))).toBeGreaterThanOrEqual(4.5);
+
+    expect(contrastRatio(value(dark, "--viewcube-label"), rgbToHex(value(dark, "--viewcube-face-bg")))).toBeGreaterThanOrEqual(4.5);
+    expect(contrastRatio(value(dark, "--hud-text"), rgbToHex(value(dark, "--hud-control-bg")))).toBeGreaterThanOrEqual(4.5);
+    expect(contrastRatio(value(dark, "--hud-text-dim"), rgbToHex(value(dark, "--hud-control-bg")))).toBeGreaterThanOrEqual(4.5);
+    expect(contrastRatio(value(dark, "--hud-text"), rgbToHex(value(dark, "--hud-bg")))).toBeGreaterThanOrEqual(4.5);
+  });
+
+  it("removes hardcoded dark rgba HUD backgrounds from View3D.tsx", () => {
+    const view3d = readFileSync("src/ui/View3D.tsx", "utf8") as string;
+    expect(view3d).not.toContain("rgba(20,22,26");
+  });
+});

@@ -444,6 +444,14 @@ function commandsMenu(): Menu {
     for (const g of COMMAND_GROUPS[category]) {
       const live = g.commands.filter((id) => registry.get(id) !== undefined);
       if (!live.length) continue;
+      if (category === "BIM") {
+        children.push({
+          label: g.title,
+          labelKey: commandGroupTitleKey(category, g.title) as StringKey,
+          children: live.map((id) => item(id)),
+        });
+        continue;
+      }
       // The heading is what makes a twenty-two item menu scannable, and it is
       // why the group table exists at all (see `groups.ts`).
       children.push(

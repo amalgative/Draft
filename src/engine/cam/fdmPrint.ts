@@ -1,4 +1,8 @@
 import type { Drawing } from "../scene/drawing";
+import { sliceDrawingForFdm, sliceToGcode, type FdmInfillPattern, type FdmSlicedLayer, type FdmSliceResult } from "./fdmSlicer";
+
+export type { FdmInfillPattern, FdmSlicedLayer, FdmSliceResult };
+export { sliceDrawingForFdm, sliceToGcode };
 
 export const FDM_PRINTER_PRESETS = [
   { id: "bambuP1S", name: "Bambu Lab P1S / X1C", bedX: 256, bedY: 256, bedZ: 256 },
@@ -30,6 +34,8 @@ export interface FdmPrintSettings {
   layerHeightMm: number;
   wallLoops: number;
   infillPct: number;
+  infillPattern: FdmInfillPattern;
+  autoArrange: boolean;
   printSpeedMmS: number;
   nozzleTempC: number;
   bedTempC: number;
@@ -47,6 +53,8 @@ export const DEFAULT_FDM_SETTINGS: FdmPrintSettings = {
   layerHeightMm: 0.2,
   wallLoops: 3,
   infillPct: 20,
+  infillPattern: "gyroid",
+  autoArrange: true,
   printSpeedMmS: 120,
   nozzleTempC: 210,
   bedTempC: 60,
@@ -138,6 +146,10 @@ export function generateFdmGcode(
   drawing: Drawing | undefined,
   settings: FdmPrintSettings,
 ): { gcode: string; lineCount: number; layerCount: number } {
+  const sliced = sliceDrawingForFdm(drawing, settings);
+  if (sliced.layers.length > 0) {
+    return sliceToGcode(sliced, settings);
+  }
   const analysis = analyzeFdmPart(drawing, settings);
   const w = Math.max(10, Math.min(settings.bedX - 4, analysis.widthMm || 40));
   const d = Math.max(10, Math.min(settings.bedY - 4, analysis.depthMm || 40));

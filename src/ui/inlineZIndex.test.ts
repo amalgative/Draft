@@ -115,9 +115,9 @@ const REGISTER: Record<string, string> = {
   // for the suggestions DERIVED at render and `enterChoice` above them
   // (fix/089), 552 -> 564 for multi-line wrapped prompt row above it, and +3
   // lines for IME composition guards in CommandLine.tsx; values are unchanged.
-  "ui/CommandLine.tsx:376": "100",
-  "ui/CommandLine.tsx:440": "100",
-  "ui/CommandLine.tsx:567": "100",
+  "ui/CommandLine.tsx:386": "100",
+  "ui/CommandLine.tsx:450": "100",
+  "ui/CommandLine.tsx:577": "100",
   // The 3D corner widget, layered against the canvases it sits on: the toggle
   // button (6) above the panel (5) so a panel can never cover its own switch,
   // and the RESIZE HANDLE at 6 for the same reason as the button — it sits over
@@ -127,9 +127,9 @@ const REGISTER: Record<string, string> = {
   // VALUES are unchanged, which is what the diff has to show before a bump here
   // is a re-pin rather than a decision nobody wrote down. Re-pinned again in
   // DRIVE ND1 (+10: the toggle's right offset clears the graph palette), values unchanged.
-  "ui/Corner3D.tsx:346": "6",
-  "ui/Corner3D.tsx:527": "5",
-  "ui/Corner3D.tsx:600": "6",
+  "ui/Corner3D.tsx:367": "6",
+  "ui/Corner3D.tsx:549": "5",
+  "ui/Corner3D.tsx:622": "6",
 
   /**
    * §17.7's node-graph WINDOW, which floats over the drawing and is moved by
@@ -196,7 +196,7 @@ const REGISTER: Record<string, string> = {
    * context, so no rank here can lift a palette over the floating command line
    * (100) or anything outside the drawing area.
    */
-  "ui/Toolbars.tsx:692": "1 + z",
+  "ui/Toolbars.tsx:690": "1 + z",
 };
 
 const SITES = inlineZIndexSites("src");

@@ -29,6 +29,9 @@ import type {
   TextVerticalPlacement,
 } from "../../engine/scene/dimStyle";
 import { useSettingsStore } from "../../state/settingsStore";
+import { bus } from "../../ipc/bus";
+import { consumeDialogBypass } from "../dialogBypass";
+import { replayInFlight } from "../replayState";
 import { fmtAng, fmtLen, columnWidth } from "../format";
 import {
   hasFootInchForm,
@@ -293,6 +296,10 @@ export const dimStyleCommand: CommandDef = {
   undoPerStep: true,
 
   async run(ctx) {
+    if (!consumeDialogBypass("annotate.dimstyle") && !replayInFlight() && bus.hasListeners("dialog:dimStyle")) {
+      bus.emit("dialog:dimStyle", undefined);
+      return;
+    }
     const styles = ctx.drawing.dimStyles();
     const currentName = currentDimStyleId(ctx.drawing);
     ctx.echo(t("dim.echo.stylesHeading"));

@@ -7,7 +7,13 @@ import {
   type TextVerticalPlacement,
 } from "../../engine/scene/dimStyle";
 import { AddDimStyleCommand, UpdateDimStyleCommand } from "../../engine/commands/dimStyleCommands";
+import { UpdateTextStyleCommand } from "../../engine/commands/textStyleCommands";
 import { historyFor } from "../../engine/commands/historyFor";
+import type { TextStyle } from "../../engine/scene/textStyle";
+import { fontChoices } from "../../engine/scene/textProps";
+import { fontStackFor, primaryFamily } from "../../engine/export/fontFamily";
+import { fontsAvailable } from "../../ipc/commands";
+import { subscribeLocalFonts } from "../../ipc/localFonts";
 import { activeDocument, subscribeDocuments } from "../../state/documents";
 import { Select } from "../common/Select";
 import { t } from "../../i18n/t";
@@ -30,7 +36,7 @@ function arrowLabel(kind: ArrowKind): string {
   }
 }
 
-function DimPreviewSvg({ style }: { style: DimStyle }) {
+function DimPreviewSvg({ style, textStyle }: { style: DimStyle; textStyle: TextStyle }) {
   const x1 = 44;
   const x2 = 236;
   const baseY = 66;
@@ -102,8 +108,11 @@ function DimPreviewSvg({ style }: { style: DimStyle }) {
         y={textY}
         textAnchor="middle"
         fontSize={fontSize}
+        fontFamily={textStyle.font}
+        fontWeight={textStyle.bold ? 700 : 400}
+        fontStyle={textStyle.italic ? "italic" : "normal"}
+        textDecoration={textStyle.underline ? "underline" : "none"}
         fill="var(--accent)"
-        fontWeight={600}
       >
         {label}
       </text>
@@ -117,11 +126,30 @@ export function DimStyleEditor({ drawing: propDrawing }: { drawing?: Drawing }) 
   const drawing = propDrawing ?? activeDoc?.drawing;
   const [, setTick] = useState(0);
   const [selectedId, setSelectedId] = useState<string>("");
+  const [installed, setInstalled] = useState<readonly string[]>([]);
 
   useEffect(() => {
     if (!drawing) return;
     return drawing.subscribe(() => setTick((n) => n + 1));
   }, [drawing]);
+
+  useEffect(() => {
+    let live = true;
+    fontsAvailable()
+      .then((f) => {
+        if (live) setInstalled(f);
+      })
+      .catch(() => {
+        if (live) setInstalled([]);
+      });
+    const unsub = subscribeLocalFonts((f) => {
+      if (live) setInstalled(f);
+    });
+    return () => {
+      live = false;
+      unsub();
+    };
+  }, []);
 
   if (!drawing) {
     return (
@@ -138,9 +166,16 @@ export function DimStyleEditor({ drawing: propDrawing }: { drawing?: Drawing }) 
 
   const isCurrent = selected.id === currentId;
   const textStyles = drawing.textStyles();
+  const linkedTextStyle = drawing.textStyle(selected.textStyleId);
+  const fontFamily = primaryFamily(linkedTextStyle.font);
+  const fontList = fontChoices(textStyles, installed, [fontFamily]);
 
   const patch = (p: Partial<Omit<DimStyle, "id">>) => {
     historyFor(drawing).execute(new UpdateDimStyleCommand(drawing, selected.id, p));
+  };
+
+  const patchTextStyle = (p: Partial<Omit<TextStyle, "id">>) => {
+    historyFor(drawing).execute(new UpdateTextStyleCommand(drawing, linkedTextStyle.id, p));
   };
 
   const createCopy = () => {
@@ -227,7 +262,7 @@ export function DimStyleEditor({ drawing: propDrawing }: { drawing?: Drawing }) 
         </button>
       </div>
 
-      <DimPreviewSvg style={selected} />
+      <DimPreviewSvg style={selected} textStyle={linkedTextStyle} />
 
       <div style={{ ...sectionTitle, marginTop: 2 }}>{t("dimStyle.section.lines")}</div>
       <div style={gridStyle}>
@@ -261,7 +296,18 @@ export function DimStyleEditor({ drawing: propDrawing }: { drawing?: Drawing }) 
             onChange={(v) => patch({ textStyleId: v })}
           />
         </label>
+        <label style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr) 120px", gap: 8, alignItems: "center", fontSize: 12 }}>
+          <span style={{ color: "var(--text-dim)" }}>{t("textStyle.font")}</span>
+          <Select
+            ariaLabel={t("textStyle.font")}
+            value={fontFamily}
+            options={fontList.map((f) => ({ value: f, label: f }))}
+            onChange={(v) => patchTextStyle({ font: fontStackFor(v, linkedTextStyle.font) })}
+          />
+        </label>
         {numField(t("dimStyle.textHeight"), selected.textHeight, (v) => patch({ textHeight: v }), 0.1, 0.01)}
+        {numField(t("textStyle.widthFactor"), linkedTextStyle.widthFactor, (v) => patchTextStyle({ widthFactor: v }), 0.05, 0.1)}
+        {numField(t("textStyle.obliqueAngle"), linkedTextStyle.obliqueAngle, (v) => patchTextStyle({ obliqueAngle: Math.max(-85, Math.min(85, v)) }), 5, -85)}
         <label style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr) 120px", gap: 8, alignItems: "center", fontSize: 12 }}>
           <span style={{ color: "var(--text-dim)" }}>{t("dimStyle.textPlacement")}</span>
           <Select
@@ -290,6 +336,30 @@ export function DimStyleEditor({ drawing: propDrawing }: { drawing?: Drawing }) 
         {numField(t("dimStyle.textGap"), selected.textGap, (v) => patch({ textGap: v }))}
       </div>
       <div style={{ display: "flex", flexWrap: "wrap", gap: 14, margin: "8px 0 4px", fontSize: 12 }}>
+        <label style={{ display: "flex", alignItems: "center", gap: 6, cursor: "pointer" }}>
+          <input
+            type="checkbox"
+            checked={linkedTextStyle.bold}
+            onChange={(e) => patchTextStyle({ bold: e.target.checked })}
+          />
+          {t("textStyle.bold")}
+        </label>
+        <label style={{ display: "flex", alignItems: "center", gap: 6, cursor: "pointer" }}>
+          <input
+            type="checkbox"
+            checked={linkedTextStyle.italic}
+            onChange={(e) => patchTextStyle({ italic: e.target.checked })}
+          />
+          {t("textStyle.italic")}
+        </label>
+        <label style={{ display: "flex", alignItems: "center", gap: 6, cursor: "pointer" }}>
+          <input
+            type="checkbox"
+            checked={linkedTextStyle.underline}
+            onChange={(e) => patchTextStyle({ underline: e.target.checked })}
+          />
+          {t("textStyle.underline")}
+        </label>
         <label style={{ display: "flex", alignItems: "center", gap: 6, cursor: "pointer" }}>
           <input
             type="checkbox"

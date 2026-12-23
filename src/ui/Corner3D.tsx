@@ -1,11 +1,13 @@
-import { lazy, Suspense, useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { t } from "../i18n/t";
 import { useLanguage } from "../i18n/useLanguage";
 import { bus } from "../ipc/bus";
 import { activeDocumentId } from "../state/documents";
 import { activeDocumentOnly } from "../engine/viewport/paneViewGate";
 import { DEFAULT_VIEW } from "../engine/render3d/views";
+import { MODEL_SPACE } from "../engine/scene/layout";
 import type { Drawing } from "../engine/scene/drawing";
+import { togglePaperSpaceViewport3d } from "../commands/layout/paperSpace3d";
 import type { CommandSession } from "../commands/session";
 import { useSettingsStore } from "../state/settingsStore";
 import { CORNER3D_DEFAULT, CORNER3D_INSET, CORNER3D_TITLE_PX, clampCorner3dSize, fitCorner3d } from "./corner3dSize";
@@ -58,6 +60,7 @@ export function modeMenuItems({
   documentId,
   setOpen,
   graphOpen,
+  paperSpace = false,
 }: {
   mode: "2d" | "3d" | "graph";
   open: boolean;
@@ -70,6 +73,7 @@ export function modeMenuItems({
   arrangement: VportArrangement;
   documentId: string;
   setOpen: (next: boolean) => void;
+  paperSpace?: boolean;
 }): ContextMenuItem[] {
   /**
    * ⚠⚠ **An ARRAY, not a template string, and that is not a style choice.**
@@ -90,7 +94,9 @@ export function modeMenuItems({
       onClick: () => bus.emit("pane:mode", { documentId, mode: "2d" }),
     },
     {
-      label: [tick(mode === "3d"), t("corner3d.menu.3d")],
+      label: paperSpace
+        ? [tick(false), t("corner3d.menu.paperViewport3d")]
+        : [tick(mode === "3d"), t("corner3d.menu.3d")],
       onClick: () => bus.emit("pane:mode", { documentId, mode: "3d" }),
     },
     {
@@ -213,6 +219,10 @@ export function Corner3D({
   // language switch does not re-render it — it would keep its last render and
   // sit there in the previous language. `readersResolveKeys` names it.
   useLanguage();
+  const isPaperSpace = useSyncExternalStore(
+    (cb) => drawing.subscribe(cb),
+    () => drawing.activeSpace !== MODEL_SPACE,
+  );
   const [open, setOpen] = useState(false);
   const [graphOpen, setGraphOpen] = useState(false);
   /**
@@ -293,7 +303,13 @@ export function Corner3D({
         // is what tells them apart, and a button that read "not pressed" while
         // the pane showed a graph would be describing the wrong thing.
         aria-pressed={mode !== "2d"}
-        title={t(mode === "2d" ? "corner3d.tip.to3d" : "corner3d.tip.to2d")}
+        title={t(
+          mode !== "2d"
+            ? "corner3d.tip.to2d"
+            : isPaperSpace
+              ? "corner3d.tip.paperViewport3d"
+              : "corner3d.tip.to3d",
+        )}
         // ⚠ The button SWAPS THE PANE (decided 2026-08-31), where it used to open
         // the floating corner window.
         //
@@ -316,11 +332,16 @@ export function Corner3D({
         // this button, which is the next piece; until that lands this button and
         // that command deliberately do DIFFERENT things, which is worth knowing
         // rather than reading as a defect.
-        onClick={() =>
+        onClick={() => {
+          if (mode === "2d" && isPaperSpace) {
+            const res = togglePaperSpaceViewport3d(drawing);
+            bus.emit("cli:output", { text: res.message, kind: res.changed ? "info" : "error" });
+            return;
+          }
           // ⚠ From the GRAPH the click lands on 2D, not 3D: this button is the
           // way back to the drawing, and the same rule the `3D` command follows.
-          bus.emit("pane:mode", { documentId: drawing.id, mode: mode === "2d" ? "3d" : "2d" })
-        }
+          bus.emit("pane:mode", { documentId: drawing.id, mode: mode === "2d" ? "3d" : "2d" });
+        }}
         // ⚠ RIGHT-CLICK offers the modes the button cannot: the corner window,
         // and §16.18's four-up with its arrangement (added 2026-08-31). The
         // click is the fast path to the one you use; the menu is where the rest
@@ -369,6 +390,7 @@ export function Corner3D({
             arrangement,
             documentId: drawing.id,
             setOpen,
+            paperSpace: isPaperSpace,
           })}
           onClose={() => setMenuAt(null)}
         />

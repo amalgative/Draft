@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type { Drawing } from "../../engine/scene/drawing";
 import type { CommandSession } from "../../commands/session";
 import { t } from "../../i18n/t";
@@ -10,12 +10,23 @@ import { WorkspaceHeader } from "./WorkspaceHeader";
 import { historyFor } from "../../engine/commands/historyFor";
 import { ModifyEntitiesCommand } from "../../engine/commands/entityCommands";
 import {
+  clearWorkspaceCanvasTool,
+  getWorkspaceCanvasTool,
+  setWorkspaceCanvasTool,
+  subscribeWorkspaceCanvasTool,
+} from "../../state/workspaceCanvasTool";
+import {
   analyzeMepRun,
   buildMepRunEntities,
+  buildMepTeeEntities,
+  buildSlopedMepPoints,
   checkMepStructuralClearances,
+  detectMepTees,
+  extractMepRouteFromSelection,
   MEP_OWNER,
   mepScheduleToCsv,
   sizeMepConduit,
+  type MepPoint3,
   type MepRun,
   type MepSizingResult,
   type MepSystemKind,
@@ -66,7 +77,93 @@ export function MepPanel({
   const [slopeRaw, setSlopeRaw] = useState("0");
   const [sizing, setSizing] = useState<MepSizingResult | null>(null);
   const [runs, setRuns] = useState<MepRun[]>([]);
+  const [teeCount, setTeeCount] = useState(0);
   const [notice, setNotice] = useState<string | null>(null);
+  const [toolSnap, setToolSnap] = useState(() => getWorkspaceCanvasTool());
+
+  useEffect(() => subscribeWorkspaceCanvasTool(() => setToolSnap(getWorkspaceCanvasTool())), []);
+  const routingActive = toolSnap?.kind === "mepRoute" && toolSnap.drawingId === drawing.id;
+
+  const commitRunPoints = (pts3d: readonly MepPoint3[]) => {
+    const sizeMm = Math.max(25, Number(sizeRaw) || 300);
+    const slopePct = Math.max(0, Number(slopeRaw) || 0);
+    const flowLps = Math.max(0, Number(flowRaw) || 0);
+    const idx = runs.length + 1;
+    const isAir = system === "supplyAir" || system === "returnAir";
+    const run: MepRun = {
+      id: `run-${idx}`,
+      name: `${system}-${idx}`,
+      system,
+      profile: isAir ? "rect" : "round",
+      sizeMm,
+      heightMm: isAir ? Math.round(sizeMm * 0.6) : sizeMm,
+      slopePct,
+      ...(flowLps > 0 ? { flowLps } : {}),
+      points: pts3d,
+    };
+    const nextRuns = [...runs, run];
+    setRuns(nextRuns);
+    const prev = [...drawing.modelSpace().all()].filter((e) => e.generatedBy === MEP_OWNER);
+    const tees = detectMepTees(nextRuns);
+    setTeeCount(tees.length);
+    const nextEntities = [
+      ...nextRuns.flatMap((r) => buildMepRunEntities(r, drawing.activeLayer)),
+      ...buildMepTeeEntities(tees, drawing.activeLayer),
+    ];
+    historyFor(drawing).execute(
+      new ModifyEntitiesCommand(drawing, prev, nextEntities, t("mep.runAdded")),
+    );
+    const clearance = checkMepStructuralClearances(drawing, nextRuns);
+    setNotice(
+      tees.length > 0
+        ? t("mep.routeAddedSummary", {
+            tees: String(tees.length),
+            issues: String(clearance.length),
+          })
+        : t("mep.clearanceSummary", { count: String(clearance.length) }),
+    );
+  };
+
+  const toggleCanvasRoute = () => {
+    if (routingActive) {
+      clearWorkspaceCanvasTool();
+      return;
+    }
+    const sizeMm = Math.max(25, Number(sizeRaw) || 300);
+    const z = Number(elevRaw) || 2750;
+    const slopePct = Math.max(0, Number(slopeRaw) || 0);
+    const flowLps = Math.max(0, Number(flowRaw) || 0);
+    const isAir = system === "supplyAir" || system === "returnAir";
+    setWorkspaceCanvasTool({
+      kind: "mepRoute",
+      drawingId: drawing.id,
+      system,
+      sizeMm,
+      heightMm: isAir ? Math.round(sizeMm * 0.6) : sizeMm,
+      elevationMm: z,
+      slopePct,
+      flowLps,
+      points: [],
+      onCommit: (pts2d) => {
+        if (pts2d.length < 2) {
+          setNotice(t("mep.routeNeedPoints"));
+          return;
+        }
+        commitRunPoints(buildSlopedMepPoints(pts2d, z, slopePct));
+      },
+    });
+  };
+
+  const routeFromSelection = () => {
+    const z = Number(elevRaw) || 2750;
+    const slopePct = Math.max(0, Number(slopeRaw) || 0);
+    const pts = extractMepRouteFromSelection(drawing, z, slopePct);
+    if (!pts) {
+      setNotice(t("mep.routeNoSelection"));
+      return;
+    }
+    commitRunPoints(pts);
+  };
 
   const handleSystemChange = (nextSys: MepSystemKind) => {
     setSystem(nextSys);
@@ -98,39 +195,26 @@ export function MepPanel({
       );
     }
     setRuns([]);
+    setTeeCount(0);
+    clearWorkspaceCanvasTool();
     setNotice(t("mep.cleared"));
   };
 
   const addSampleRun = () => {
-    const sizeMm = Math.max(25, Number(sizeRaw) || 300);
     const z = Number(elevRaw) || 2750;
     const slopePct = Math.max(0, Number(slopeRaw) || 0);
-    const flowLps = Math.max(0, Number(flowRaw) || 0);
-    const idx = runs.length + 1;
-    const yOff = (idx - 1) * 900;
-    const run: MepRun = {
-      id: `run-${idx}`,
-      name: `${system}-${idx}`,
-      system,
-      profile: system === "supplyAir" || system === "returnAir" ? "rect" : "round",
-      sizeMm,
-      heightMm: system === "supplyAir" || system === "returnAir" ? Math.round(sizeMm * 0.6) : sizeMm,
-      slopePct,
-      ...(flowLps > 0 ? { flowLps } : {}),
-      points: [
-        { x: 0, y: yOff, z },
-        { x: 4500, y: yOff, z },
-        { x: 4500, y: yOff + 2400, z },
-      ],
-    };
-    const nextRuns = [...runs, run];
-    setRuns(nextRuns);
-    const entities = buildMepRunEntities(run, drawing.activeLayer);
-    historyFor(drawing).execute(
-      new ModifyEntitiesCommand(drawing, [], entities, t("mep.runAdded")),
+    const yOff = runs.length * 900;
+    commitRunPoints(
+      buildSlopedMepPoints(
+        [
+          { x: 0, y: yOff },
+          { x: 4500, y: yOff },
+          { x: 4500, y: yOff + 2400 },
+        ],
+        z,
+        slopePct,
+      ),
     );
-    const clearance = checkMepStructuralClearances(drawing, nextRuns);
-    setNotice(t("mep.clearanceSummary", { count: String(clearance.length) }));
   };
 
   const exportCsv = () => {
@@ -160,6 +244,7 @@ export function MepPanel({
         metrics={[
           { label: t("mep.metric.system"), value: systemLabel(system) },
           { label: t("mep.metric.size"), value: [sizeRaw, "mm"].join(" ") },
+          { label: t("mep.metric.tees"), value: String(teeCount), accent: teeCount > 0 },
           { label: t("mep.metric.runs"), value: String(runs.length), accent: runs.length > 0 },
         ]}
         actions={[
@@ -193,6 +278,61 @@ export function MepPanel({
           <input type="text" inputMode="decimal" value={slopeRaw} onChange={(e) => setSlopeRaw(e.target.value)} style={numInput} />
         </label>
       </div>
+
+      <div style={{ display: "flex", gap: 6 }}>
+        <button
+          type="button"
+          data-testid="mep-route-canvas-btn"
+          style={routingActive ? btnPrimary : btnStyle}
+          onClick={toggleCanvasRoute}
+        >
+          {t("mep.routeCanvasBtn")}
+        </button>
+        <button
+          type="button"
+          data-testid="mep-route-selection-btn"
+          style={btnStyle}
+          onClick={routeFromSelection}
+        >
+          {t("mep.routeSelectionBtn")}
+        </button>
+      </div>
+
+      {routingActive && toolSnap?.kind === "mepRoute" && (
+        <div
+          data-testid="mep-route-banner"
+          style={{
+            display: "flex",
+            flexDirection: "column",
+            gap: 6,
+            padding: 6,
+            borderRadius: 3,
+            border: "1px solid var(--accent)",
+            background: "var(--bg-elev)",
+            fontSize: 10.5,
+          }}
+        >
+          <span>{t("mep.routeBanner", { count: String(toolSnap.points.length) })}</span>
+          <div style={{ display: "flex", gap: 6 }}>
+            <button
+              type="button"
+              data-testid="mep-route-finish-btn"
+              style={btnPrimary}
+              disabled={toolSnap.points.length < 2}
+              onClick={() => {
+                const pts = toolSnap.points;
+                clearWorkspaceCanvasTool();
+                toolSnap.onCommit(pts);
+              }}
+            >
+              {t("mep.routeFinishBtn")}
+            </button>
+            <button type="button" style={btnStyle} onClick={clearWorkspaceCanvasTool}>
+              {t("mep.routeCancelBtn")}
+            </button>
+          </div>
+        </div>
+      )}
 
       <div style={{ display: "flex", gap: 6 }}>
         <button type="button" data-testid="mep-autosize-btn" style={btnStyle} onClick={autoSize}>

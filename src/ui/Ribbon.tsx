@@ -109,6 +109,37 @@ const DOCK_LABEL: Record<RibbonDock, StringKey> = {
   right: "interface.dock.right",
 };
 
+type BimRibbonSubId = "build" | "spacesStructure" | "documentation" | "coordSpecs" | "allMenus";
+interface BimRibbonSubDef {
+  readonly id: BimRibbonSubId;
+  readonly labelKey: StringKey;
+  readonly groupTitles?: readonly string[];
+  readonly asSubmenus?: boolean;
+}
+const BIM_RIBBON_SUBCATEGORIES: readonly BimRibbonSubDef[] = [
+  {
+    id: "build",
+    labelKey: "ribbon.bimSub.build",
+    groupTitles: ["Datum", "Walls & Openings", "Floors & Roofs"],
+  },
+  {
+    id: "spacesStructure",
+    labelKey: "ribbon.bimSub.spacesStructure",
+    groupTitles: ["Circulation & Massing", "Structure"],
+  },
+  {
+    id: "documentation",
+    labelKey: "ribbon.bimSub.documentation",
+    groupTitles: ["Views & Callouts", "Sheets & Tags"],
+  },
+  {
+    id: "coordSpecs",
+    labelKey: "ribbon.bimSub.coordSpecs",
+    groupTitles: ["Phasing & Coordination", "IFC Exchange", "Specs"],
+  },
+  { id: "allMenus", labelKey: "ribbon.bimSub.allMenus", asSubmenus: true },
+];
+
 /*
  * Which way is TOWARD THE DRAWING from each dock: `TOWARD_DRAWING`, shared with
  * the properties bar's size grip since fix/111 (`barDrag.tsx`). Dragging the
@@ -183,6 +214,7 @@ export function Ribbon({ session }: { session: CommandSession }) {
   const modeId = useSyncExternalStore(subscribeWorkspaceMode, activeWorkspaceMode);
   const visibleTabs = ribbonTabsForMode(modeId, showAllTabs, COMMAND_CATEGORIES);
   const [tab, setTab] = useState<CommandCategory>(() => workspaceMode(modeId).defaultRibbonTab);
+  const [bimSub, setBimSub] = useState<BimRibbonSubId>("build");
   const lastModeRef = useRef(modeId);
   useEffect(() => {
     if (lastModeRef.current !== modeId) {
@@ -283,7 +315,18 @@ export function Ribbon({ session }: { session: CommandSession }) {
   const orderSig = order.groups.join("\u0000") + "\u0001" + order.tools.join("\u0000");
   const setDrafting = useSettingsStore((st) => st.setDrafting);
   const known = (id: string) => registry.get(id) !== undefined;
-  const groups = visibleGroups(tab, hidden, known, order);
+  const rawGroups = visibleGroups(tab, hidden, known, order);
+  const activeBimSub =
+    tab === "BIM"
+      ? (BIM_RIBBON_SUBCATEGORIES.find((s) => s.id === bimSub) ?? BIM_RIBBON_SUBCATEGORIES[0]!)
+      : null;
+  const groups =
+    activeBimSub && !activeBimSub.asSubmenus && activeBimSub.groupTitles
+      ? rawGroups.filter(
+          (g) => g.title === PINNED_GROUP_TITLE || activeBimSub.groupTitles!.includes(g.title),
+        )
+      : rawGroups;
+  const measureKey = tab === "BIM" ? `BIM:${bimSub}` : tab;
 
   const panelLabel = (category: CommandCategory, title: string): string =>
     title === PINNED_GROUP_TITLE ? t("ribbon.group.pinned") : commandGroupTitle(category, title);
@@ -364,7 +407,7 @@ export function Ribbon({ session }: { session: CommandSession }) {
    * them (`linesToFit`), and the panels the `»` is holding are not on screen to
    * be measured then — this pass, with everything rendered, is the one chance.
    */
-  const widths = useRef(new Map<CommandCategory, TabMeasure>());
+  const widths = useRef(new Map<string, TabMeasure>());
   const [shown, setShown] = useState<number>(Infinity);
 
   useLayoutEffect(() => {
@@ -372,7 +415,7 @@ export function Ribbon({ session }: { session: CommandSession }) {
     if (!el || collapsed) return;
 
     const measure = () => {
-      const cached = widths.current.get(tab);
+      const cached = widths.current.get(measureKey);
       if (cached) {
         setShown(fitPanels(cached.extents, vertical ? el.clientHeight : el.clientWidth));
         return;
@@ -391,7 +434,7 @@ export function Ribbon({ session }: { session: CommandSession }) {
       const w = panels.map(
         (p) => (vertical ? p.getBoundingClientRect().height : p.getBoundingClientRect().width) + PANEL_GAP,
       );
-      widths.current.set(tab, { extents: w, panels: panels.map((p) => measurePanel(p, vertical)) });
+      widths.current.set(measureKey, { extents: w, panels: panels.map((p) => measurePanel(p, vertical)) });
       setShown(fitPanels(w, vertical ? el.clientHeight : el.clientWidth));
     };
 
@@ -410,7 +453,7 @@ export function Ribbon({ session }: { session: CommandSession }) {
     // tall and narrow down the side. The cache is cleared with it below.
     // `lines` for the same reason as `iconSize`: a panel stacked in two columns
     // is a different height from the same panel in three.
-  }, [tab, collapsed, groups.length, shown, vertical, iconSize, lines, showLabels, orderSig]);
+  }, [tab, bimSub, measureKey, collapsed, groups.length, shown, vertical, iconSize, lines, showLabels, orderSig]);
 
   // Measured widths belong to a DIRECTION, not just a tab. Keeping them across a
   // re-dock would fit vertical panels against horizontal measurements, which is
@@ -427,7 +470,7 @@ export function Ribbon({ session }: { session: CommandSession }) {
     // STACKED LINES are the fourth, and the whole point of the handle: a wider
     // strip makes every panel shorter, and the panels the `»` was holding come
     // back out as it widens.
-  }, [vertical, iconSize, collapsedSig, lines, showLabels, orderSig]);
+  }, [vertical, iconSize, collapsedSig, lines, showLabels, orderSig, bimSub]);
 
   // Click away or press Escape to close the flyout, which any popover has to do
   // or the first stray click leaves it floating over the drawing.
@@ -564,7 +607,7 @@ export function Ribbon({ session }: { session: CommandSession }) {
    */
   const fitAll = () => {
     const el = bodyRef.current;
-    const m = widths.current.get(tab);
+    const m = widths.current.get(measureKey);
     if (!el || !m) return;
     const available = vertical ? el.clientHeight : el.clientWidth;
     setLines(linesToFit(m.panels, available, affordable(), PANEL_GAP));
@@ -728,7 +771,9 @@ export function Ribbon({ session }: { session: CommandSession }) {
       unavailable,
       known,
       hidden,
-      collapsed: isGroupCollapsed(collapsedGroups, key),
+      collapsed:
+        Boolean(tab === "BIM" && activeBimSub?.asSubmenus && !isPinned) ||
+        isGroupCollapsed(collapsedGroups, key),
       size: ICON_PX[iconSize],
       dock,
       onBringGroupForward:
@@ -812,7 +857,7 @@ export function Ribbon({ session }: { session: CommandSession }) {
   const language = useLanguage();
   useLayoutEffect(() => {
     markCollidingLabels(bodyRef.current, vertical);
-  }, [tab, shown, vertical, iconSize, lines, collapsed, collapsedSig, hidden, language, showLabels, orderSig]);
+  }, [tab, bimSub, shown, vertical, iconSize, lines, collapsed, collapsedSig, hidden, language, showLabels, orderSig]);
 
   const visible = groups.slice(0, shown);
   // Named for what it is rather than "hidden": these panels are OVERFLOWED,
@@ -922,6 +967,31 @@ export function Ribbon({ session }: { session: CommandSession }) {
         </button>
       </div>
 
+      {tab === "BIM" && !collapsed && (
+        <div
+          className="ribbon-subtabs"
+          data-testid="ribbon-bim-subcategories"
+          role="tablist"
+          aria-label={t("ribbon.bimSub.aria")}
+        >
+          {BIM_RIBBON_SUBCATEGORIES.map((sub) => (
+            <button
+              key={sub.id}
+              type="button"
+              role="tab"
+              aria-selected={bimSub === sub.id}
+              className={`ribbon-subtab${bimSub === sub.id ? " active" : ""}`}
+              onClick={() => {
+                setBimSub(sub.id);
+                setFlyout(false);
+              }}
+            >
+              {t(sub.labelKey)}
+            </button>
+          ))}
+        </div>
+      )}
+
       {!collapsed && (
         <div
           className="ribbon-panels"
@@ -981,6 +1051,31 @@ export function Ribbon({ session }: { session: CommandSession }) {
         double-click to fit every panel of this tab. Not on a minimised ribbon:
         there are no buttons to stack.
       */}
+      {tab === "BIM" && !collapsed && (
+        <div
+          className="ribbon-subtabs"
+          data-testid="ribbon-bim-subcategories"
+          role="tablist"
+          aria-label={t("ribbon.bimSub.aria")}
+        >
+          {BIM_RIBBON_SUBCATEGORIES.map((sub) => (
+            <button
+              key={sub.id}
+              type="button"
+              role="tab"
+              aria-selected={bimSub === sub.id}
+              className={`ribbon-subtab${bimSub === sub.id ? " active" : ""}`}
+              onClick={() => {
+                setBimSub(sub.id);
+                setFlyout(false);
+              }}
+            >
+              {t(sub.labelKey)}
+            </button>
+          ))}
+        </div>
+      )}
+
       {!collapsed && (
         <div
           className={"ribbon-grip" + (dragging ? " dragging" : "")}
@@ -1188,7 +1283,10 @@ export function CollapsedPanel(props: PanelProps) {
         aria-expanded={open}
         aria-haspopup="true"
         title={label}
-        onClick={() => setOpen((v) => !v)}
+        onClick={(e) => {
+          e.stopPropagation();
+          setOpen((v) => !v);
+        }}
       >
         <span className="ribbon-collapsed-label">{label}</span>
         <span aria-hidden="true">{collapsedPanelGlyph(props.dock)}</span>

@@ -7,6 +7,9 @@ import type { IslandMode } from "../../engine/hatch/clip";
 import type { CommandContext, CommandDef } from "../types";
 import type { Loop } from "../../engine/hatch/clip";
 import { noteTiltedPlane } from "../planeGuard";
+import { bus } from "../../ipc/bus";
+import { consumeDialogBypass } from "../dialogBypass";
+import { replayInFlight } from "../replayState";
 import { t, tPlural } from "../../i18n/t";
 import { echoPatternTable } from "./patternTable";
 
@@ -98,6 +101,10 @@ export const hatchCommand: CommandDef = {
   aliases: ["hatch", "h", "bhatch"],
 
   async run(ctx) {
+    if (!consumeDialogBypass("annotate.hatch") && !replayInFlight() && bus.hasListeners("dialog:hatch")) {
+      bus.emit("dialog:hatch", undefined);
+      return;
+    }
     noteTiltedPlane(ctx, "plane.thing.hatch");
 
     const acquired = await acquireHatchBoundary(ctx);

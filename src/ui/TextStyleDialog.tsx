@@ -3,19 +3,17 @@ import type { Drawing } from "../engine/scene/drawing";
 import type { CommandSession } from "../commands/session";
 import type { TextStyle } from "../engine/scene/textStyle";
 import { AddTextStyleCommand, UpdateTextStyleCommand } from "../engine/commands/textStyleCommands";
+import { fontChoices } from "../engine/scene/textProps";
+import { fontStackFor, primaryFamily } from "../engine/export/fontFamily";
+import { fontsAvailable } from "../ipc/commands";
+import { subscribeLocalFonts } from "../ipc/localFonts";
 import { historyFor } from "../engine/commands/historyFor";
 import { registry } from "../commands/registry";
+import { bypassNextDialog } from "../commands/dialogBypass";
 import { useModalFocus } from "./common/modalFocus";
 import { Select } from "./common/Select";
 import { t } from "../i18n/t";
 import { useLanguage } from "../i18n/useLanguage";
-
-const FONT_OPTIONS: readonly (readonly [string, string])[] = [
-  [['"Helvetica Neue"', "Helvetica", "Arial", "sans-serif"].join(", "), "Helvetica / Arial"],
-  [["Inter", "system-ui", "sans-serif"].join(", "), "System UI"],
-  [["Georgia", '"Times New Roman"', "serif"].join(", "), "Georgia"],
-  [["ui-monospace", '"SF Mono"', "Menlo", "monospace"].join(", "), "Monospace"],
-];
 
 export function TextStyleDialog({
   open,
@@ -33,11 +31,30 @@ export function TextStyleDialog({
   useModalFocus(dialogRef, { open });
   const [, setTick] = useState(0);
   const [selectedId, setSelectedId] = useState<string>("");
+  const [installed, setInstalled] = useState<readonly string[]>([]);
 
   useEffect(() => {
     if (!open) return;
     return drawing.subscribe(() => setTick((n) => n + 1));
   }, [open, drawing]);
+
+  useEffect(() => {
+    let live = true;
+    fontsAvailable()
+      .then((f) => {
+        if (live) setInstalled(f);
+      })
+      .catch(() => {
+        if (live) setInstalled([]);
+      });
+    const unsub = subscribeLocalFonts((f) => {
+      if (live) setInstalled(f);
+    });
+    return () => {
+      live = false;
+      unsub();
+    };
+  }, []);
 
   useEffect(() => {
     if (!open) return;
@@ -78,7 +95,10 @@ export function TextStyleDialog({
   const runCli = () => {
     onClose();
     const def = registry.get("draw.style");
-    if (def) void session.run(def).catch(() => {});
+    if (def) {
+      bypassNextDialog("draw.style");
+      void session.run(def).catch(() => {});
+    }
   };
 
   const inputStyle: React.CSSProperties = {
@@ -101,10 +121,8 @@ export function TextStyleDialog({
     marginBottom: 8,
   };
 
-  const mappedFonts = FONT_OPTIONS.map(([value, display]) => ({ value, label: display }));
-  const fontOpts = mappedFonts.some((f) => f.value === selected.font)
-    ? mappedFonts
-    : [{ value: selected.font, label: selected.font }, ...mappedFonts];
+  const fontFamily = primaryFamily(selected.font);
+  const fontOpts = fontChoices(styles, installed, [fontFamily]).map((f) => ({ value: f, label: f }));
 
   return (
     <div
@@ -183,9 +201,9 @@ export function TextStyleDialog({
             <span style={{ color: "var(--text-dim)" }}>{t("textStyle.font")}</span>
             <Select
               ariaLabel={t("textStyle.font")}
-              value={selected.font}
+              value={fontFamily}
               options={fontOpts}
-              onChange={(v) => patch({ font: v })}
+              onChange={(v) => patch({ font: fontStackFor(v, selected.font) })}
             />
           </label>
           <label style={rowStyle}>

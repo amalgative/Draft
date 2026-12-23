@@ -161,11 +161,15 @@ const DERIVED_THROUGH_A_TABLE = [
   'commands/groups.ts title="Toolpaths"',
   'commands/groups.ts title="Transform"',
   'commands/groups.ts title="Trim and join"',
-  'commands/groups.ts title="Architecture"',
+  'commands/groups.ts title="Circulation & Massing"',
   'commands/groups.ts title="Datum"',
-  'commands/groups.ts title="Docs & 4D"',
+  'commands/groups.ts title="Floors & Roofs"',
+  'commands/groups.ts title="IFC Exchange"',
+  'commands/groups.ts title="Phasing & Coordination"',
+  'commands/groups.ts title="Sheets & Tags"',
   'commands/groups.ts title="Specs"',
   'commands/groups.ts title="Structure"',
+  'commands/groups.ts title="Views & Callouts"',
   'commands/groups.ts title="Walls & Openings"',
   /**
    * ⛔⛔ **UNDO LABELS, canonical by the ruling of 2026-08-21.** They are

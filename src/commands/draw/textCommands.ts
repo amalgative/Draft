@@ -14,6 +14,8 @@ import {
 import { fmtLen } from "../format";
 import { useSettingsStore } from "../../state/settingsStore";
 import { bus } from "../../ipc/bus";
+import { consumeDialogBypass } from "../dialogBypass";
+import { replayInFlight } from "../replayState";
 import type { CommandContext, CommandDef } from "../types";
 import { noteTiltedPlane } from "../planeGuard";
 import { angleFromUcs } from "../../engine/scene/ucs";
@@ -654,6 +656,10 @@ export const styleCommand: CommandDef = {
   aliases: ["style", "st", "ddstyle"],
 
   async run(ctx) {
+    if (!consumeDialogBypass("draw.style") && !replayInFlight() && bus.hasListeners("dialog:textStyle")) {
+      bus.emit("dialog:textStyle", undefined);
+      return;
+    }
     const styles = ctx.drawing.textStyles();
     ctx.echo(t("text.echo.stylesHeading"));
     /**

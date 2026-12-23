@@ -68,6 +68,19 @@
      are right for the frame BEFORE the theme engine has run rather than
      flashing white on every launch. */
   color-scheme: dark;
+  /* 3D viewport HUD & ViewCube tokens (high-contrast on both dark and light scenes). */
+  --hud-bg: rgba(22, 24, 29, 0.92);
+  --hud-border: #525a6a;
+  --hud-text: #f1f3f7;
+  --hud-text-dim: #cbd5e1;
+  --hud-control-bg: rgba(34, 38, 46, 0.96);
+  --hud-control-hover: rgba(54, 60, 74, 0.98);
+  --hud-shadow: 0 2px 10px rgba(0, 0, 0, 0.45);
+  --viewcube-face-bg: rgba(46, 51, 62, 0.95);
+  --viewcube-face-border: #8b95a8;
+  --viewcube-label: #f8fafc;
+  --viewcube-ring: #7c8698;
+  --viewcube-tick: #cbd5e1;
 }
 
 /**
@@ -4259,6 +4272,17 @@ legend > .menu-chord {
   color: var(--canvas-text);
 }
 
+.view3d-presets > button:hover {
+  background: var(--hud-control-hover);
+  border-color: var(--hud-border);
+}
+
+.view3d-style-only,
+.view3d-style-only .uisel,
+.view3d-style-only .uisel-label {
+  color: var(--hud-text);
+}
+
 /* ── Properties bar (spec.md §11.6) ────────────────────────────────────────────
    Draft-only, below the shared block: the editor's own PropertiesBar is a
    quick-settings strip for markup tools and shares nothing with this but a name.
@@ -5288,6 +5312,41 @@ legend > .menu-chord {
   border-bottom-color: var(--accent, #a78bfa);
 }
 
+.ribbon-subtabs {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px 6px;
+  background: var(--bg-app);
+  border-bottom: 1px solid var(--border);
+}
+
+.ribbon.dock-left .ribbon-subtabs,
+.ribbon.dock-right .ribbon-subtabs {
+  flex-wrap: wrap;
+}
+
+.ribbon-subtab {
+  font: 10.5px/1 ui-sans-serif, system-ui, sans-serif;
+  padding: 3px 8px;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 3px;
+  color: var(--text-dim);
+  cursor: pointer;
+}
+
+.ribbon-subtab:hover {
+  color: var(--text);
+  background: var(--bg-elev);
+}
+
+.ribbon-subtab.active {
+  color: var(--accent-fg);
+  background: var(--accent);
+  border-color: var(--accent);
+}
+
 .ribbon-spacer {
   flex: 1;
 }
@@ -6014,11 +6073,28 @@ legend > .menu-chord {
    buttons stacked above it rather than the app's ordinary dropdowns. */
 .vs-sel {
   width: 100%;
-  height: calc(20px * var(--ui-scale));
-  padding: 0 4px;
-  font: 11px/1 ui-monospace, SFMono-Regular, Menlo, monospace;
-  color: var(--text-dim);
-  background: transparent;
+  height: calc(22px * var(--ui-scale));
+  padding: 0 6px;
+  font: 600 11px/1 ui-monospace, SFMono-Regular, Menlo, monospace;
+  color: var(--hud-text);
+  background: var(--hud-control-bg);
+  border: 1px solid var(--hud-border);
+  border-radius: 3px;
+}
+
+.vs-sel:hover:not(:disabled),
+.vs-sel[aria-expanded="true"] {
+  background: var(--hud-control-hover);
+  border-color: var(--accent);
+}
+
+.vs-sel .uisel-label {
+  color: var(--hud-text);
+}
+
+.vs-sel .uisel-caret {
+  color: var(--hud-text-dim);
+  font-size: 11px;
 }
 
 .palette-body {
@@ -6489,8 +6565,9 @@ legend > .menu-chord {
   inset: 0;
   display: grid;
   grid-template: repeat(3, 1fr) / repeat(3, 1fr);
-  background: rgb(38 42 50 / 88%);
-  border: 1px solid var(--border);
+  background: var(--viewcube-face-bg);
+  border: 1.5px solid var(--viewcube-face-border);
+  box-shadow: inset 0 0 0 0.5px rgb(255 255 255 / 16%);
   /* Both sides drawn, so a face turned away still occludes what is behind it —
      without this the cube reads as a wireframe box rather than a solid. */
   backface-visibility: hidden;
@@ -6502,9 +6579,9 @@ legend > .menu-chord {
   display: grid;
   place-items: center;
   pointer-events: none;
-  color: var(--text-dim);
-  font: calc(9px * var(--ui-scale)) / 1 ui-sans-serif, system-ui, sans-serif;
-  letter-spacing: 0.06em;
+  color: var(--viewcube-label);
+  font: 700 calc(10px * var(--ui-scale)) / 1 ui-sans-serif, system-ui, sans-serif;
+  letter-spacing: 0.05em;
 }
 
 /* Twenty-six hotspots: the centre cell of a face is the face, the four sides are
@@ -6518,7 +6595,7 @@ legend > .menu-chord {
 }
 
 .viewcube-cell:hover {
-  background: rgb(0 162 255 / 35%);
+  background: color-mix(in srgb, var(--accent) 42%, transparent);
 }
 
 /* The compass ring, marking WCS north (§16.5). Behind the cube, so the cube
@@ -6532,37 +6609,43 @@ legend > .menu-chord {
 
 .viewcube-ring {
   fill: none;
-  stroke: var(--border);
-  stroke-width: 1;
+  stroke: var(--viewcube-ring);
+  stroke-width: 1.5;
 }
 
 .viewcube-tick {
-  stroke: var(--text-dim);
-  stroke-width: 2;
+  stroke: var(--viewcube-tick);
+  stroke-width: 2.2;
 }
 
 .viewcube-north {
   fill: var(--accent);
+  stroke: var(--hud-bg);
+  stroke-width: 1;
 }
 
 .viewcube-home {
   position: absolute;
   right: 0;
   bottom: 0;
-  width: calc(18px * var(--ui-scale));
-  height: calc(18px * var(--ui-scale));
+  width: calc(22px * var(--ui-scale));
+  height: calc(22px * var(--ui-scale));
   padding: 0;
-  border: 1px solid var(--border);
-  border-radius: 3px;
-  background: rgb(20 22 26 / 82%);
-  color: var(--text-dim);
-  font: calc(12px * var(--ui-scale)) / 1 ui-sans-serif, system-ui, sans-serif;
+  display: grid;
+  place-items: center;
+  border: 1px solid var(--hud-border);
+  border-radius: 4px;
+  background: var(--hud-bg);
+  color: var(--hud-text);
+  font: 600 calc(13px * var(--ui-scale)) / 1 ui-sans-serif, system-ui, sans-serif;
+  box-shadow: var(--hud-shadow);
   cursor: pointer;
 }
 
 .viewcube-home:hover {
-  color: var(--text);
+  color: var(--accent);
   border-color: var(--accent);
+  background: var(--hud-control-hover);
 }
 
 /* ── The 3D gizmo (spec.md §16.13) ─────────────────────────────────────────────
@@ -6670,6 +6753,18 @@ legend > .menu-chord {
   --triad-y: #16a34a;
   --triad-z: #2563eb;
   --crosshair: #334155;
+  --hud-bg: rgba(255, 255, 255, 0.95);
+  --hud-border: #64748b;
+  --hud-text: #0f172a;
+  --hud-text-dim: #334155;
+  --hud-control-bg: #f1f5f9;
+  --hud-control-hover: #e2e8f0;
+  --hud-shadow: 0 2px 10px rgba(15, 23, 42, 0.14);
+  --viewcube-face-bg: rgba(241, 245, 249, 0.96);
+  --viewcube-face-border: #475569;
+  --viewcube-label: #0f172a;
+  --viewcube-ring: #64748b;
+  --viewcube-tick: #334155;
 }
 
 /* Toggle switch -------------------------------------------------------------

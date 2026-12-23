@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type { Drawing } from "../../engine/scene/drawing";
 import type { CommandSession } from "../../commands/session";
 import { t } from "../../i18n/t";
@@ -6,10 +6,17 @@ import { useLanguage } from "../../i18n/useLanguage";
 import { Select } from "../common/Select";
 import { PanelMenu, usePanelMenu } from "./panelMenu";
 import { panelLevelItems } from "./panelLevelMenu";
+import { WorkspaceHeader } from "./WorkspaceHeader";
 import { historyFor } from "../../engine/commands/historyFor";
 import { ModifyEntitiesCommand } from "../../engine/commands/entityCommands";
 import { setDocumentMode } from "../../state/documents";
 import { DEFAULT_CAM_STOCK, getCamSetup, setCamSetup } from "../../state/camSetupStore";
+import {
+  clearWorkspaceCanvasTool,
+  getWorkspaceCanvasTool,
+  setWorkspaceCanvasTool,
+  subscribeWorkspaceCanvasTool,
+} from "../../state/workspaceCanvasTool";
 import {
   buildCabinet3DEntities,
   buildCabinetElevationEntities,
@@ -43,6 +50,11 @@ export function MillworkPanel({
   const [sheetH, setSheetH] = useState("1220");
   const [overcut, setOvercut] = useState<"none" | "dogbone" | "tbone">("none");
   const [notice, setNotice] = useState<string | null>(null);
+  const [placedSeq, setPlacedSeq] = useState(0);
+  const [toolSnap, setToolSnap] = useState(() => getWorkspaceCanvasTool());
+
+  useEffect(() => subscribeWorkspaceCanvasTool(() => setToolSnap(getWorkspaceCanvasTool())), []);
+  const placeActive = toolSnap?.kind === "millworkPlace" && toolSnap.drawingId === drawing.id;
 
   const basePreset = CABINET_PRESETS.find((p) => p.id === presetId) ?? initialPreset;
   const spec: CabinetSpec = {
@@ -135,6 +147,46 @@ export function MillworkPanel({
     }
   };
 
+  const togglePlaceCanvas = () => {
+    if (placeActive) {
+      clearWorkspaceCanvasTool();
+      return;
+    }
+    setWorkspaceCanvasTool({
+      kind: "millworkPlace",
+      drawingId: drawing.id,
+      spec,
+      rotationDeg: 0,
+      onPlace: (x, y, rotationDeg) => {
+        setPlacedSeq((n) => {
+          const nextIdx = n + 1;
+          const entities = buildCabinet3DEntities(spec, drawing.activeLayer, { x, y }, {
+            idPrefix: `${spec.id}_${nextIdx}`,
+            rotationDeg,
+          });
+          historyFor(drawing).execute(
+            new ModifyEntitiesCommand(drawing, [], entities, t("millwork.inserted3d")),
+          );
+          return nextIdx;
+        });
+        setNotice(t("millwork.inserted3d"));
+      },
+    });
+  };
+
+  const clearPlaced = () => {
+    const prev = [...drawing.modelSpace().all()].filter((e) => e.generatedBy === MILLWORK_OWNER);
+    if (prev.length > 0) {
+      historyFor(drawing).execute(
+        new ModifyEntitiesCommand(drawing, prev, [], t("millwork.clearBtn")),
+      );
+    }
+    setPlacedSeq(0);
+    clearWorkspaceCanvasTool();
+  };
+
+  const hardwareTotal = bom.cupHinges + bom.drawerSlidePairs + bom.pulls + bom.shelfPins;
+
   return (
     <div
       data-testid="millwork-workspace-panel"
@@ -142,7 +194,18 @@ export function MillworkPanel({
       style={{ display: "flex", flexDirection: "column", gap: 8, padding: 10, fontSize: 12 }}
     >
       <PanelMenu anchor={menu.anchor} onClose={menu.close} items={panelLevelItems(session, "millwork")} />
-      <div style={{ fontWeight: 600 }}>{t("millwork.title")}</div>
+      <WorkspaceHeader
+        title={t("millwork.title")}
+        testId="millwork-workspace-header"
+        metrics={[
+          { label: t("millwork.metric.size"), value: [spec.width, spec.height].join("×") },
+          { label: t("millwork.metric.parts"), value: String(parts.length), accent: true },
+          { label: t("millwork.metric.hardware"), value: String(hardwareTotal) },
+        ]}
+        actions={[
+          { label: t("millwork.placeCanvasBtn"), onClick: togglePlaceCanvas, primary: true },
+        ]}
+      />
       <div style={{ fontSize: 11, color: "var(--text-dim)" }}>{t("millwork.desc")}</div>
 
       <Select
@@ -203,6 +266,32 @@ export function MillworkPanel({
         ]}
         onChange={(v) => setOvercut(v as "none" | "dogbone" | "tbone")}
       />
+
+      <div style={{ display: "flex", gap: 6 }}>
+        <button
+          type="button"
+          data-testid="millwork-place-canvas-btn"
+          style={placeActive ? btnPrimary : btnStyle}
+          onClick={togglePlaceCanvas}
+        >
+          {t("millwork.placeCanvasBtn")}
+        </button>
+        <button
+          type="button"
+          data-testid="millwork-clear-btn"
+          style={btnStyle}
+          disabled={placedSeq === 0}
+          onClick={clearPlaced}
+        >
+          {t("millwork.clearBtn")}
+        </button>
+      </div>
+
+      {placeActive && toolSnap?.kind === "millworkPlace" && (
+        <div style={{ fontSize: 10.5, color: "var(--accent)" }}>
+          {t("millwork.placeCanvasHint", { deg: String(toolSnap.rotationDeg) })}
+        </div>
+      )}
 
       <div style={{ display: "flex", gap: 6 }}>
         <button type="button" style={btnStyle} onClick={insert3d}>

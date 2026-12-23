@@ -339,10 +339,44 @@ function boxSolid(
   return z !== 0 ? { ...s, elevation: z } : s;
 }
 
+function rotateOffset(
+  dx: number,
+  dy: number,
+  rad: number,
+): { x: number; y: number } {
+  const c = Math.cos(rad);
+  const s = Math.sin(rad);
+  return { x: dx * c - dy * s, y: dx * s + dy * c };
+}
+
+/** 2D footprint preview (4 corners + front edge) rotated about origin for canvas placement ghosting. */
+export function buildCabinetFootprintPreview(
+  spec: CabinetSpec,
+  origin: { readonly x: number; readonly y: number },
+  rotationDeg = 0,
+): {
+  corners: { x: number; y: number }[];
+  frontEdge: [{ x: number; y: number }, { x: number; y: number }];
+} {
+  const rad = (rotationDeg * Math.PI) / 180;
+  const local: [number, number][] = [
+    [0, 0],
+    [spec.width, 0],
+    [spec.width, spec.depth],
+    [0, spec.depth],
+  ];
+  const corners = local.map(([lx, ly]) => {
+    const r = rotateOffset(lx, ly, rad);
+    return { x: origin.x + r.x, y: origin.y + r.y };
+  });
+  return { corners, frontEdge: [corners[0]!, corners[1]!] };
+}
+
 export function buildCabinet3DEntities(
   spec: CabinetSpec,
   layerId: string,
   origin: { readonly x: number; readonly y: number } = { x: 0, y: 0 },
+  opts?: { readonly idPrefix?: string; readonly rotationDeg?: number },
 ): SolidEntity[] {
   const t = Math.max(6, spec.panelThickness);
   const bt = Math.max(3, spec.backThickness);
@@ -350,34 +384,51 @@ export function buildCabinet3DEntities(
   const z0 = spec.toeKickHeight;
   const ox = origin.x;
   const oy = origin.y;
+  const prefix = opts?.idPrefix ?? spec.id;
+  const rad = ((opts?.rotationDeg ?? 0) * Math.PI) / 180;
   const out: SolidEntity[] = [];
 
-  out.push(boxSolid(`mw:${spec.id}:sideL`, layerId, ox, oy, z0, t, spec.depth, boxH));
-  out.push(boxSolid(`mw:${spec.id}:sideR`, layerId, ox + spec.width - t, oy, z0, t, spec.depth, boxH));
-  out.push(boxSolid(`mw:${spec.id}:bottom`, layerId, ox + t, oy, z0, spec.width - 2 * t, spec.depth, t));
-  out.push(boxSolid(`mw:${spec.id}:top`, layerId, ox + t, oy, z0 + boxH - t, spec.width - 2 * t, spec.depth, t));
-  out.push(boxSolid(`mw:${spec.id}:back`, layerId, ox + t, oy + spec.depth - bt, z0 + t, spec.width - 2 * t, bt, boxH - 2 * t));
+  const placeBox = (
+    id: string,
+    lx: number,
+    ly: number,
+    z: number,
+    w: number,
+    d: number,
+    h: number,
+  ) => {
+    if (Math.abs(rad) < 1e-6) {
+      out.push(boxSolid(id, layerId, ox + lx, oy + ly, z, w, d, h));
+      return;
+    }
+    const r = rotateOffset(lx, ly, rad);
+    out.push({
+      ...boxSolid(id, layerId, ox + r.x, oy + r.y, z, w, d, h),
+      rotation: rad,
+    });
+  };
+
+  placeBox(`mw:${prefix}:sideL`, 0, 0, z0, t, spec.depth, boxH);
+  placeBox(`mw:${prefix}:sideR`, spec.width - t, 0, z0, t, spec.depth, boxH);
+  placeBox(`mw:${prefix}:bottom`, t, 0, z0, spec.width - 2 * t, spec.depth, t);
+  placeBox(`mw:${prefix}:top`, t, 0, z0 + boxH - t, spec.width - 2 * t, spec.depth, t);
+  placeBox(`mw:${prefix}:back`, t, spec.depth - bt, z0 + t, spec.width - 2 * t, bt, boxH - 2 * t);
 
   for (let i = 1; i <= spec.shelfCount; i++) {
     const sz = z0 + (boxH * i) / (spec.shelfCount + 1);
-    out.push(
-      boxSolid(
-        `mw:${spec.id}:shelf${i}`,
-        layerId,
-        ox + t,
-        oy + 10,
-        sz,
-        spec.width - 2 * t,
-        Math.max(40, spec.depth - bt - 10),
-        t,
-      ),
+    placeBox(
+      `mw:${prefix}:shelf${i}`,
+      t,
+      10,
+      sz,
+      spec.width - 2 * t,
+      Math.max(40, spec.depth - bt - 10),
+      t,
     );
   }
 
   if (spec.toeKickHeight > 0) {
-    out.push(
-      boxSolid(`mw:${spec.id}:tk`, layerId, ox + t, oy + 50, 0, spec.width - 2 * t, t, spec.toeKickHeight),
-    );
+    placeBox(`mw:${prefix}:tk`, t, 50, 0, spec.width - 2 * t, t, spec.toeKickHeight);
   }
 
   const drawers = Math.max(0, Math.floor(spec.drawerCount ?? 0));
@@ -392,10 +443,8 @@ export function buildCabinet3DEntities(
     const doorH = Math.max(80, boxH - drawerBankH - gap * 2);
     const doorW = (spec.width - gap * (spec.doorCount + 1)) / spec.doorCount;
     for (let i = 0; i < spec.doorCount; i++) {
-      const dx = ox + gap + i * (doorW + gap);
-      out.push(
-        boxSolid(`mw:${spec.id}:door${i}`, layerId, dx, oy - t - 2, z0 + gap, doorW, t, doorH),
-      );
+      const dx = gap + i * (doorW + gap);
+      placeBox(`mw:${prefix}:door${i}`, dx, -t - 2, z0 + gap, doorW, t, doorH);
     }
   }
   if (drawers > 0) {
@@ -403,17 +452,14 @@ export function buildCabinet3DEntities(
     const startZ = z0 + boxH - drawerBankH;
     for (let i = 0; i < drawers; i++) {
       const dz = startZ + i * (frontH + gap);
-      out.push(
-        boxSolid(
-          `mw:${spec.id}:drawer${i}`,
-          layerId,
-          ox + gap,
-          oy - t - 2,
-          dz,
-          Math.max(40, spec.width - gap * 2),
-          t,
-          frontH,
-        ),
+      placeBox(
+        `mw:${prefix}:drawer${i}`,
+        gap,
+        -t - 2,
+        dz,
+        Math.max(40, spec.width - gap * 2),
+        t,
+        frontH,
       );
     }
   }

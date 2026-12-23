@@ -5,6 +5,18 @@ import { useLanguage } from "../../i18n/useLanguage";
 import { Select } from "../../ui/common/Select";
 import { useSettingsStore } from "../../state/settingsStore";
 import { getStoredServerSession, wsToHttpBase } from "../../net/serverAuth";
+import { errorText } from "../../commands/errorText";
+import {
+  currentPeers,
+  onPresenceChange,
+  setLocalActiveWorkset,
+} from "../../commands/version/shareCommands";
+import { currentDraftSpace, onDraftSpaceChange } from "../../commands/version/draftSpaceCommand";
+import {
+  mergeWorksetLocksWithPeers,
+  pullWorksetsFromDraftSpace,
+  pushWorksetsToDraftSpace,
+} from "../state/worksetSync";
 import { elementOfEmitted } from "../element/solve";
 import {
   DEFAULT_WORKSET_COLORS,
@@ -41,13 +53,19 @@ export function BimWorksetsPanel({ drawing }: { drawing: Drawing }) {
   const [minY, setMinY] = useState("");
   const [maxX, setMaxX] = useState("");
   const [maxY, setMaxY] = useState("");
+  const [syncBusy, setSyncBusy] = useState(false);
+  const [syncNotice, setSyncNotice] = useState<string | null>(null);
 
   useEffect(() => {
     const offBim = subscribeBimState(drawing, () => setTick((n) => n + 1));
     const offDrw = drawing.subscribe(() => setTick((n) => n + 1));
+    const offPeer = onPresenceChange(() => setTick((n) => n + 1));
+    const offSpace = onDraftSpaceChange(() => setTick((n) => n + 1));
     return () => {
       offBim();
       offDrw();
+      offPeer();
+      offSpace();
     };
   }, [drawing]);
 
@@ -63,7 +81,11 @@ export function BimWorksetsPanel({ drawing }: { drawing: Drawing }) {
   const model = state.model;
   const levels = model.levels();
   const elements = model.elements();
-  const worksets = model.worksets();
+  const rawWorksets = model.worksets();
+  const livePeers = currentPeers();
+  const worksets = mergeWorksetLocksWithPeers(rawWorksets, livePeers);
+  const activeSpace = currentDraftSpace();
+  const peerHeldIds = new Set(livePeers.map((p) => p.presence.worksetId).filter(Boolean));
 
   const createArea = () => {
     const trimmed = name.trim() || t("bim.workset.defaultName");
@@ -129,10 +151,45 @@ export function BimWorksetsPanel({ drawing }: { drawing: Drawing }) {
   const toggleLock = (ws: BimWorkset) => {
     if (ws.lockedBy) {
       model.releaseWorkset(ws.id);
+      setLocalActiveWorkset(undefined);
     } else {
       model.checkoutWorkset(ws.id, currentUser);
+      setLocalActiveWorkset(ws.id);
     }
     notifyBimState(drawing);
+  };
+
+  const syncPush = async () => {
+    if (!activeSpace) return;
+    setSyncBusy(true);
+    setSyncNotice(null);
+    try {
+      await pushWorksetsToDraftSpace(model, activeSpace);
+      setSyncNotice(t("bim.workset.syncPushed"));
+    } catch (err) {
+      setSyncNotice(t("collabPanel.error", { detail: errorText(err) }));
+    } finally {
+      setSyncBusy(false);
+    }
+  };
+
+  const syncPull = async () => {
+    if (!activeSpace) return;
+    setSyncBusy(true);
+    setSyncNotice(null);
+    try {
+      const count = await pullWorksetsFromDraftSpace(model, activeSpace, activeSpace.assets);
+      if (count > 0) {
+        notifyBimState(drawing);
+        setSyncNotice(t("bim.workset.syncPulled", { count }));
+      } else {
+        setSyncNotice(t("bim.workset.syncNone"));
+      }
+    } catch (err) {
+      setSyncNotice(t("collabPanel.error", { detail: errorText(err) }));
+    } finally {
+      setSyncBusy(false);
+    }
   };
 
   const inputStyle: React.CSSProperties = {
@@ -209,6 +266,35 @@ export function BimWorksetsPanel({ drawing }: { drawing: Drawing }) {
         </button>
       </div>
 
+      {activeSpace && (
+        <div
+          data-testid="bim-workset-sync-bar"
+          style={{ display: "flex", flexDirection: "column", gap: 4, padding: 6, borderRadius: 4, border: "1px solid var(--border)", background: "var(--bg-elev)" }}
+        >
+          <div style={{ display: "flex", gap: 4, flexWrap: "wrap" }}>
+            <button
+              type="button"
+              style={smallBtn}
+              disabled={syncBusy}
+              onClick={() => void syncPush().catch(() => {})}
+            >
+              {t("bim.workset.syncPush")}
+            </button>
+            <button
+              type="button"
+              style={smallBtn}
+              disabled={syncBusy}
+              onClick={() => void syncPull().catch(() => {})}
+            >
+              {t("bim.workset.syncPull")}
+            </button>
+          </div>
+          {syncNotice && (
+            <div style={{ fontSize: 10.5, color: "var(--text-dim)" }}>{syncNotice}</div>
+          )}
+        </div>
+      )}
+
       {worksets.length === 0 ? (
         <div style={{ fontSize: 11.5, color: "var(--text-dim)" }}>
           {t("bim.workset.empty")}
@@ -240,6 +326,20 @@ export function BimWorksetsPanel({ drawing }: { drawing: Drawing }) {
                   <span style={{ fontSize: 10.5, color: ws.lockedBy ? (lockedByOther ? "var(--danger, #e06c75)" : "var(--accent)") : "var(--text-dim)" }}>
                     {ws.lockedBy ? t("bim.workset.lockedBy", { user: ws.lockedBy }) : t("bim.workset.available")}
                   </span>
+                  {peerHeldIds.has(ws.id) && (
+                    <span
+                      style={{
+                        fontSize: 9.5,
+                        padding: "1px 5px",
+                        borderRadius: 9,
+                        background: "var(--accent)",
+                        color: "#fff",
+                        fontWeight: 600,
+                      }}
+                    >
+                      {t("bim.workset.livePeer")}
+                    </span>
+                  )}
                 </div>
                 <div style={{ fontSize: 10.5, color: "var(--text-dim)", display: "flex", flexWrap: "wrap", gap: "2px 10px" }}>
                   <span>{t(DISC_KEYS[ws.discipline])}</span>

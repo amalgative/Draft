@@ -439,6 +439,36 @@ export function CollabPanel({
     }
   };
 
+  const addSpaceBimModel = async () => {
+    if (!space) return;
+    const raw = newDrawingName.trim() || "Model";
+    const name = raw.toLowerCase().endsWith(".ambd") ? raw : [raw, ".ambd"].join("");
+    setBusy(true);
+    setStatusError(null);
+    try {
+      await createDraftSpaceDrawing(space.baseUrl, space.spaceId, space.ticket, name);
+      setNewDrawingName("");
+      await refreshDraftSpace(space);
+      session.echo(t("collabPanel.bimSetup.bimCreated", { name }));
+    } catch (err) {
+      setStatusError(t("collabPanel.error", { detail: errorText(err) }));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const addSheetToDrawing = () => {
+    if (standalone) return;
+    const nextIdx = drawing.layouts().length + 1;
+    const name = ["Sheet", nextIdx].join(" ");
+    drawing.addLayout(name, { width: 36, height: 24 });
+    session.echo(t("collabPanel.bimSetup.sheetAdded", { name }));
+  };
+
+  const openBimWorksets = () => {
+    bus.emit("panel:show", "bim");
+  };
+
   const loadInvitesNow = async () => {
     if (!space) return;
     setBusy(true);
@@ -941,6 +971,35 @@ export function CollabPanel({
                 ))}
               </ul>
             )}
+
+              <div style={{ fontSize: 11, fontWeight: 600, color: "var(--text-dim)", marginTop: 6 }}>
+                {t("collabPanel.bimSetup.heading")}
+              </div>
+              <div data-testid="collab-bim-setup" className="collab-actions collab-actions--2">
+                <button
+                  type="button"
+                  className="collab-btn"
+                  disabled={busy}
+                  onClick={() => void addSpaceBimModel().catch(() => {})}
+                >
+                  {t("collabPanel.bimSetup.newBim")}
+                </button>
+                <button
+                  type="button"
+                  className="collab-btn"
+                  disabled={standalone}
+                  onClick={addSheetToDrawing}
+                >
+                  {t("collabPanel.bimSetup.addSheet")}
+                </button>
+                <button
+                  type="button"
+                  className="collab-btn"
+                  onClick={openBimWorksets}
+                >
+                  {t("collabPanel.bimSetup.openWorksets")}
+                </button>
+              </div>
 
             <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", fontSize: 11, fontWeight: 600, color: "var(--text-dim)", marginTop: 6 }}>
               <span>{t("collabPanel.space.invitesHeading")}</span>

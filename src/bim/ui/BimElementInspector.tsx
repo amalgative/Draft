@@ -71,6 +71,10 @@ import { syncEmitted } from "../element/sync";
 import { assignSpecToType, resolveElementKeynote, resolveElementSpecItem, SPEC_ITEM_PARAMETER } from "../element/specLink";
 import { activeSpecItems } from "../io/amspec";
 import { getBimState, notifyBimState, subscribeBimState } from "../state/bimDocumentStore";
+import { guardBimWorksetEdit } from "../state/worksetSync";
+import { onPresenceChange } from "../../commands/version/shareCommands";
+import { useSettingsStore } from "../../state/settingsStore";
+import { getStoredServerSession, wsToHttpBase } from "../../net/serverAuth";
 
 function detachBimSelection(drawing: Drawing, generatedSelection: readonly Entity[]): void {
   const detached = generatedSelection.map(detach);
@@ -210,9 +214,11 @@ export function BimElementInspector({
   useEffect(() => {
     const u1 = drawing.subscribe(() => bump((n) => n + 1));
     const u2 = subscribeBimState(drawing, () => bump((n) => n + 1));
+    const u3 = onPresenceChange(() => bump((n) => n + 1));
     return () => {
       u1();
       u2();
+      u3();
     };
   }, [drawing]);
 
@@ -294,8 +300,44 @@ export function BimElementInspector({
     }
   };
 
+  const collabServerUrl = useSettingsStore.getState().drafting.collabServerUrl;
+  const collabDisplayName = useSettingsStore.getState().drafting.collabDisplayName;
+  const storedSession = getStoredServerSession(wsToHttpBase(collabServerUrl.trim() || "http://localhost:8080"));
+  const currentUser = storedSession?.identity || collabDisplayName.trim() || "local";
+  const worksetLock = guardBimWorksetEdit(drawing, first.id, currentUser);
+
   return (
     <div style={{ borderTop: "1px solid var(--border)", padding: "8px 10px", fontSize: 11.5 }}>
+      {!worksetLock.allowed && (
+        <div
+          data-testid="bim-workset-lock-banner"
+          style={{
+            marginBottom: 8,
+            padding: "5px 8px",
+            borderRadius: 4,
+            border: "1px solid var(--danger, #e06c75)",
+            background: "color-mix(in srgb, var(--danger, #e06c75) 14%, transparent)",
+            color: "var(--text)",
+            fontSize: 11,
+            fontWeight: 500,
+          }}
+        >
+          {t("bim.workset.lockBanner", {
+            user: worksetLock.lockedBy ?? "",
+            workset: worksetLock.worksetName ?? "",
+          })}
+        </div>
+      )}
+      <fieldset
+        disabled={!worksetLock.allowed}
+        style={{
+          border: 0,
+          padding: 0,
+          margin: 0,
+          minWidth: 0,
+          opacity: worksetLock.allowed ? 1 : 0.65,
+        }}
+      >
       <div
         style={{
           fontSize: 11,
@@ -1171,6 +1213,7 @@ export function BimElementInspector({
           {t("bim.inspector.detach")}
         </button>
       )}
+      </fieldset>
     </div>
   );
 }

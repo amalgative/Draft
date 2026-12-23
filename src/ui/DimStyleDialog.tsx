@@ -2,6 +2,7 @@ import { useEffect, useRef } from "react";
 import type { Drawing } from "../engine/scene/drawing";
 import type { CommandSession } from "../commands/session";
 import { registry } from "../commands/registry";
+import { bypassNextDialog } from "../commands/dialogBypass";
 import { useModalFocus } from "./common/modalFocus";
 import { DimStyleEditor } from "./settings/DimStyleEditor";
 import { t } from "../i18n/t";
@@ -39,7 +40,10 @@ export function DimStyleDialog({
   const runCli = () => {
     onClose();
     const def = registry.get("annotate.dimstyle");
-    if (def) void session.run(def).catch(() => {});
+    if (def) {
+      bypassNextDialog("annotate.dimstyle");
+      void session.run(def).catch(() => {});
+    }
   };
 
   return (

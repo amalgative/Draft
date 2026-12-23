@@ -66,7 +66,7 @@ export interface ShareSessionInfo {
   readonly space?: DraftSpaceSessionContext;
   headOf(branch?: string): number;
   peers(): PeerMember[];
-  publishPresence(cursor?: PeerCursor, selection?: readonly string[]): void;
+  publishPresence(cursor?: PeerCursor, selection?: readonly string[], worksetId?: string): void;
 }
 
 export interface StartShareOptions {
@@ -87,6 +87,7 @@ interface Session {
 }
 
 let session: Session | null = null;
+let localActiveWorksetId: string | undefined;
 const shareListeners = new Set<() => void>();
 const presenceListeners = new Set<() => void>();
 
@@ -111,15 +112,27 @@ export function currentPeers(): PeerMember[] {
   return session ? session.presence.peers() : [];
 }
 
-/** Broadcast the local cursor / selection to peers in the active share room. */
-export function publishLocalPresence(cursor?: PeerCursor, selection?: readonly string[]): void {
+/** Broadcast the local cursor / selection / active workset claim to peers in the active share room. */
+export function publishLocalPresence(
+  cursor?: PeerCursor,
+  selection?: readonly string[],
+  worksetId?: string,
+): void {
   if (!session?.socket.sendPresence) return;
+  const activeWs = worksetId !== undefined ? worksetId : localActiveWorksetId;
   session.socket.sendPresence({
     name: session.displayName,
     color: session.color,
     ...(cursor !== undefined ? { cursor } : {}),
     ...(selection !== undefined ? { selection: [...selection] } : {}),
+    ...(activeWs ? { worksetId: activeWs } : {}),
   });
+}
+
+/** Remember the locally checked-out BIM workset and re-broadcast room presence immediately. */
+export function setLocalActiveWorkset(worksetId: string | undefined): void {
+  localActiveWorksetId = worksetId && worksetId.trim() ? worksetId.trim() : undefined;
+  publishLocalPresence();
 }
 
 function notifyShareListeners(): void {
