@@ -13,8 +13,11 @@ import { BimSchedulesPanel } from "./BimSchedulesPanel";
 import { BimSpecPanel } from "./BimSpecPanel";
 import { BimFamiliesPanel } from "./BimFamiliesPanel";
 import { BimWorksetsPanel } from "./BimWorksetsPanel";
+import { BimAnalysisPanel } from "./BimAnalysisPanel";
+import { extractStructuralAnalyticalModel } from "../analysis/structuralAnalytical";
+import { severityOf } from "../element/issue";
 
-type BimTab = "inspector" | "views" | "families" | "schedules" | "issues" | "specs" | "schedule4d" | "worksets";
+type BimTab = "inspector" | "views" | "families" | "schedules" | "issues" | "specs" | "schedule4d" | "worksets" | "analysis";
 
 export default function BimWorkspaceSidebar({
   drawing,
@@ -26,8 +29,24 @@ export default function BimWorkspaceSidebar({
   useLanguage();
   const [tab, setTab] = useState<BimTab>("views");
   const [, setTick] = useState(0);
-  useEffect(() => subscribeBimState(drawing, () => setTick((n) => n + 1)), [drawing]);
-  const bimModel = getBimState(drawing)?.model;
+  useEffect(() => {
+    const u1 = subscribeBimState(drawing, () => setTick((n) => n + 1));
+    const u2 = drawing.subscribe(() => setTick((n) => n + 1));
+    return () => {
+      u1();
+      u2();
+    };
+  }, [drawing]);
+  const bimState = getBimState(drawing);
+  const bimModel = bimState?.model;
+  const openIssueCount = bimState
+    ? bimState.issues.filter((i) => {
+        const sev = severityOf(i.kind);
+        return sev === "error" || sev === "warning";
+      }).length
+    : 0;
+  const selectedCount = drawing.selected.size;
+  const analysisWarnCount = bimModel ? extractStructuralAnalyticalModel(bimModel).warnings.length : 0;
 
   return (
     <aside
@@ -55,19 +74,27 @@ export default function BimWorkspaceSidebar({
           ]}
         />
       )}
-      <div style={{ display: "flex", flexWrap: "wrap", borderBottom: "1px solid var(--border)" }} role="tablist">
+      <div
+        style={{
+          display: "grid",
+          gridTemplateColumns: "repeat(3, minmax(0, 1fr))",
+          borderBottom: "1px solid var(--border)",
+        }}
+        role="tablist"
+      >
         {(
           [
-            ["views", t("bim.tab.views")],
-            ["families", t("bim.tab.families")],
-            ["inspector", t("bim.tab.inspector")],
-            ["schedules", t("bim.tab.schedules")],
-            ["issues", t("bim.tab.issues")],
-            ["specs", t("bim.tab.specs")],
-            ["schedule4d", t("bim.tab.schedule4d")],
-            ["worksets", t("bim.tab.worksets")],
+            ["views", t("bim.tab.views"), 0],
+            ["families", t("bim.tab.families"), 0],
+            ["inspector", t("bim.tab.inspector"), selectedCount],
+            ["schedules", t("bim.tab.schedules"), 0],
+            ["issues", t("bim.tab.issues"), openIssueCount],
+            ["specs", t("bim.tab.specs"), 0],
+            ["schedule4d", t("bim.tab.schedule4d"), 0],
+            ["worksets", t("bim.tab.worksets"), 0],
+            ["analysis", t("bim.tab.analysis"), analysisWarnCount],
           ] as const
-        ).map(([id, label]) => (
+        ).map(([id, label, badge]) => (
           <button
             key={id}
             type="button"
@@ -76,18 +103,39 @@ export default function BimWorkspaceSidebar({
             aria-selected={tab === id}
             onClick={() => setTab(id)}
             style={{
-              flex: 1,
-              padding: "6px 4px",
+              padding: "5px 4px",
               border: "none",
-              borderBottom: tab === id ? "2px solid var(--accent)" : "2px solid transparent",
-              background: "transparent",
+              borderRight: "1px solid var(--border)",
+              borderBottom: tab === id ? "2px solid var(--accent)" : "1px solid var(--border)",
+              background: tab === id ? "var(--bg)" : "transparent",
               color: tab === id ? "var(--text)" : "var(--text-dim)",
               cursor: "pointer",
-              fontSize: 11,
+              fontSize: 10.5,
               fontWeight: tab === id ? 600 : 400,
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              gap: 3,
+              overflow: "hidden",
+              textOverflow: "ellipsis",
+              whiteSpace: "nowrap",
             }}
           >
-            {label}
+            <span>{label}</span>
+            {badge > 0 && (
+              <span
+                style={{
+                  fontSize: 9,
+                  padding: "0 4px",
+                  borderRadius: 8,
+                  background: id === "issues" || id === "analysis" ? "rgba(239,68,68,0.18)" : "rgba(124,77,255,0.18)",
+                  color: id === "issues" || id === "analysis" ? "#ef4444" : "var(--accent)",
+                  fontWeight: 600,
+                }}
+              >
+                {badge}
+              </span>
+            )}
           </button>
         ))}
       </div>
@@ -101,6 +149,7 @@ export default function BimWorkspaceSidebar({
         {tab === "specs" && <BimSpecPanel drawing={drawing} session={session} />}
         {tab === "schedule4d" && <BimSchedule4DPanel drawing={drawing} />}
         {tab === "worksets" && <BimWorksetsPanel drawing={drawing} />}
+        {tab === "analysis" && <BimAnalysisPanel drawing={drawing} />}
       </div>
     </aside>
   );

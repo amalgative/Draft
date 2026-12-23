@@ -9,6 +9,7 @@ import {
   BufferGeometry,
   type Camera,
   Color,
+  CylinderGeometry,
   DataTexture,
   DoubleSide,
   FrontSide,
@@ -83,8 +84,10 @@ import {
 } from "../engine/render3d/pbrMaterials";
 import { registerRender3DCapture } from "../engine/render3d/renderCapture";
 import { getCamPreview, subscribeCamPreview } from "../engine/cam/camPreviewStore";
+import { sampleCamSimulation } from "../engine/cam/camSimulation";
 import { currentPeers, onPresenceChange, publishLocalPresence } from "../commands/version/shareCommands";
-import { buildStockHeightmap, heightmapToMeshData } from "../engine/cam/heightmapSim";
+import { heightmapToMeshData } from "../engine/cam/heightmapSim";
+import { analyzeCamStock } from "../engine/cam/stockAnalysis";
 import { materialAssignMessage } from "../commands/material/materialAssignCommand";
 import { capture3DViewportPng } from "./view3d/capture3d";
 import type { Material as SceneMaterial, MaterialTexture } from "../engine/scene/material";
@@ -613,7 +616,23 @@ export function View3D({
           aoLoading = false;
         });
     };
-    let camStockMesh: Mesh | null = null;
+    let camSimGroup: Group | null = null;
+    const disposeCamSimGroup = () => {
+      if (!camSimGroup) return;
+      scene.remove(camSimGroup);
+      camSimGroup.traverse((obj) => {
+        const anyObj = obj as { geometry?: BufferGeometry; material?: Material | Material[] };
+        if (anyObj.geometry) anyObj.geometry.dispose();
+        if (anyObj.material) {
+          if (Array.isArray(anyObj.material)) {
+            for (const m of anyObj.material) m.dispose();
+          } else {
+            anyObj.material.dispose();
+          }
+        }
+      });
+      camSimGroup = null;
+    };
     let fdmPreviewGroup: Group | null = null;
     const disposeFdmGroup = () => {
       if (!fdmPreviewGroup) return;
@@ -701,34 +720,108 @@ export function View3D({
     };
     const syncCamStockMesh = () => {
       const pv = getCamPreview();
-      if (!pv?.simulation || !pv.show3dStock) {
-        if (camStockMesh) {
-          scene.remove(camStockMesh);
-          camStockMesh.geometry.dispose();
-          (camStockMesh.material as Material).dispose();
-          camStockMesh = null;
-        }
-        return;
-      }
-      const hm = buildStockHeightmap(pv.simulation.timeline, pv.simulation.progress, { maxGrid: 96 });
-      const data = heightmapToMeshData(hm);
+      disposeCamSimGroup();
+      if (!pv?.simulation || !pv.show3dStock) return;
+
+      const { timeline, progress } = pv.simulation;
+      const stockT = timeline.stock.thickness;
+      const analysis = analyzeCamStock(timeline, progress, { maxGrid: 96 });
+      const data = heightmapToMeshData(analysis.heightmap);
+
+      const group = new Group();
+
+      // 1. Carved stock mesh
       const geo = new BufferGeometry();
       geo.setAttribute("position", new BufferAttribute(data.positions, 3));
       geo.setAttribute("normal", new BufferAttribute(data.normals, 3));
       geo.setAttribute("color", new BufferAttribute(srgbToLinearInPlace(data.colors), 3));
       geo.setIndex(new BufferAttribute(data.indices, 1));
-      if (camStockMesh) {
-        camStockMesh.geometry.dispose();
-        camStockMesh.geometry = geo;
-      } else {
-        const mat = new MeshStandardMaterial({
-          vertexColors: true,
-          roughness: 0.65,
-          metalness: 0.1,
-        });
-        camStockMesh = new Mesh(geo, mat);
-        scene.add(camStockMesh);
+      const mat = new MeshStandardMaterial({
+        vertexColors: true,
+        roughness: 0.65,
+        metalness: 0.1,
+      });
+      group.add(new Mesh(geo, mat));
+
+      // 2. Live 3D cutter, shank & collet holder
+      const snap = sampleCamSimulation(timeline, progress);
+      const toolR = Math.max(0.5, snap.toolDiameter * 0.5);
+      const fluteH = Math.max(12, snap.toolDiameter * 4);
+      const holderR = Math.max(9, snap.toolDiameter * 1.5);
+      const holderH = Math.max(18, snap.toolDiameter * 2.5);
+      const tipZ = stockT + snap.z;
+
+      const cutterGeo = new CylinderGeometry(toolR, toolR, fluteH, 20);
+      cutterGeo.rotateX(Math.PI / 2);
+      const cutterMat = new MeshStandardMaterial({
+        color: snap.moveKind === "rapid" ? 0xf59e0b : 0xcbd5e1,
+        metalness: 0.85,
+        roughness: 0.25,
+      });
+      const cutterMesh = new Mesh(cutterGeo, cutterMat);
+      cutterMesh.position.set(snap.x, snap.y, tipZ + fluteH * 0.5);
+      group.add(cutterMesh);
+
+      const holderGeo = new CylinderGeometry(holderR, holderR * 0.85, holderH, 20);
+      holderGeo.rotateX(Math.PI / 2);
+      const holderMat = new MeshStandardMaterial({
+        color: 0x334155,
+        metalness: 0.65,
+        roughness: 0.4,
+      });
+      const holderMesh = new Mesh(holderGeo, holderMat);
+      holderMesh.position.set(snap.x, snap.y, tipZ + fluteH + holderH * 0.5);
+      group.add(holderMesh);
+
+      // 3. 3D toolpath line overlay above stock
+      if (timeline.segments.length > 0) {
+        const pathPos: number[] = [];
+        const pathCol: number[] = [];
+        for (const seg of timeline.segments) {
+          pathPos.push(
+            seg.from.x,
+            seg.from.y,
+            stockT + seg.from.z + 0.15,
+            seg.to.x,
+            seg.to.y,
+            stockT + seg.to.z + 0.15,
+          );
+          const isRapid = seg.kind === "rapid" || seg.kind === "retract";
+          const isPlunge = seg.kind === "plunge";
+          const r = isRapid ? 0.96 : isPlunge ? 0.22 : 0.55;
+          const g = isRapid ? 0.62 : isPlunge ? 0.74 : 0.36;
+          const b = isRapid ? 0.04 : isPlunge ? 0.97 : 0.96;
+          pathCol.push(r, g, b, r, g, b);
+        }
+        const pathGeo = new BufferGeometry();
+        pathGeo.setAttribute("position", new BufferAttribute(new Float32Array(pathPos), 3));
+        pathGeo.setAttribute("color", new BufferAttribute(srgbToLinearInPlace(new Float32Array(pathCol)), 3));
+        const pathMat = new LineBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.75 });
+        group.add(new LineSegments(pathGeo, pathMat));
       }
+
+      // 4. Red 3D collision cross markers
+      if (analysis.collisions.length > 0) {
+        const mPos: number[] = [];
+        const arm = Math.max(4, Math.min(18, Math.max(timeline.stock.width, timeline.stock.height) * 0.03));
+        for (const col of analysis.collisions) {
+          const cx = col.point.x;
+          const cy = col.point.y;
+          const cz = stockT + col.point.z + 0.4;
+          mPos.push(
+            cx - arm, cy, cz, cx + arm, cy, cz,
+            cx, cy - arm, cz, cx, cy + arm, cz,
+            cx, cy, cz - arm, cx, cy, cz + arm,
+          );
+        }
+        const markerGeo = new BufferGeometry();
+        markerGeo.setAttribute("position", new BufferAttribute(new Float32Array(mPos), 3));
+        const markerMat = new LineBasicMaterial({ color: 0xef4444 });
+        group.add(new LineSegments(markerGeo, markerMat));
+      }
+
+      camSimGroup = group;
+      scene.add(camSimGroup);
     };
     const offCamPreview = subscribeCamPreview(() => {
       if (disposed) return;
@@ -1841,6 +1934,61 @@ export function View3D({
             orbit.azimuth = prevAzimuth + (deg * Math.PI) / 180;
             return () => {
               orbit.azimuth = prevAzimuth;
+            };
+          },
+          applyCameraPose: (pose) => {
+            const prevOrbit = {
+              azimuth: orbit.azimuth,
+              elevation: orbit.elevation,
+              roll: orbit.roll,
+              halfHeight: orbit.halfHeight,
+              tx: orbit.target.x,
+              ty: orbit.target.y,
+              tz: orbit.target.z,
+            };
+            const prevLig = getLightingState();
+            const prevProj = prevLig.projection;
+            const prevFov = prevLig.fov;
+            orbit.azimuth = pose.orbit.azimuth;
+            orbit.elevation = pose.orbit.elevation;
+            orbit.roll = pose.orbit.roll;
+            orbit.halfHeight = pose.orbit.halfHeight;
+            orbit.target.set(pose.orbit.target.x, pose.orbit.target.y, pose.orbit.target.z);
+            if (pose.projection !== undefined || pose.fov !== undefined) {
+              updateLightingState({
+                ...(pose.projection !== undefined ? { projection: pose.projection } : {}),
+                ...(pose.fov !== undefined ? { fov: pose.fov } : {}),
+              });
+              applyLightingRig();
+            }
+            return () => {
+              orbit.azimuth = prevOrbit.azimuth;
+              orbit.elevation = prevOrbit.elevation;
+              orbit.roll = prevOrbit.roll;
+              orbit.halfHeight = prevOrbit.halfHeight;
+              orbit.target.set(prevOrbit.tx, prevOrbit.ty, prevOrbit.tz);
+              updateLightingState({ projection: prevProj, fov: prevFov });
+              applyLightingRig();
+            };
+          },
+          applySolarOverride: (solar) => {
+            const prevLig = getLightingState();
+            const prevAz = prevLig.sunAzimuth;
+            const prevEl = prevLig.sunElevation;
+            const prevSolarEnabled = prevLig.solar.enabled;
+            updateLightingState({
+              solar: { enabled: false },
+              sunAzimuth: solar.azimuthDeg,
+              sunElevation: solar.elevationDeg,
+            });
+            applyLightingRig();
+            return () => {
+              updateLightingState({
+                solar: { enabled: prevSolarEnabled },
+                sunAzimuth: prevAz,
+                sunElevation: prevEl,
+              });
+              applyLightingRig();
             };
           },
           redraw: draw,
@@ -3826,12 +3974,7 @@ export function View3D({
       disposePeerMarkers();
       disposeFdmGroup();
       dropMaterialRef.current = null;
-      if (camStockMesh) {
-        scene.remove(camStockMesh);
-        camStockMesh.geometry.dispose();
-        (camStockMesh.material as Material).dispose();
-        camStockMesh = null;
-      }
+      disposeCamSimGroup();
       aoHandle?.composer.dispose?.();
       aoHandle = null;
       offLighting();

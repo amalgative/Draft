@@ -10,7 +10,8 @@ import {
   STRUCTURAL_PARAMETER,
 } from "../element/structural";
 import type { Drawing } from "../../engine/scene/drawing";
-import type { Entity } from "../../engine/scene/entity";
+import { entityBounds, type Entity } from "../../engine/scene/entity";
+import { bus } from "../../ipc/bus";
 import type { CommandSession } from "../../commands/session";
 import { detach, isGenerated } from "../../engine/scene/generated";
 import { ModifyEntitiesCommand } from "../../engine/commands/entityCommands";
@@ -239,9 +240,59 @@ export function BimElementInspector({
   }
 
   if (elements.size === 0) {
+    const counts = new Map<Category, number>();
+    for (const el of state.model.elements()) {
+      counts.set(el.category, (counts.get(el.category) ?? 0) + 1);
+    }
+    const rows = [...counts.entries()].sort((a, b) => b[1] - a[1]);
     return (
-      <div style={{ padding: "8px 10px", fontSize: 11.5, color: "var(--text-dim)" }}>
-        {t("bim.inspector.empty")}
+      <div
+        data-testid="bim-quick-browser"
+        style={{ padding: "8px 10px", fontSize: 11.5, display: "flex", flexDirection: "column", gap: 6 }}
+      >
+        <div style={{ color: "var(--text-dim)" }}>{t("bim.inspector.empty")}</div>
+        {rows.length > 0 && (
+          <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+            <div style={{ fontSize: 10, fontWeight: 600, textTransform: "uppercase", color: "var(--accent)" }}>
+              {t("bim.inspector.quickSelect")}
+            </div>
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: 4 }}>
+              {rows.map(([cat, count]) => (
+                <button
+                  key={cat}
+                  type="button"
+                  onClick={() => {
+                    const targetIds = new Set(
+                      state.model.elementsOfCategory(cat).map((e) => e.id),
+                    );
+                    const ents = [...drawing.all()]
+                      .filter((ent) => {
+                        const own = elementOfEmitted(ent);
+                        return own ? targetIds.has(own) : false;
+                      })
+                      .map((ent) => ent.id);
+                    if (ents.length > 0) drawing.setSelection(ents);
+                  }}
+                  style={{
+                    display: "flex",
+                    justifyContent: "space-between",
+                    padding: "4px 6px",
+                    borderRadius: 3,
+                    border: "1px solid var(--border)",
+                    background: "var(--bg)",
+                    color: "var(--text)",
+                    fontSize: 10.5,
+                    cursor: "pointer",
+                    textTransform: "capitalize",
+                  }}
+                >
+                  <span>{cat}</span>
+                  <span style={{ color: "var(--text-dim)", fontWeight: 600 }}>{count}</span>
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
       </div>
     );
   }
@@ -249,6 +300,7 @@ export function BimElementInspector({
   const first = [...elements.values()][0]!;
   const selectedList = [...elements.values()].filter((e): e is NonNullable<typeof e> => Boolean(e));
   const typeObj = state.model.type(first.typeId);
+  const compatibleTypes = state.model.types().filter((ty) => ty.category === first.category);
   const levels = state.model.levels();
   const generatedSelection = selectedEntities.filter(isGenerated);
   const specDoc = state.model.spec();
@@ -346,9 +398,88 @@ export function BimElementInspector({
           letterSpacing: 0.4,
           color: "var(--accent)",
           marginBottom: 6,
+          display: "flex",
+          justifyContent: "space-between",
+          alignItems: "center",
         }}
       >
-        {t("bim.inspector.heading")}
+        <span>{t("bim.inspector.heading")}</span>
+        {selectedList.length > 1 && (
+          <span
+            data-testid="bim-batch-edit-badge"
+            style={{
+              fontSize: 9.5,
+              padding: "1px 5px",
+              borderRadius: 8,
+              background: "rgba(124,77,255,0.16)",
+              color: "var(--accent)",
+            }}
+          >
+            {t("bim.inspector.batchCount", { count: String(selectedList.length) })}
+          </span>
+        )}
+      </div>
+      <div style={{ display: "flex", gap: 4, marginBottom: 6 }}>
+        <button
+          type="button"
+          onClick={() => {
+            if (selectedEntities.length === 0) return;
+            let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+            for (const ent of selectedEntities) {
+              const b = entityBounds(ent);
+              if (b.minX < minX) minX = b.minX;
+              if (b.minY < minY) minY = b.minY;
+              if (b.maxX > maxX) maxX = b.maxX;
+              if (b.maxY > maxY) maxY = b.maxY;
+            }
+            if (Number.isFinite(minX)) {
+              const pad = Math.max(500, Math.max(maxX - minX, maxY - minY) * 0.25);
+              bus.emit("view:fitBounds", { minX: minX - pad, minY: minY - pad, maxX: maxX + pad, maxY: maxY + pad });
+            }
+          }}
+          style={{
+            flex: 1,
+            padding: "3px 6px",
+            borderRadius: 3,
+            border: "1px solid var(--border)",
+            background: "var(--bg)",
+            color: "var(--text)",
+            fontSize: 10.5,
+            cursor: "pointer",
+          }}
+        >
+          {t("bim.inspector.zoomTo")}
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            const sameIds = new Set(
+              state.model
+                .elements()
+                .filter((el) => el.typeId === first.typeId)
+                .map((el) => el.id),
+            );
+            const ents = [...drawing.all()]
+              .filter((ent) => {
+                const own = elementOfEmitted(ent);
+                return own ? sameIds.has(own) : false;
+              })
+              .map((ent) => ent.id);
+            if (ents.length > 0) drawing.setSelection(ents);
+          }}
+          style={{
+            flex: 1,
+            padding: "3px 6px",
+            borderRadius: 3,
+            border: "1px solid var(--border)",
+            background: "var(--bg)",
+            color: "var(--text)",
+            fontSize: 10.5,
+            cursor: "pointer",
+          }}
+        >
+          {t("bim.inspector.selectSameType")}
+        </button>
       </div>
       <div style={{ display: "grid", gridTemplateColumns: "82px 1fr", gap: "4px 8px", alignItems: "center" }}>
         <span style={{ color: "var(--text-dim)" }}>{t("bim.inspector.count")}</span>
@@ -356,7 +487,24 @@ export function BimElementInspector({
         <span style={{ color: "var(--text-dim)" }}>{t("bim.inspector.category")}</span>
         <span style={{ textTransform: "capitalize" }}>{first.category}</span>
         <span style={{ color: "var(--text-dim)" }}>{t("bim.inspector.type")}</span>
-        <span>{typeObj?.name ?? first.typeId}</span>
+        <span>
+          {compatibleTypes.length > 1 ? (
+            <Select
+              value={first.typeId}
+              ariaLabel={t("bim.inspector.type")}
+              options={compatibleTypes.map((ty) => ({ value: ty.id, label: ty.name }))}
+              onChange={(nextTypeId) => {
+                for (const el of selectedList) {
+                  if (el.category === first.category) el.typeId = nextTypeId;
+                }
+                notifyBimState(drawing);
+                syncEmitted(drawing, state.model, "Change Type");
+              }}
+            />
+          ) : (
+            typeObj?.name ?? first.typeId
+          )}
+        </span>
         <span style={{ color: "var(--text-dim)" }}>{t("bim.inspector.level")}</span>
         <span>
           <Select

@@ -10,18 +10,23 @@ import { syncEmitted } from "../element/sync";
 import {
   assignSpecToType,
   auditModelSpecs,
+  buildSpecTakeoff,
   emitKeynoteLegendEntities,
+  formatSpecTakeoffCsv,
   KEYNOTE_LEGEND_GENERATED_BY,
+  resolveElementSpecItem,
 } from "../element/specLink";
+import { autoAssignSpecsToUnassignedTypes } from "../element/specAutoMatch";
 import {
   AMSPEC_FORMAT,
   AMSPEC_SCHEMA_VERSION,
   divisionFromCode,
+  SPEC_CLASSIFICATIONS,
+  type SpecClassification,
   type SpecItem,
-  type SpecItemStatus,
-  type SpecAuthoringMode,
 } from "../io/amspec";
-import { createStarterSpecDocument } from "../io/csiStarter";
+import { createStarterSpecDocument, divisionTitle } from "../io/csiStarter";
+import { SpecItemEditor } from "./SpecItemEditor";
 import { buildRecordHandoffZip, computeRecordSpecDiff, applyRecordSpecDiff, type SpecDiffPreview } from "../io/recordHandoff";
 import { SpecReconcileModal } from "./SpecReconcileModal";
 import { registry } from "../../commands/registryCore";
@@ -43,6 +48,8 @@ export function BimSpecPanel({
   useLanguage();
   const [, bump] = useState(0);
   const [filter, setFilter] = useState("");
+  const [divFilter, setDivFilter] = useState("all");
+  const [showHeader, setShowHeader] = useState(false);
   const [showExcluded, setShowExcluded] = useState(true);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [handoffNotice, setHandoffNotice] = useState<{ kind: "ok" | "err"; message: string } | null>(null);
@@ -101,9 +108,11 @@ export function BimSpecPanel({
     }
   };
   const items = spec?.items ?? [];
+  const divisions = [...new Set(items.map((i) => divisionFromCode(i.code)))].sort();
   const q = filter.trim().toLowerCase();
   const visible = items.filter((item) => {
     if (!showExcluded && item.status !== "active") return false;
+    if (divFilter !== "all" && divisionFromCode(item.code) !== divFilter) return false;
     if (!q) return true;
     return (
       item.code.toLowerCase().includes(q) ||
@@ -187,6 +196,80 @@ export function BimSpecPanel({
       notifyBimState(drawing);
       syncEmitted(drawing, state.model, "Assign Spec");
     }
+  };
+
+  const selectLinkedElements = () => {
+    if (!activeItem) return;
+    const ids = new Set(
+      state.model
+        .elements()
+        .filter((el) => resolveElementSpecItem(state.model, el)?.id === activeItem.id)
+        .map((el) => el.id),
+    );
+    const ents = [...drawing.all()]
+      .filter((ent) => {
+        const own = elementOfEmitted(ent);
+        return own ? ids.has(own) : false;
+      })
+      .map((ent) => ent.id);
+    if (ents.length > 0) drawing.setSelection(ents);
+  };
+
+  const handleAutoAssign = () => {
+    const res = autoAssignSpecsToUnassignedTypes(state.model);
+    setBimSpecAudit(drawing, auditModelSpecs(state.model).findings);
+    notifyBimState(drawing);
+    syncEmitted(drawing, state.model, "Auto-Assign Specs");
+    setHandoffNotice({
+      kind: "ok",
+      message: t("bim.spec.ui.autoAssigned", { count: String(res.assignedCount) }),
+    });
+  };
+
+  const handleExportTakeoffCsv = () => {
+    const summary = buildSpecTakeoff(state.model);
+    const csv = formatSpecTakeoffCsv(summary);
+    if (typeof URL !== "undefined" && typeof URL.createObjectURL === "function") {
+      try {
+        const blob = new Blob([csv], { type: "text/csv" });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = "spec-takeoff.csv";
+        a.click();
+        URL.revokeObjectURL(url);
+      } catch {
+        // Ignore in headless/jsdom
+      }
+    }
+    setHandoffNotice({ kind: "ok", message: t("specsPanel.notice.exported") });
+  };
+
+  const duplicateItem = (item: SpecItem) => {
+    const copy: SpecItem = {
+      ...item,
+      id: `spec:${state.model.mint()}`,
+      title: `${item.title} (${t("bim.views.copySuffix")})`,
+      metadata: {
+        ...item.metadata,
+        ...(item.metadata.submittals ? { submittals: [...item.metadata.submittals] } : {}),
+      },
+      ...(item.parts ? { parts: { ...item.parts } } : {}),
+    };
+    state.model.upsertSpecItem(copy);
+    notifyBimState(drawing);
+    setSelectedId(copy.id);
+  };
+
+  const deleteItem = (itemId: string) => {
+    if (!spec) return;
+    state.model.setSpec({
+      ...spec,
+      items: spec.items.filter((i) => i.id !== itemId),
+    });
+    setBimSpecAudit(drawing, auditModelSpecs(state.model).findings);
+    notifyBimState(drawing);
+    setSelectedId(null);
   };
 
   const handlePlaceLegend = () => {
@@ -321,23 +404,154 @@ export function BimSpecPanel({
         </div>
       ) : (
         <>
-          <div style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>
+          {/* Spec Coverage & Audit Summary */}
+          <div
+            data-testid="bim-spec-audit-summary"
+            style={{
+              display: "flex",
+              flexDirection: "column",
+              gap: 4,
+              padding: 6,
+              borderRadius: 4,
+              border: "1px solid var(--border)",
+              background: "var(--bg)",
+              fontSize: 10.5,
+            }}
+          >
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(4, minmax(0, 1fr))", gap: 4, textAlign: "center" }}>
+              <div>
+                <strong>{audit.manifest.assigned.length}</strong>
+                <div style={{ fontSize: 9.5, color: "var(--text-dim)" }}>{t("bim.spec.audit.assigned")}</div>
+              </div>
+              <div>
+                <strong>{audit.manifest.unassignedTypes.length}</strong>
+                <div style={{ fontSize: 9.5, color: "var(--text-dim)" }}>{t("bim.spec.audit.unassigned")}</div>
+              </div>
+              <div>
+                <strong>{audit.manifest.orphanedRefs.length}</strong>
+                <div style={{ fontSize: 9.5, color: "var(--text-dim)" }}>{t("bim.spec.audit.orphans")}</div>
+              </div>
+              <div>
+                <strong>{audit.manifest.unusedSpecIds.length}</strong>
+                <div style={{ fontSize: 9.5, color: "var(--text-dim)" }}>{t("bim.spec.audit.unused")}</div>
+              </div>
+            </div>
+            <div style={{ display: "flex", gap: 4, flexWrap: "wrap" }}>
+              <button
+                type="button"
+                className="collab-btn"
+                style={{ flex: 1, fontSize: 10 }}
+                disabled={audit.manifest.unassignedTypes.length === 0}
+                onClick={handleAutoAssign}
+              >
+                {t("bim.spec.ui.autoAssign")}
+              </button>
+              <button
+                type="button"
+                className="collab-btn"
+                style={{ flex: 1, fontSize: 10 }}
+                onClick={handleExportTakeoffCsv}
+              >
+                {t("bim.spec.ui.takeoffCsv")}
+              </button>
+              <button
+                type="button"
+                className="collab-btn"
+                style={{ fontSize: 10 }}
+                onClick={() => setShowHeader((v) => !v)}
+              >
+                {t("specEditor.projectHeader")}
+              </button>
+            </div>
+          </div>
+
+          {showHeader && (
+            <div
+              style={{
+                display: "flex",
+                flexDirection: "column",
+                gap: 4,
+                padding: 6,
+                borderRadius: 4,
+                border: "1px solid var(--border)",
+                background: "var(--bg)",
+              }}
+            >
+              <div style={{ display: "grid", gridTemplateColumns: "1fr 80px", gap: 4 }}>
+                <input
+                  type="text"
+                  value={spec.project.name}
+                  placeholder={t("specEditor.projectName")}
+                  aria-label={t("specEditor.projectName")}
+                  onChange={(e) => {
+                    state.model.setSpec({ ...spec, project: { ...spec.project, name: e.target.value } });
+                    notifyBimState(drawing);
+                  }}
+                  style={inputStyle}
+                />
+                <input
+                  type="text"
+                  value={spec.project.number}
+                  placeholder={t("specEditor.projectNumber")}
+                  aria-label={t("specEditor.projectNumber")}
+                  onChange={(e) => {
+                    state.model.setSpec({ ...spec, project: { ...spec.project, number: e.target.value } });
+                    notifyBimState(drawing);
+                  }}
+                  style={inputStyle}
+                />
+              </div>
+              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 4 }}>
+                <input
+                  type="text"
+                  value={spec.project.issueLabel ?? ""}
+                  placeholder={t("specEditor.issueLabel")}
+                  aria-label={t("specEditor.issueLabel")}
+                  onChange={(e) => {
+                    state.model.setSpec({ ...spec, project: { ...spec.project, issueLabel: e.target.value } });
+                    notifyBimState(drawing);
+                  }}
+                  style={inputStyle}
+                />
+                <Select
+                  value={spec.classification}
+                  ariaLabel={t("specEditor.classification")}
+                  options={SPEC_CLASSIFICATIONS.map((c) => ({ value: c, label: c }))}
+                  onChange={(v) => {
+                    state.model.setSpec({ ...spec, classification: v as SpecClassification });
+                    notifyBimState(drawing);
+                  }}
+                />
+              </div>
+            </div>
+          )}
+
+          <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr) 104px", gap: 4, alignItems: "center" }}>
             <input
               type="text"
               value={filter}
               onChange={(e) => setFilter(e.target.value)}
               placeholder={t("bim.spec.ui.searchPlaceholder")}
-              style={{ ...inputStyle, flex: "1 1 120px" }}
+              style={inputStyle}
             />
-            <label style={{ display: "flex", alignItems: "center", gap: 4, fontSize: 10.5, color: "var(--text-dim)", whiteSpace: "nowrap" }}>
-              <input
-                type="checkbox"
-                checked={showExcluded}
-                onChange={(e) => setShowExcluded(e.target.checked)}
-              />
-              {t("bim.spec.ui.showExcluded")}
-            </label>
+            <Select
+              ariaLabel={t("specsPanel.divisionFilter")}
+              value={divFilter}
+              options={[
+                { value: "all", label: t("specsPanel.allDivisions") },
+                ...divisions.map((d) => ({ value: d, label: divisionTitle(d) })),
+              ]}
+              onChange={setDivFilter}
+            />
           </div>
+          <label style={{ display: "flex", alignItems: "center", gap: 4, fontSize: 10.5, color: "var(--text-dim)", whiteSpace: "nowrap" }}>
+            <input
+              type="checkbox"
+              checked={showExcluded}
+              onChange={(e) => setShowExcluded(e.target.checked)}
+            />
+            {t("bim.spec.ui.showExcluded")}
+          </label>
 
           <div
             style={{
@@ -385,142 +599,33 @@ export function BimSpecPanel({
           </div>
 
           {activeItem && (
-            <div style={{ display: "flex", flexDirection: "column", gap: 5, borderTop: "1px solid var(--border)", paddingTop: 6 }}>
-              <div style={{ display: "flex", gap: 4 }}>
-                <input
-                  type="text"
-                  value={activeItem.code}
-                  aria-label={t("bim.spec.field.code")}
-                  onChange={(e) => updateItem({ ...activeItem, code: e.target.value })}
-                  style={{ ...inputStyle, width: 68, flexShrink: 0 }}
-                />
-                <input
-                  type="text"
-                  value={activeItem.title}
-                  aria-label={t("bim.spec.field.title")}
-                  onChange={(e) => updateItem({ ...activeItem, title: e.target.value })}
-                  style={{ ...inputStyle, flex: 1, minWidth: 0 }}
-                />
-              </div>
-              <input
-                type="text"
-                value={activeItem.keynote}
-                aria-label={t("bim.spec.field.keynote")}
-                placeholder={t("bim.spec.field.keynote")}
-                onChange={(e) => updateItem({ ...activeItem, keynote: e.target.value })}
-                style={inputStyle}
-              />
-              <div style={{ display: "flex", gap: 4 }}>
-                <div style={{ flex: 1, minWidth: 0 }}>
-                  <Select
-                    value={activeItem.status}
-                    ariaLabel={t("bim.spec.field.status")}
-                    options={[
-                      { value: "active", label: t("bim.spec.status.active") },
-                      { value: "excluded", label: t("bim.spec.status.excluded") },
-                      { value: "superseded", label: t("bim.spec.status.superseded") },
-                    ]}
-                    onChange={(val) =>
-                      updateItem({ ...activeItem, status: val as SpecItemStatus })
-                    }
-                  />
+            <SpecItemEditor
+              item={activeItem}
+              onChange={updateItem}
+              onDuplicate={() => duplicateItem(activeItem)}
+              onDelete={() => deleteItem(activeItem.id)}
+              extraActions={
+                <div style={{ display: "flex", gap: 4 }}>
+                  <button
+                    type="button"
+                    className="collab-btn collab-btn--primary"
+                    style={{ flex: 1 }}
+                    title={t("bim.spec.ui.assignSelected")}
+                    onClick={assignToSelection}
+                  >
+                    {t("bim.spec.ui.assignSelected")}
+                  </button>
+                  <button
+                    type="button"
+                    className="collab-btn"
+                    style={{ flex: 1 }}
+                    onClick={selectLinkedElements}
+                  >
+                    {t("bim.spec.ui.selectLinked")}
+                  </button>
                 </div>
-                <div style={{ flex: 1, minWidth: 0 }}>
-                  <Select
-                    value={activeItem.mode}
-                    ariaLabel={t("bim.spec.field.mode")}
-                    options={[
-                      { value: "outline", label: t("bim.spec.mode.outline") },
-                      { value: "threePart", label: t("bim.spec.mode.threePart") },
-                    ]}
-                    onChange={(val) =>
-                      updateItem({
-                        ...activeItem,
-                        mode: val as SpecAuthoringMode,
-                        ...(val === "threePart" && !activeItem.parts
-                          ? {
-                              parts: {
-                                general: activeItem.outlineNotes ?? "",
-                                products: "",
-                                execution: "",
-                              },
-                            }
-                          : {}),
-                      })
-                    }
-                  />
-                </div>
-              </div>
-              {activeItem.mode === "outline" ? (
-                <textarea
-                  rows={4}
-                  value={activeItem.outlineNotes ?? ""}
-                  aria-label={t("bim.spec.field.outlineNotes")}
-                  placeholder={t("bim.spec.field.outlineNotes")}
-                  onChange={(e) => updateItem({ ...activeItem, outlineNotes: e.target.value })}
-                  style={inputStyle}
-                />
-              ) : (
-                <>
-                  <textarea
-                    rows={3}
-                    value={activeItem.parts?.general ?? ""}
-                    placeholder={t("bim.spec.pdf.part1")}
-                    onChange={(e) =>
-                      updateItem({
-                        ...activeItem,
-                        parts: {
-                          general: e.target.value,
-                          products: activeItem.parts?.products ?? "",
-                          execution: activeItem.parts?.execution ?? "",
-                        },
-                      })
-                    }
-                    style={clauseAreaStyle}
-                  />
-                  <textarea
-                    rows={3}
-                    value={activeItem.parts?.products ?? ""}
-                    placeholder={t("bim.spec.pdf.part2")}
-                    onChange={(e) =>
-                      updateItem({
-                        ...activeItem,
-                        parts: {
-                          general: activeItem.parts?.general ?? "",
-                          products: e.target.value,
-                          execution: activeItem.parts?.execution ?? "",
-                        },
-                      })
-                    }
-                    style={clauseAreaStyle}
-                  />
-                  <textarea
-                    rows={3}
-                    value={activeItem.parts?.execution ?? ""}
-                    placeholder={t("bim.spec.pdf.part3")}
-                    onChange={(e) =>
-                      updateItem({
-                        ...activeItem,
-                        parts: {
-                          general: activeItem.parts?.general ?? "",
-                          products: activeItem.parts?.products ?? "",
-                          execution: e.target.value,
-                        },
-                      })
-                    }
-                    style={clauseAreaStyle}
-                  />
-                </>
-              )}
-              <button
-                type="button"
-                className="collab-btn collab-btn--primary"
-                title={t("bim.spec.ui.assignSelected")}
-                onClick={assignToSelection}
-              >
-                {t("bim.spec.ui.assignSelected")}
-              </button>
-            </div>
+              }
+            />
           )}
         </>
       )}
@@ -551,22 +656,6 @@ export function BimSpecPanel({
     </div>
   );
 }
-
-const clauseAreaStyle: React.CSSProperties = {
-  boxSizing: "border-box",
-  minWidth: 0,
-  width: "100%",
-  padding: "4px 6px",
-  borderRadius: 3,
-  border: "1px solid var(--border)",
-  background: "var(--bg)",
-  color: "var(--text)",
-  font: "inherit",
-  fontSize: 11,
-  lineHeight: 1.35,
-  minHeight: 54,
-  resize: "vertical",
-};
 
 const inputStyle: React.CSSProperties = {
   boxSizing: "border-box",

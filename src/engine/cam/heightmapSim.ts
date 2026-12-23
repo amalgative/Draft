@@ -19,6 +19,45 @@ export interface HeightmapMeshData {
   readonly indices: Uint32Array;
 }
 
+export interface StockRemovalMetrics {
+  readonly initialVolumeMm3: number;
+  readonly remainingVolumeMm3: number;
+  readonly removedVolumeMm3: number;
+  readonly removedVolumeCm3: number;
+  readonly removedPct: number;
+  readonly minRemainingMm: number;
+  readonly throughCutCells: number;
+}
+
+/** Compute volume removal and depth statistics from a carved `StockHeightmap`. */
+export function computeStockMetrics(hm: StockHeightmap): StockRemovalMetrics {
+  const { nx, ny, width, height, thickness, heights } = hm;
+  const cellArea = (width / Math.max(1, nx - 1)) * (height / Math.max(1, ny - 1));
+  const totalCells = nx * ny;
+  let remainingSum = 0;
+  let minRemainingMm = thickness;
+  let throughCutCells = 0;
+  for (let i = 0; i < totalCells; i++) {
+    const h = heights[i]!;
+    remainingSum += h;
+    if (h < minRemainingMm) minRemainingMm = h;
+    if (h <= 1e-4) throughCutCells++;
+  }
+  const initialVolumeMm3 = totalCells * thickness * cellArea;
+  const remainingVolumeMm3 = remainingSum * cellArea;
+  const removedVolumeMm3 = Math.max(0, initialVolumeMm3 - remainingVolumeMm3);
+  const removedPct = initialVolumeMm3 > 0 ? (removedVolumeMm3 / initialVolumeMm3) * 100 : 0;
+  return {
+    initialVolumeMm3,
+    remainingVolumeMm3,
+    removedVolumeMm3,
+    removedVolumeCm3: removedVolumeMm3 / 1000,
+    removedPct,
+    minRemainingMm,
+    throughCutCells,
+  };
+}
+
 /**
  * Rasterize cutting & plunge capsule moves from `timeline` up to `progress` (`0..1`)
  * into a uniform 2.5D heightmap of remaining stock thickness.
@@ -54,9 +93,17 @@ export function buildStockHeightmap(
     by: number,
     bz: number,
     radius: number,
+    vBitAngleDeg?: number,
   ) => {
     const r = Math.max(0.25, radius);
     const r2 = r * r;
+    const isCone =
+      vBitAngleDeg !== undefined &&
+      Number.isFinite(vBitAngleDeg) &&
+      vBitAngleDeg > 5 &&
+      vBitAngleDeg < 175;
+    const tanHalf = isCone ? Math.tan(((vBitAngleDeg * 0.5) * Math.PI) / 180) : 0;
+
     const minWorldX = Math.min(ax, bx) - r;
     const maxWorldX = Math.max(ax, bx) + r;
     const minWorldY = Math.min(ay, by) - r;
@@ -87,7 +134,8 @@ export function buildStockHeightmap(
         const d2 = (wx - cx) * (wx - cx) + (wy - cy) * (wy - cy);
         if (d2 <= r2) {
           const z = az + (bz - az) * t;
-          const rem = Math.max(0, Math.min(thickness, thickness + z));
+          const zEff = isCone ? z + Math.sqrt(d2) / tanHalf : z;
+          const rem = Math.max(0, Math.min(thickness, thickness + zEff));
           const idx = rowOff + ix;
           if (rem < heights[idx]!) heights[idx] = rem;
         }
@@ -105,7 +153,7 @@ export function buildStockHeightmap(
     const ex = seg.from.x + (seg.to.x - seg.from.x) * frac;
     const ey = seg.from.y + (seg.to.y - seg.from.y) * frac;
     const ez = seg.from.z + (seg.to.z - seg.from.z) * frac;
-    carveCapsule(seg.from.x, seg.from.y, seg.from.z, ex, ey, ez, seg.toolDiameter * 0.5);
+    carveCapsule(seg.from.x, seg.from.y, seg.from.z, ex, ey, ez, seg.toolDiameter * 0.5, seg.vBitAngleDeg);
   }
 
   return { nx, ny, minX: sRect.minX, minY: sRect.minY, width, height, thickness, heights };

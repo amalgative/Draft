@@ -1,5 +1,5 @@
-import type { LightingPresetId } from "./lightingRig";
-import type { CameraBookmark } from "./cameraBookmarks";
+import type { LightingPresetId, ProjectionMode } from "./lightingRig";
+import type { CameraBookmark, CameraBookmarkOrbit } from "./cameraBookmarks";
 
 export type RenderStyle3D = "pbr" | "clay" | "clayInk" | "technical" | "whiteCard";
 
@@ -10,6 +10,10 @@ export interface RenderCaptureOptions {
   readonly supersample?: 1 | 2 | 4;
   readonly bookmarkName?: string;
   readonly cameraBookmark?: CameraBookmark;
+  readonly cameraOrbit?: CameraBookmarkOrbit;
+  readonly cameraFov?: number;
+  readonly cameraProjection?: ProjectionMode;
+  readonly solarOverride?: { readonly azimuthDeg: number; readonly elevationDeg: number };
   readonly azimuthDeltaDeg?: number;
 }
 

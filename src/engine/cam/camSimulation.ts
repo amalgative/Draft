@@ -30,6 +30,7 @@ export interface CamSimSegment {
   readonly from: CamSimPoint3;
   readonly to: CamSimPoint3;
   readonly toolDiameter: number;
+  readonly vBitAngleDeg?: number;
   readonly opId: string;
   readonly opName: string;
   readonly opKind: CamOperationKind;
@@ -211,6 +212,7 @@ export function buildCamSimulation(
     op: CamOperation,
     passIndex: number,
     passCount: number,
+    vBitAngleDeg?: number,
   ) => {
     const dist3 = Math.hypot(to.x - cur.x, to.y - cur.y, to.z - cur.z);
     if (dist3 <= 1e-6) return;
@@ -234,6 +236,7 @@ export function buildCamSimulation(
       from: cur,
       to,
       toolDiameter: tool.diameter,
+      ...(vBitAngleDeg !== undefined ? { vBitAngleDeg } : {}),
       opId: op.id,
       opName: op.name,
       opKind: op.kind,
@@ -305,10 +308,11 @@ export function buildCamSimulation(
         : rotated;
 
     if (isVCarve) {
+      const vAng = op.vBitAngleDeg ?? 90;
       for (const path of paths) {
         const pts = orientPoints(flattenPolyVertices(path.vertices, path.closed), op);
         if (pts.length < 2) continue;
-        const vPasses = buildVCarveDepthPasses(pts, depth, op.vBitAngleDeg ?? 90, stepDown);
+        const vPasses = buildVCarveDepthPasses(pts, depth, vAng, stepDown);
         if (vPasses.length > maxPasses) maxPasses = vPasses.length;
         vPasses.forEach((vp, vIdx) => {
           const lead =
@@ -322,18 +326,18 @@ export function buildCamSimulation(
               : null;
           const entryPt = lead && lead.leadIn.length > 0 ? lead.leadIn[0]! : vp.points[0]!;
           pushMove("rapid", { x: entryPt.x, y: entryPt.y, z: SAFE_Z_MM }, tool, op, vIdx + 1, vPasses.length);
-          pushMove("plunge", { x: entryPt.x, y: entryPt.y, z: vp.z }, tool, op, vIdx + 1, vPasses.length);
+          pushMove("plunge", { x: entryPt.x, y: entryPt.y, z: vp.z }, tool, op, vIdx + 1, vPasses.length, vAng);
           if (lead) {
             for (const lp of lead.leadIn.slice(1)) {
-              pushMove("cut", { x: lp.x, y: lp.y, z: vp.z }, tool, op, vIdx + 1, vPasses.length);
+              pushMove("cut", { x: lp.x, y: lp.y, z: vp.z }, tool, op, vIdx + 1, vPasses.length, vAng);
             }
           }
           for (const pt of vp.points) {
-            pushMove("cut", { x: pt.x, y: pt.y, z: vp.z }, tool, op, vIdx + 1, vPasses.length);
+            pushMove("cut", { x: pt.x, y: pt.y, z: vp.z }, tool, op, vIdx + 1, vPasses.length, vAng);
           }
           if (lead) {
             for (const lp of lead.leadOut) {
-              pushMove("cut", { x: lp.x, y: lp.y, z: vp.z }, tool, op, vIdx + 1, vPasses.length);
+              pushMove("cut", { x: lp.x, y: lp.y, z: vp.z }, tool, op, vIdx + 1, vPasses.length, vAng);
             }
           }
           pushMove("retract", { x: cur.x, y: cur.y, z: SAFE_Z_MM }, tool, op, vIdx + 1, vPasses.length);
@@ -342,6 +346,7 @@ export function buildCamSimulation(
       continue;
     }
 
+    const opVAng = isChamfer ? op.vBitAngleDeg ?? 90 : undefined;
     const opDepth = isChamfer && chamferGeom ? chamferGeom.depthMm : depth;
     const opStepDown = Math.max(0.1, Math.min(opDepth, tool.stepDown));
     const opPassCount = Math.max(1, Math.ceil(opDepth / opStepDown - 1e-9));
@@ -366,14 +371,14 @@ export function buildCamSimulation(
         const entry = lead && lead.leadIn.length > 0 ? lead.leadIn[0]! : start;
         pushMove("rapid", { x: entry.x, y: entry.y, z: SAFE_Z_MM }, tool, op, p, opPassCount);
         if (op.plungeMode === "ramp" && pts.length >= 2) {
-          pushMove("plunge", { x: entry.x, y: entry.y, z: zPrev }, tool, op, p, opPassCount);
+          pushMove("plunge", { x: entry.x, y: entry.y, z: zPrev }, tool, op, p, opPassCount, opVAng);
           const rampPt = pts[1]!;
-          pushMove("plunge", { x: rampPt.x, y: rampPt.y, z: zCut }, tool, op, p, opPassCount);
-          pushMove("cut", { x: entry.x, y: entry.y, z: zCut }, tool, op, p, opPassCount);
+          pushMove("plunge", { x: rampPt.x, y: rampPt.y, z: zCut }, tool, op, p, opPassCount, opVAng);
+          pushMove("cut", { x: entry.x, y: entry.y, z: zCut }, tool, op, p, opPassCount, opVAng);
         } else if (op.plungeMode === "helical") {
           const hr = Math.max(0.4, tool.diameter * 0.4);
           const steps = 8;
-          pushMove("plunge", { x: entry.x + hr, y: entry.y, z: zPrev }, tool, op, p, opPassCount);
+          pushMove("plunge", { x: entry.x + hr, y: entry.y, z: zPrev }, tool, op, p, opPassCount, opVAng);
           for (let s = 1; s <= steps; s++) {
             const ang = (s / steps) * Math.PI * 2;
             const zs = zPrev + ((zCut - zPrev) * s) / steps;
@@ -384,25 +389,26 @@ export function buildCamSimulation(
               op,
               p,
               opPassCount,
+              opVAng,
             );
           }
-          pushMove("cut", { x: entry.x, y: entry.y, z: zCut }, tool, op, p, opPassCount);
+          pushMove("cut", { x: entry.x, y: entry.y, z: zCut }, tool, op, p, opPassCount, opVAng);
         } else {
-          pushMove("plunge", { x: entry.x, y: entry.y, z: zCut }, tool, op, p, opPassCount);
+          pushMove("plunge", { x: entry.x, y: entry.y, z: zCut }, tool, op, p, opPassCount, opVAng);
         }
         if (lead) {
           for (const lp of lead.leadIn.slice(1)) {
-            pushMove("cut", { x: lp.x, y: lp.y, z: zCut }, tool, op, p, opPassCount);
+            pushMove("cut", { x: lp.x, y: lp.y, z: zCut }, tool, op, p, opPassCount, opVAng);
           }
-          pushMove("cut", { x: start.x, y: start.y, z: zCut }, tool, op, p, opPassCount);
+          pushMove("cut", { x: start.x, y: start.y, z: zCut }, tool, op, p, opPassCount, opVAng);
         }
         for (let i = 1; i < pts.length; i++) {
           const pt = pts[i]!;
-          pushMove("cut", { x: pt.x, y: pt.y, z: zCut }, tool, op, p, opPassCount);
+          pushMove("cut", { x: pt.x, y: pt.y, z: zCut }, tool, op, p, opPassCount, opVAng);
         }
         if (lead) {
           for (const lp of lead.leadOut) {
-            pushMove("cut", { x: lp.x, y: lp.y, z: zCut }, tool, op, p, opPassCount);
+            pushMove("cut", { x: lp.x, y: lp.y, z: zCut }, tool, op, p, opPassCount, opVAng);
           }
         }
         pushMove("retract", { x: cur.x, y: cur.y, z: SAFE_Z_MM }, tool, op, p, opPassCount);

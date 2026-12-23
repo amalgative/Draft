@@ -18,10 +18,68 @@ import {
 import { syncEmitted } from "../element/sync";
 import { getBimState, notifyBimState, subscribeBimState } from "../state/bimDocumentStore";
 
+function FamilyThumb({ discipline }: { discipline: FamilyDiscipline }) {
+  return (
+    <svg
+      width={32}
+      height={32}
+      viewBox="0 0 32 32"
+      aria-hidden="true"
+      style={{
+        flexShrink: 0,
+        borderRadius: 3,
+        border: "1px solid var(--border)",
+        background: "var(--bg-panel)",
+        color: "var(--accent)",
+      }}
+    >
+      {discipline === "plumbing" && (
+        <>
+          <rect x={8} y={6} width={16} height={7} rx={2} fill="none" stroke="currentColor" strokeWidth={1.6} />
+          <ellipse cx={16} cy={20} rx={6} ry={7} fill="none" stroke="currentColor" strokeWidth={1.6} />
+        </>
+      )}
+      {discipline === "casework" && (
+        <>
+          <rect x={5} y={8} width={22} height={16} rx={1} fill="none" stroke="currentColor" strokeWidth={1.6} />
+          <line x1={16} y1={8} x2={16} y2={24} stroke="currentColor" strokeWidth={1.2} />
+          <circle cx={13} cy={16} r={1.2} fill="currentColor" />
+          <circle cx={19} cy={16} r={1.2} fill="currentColor" />
+        </>
+      )}
+      {discipline === "furniture" && (
+        <>
+          <rect x={6} y={9} width={20} height={14} rx={2} fill="none" stroke="currentColor" strokeWidth={1.6} />
+          <line x1={6} y1={13} x2={26} y2={13} stroke="currentColor" strokeWidth={1.2} />
+          <line x1={10} y1={23} x2={10} y2={26} stroke="currentColor" strokeWidth={1.6} />
+          <line x1={22} y1={23} x2={22} y2={26} stroke="currentColor" strokeWidth={1.6} />
+        </>
+      )}
+      {discipline === "lighting" && (
+        <>
+          <circle cx={16} cy={16} r={7} fill="none" stroke="currentColor" strokeWidth={1.6} />
+          <line x1={16} y1={5} x2={16} y2={8} stroke="currentColor" strokeWidth={1.4} />
+          <line x1={16} y1={24} x2={16} y2={27} stroke="currentColor" strokeWidth={1.4} />
+          <line x1={5} y1={16} x2={8} y2={16} stroke="currentColor" strokeWidth={1.4} />
+          <line x1={24} y1={16} x2={27} y2={16} stroke="currentColor" strokeWidth={1.4} />
+        </>
+      )}
+      {discipline === "equipment" && (
+        <>
+          <rect x={6} y={6} width={20} height={20} rx={2} fill="none" stroke="currentColor" strokeWidth={1.6} />
+          <line x1={6} y1={16} x2={26} y2={16} stroke="currentColor" strokeWidth={1.2} />
+          <circle cx={16} cy={11} r={2} fill="currentColor" />
+        </>
+      )}
+    </svg>
+  );
+}
+
 export function BimFamiliesPanel({ drawing }: { drawing: Drawing }) {
   useLanguage();
   const [, bump] = useState(0);
   const [discipline, setDiscipline] = useState<"all" | FamilyDiscipline>("all");
+  const [search, setSearch] = useState("");
   const [notice, setNotice] = useState<string | null>(null);
   const [showCreate, setShowCreate] = useState(false);
   const [newName, setNewName] = useState("");
@@ -35,7 +93,10 @@ export function BimFamiliesPanel({ drawing }: { drawing: Drawing }) {
   const state = getBimState(drawing);
   if (!state) return null;
 
-  const catalog = allFamiliesForModel(state.model, discipline);
+  const q = search.trim().toLowerCase();
+  const catalog = allFamiliesForModel(state.model, discipline).filter(
+    (fam) => !q || fam.name.toLowerCase().includes(q) || fam.discipline.toLowerCase().includes(q),
+  );
   const customIds = new Set(state.model.customFamilies().map((f) => f.id));
   const placed = collectComponentSchedule(state.model);
   const totalPlaced = placed.reduce((acc, r) => acc + r.count, 0);
@@ -81,7 +142,7 @@ export function BimFamiliesPanel({ drawing }: { drawing: Drawing }) {
         {t("bim.families.heading")}
       </div>
 
-      <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: 4 }}>
+      <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr) minmax(0, 1fr)", gap: 4 }}>
         <Select
           value={discipline}
           ariaLabel={t("bim.families.filterLabel")}
@@ -90,6 +151,22 @@ export function BimFamiliesPanel({ drawing }: { drawing: Drawing }) {
             ...FAMILY_DISCIPLINES.map((d) => ({ value: d, label: disciplineLabel(d) })),
           ]}
           onChange={(v) => setDiscipline(v as "all" | FamilyDiscipline)}
+        />
+        <input
+          type="search"
+          data-testid="bim-families-search"
+          value={search}
+          placeholder={t("bim.families.searchPlaceholder")}
+          onChange={(e) => setSearch(e.target.value)}
+          style={{
+            minWidth: 0,
+            padding: "3px 6px",
+            borderRadius: 3,
+            border: "1px solid var(--border)",
+            background: "var(--bg)",
+            color: "var(--text)",
+            fontSize: 11,
+          }}
         />
       </div>
 
@@ -304,12 +381,13 @@ export function BimFamiliesPanel({ drawing }: { drawing: Drawing }) {
               border: "1px solid var(--border)",
               background: "var(--bg)",
               display: "grid",
-              gridTemplateColumns: "minmax(0, 1fr) auto",
+              gridTemplateColumns: "auto minmax(0, 1fr) auto",
               gap: 6,
               alignItems: "center",
               boxSizing: "border-box",
             }}
           >
+            <FamilyThumb discipline={fam.discipline} />
             <div style={{ minWidth: 0 }}>
               <div
                 style={{

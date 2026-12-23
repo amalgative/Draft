@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { t } from "../../i18n/t";
 import { useLanguage } from "../../i18n/useLanguage";
+import { packFramesToZip } from "../../engine/render3d/animationExport";
 import { useModalFocus } from "../common/modalFocus";
 
 export interface RenderPreviewFrame {
@@ -19,12 +20,27 @@ export interface RenderPreviewModalProps {
 export function RenderPreviewModal({ open, frames, onClose }: RenderPreviewModalProps) {
   useLanguage();
   const [index, setIndex] = useState(0);
+  const [playing, setPlaying] = useState(false);
+  const [exportNotice, setExportNotice] = useState<string | null>(null);
+  const [exportingWebm, setExportingWebm] = useState(false);
   const modalRef = useRef<HTMLDivElement>(null);
   useModalFocus(modalRef, { open });
 
   useEffect(() => {
-    if (open) setIndex(0);
+    if (open) {
+      setIndex(0);
+      setPlaying(false);
+      setExportNotice(null);
+    }
   }, [open, frames.length]);
+
+  useEffect(() => {
+    if (!open || !playing || frames.length <= 1) return;
+    const timer = window.setInterval(() => {
+      setIndex((i) => (i + 1) % frames.length);
+    }, 220);
+    return () => window.clearInterval(timer);
+  }, [open, playing, frames.length]);
 
   const active = frames[Math.min(index, Math.max(0, frames.length - 1))] ?? null;
 
@@ -65,6 +81,87 @@ export function RenderPreviewModal({ open, frames, onClose }: RenderPreviewModal
       URL.revokeObjectURL(url);
     } catch {
       // Ignore in headless/jsdom environments
+    }
+  };
+
+  const handleDownloadZip = () => {
+    if (typeof URL === "undefined" || typeof URL.createObjectURL !== "function") return;
+    try {
+      const zip = packFramesToZip(frames);
+      const blob = new Blob([new Uint8Array(zip)], { type: "application/zip" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = "render-sequence.zip";
+      a.click();
+      URL.revokeObjectURL(url);
+      setExportNotice(t("renderPreview.zipDone", { count: String(frames.length) }));
+    } catch {
+      setExportNotice(t("renderPreview.exportFailed"));
+    }
+  };
+
+  const handleExportWebm = async () => {
+    if (
+      typeof MediaRecorder === "undefined" ||
+      typeof HTMLCanvasElement === "undefined" ||
+      typeof URL === "undefined" ||
+      typeof URL.createObjectURL !== "function"
+    ) {
+      setExportNotice(t("renderPreview.webmUnsupported"));
+      return;
+    }
+    setExportingWebm(true);
+    setExportNotice(null);
+    try {
+      const canvas = document.createElement("canvas");
+      canvas.width = active.width;
+      canvas.height = active.height;
+      const ctx = canvas.getContext("2d");
+      if (!ctx || typeof canvas.captureStream !== "function") {
+        setExportNotice(t("renderPreview.webmUnsupported"));
+        return;
+      }
+      const stream = canvas.captureStream(12);
+      const recorder = new MediaRecorder(stream, { mimeType: "video/webm" });
+      const chunks: BlobPart[] = [];
+      recorder.ondataavailable = (ev) => {
+        if (ev.data.size > 0) chunks.push(ev.data);
+      };
+      const done = new Promise<Blob>((resolve) => {
+        recorder.onstop = () => resolve(new Blob(chunks, { type: "video/webm" }));
+      });
+      recorder.start();
+      for (const frame of frames) {
+        const blob = new Blob([new Uint8Array(frame.bytes)], { type: "image/png" });
+        const url = URL.createObjectURL(blob);
+        try {
+          const img = new Image();
+          await new Promise<void>((res, rej) => {
+            img.onload = () => res();
+            img.onerror = () => rej(new Error("img"));
+            img.src = url;
+          });
+          ctx.clearRect(0, 0, canvas.width, canvas.height);
+          ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+          await new Promise((res) => setTimeout(res, 120));
+        } finally {
+          URL.revokeObjectURL(url);
+        }
+      }
+      recorder.stop();
+      const webm = await done;
+      const outUrl = URL.createObjectURL(webm);
+      const a = document.createElement("a");
+      a.href = outUrl;
+      a.download = "render-sequence.webm";
+      a.click();
+      URL.revokeObjectURL(outUrl);
+      setExportNotice(t("renderPreview.webmDone"));
+    } catch {
+      setExportNotice(t("renderPreview.webmUnsupported"));
+    } finally {
+      setExportingWebm(false);
     }
   };
 
@@ -128,7 +225,39 @@ export function RenderPreviewModal({ open, frames, onClose }: RenderPreviewModal
               </span>
             )}
           </div>
-          <div style={{ display: "flex", gap: 6 }}>
+          <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+            {frames.length > 1 && (
+              <>
+                <button
+                  type="button"
+                  data-testid="render-preview-play"
+                  onClick={() => setPlaying((p) => !p)}
+                  style={{
+                    ...btnStyle,
+                    borderColor: playing ? "var(--accent)" : "var(--border)",
+                  }}
+                >
+                  {playing ? t("renderPreview.pause") : t("renderPreview.play")}
+                </button>
+                <button
+                  type="button"
+                  data-testid="render-preview-download-zip"
+                  onClick={handleDownloadZip}
+                  style={btnStyle}
+                >
+                  {t("renderPreview.downloadZip")}
+                </button>
+                <button
+                  type="button"
+                  data-testid="render-preview-export-webm"
+                  disabled={exportingWebm}
+                  onClick={() => void handleExportWebm()}
+                  style={btnStyle}
+                >
+                  {t("renderPreview.exportWebm")}
+                </button>
+              </>
+            )}
             <button type="button" onClick={handleDownload} style={btnStyle}>
               {t("renderPreview.download")}
             </button>
@@ -137,6 +266,9 @@ export function RenderPreviewModal({ open, frames, onClose }: RenderPreviewModal
             </button>
           </div>
         </div>
+        {exportNotice && (
+          <div style={{ fontSize: 11, color: "var(--text-dim)" }}>{exportNotice}</div>
+        )}
 
         <div
           style={{

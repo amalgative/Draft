@@ -15,9 +15,13 @@ import {
   AMSPEC_SCHEMA_VERSION,
   divisionFromCode,
   normalizeSpecDocument,
+  SPEC_CLASSIFICATIONS,
+  type SpecClassification,
   type SpecDocument,
   type SpecItem,
 } from "../../bim/io/amspec";
+import { exportSpecManualPdf } from "../../bim/io/specPdf";
+import { SpecItemEditor } from "../../bim/ui/SpecItemEditor";
 import { createStarterSpecDocument, divisionTitle } from "../../bim/io/csiStarter";
 import { historyFor } from "../../engine/commands/historyFor";
 import { ModifyEntitiesCommand } from "../../engine/commands/entityCommands";
@@ -59,6 +63,8 @@ export function SpecsPanel({
   const [, bump] = useState(0);
   const [filter, setFilter] = useState("");
   const [divFilter, setDivFilter] = useState("all");
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [showHeader, setShowHeader] = useState(false);
   const [showAdd, setShowAdd] = useState(false);
   const [newCode, setNewCode] = useState("");
   const [newTitle, setNewTitle] = useState("");
@@ -164,7 +170,53 @@ export function SpecsPanel({
   const removeItem = (id: string) => {
     if (!doc) return;
     updateDoc({ ...doc, items: doc.items.filter((it) => it.id !== id) });
+    if (selectedId === id) setSelectedId(null);
   };
+
+  const updateItem = (next: SpecItem) => {
+    if (!doc) return;
+    const updated: SpecItem = { ...next, division: divisionFromCode(next.code) };
+    updateDoc({
+      ...doc,
+      items: doc.items.map((it) => (it.id === next.id ? updated : it)),
+    });
+  };
+
+  const duplicateItem = (item: SpecItem) => {
+    if (!doc) return;
+    const copy: SpecItem = {
+      ...item,
+      id: `sec-${Date.now()}-${doc.items.length + 1}`,
+      title: `${item.title} (${t("bim.views.copySuffix")})`,
+      metadata: {
+        ...item.metadata,
+        ...(item.metadata.submittals ? { submittals: [...item.metadata.submittals] } : {}),
+      },
+      ...(item.parts ? { parts: { ...item.parts } } : {}),
+    };
+    updateDoc(normalizeSpecDocument({ ...doc, items: [...doc.items, copy] }));
+    setSelectedId(copy.id);
+  };
+
+  const exportPdf = () => {
+    if (!doc) return;
+    void exportSpecManualPdf(doc).then((bytes) => {
+      try {
+        const blob = new Blob([new Uint8Array(bytes)], { type: "application/pdf" });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = [exportBaseName(drawing) || "project", "-specs.pdf"].join("");
+        a.click();
+        URL.revokeObjectURL(url);
+      } catch {
+        // Ignore in headless/jsdom
+      }
+      setNotice(t("specsPanel.notice.exported"));
+    });
+  };
+
+  const activeItem = selectedId ? items.find((i) => i.id === selectedId) ?? null : null;
 
   const exportAmspec = () => {
     if (!doc) return;
@@ -277,10 +329,63 @@ export function SpecsPanel({
           <button type="button" style={smallBtn} disabled={!doc} onClick={exportCsv}>
             {t("specsPanel.exportCsv")}
           </button>
+          <button
+            type="button"
+            data-testid="specs-export-pdf"
+            style={smallBtn}
+            disabled={!doc || activeCount === 0}
+            onClick={exportPdf}
+          >
+            {t("bim.spec.ui.pdfBtn")}
+          </button>
+          {doc && (
+            <button type="button" style={smallBtn} onClick={() => setShowHeader((v) => !v)}>
+              {t("specEditor.projectHeader")}
+            </button>
+          )}
           <button type="button" style={smallBtn} disabled={activeCount === 0} onClick={insertKeynoteTable}>
             {t("specsPanel.insertKeynotes")}
           </button>
         </div>
+
+        {doc && showHeader && (
+          <div style={{ display: "flex", flexDirection: "column", gap: 4, padding: 6, border: "1px solid var(--border)", borderRadius: 4, background: "var(--bg-elev)" }}>
+            <div style={{ display: "grid", gridTemplateColumns: "1fr 80px", gap: 4 }}>
+              <input
+                type="text"
+                style={inputStyle}
+                value={doc.project.name}
+                placeholder={t("specEditor.projectName")}
+                aria-label={t("specEditor.projectName")}
+                onChange={(e) => updateDoc({ ...doc, project: { ...doc.project, name: e.target.value } })}
+              />
+              <input
+                type="text"
+                style={inputStyle}
+                value={doc.project.number}
+                placeholder={t("specEditor.projectNumber")}
+                aria-label={t("specEditor.projectNumber")}
+                onChange={(e) => updateDoc({ ...doc, project: { ...doc.project, number: e.target.value } })}
+              />
+            </div>
+            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 4 }}>
+              <input
+                type="text"
+                style={inputStyle}
+                value={doc.project.issueLabel ?? ""}
+                placeholder={t("specEditor.issueLabel")}
+                aria-label={t("specEditor.issueLabel")}
+                onChange={(e) => updateDoc({ ...doc, project: { ...doc.project, issueLabel: e.target.value } })}
+              />
+              <Select
+                ariaLabel={t("specEditor.classification")}
+                value={doc.classification}
+                options={SPEC_CLASSIFICATIONS.map((c) => ({ value: c, label: c }))}
+                onChange={(v) => updateDoc({ ...doc, classification: v as SpecClassification })}
+              />
+            </div>
+          </div>
+        )}
 
         {showAdd && (
           <div style={{ display: "flex", flexDirection: "column", gap: 5, padding: 8, border: "1px solid var(--border)", borderRadius: 4, background: "var(--bg-elev)" }}>
@@ -325,15 +430,17 @@ export function SpecsPanel({
               <div
                 key={it.id}
                 data-testid="specs-section-row"
+                onClick={() => setSelectedId(it.id)}
                 style={{
                   padding: "6px 8px",
                   borderRadius: 4,
-                  border: "1px solid var(--border)",
+                  border: `1px solid ${selectedId === it.id ? "var(--accent)" : "var(--border)"}`,
                   background: "var(--bg-elev)",
                   opacity: it.status === "active" ? 1 : 0.6,
                   display: "flex",
                   flexDirection: "column",
                   gap: 3,
+                  cursor: "pointer",
                 }}
               >
                 <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
@@ -343,10 +450,10 @@ export function SpecsPanel({
                   <span style={{ fontSize: 11.5, fontWeight: 500, flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
                     {sectionHeading}
                   </span>
-                  <button type="button" style={smallBtn} onClick={() => toggleStatus(it.id)}>
+                  <button type="button" style={smallBtn} onClick={(e) => { e.stopPropagation(); toggleStatus(it.id); }}>
                     {it.status === "active" ? t("specsPanel.statusActive") : t("specsPanel.statusExcluded")}
                   </button>
-                  <button type="button" style={{ ...smallBtn, color: "var(--danger, #e06c75)" }} onClick={() => removeItem(it.id)}>
+                  <button type="button" style={{ ...smallBtn, color: "var(--danger, #e06c75)" }} onClick={(e) => { e.stopPropagation(); removeItem(it.id); }}>
                     ×
                   </button>
                 </div>
@@ -354,6 +461,15 @@ export function SpecsPanel({
               );
             })}
           </div>
+        )}
+
+        {activeItem && (
+          <SpecItemEditor
+            item={activeItem}
+            onChange={updateItem}
+            onDuplicate={() => duplicateItem(activeItem)}
+            onDelete={() => removeItem(activeItem.id)}
+          />
         )}
       </div>
     </div>

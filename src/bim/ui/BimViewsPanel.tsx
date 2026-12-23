@@ -109,6 +109,8 @@ export function BimViewsPanel({ drawing }: { drawing: Drawing }) {
   const [ruleColor, setRuleColor] = useState<string>("#ef4444");
   const [linkName, setLinkName] = useState<string>("");
   const [linkDisc, setLinkDisc] = useState<LinkDiscipline>("structural");
+  const [renamingViewId, setRenamingViewId] = useState<string | null>(null);
+  const [renameDraft, setRenameDraft] = useState<string>("");
 
   useEffect(() => subscribeBimState(drawing, () => bump((n) => n + 1)), [drawing]);
   useEffect(() => bus.on("view3d:lighting", setRig), []);
@@ -1063,36 +1065,199 @@ export function BimViewsPanel({ drawing }: { drawing: Drawing }) {
         );
       })()}
 
-      <div style={{ fontSize: 10.5, textTransform: "uppercase", color: "var(--text-dim)" }}>
-        {t("bim.views.heading")} ({views.length})
+      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 6 }}>
+        <div style={{ fontSize: 10.5, textTransform: "uppercase", color: "var(--text-dim)" }}>
+          {t("bim.views.heading")} ({views.length})
+        </div>
+        {levels.length > 0 && (
+          <div style={{ width: 120 }}>
+            <Select
+              value={state.model.activeLevel()?.id ?? levels[0]!.id}
+              ariaLabel={t("bim.views.activeLevel")}
+              options={levels.map((lv) => ({ value: lv.id, label: lv.name }))}
+              onChange={(lvId) => {
+                const match = views.find((vw) => vw.type === "plan" && vw.level === lvId);
+                if (match) {
+                  state.model.setActiveView(match.id);
+                  notifyBimState(drawing);
+                  syncEmitted(drawing, state.model, "Switch View");
+                } else {
+                  const lv = levels.find((l) => l.id === lvId);
+                  if (lv) {
+                    const v = makeView(state.model.mint(), `${lv.name} Plan`, "plan", lvId);
+                    state.model.addView(v);
+                    state.model.setActiveView(v.id);
+                    notifyBimState(drawing);
+                    syncEmitted(drawing, state.model, "Create View");
+                  }
+                }
+              }}
+            />
+          </div>
+        )}
       </div>
       {views.map((v) => {
         const isCurrent = active?.id === v.id;
+        const typeBadge =
+          v.type === "plan"
+            ? "Plan"
+            : v.type === "reflectedCeilingPlan"
+              ? "RCP"
+              : v.type === "threeD"
+                ? "3D"
+                : v.type === "section"
+                  ? "Sec"
+                  : v.type === "elevation"
+                    ? "Elev"
+                    : v.type === "callout"
+                      ? "Callout"
+                      : v.type;
         return (
-          <button
+          <div
             key={v.id}
-            type="button"
-            onClick={() => {
-              if (isCurrent) return;
-              state.model.setActiveView(v.id);
-              syncEmitted(drawing, state.model, "Switch View");
-            }}
+            data-testid={`bim-view-row-${v.id}`}
             style={{
-              textAlign: "left",
-              padding: "5px 8px",
+              display: "flex",
+              alignItems: "center",
+              gap: 4,
+              padding: "4px 6px",
               borderRadius: 3,
               border: `1px solid ${isCurrent ? "var(--accent)" : "var(--border)"}`,
               background: isCurrent ? "var(--bg-elev)" : "var(--bg-panel)",
-              color: "var(--text)",
-              cursor: "pointer",
-              font: "inherit",
             }}
           >
-            <span style={{ fontWeight: isCurrent ? 600 : 400 }}>{v.name}</span>
-            <span style={{ marginLeft: 6, color: "var(--text-dim)", fontSize: 10.5 }}>
-              ({v.type} 1:{v.scale})
-            </span>
-          </button>
+            {renamingViewId === v.id ? (
+              <input
+                type="text"
+                autoFocus
+                value={renameDraft}
+                aria-label={t("bim.views.rename")}
+                onChange={(e) => setRenameDraft(e.target.value)}
+                onBlur={() => {
+                  const trimmed = renameDraft.trim();
+                  if (trimmed) {
+                    v.name = trimmed;
+                    notifyBimState(drawing);
+                  }
+                  setRenamingViewId(null);
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") e.currentTarget.blur();
+                  if (e.key === "Escape") setRenamingViewId(null);
+                }}
+                style={{
+                  flex: 1,
+                  minWidth: 0,
+                  padding: "2px 4px",
+                  borderRadius: 3,
+                  border: "1px solid var(--accent)",
+                  background: "var(--bg)",
+                  color: "var(--text)",
+                  fontSize: 11,
+                }}
+              />
+            ) : (
+              <button
+                type="button"
+                onClick={() => {
+                  if (isCurrent) return;
+                  state.model.setActiveView(v.id);
+                  syncEmitted(drawing, state.model, "Switch View");
+                }}
+                style={{
+                  flex: 1,
+                  minWidth: 0,
+                  textAlign: "left",
+                  padding: "1px 2px",
+                  border: "none",
+                  background: "transparent",
+                  color: "var(--text)",
+                  cursor: "pointer",
+                  font: "inherit",
+                  display: "flex",
+                  alignItems: "center",
+                  gap: 5,
+                }}
+              >
+                <span
+                  style={{
+                    fontSize: 9.5,
+                    fontWeight: 600,
+                    padding: "1px 4px",
+                    borderRadius: 3,
+                    border: "1px solid var(--border)",
+                    background: "var(--bg)",
+                    color: "var(--accent)",
+                    flexShrink: 0,
+                  }}
+                >
+                  {typeBadge}
+                </span>
+                <span
+                  style={{
+                    fontWeight: isCurrent ? 600 : 400,
+                    overflow: "hidden",
+                    textOverflow: "ellipsis",
+                    whiteSpace: "nowrap",
+                  }}
+                >
+                  {v.name}
+                </span>
+                <span style={{ color: "var(--text-dim)", fontSize: 10, flexShrink: 0 }}>
+                  1:{v.scale}
+                </span>
+              </button>
+            )}
+            <button
+              type="button"
+              title={t("bim.views.rename")}
+              aria-label={t("bim.views.rename")}
+              onClick={() => {
+                setRenamingViewId(v.id);
+                setRenameDraft(v.name);
+              }}
+              style={{ ...smallBtn, padding: "1px 4px", fontSize: 10 }}
+            >
+              ✎
+            </button>
+            <button
+              type="button"
+              title={t("bim.views.duplicate")}
+              aria-label={t("bim.views.duplicate")}
+              onClick={() => {
+                const copy = {
+                  ...v,
+                  id: state.model.mint(),
+                  name: `${v.name} (${t("bim.views.copySuffix")})`,
+                  ...(v.viewRange ? { viewRange: { ...v.viewRange } } : {}),
+                };
+                state.model.addView(copy);
+                state.model.setActiveView(copy.id);
+                notifyBimState(drawing);
+                syncEmitted(drawing, state.model, "Duplicate View");
+              }}
+              style={{ ...smallBtn, padding: "1px 4px", fontSize: 10 }}
+            >
+              ⧉
+            </button>
+            {views.length > 1 && (
+              <button
+                type="button"
+                title={t("bim.views.delete")}
+                aria-label={t("bim.views.delete")}
+                onClick={() => {
+                  const fallback = views.find((other) => other.id !== v.id);
+                  state.model.deleteView(v.id);
+                  if (isCurrent && fallback) state.model.setActiveView(fallback.id);
+                  notifyBimState(drawing);
+                  syncEmitted(drawing, state.model, "Delete View");
+                }}
+                style={{ ...smallBtn, padding: "1px 4px", fontSize: 10, color: "var(--danger, #e06c75)" }}
+              >
+                ×
+              </button>
+            )}
+          </div>
         );
       })}
 

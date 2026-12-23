@@ -37,6 +37,7 @@ import {
   LENS_PRESETS_MM,
   SOLAR_DATE_PRESETS,
 } from "../../engine/render3d/solarCalc";
+import { buildSolarStudyPlan, buildWalkthroughPlan } from "../../engine/render3d/animationExport";
 import {
   applyRenderPreset,
   buildRenderPreset,
@@ -336,6 +337,84 @@ export function RenderPanel({
         });
         if (bytes && bytes.byteLength > 0) {
           frames.push({ label: `${deg}°`, bytes, width: activeRes.w, height: activeRes.h });
+        }
+      }
+      if (!frames.length) {
+        setNotice(t("view.render.echo.failed"));
+        return;
+      }
+      setPreviewFrames(frames);
+      setPreviewOpen(true);
+    })()
+      .catch(() => setNotice(t("view.render.echo.failed")))
+      .finally(() => setRendering(false));
+  };
+
+  const handleExportWalkthrough = () => {
+    if (!drawing) return;
+    if (!hasActiveRender3DCapture()) {
+      setNotice(t("view.render.echo.need3d"));
+      return;
+    }
+    const list = listCameraBookmarks(drawing.id);
+    if (list.length < 2) {
+      setNotice(t("view.render.echo.noBookmarks"));
+      return;
+    }
+    setRendering(true);
+    setNotice(null);
+    const baseOpts = buildCaptureOpts();
+    const plan = buildWalkthroughPlan(list, 16);
+    void (async () => {
+      const frames: RenderPreviewFrame[] = [];
+      for (const step of plan) {
+        const bytes = await captureActive3DRender(activeRes.w, activeRes.h, {
+          ...(baseOpts ?? {}),
+          cameraOrbit: step.frame.orbit,
+          cameraFov: step.frame.fov,
+          cameraProjection: step.frame.projection,
+        });
+        if (bytes && bytes.byteLength > 0) {
+          frames.push({ label: step.label, bytes, width: activeRes.w, height: activeRes.h });
+        }
+      }
+      if (!frames.length) {
+        setNotice(t("view.render.echo.failed"));
+        return;
+      }
+      setPreviewFrames(frames);
+      setPreviewOpen(true);
+    })()
+      .catch(() => setNotice(t("view.render.echo.failed")))
+      .finally(() => setRendering(false));
+  };
+
+  const handleExportSolarStudy = () => {
+    if (!hasActiveRender3DCapture()) {
+      setNotice(t("view.render.echo.need3d"));
+      return;
+    }
+    setRendering(true);
+    setNotice(null);
+    const baseOpts = buildCaptureOpts();
+    const plan = buildSolarStudyPlan({
+      latitudeDeg: rig.solar.latitudeDeg,
+      month: rig.solar.month,
+      day: rig.solar.day,
+      northOffsetDeg: rig.solar.northOffsetDeg,
+    });
+    void (async () => {
+      const frames: RenderPreviewFrame[] = [];
+      for (const step of plan) {
+        const bytes = await captureActive3DRender(activeRes.w, activeRes.h, {
+          ...(baseOpts ?? {}),
+          solarOverride: {
+            azimuthDeg: step.solar.azimuthDeg,
+            elevationDeg: step.solar.elevationDeg,
+          },
+        });
+        if (bytes && bytes.byteLength > 0) {
+          frames.push({ label: step.label, bytes, width: activeRes.w, height: activeRes.h });
         }
       }
       if (!frames.length) {
@@ -806,6 +885,24 @@ export function RenderPanel({
                 }}
               >
                 {solarPlaying ? t("renderPanel.solar.pause") : t("renderPanel.solar.play")}
+              </button>
+              <button
+                type="button"
+                data-testid="render-solar-export"
+                disabled={rendering}
+                onClick={handleExportSolarStudy}
+                style={{
+                  padding: "3px 8px",
+                  borderRadius: 4,
+                  border: "1px solid var(--border)",
+                  background: "var(--bg)",
+                  color: "var(--text)",
+                  fontSize: 10.5,
+                  cursor: rendering ? "default" : "pointer",
+                  flexShrink: 0,
+                }}
+              >
+                {t("renderPanel.solar.export")}
               </button>
             </div>
           </div>
@@ -1423,6 +1520,23 @@ export function RenderPanel({
                   }}
                 >
                   {walkPlaying ? t("renderPanel.walkthrough.stop") : t("renderPanel.walkthrough.play")}
+                </button>
+                <button
+                  type="button"
+                  data-testid="render-walkthrough-export"
+                  disabled={rendering}
+                  onClick={handleExportWalkthrough}
+                  style={{
+                    padding: "3px 8px",
+                    borderRadius: 4,
+                    border: "1px solid var(--border)",
+                    background: "var(--bg)",
+                    color: "var(--text)",
+                    fontSize: 10.5,
+                    cursor: rendering ? "default" : "pointer",
+                  }}
+                >
+                  {t("renderPanel.walkthrough.export")}
                 </button>
                 <div style={{ display: "flex", gap: 3, marginLeft: "auto" }}>
                   {[4, 8, 12].map((sec) => (

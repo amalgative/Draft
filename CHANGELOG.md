@@ -18,6 +18,27 @@ Versions are `X.Y.Z` with a channel suffix: **B**eta, **RC**, **R**elease.
 
 ---
 
+## 0.9.19 — 2026-12-22
+### Added
+
+- **3D CAM Subtractive Stock Diagnostics:** conical V-bit carving in the stock heightmap simulator, volume removal (`cm³` and `%`) and peak MRR (`cm³/min`) metrics, rapid-collision, spoilboard-gouge, and tool-holder clearance detection, live 3D cutter/shank/collet holder + toolpath + collision cross overlays in View3D, clickable warning pills and 2D collision rings in `CamSimulatorModal`, and a quick **3D Stock** toggle in the CAM panel.
+- **Walkthrough & Solar Study Export:** capture and export multi-frame camera walkthroughs (16 frames) and hourly solar studies (`06:00`–`18:00`) directly from `RenderPanel`, with **Play/Pause** looping, **Download All (ZIP)**, and **Export WebM** inside `RenderPreviewModal`.
+- **BIM Structural Analytical Wireframe:** extract 3D joint nodes (25 mm snap), 1D members (`column`, `beam`, `brace`), and 2D panels (`wall`, `floor`, `foundation`) with BFS load-path warnings (`disconnected_member`, `missing_foundation`, `long_span`), JSON/SAF CSV exports, and toggleable `S-ANALYTICAL` wireframe overlays.
+- **Room Daylight & HVAC Load Analysis:** room-by-room WWR, daylight ratio and rating, envelope U-value, summer solar gain, cooling (kW / BTU/h / RT) and heating load estimates driven by project latitude and True North rotation, with CSV export inside the new **Analysis** tab.
+- **IFC4 / IFC4X3_ADD2 Multi-Storey Benchmark:** automated round-trip benchmark suite verifying levels, hosted doors/windows, spaces, CRS/georeferencing, and `Pset_*Common` properties across both `IFC4` and `IFC4X3_ADD2`.
+- **Specifications Polish & Shared Editor:** new CSI auto-matching engine (**Auto-Assign**), live coverage/audit summary bar, **Takeoff CSV**, **Select Linked**, **Project Header** editor (`name`, `number`, `issueLabel`, `classification`), standalone **Export Project Manual PDF**, and shared `SpecItemEditor` with Outline / 3-Part CSI clauses, structured metadata, submittals tags, Duplicate, and Delete across both BIM and CAD panels.
+
+### Changed
+
+- **BIM Workspace Polish:** upgraded the BIM sidebar to a crisp 3-column tab grid with the new **Analysis** tab and live count badges (selected elements, open issues, structural warnings); added **Active Level** switching, view type badges, inline **Rename**, **Duplicate**, and **Delete** in Views; added a **Quick Model Browser** by category, **Type Switcher**, **Zoom to Selection**, **Select Same Type**, and batch multi-select badge in Inspector; and added search plus 32×32 inline SVG plan thumbnails in Families.
+- **Complete 21-Locale Parity:** `9,157` catalogue keys (`+73`) with `0` missing across all 21 locales.
+
+### Fixed
+
+### Removed
+
+---
+
 ## 0.9.18 — 2026-12-22
 ### Added
 

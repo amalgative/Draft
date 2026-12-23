@@ -2,8 +2,9 @@ import {
   applyLightingPreset,
   getLightingState,
   updateLightingState,
+  type ProjectionMode,
 } from "../../engine/render3d/lightingRig";
-import type { CameraBookmark } from "../../engine/render3d/cameraBookmarks";
+import type { CameraBookmark, CameraBookmarkOrbit } from "../../engine/render3d/cameraBookmarks";
 import type { RenderCaptureOptions } from "../../engine/render3d/renderCapture";
 import {
   Color,
@@ -28,6 +29,15 @@ export interface Capture3DTarget {
   readonly placeCameras: (aspect: number) => void;
   readonly applyLighting: () => void;
   readonly applyBookmark?: (bm: CameraBookmark) => () => void;
+  readonly applyCameraPose?: (pose: {
+    readonly orbit: CameraBookmarkOrbit;
+    readonly fov?: number;
+    readonly projection?: ProjectionMode;
+  }) => () => void;
+  readonly applySolarOverride?: (solar: {
+    readonly azimuthDeg: number;
+    readonly elevationDeg: number;
+  }) => () => void;
   readonly applyAzimuthDelta?: (deg: number) => () => void;
   readonly redraw: () => void;
   readonly isDisposed: () => boolean;
@@ -45,7 +55,7 @@ export async function capture3DViewportPng(
   options?: RenderCaptureOptions,
 ): Promise<Uint8Array | null> {
   if (target.isDisposed()) return null;
-  const { renderer, scene, activeCamera, getSize, placeCameras, applyLighting, applyBookmark, applyAzimuthDelta, redraw } = target;
+  const { renderer, scene, activeCamera, getSize, placeCameras, applyLighting, applyBookmark, applyCameraPose, applySolarOverride, applyAzimuthDelta, redraw } = target;
   const prev = getSize();
   const prevDpr = renderer.getPixelRatio();
   const prevClearAlpha = renderer.getClearAlpha();
@@ -53,6 +63,8 @@ export async function capture3DViewportPng(
   const prevOverride = scene.overrideMaterial;
   const prevRig = options?.lightingPreset ? { ...getLightingState(), clipPlane: { ...getLightingState().clipPlane } } : null;
   let restoreBookmark: (() => void) | null = null;
+  let restorePose: (() => void) | null = null;
+  let restoreSolar: (() => void) | null = null;
   let restoreAzimuth: (() => void) | null = null;
   let tempMat: Material | null = null;
   let inkGroup: Group | null = null;
@@ -62,6 +74,16 @@ export async function capture3DViewportPng(
   try {
     if (options?.cameraBookmark && applyBookmark) {
       restoreBookmark = applyBookmark(options.cameraBookmark);
+    }
+    if (options?.cameraOrbit && applyCameraPose) {
+      restorePose = applyCameraPose({
+        orbit: options.cameraOrbit,
+        ...(options.cameraFov !== undefined ? { fov: options.cameraFov } : {}),
+        ...(options.cameraProjection !== undefined ? { projection: options.cameraProjection } : {}),
+      });
+    }
+    if (options?.solarOverride && applySolarOverride) {
+      restoreSolar = applySolarOverride(options.solarOverride);
     }
     if (options?.azimuthDeltaDeg && applyAzimuthDelta) {
       restoreAzimuth = applyAzimuthDelta(options.azimuthDeltaDeg);
@@ -176,6 +198,8 @@ export async function capture3DViewportPng(
       applyLighting();
     }
     restoreAzimuth?.();
+    restoreSolar?.();
+    restorePose?.();
     restoreBookmark?.();
     renderer.setPixelRatio(prevDpr);
     renderer.setSize(prev.w, prev.h, false);

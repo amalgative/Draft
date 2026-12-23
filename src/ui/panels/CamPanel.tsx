@@ -174,6 +174,28 @@ export function CamPanel({
     setSimOpen(true);
   };
 
+  const handleToggle3dStock = () => {
+    const prev = getCamPreview();
+    if (prev?.show3dStock && prev.simulation) {
+      const next = { ...prev, show3dStock: false };
+      setCamPreview(next);
+      return;
+    }
+    const timeline = buildCamSimulation(drawing, setup, camTools);
+    setSimTimeline(timeline);
+    setCamPreview({
+      paths: prev?.paths ?? [],
+      rapids: prev?.rapids ?? [],
+      leadIns: prev?.leadIns ?? [],
+      tabs: prev?.tabs ?? [],
+      mode: prev?.mode ?? "profile",
+      ...(prev?.fdmPreview ? { fdmPreview: prev.fdmPreview } : {}),
+      simulation: { timeline, progress: 1 },
+      show3dStock: true,
+    });
+    setNotice(t("camPanel.studio.stock3dOn"));
+  };
+
   const handleExportStack = () => {
     const res = exportStackGcode(drawing, setup, camTools, camPost, baseUnit);
     setNotice(
@@ -695,22 +717,40 @@ export function CamPanel({
         <div style={{ fontSize: 11, fontWeight: 600, color: "var(--text-dim)" }}>
           {t("camPanel.section.studio")}
         </div>
-        <button
-          type="button"
-          onClick={handleSimulate}
-          style={{
-            padding: "6px 10px",
-            borderRadius: 4,
-            border: "1px solid var(--accent)",
-            background: "var(--accent)",
-            color: "#ffffff",
-            fontWeight: 600,
-            cursor: "pointer",
-            fontSize: 11.5,
-          }}
-        >
-          {t("camPanel.studio.simulate")}
-        </button>
+        <div style={{ display: "flex", gap: 4 }}>
+          <button
+            type="button"
+            onClick={handleSimulate}
+            style={{
+              flex: 1,
+              padding: "6px 10px",
+              borderRadius: 4,
+              border: "1px solid var(--accent)",
+              background: "var(--accent)",
+              color: "#ffffff",
+              fontWeight: 600,
+              cursor: "pointer",
+              fontSize: 11.5,
+            }}
+          >
+            {t("camPanel.studio.simulate")}
+          </button>
+          <button
+            type="button"
+            data-testid="cam-toggle-3d-stock"
+            aria-pressed={Boolean(getCamPreview()?.show3dStock)}
+            onClick={handleToggle3dStock}
+            style={{
+              ...miniBtn,
+              flex: "none",
+              padding: "6px 8px",
+              fontWeight: 600,
+              borderColor: getCamPreview()?.show3dStock ? "var(--accent)" : "var(--border)",
+            }}
+          >
+            {t("camPanel.studio.stock3d")}
+          </button>
+        </div>
         <button type="button" style={miniBtn} onClick={handleExportStack}>
           {t("camPanel.studio.exportStack")}
         </button>

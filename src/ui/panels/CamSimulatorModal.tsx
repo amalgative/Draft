@@ -6,6 +6,7 @@ import { Select } from "../common/Select";
 import { sampleCamSimulation, stockRectOf, type CamSimTimeline } from "../../engine/cam/camSimulation";
 import { setCamPreview } from "../../engine/cam/camPreviewStore";
 import { buildStockHeightmap, renderHeightmapIso2D } from "../../engine/cam/heightmapSim";
+import { analyzeCamStock } from "../../engine/cam/stockAnalysis";
 
 export interface CamSimulatorModalProps {
   readonly open: boolean;
@@ -73,6 +74,10 @@ export function CamSimulatorModal({
 
   const snap = useMemo(
     () => (timeline ? sampleCamSimulation(timeline, progress) : null),
+    [timeline, progress],
+  );
+  const analysis = useMemo(
+    () => (timeline ? analyzeCamStock(timeline, progress, { maxGrid: 64 }) : null),
     [timeline, progress],
   );
 
@@ -207,6 +212,21 @@ export function CamSimulatorModal({
     ctx.lineTo(cx, cy + cr + 4);
     ctx.stroke();
 
+    // Red collision indicator rings on 2D kerf canvas
+    if (analysis && analysis.collisions.length > 0) {
+      ctx.strokeStyle = "#ef4444";
+      ctx.fillStyle = "rgba(239, 68, 68, 0.25)";
+      ctx.lineWidth = 2;
+      for (const col of analysis.collisions) {
+        const mx = sx(col.point.x);
+        const my = sy(col.point.y);
+        ctx.beginPath();
+        ctx.arc(mx, my, 7, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+      }
+    }
+
     // Right-hand Z-Pass Depth Bar
     const barX = cssW - zBarW + 10;
     const barY = pad;
@@ -239,7 +259,7 @@ export function CamSimulatorModal({
     ctx.font = "10px monospace";
     ctx.fillText("Z0", barX + barW + 5, zy(0) + 3);
     ctx.fillText(String(zBot), barX + barW + 3, zy(zBot) + 3);
-  }, [open, timeline, snap, viewMode, progress, yawDeg, pitchDeg]);
+  }, [open, timeline, snap, analysis, viewMode, progress, yawDeg, pitchDeg]);
 
   const handleCanvasClick = (e: React.MouseEvent<HTMLCanvasElement>) => {
     if (viewMode !== "2d" || canvasTool === "inspect" || !timeline) return;
@@ -496,6 +516,83 @@ export function CamSimulatorModal({
             {t("camSim.depth")}: {timeline.stock.thickness}
           </span>
         </div>
+
+        {/* Stock & Collision Diagnostics Strip */}
+        {analysis && (
+          <div
+            data-testid="cam-sim-diagnostics"
+            style={{
+              display: "flex",
+              flexDirection: "column",
+              gap: 6,
+              padding: "6px 8px",
+              borderRadius: 4,
+              border: `1px solid ${analysis.collisions.length > 0 ? "#ef4444" : "var(--border)"}`,
+              background: "var(--bg)",
+              fontSize: 11,
+            }}
+          >
+            <div style={{ display: "flex", flexWrap: "wrap", gap: 10, alignItems: "center" }}>
+              <span>
+                {t("camSim.diag.removed")}:{" "}
+                <strong>
+                  {analysis.metrics.removedVolumeCm3.toFixed(1)} cm³ ({analysis.metrics.removedPct.toFixed(1)}%)
+                </strong>
+              </span>
+              <span>
+                {t("camSim.diag.peakMrr")}:{" "}
+                <strong>{analysis.peakMrrCm3PerMin.toFixed(1)} cm³/min</strong>
+              </span>
+              <span
+                style={{
+                  marginLeft: "auto",
+                  padding: "1px 7px",
+                  borderRadius: 10,
+                  fontWeight: 600,
+                  fontSize: 10.5,
+                  color: "#fff",
+                  background: analysis.collisions.length > 0 ? "#dc2626" : "#16a34a",
+                }}
+              >
+                {analysis.collisions.length > 0
+                  ? t("camSim.diag.collisionsCount", { count: String(analysis.collisions.length) })
+                  : t("camSim.diag.clean")}
+              </span>
+            </div>
+            {analysis.collisions.length > 0 && (
+              <div style={{ display: "flex", flexWrap: "wrap", gap: 4 }}>
+                {analysis.collisions.slice(0, 12).map((col, idx) => (
+                  <button
+                    key={`${col.kind}-${col.segmentIndex}-${idx}`}
+                    type="button"
+                    onClick={() => {
+                      setPlaying(false);
+                      if (timeline.totalSec > 0) {
+                        setProgress(Math.max(0, Math.min(1, col.timeSec / timeline.totalSec)));
+                      }
+                    }}
+                    style={{
+                      padding: "2px 6px",
+                      borderRadius: 3,
+                      border: "1px solid #ef4444",
+                      background: "rgba(239, 68, 68, 0.12)",
+                      color: "var(--text)",
+                      fontSize: 10.5,
+                      cursor: "pointer",
+                    }}
+                  >
+                    {col.kind === "rapid_collision"
+                      ? t("camSim.collision.rapid")
+                      : col.kind === "spoilboard_gouge"
+                        ? t("camSim.collision.spoilboard")
+                        : t("camSim.collision.holder")}{" "}
+                    ({col.penetrationMm.toFixed(1)} mm) @ {col.timeSec.toFixed(1)}s
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
 
         {/* Playback & Scrubber */}
         <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
