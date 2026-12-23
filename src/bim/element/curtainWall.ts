@@ -267,6 +267,63 @@ export function panelTypeName(element: Element, u: number, v: number): string {
   }
 }
 
+export const CURTAIN_PANEL_KINDS = ["Glazed", "Spandrel", "Louver", "Solid", "Empty"] as const;
+export type CurtainPanelKind = (typeof CURTAIN_PANEL_KINDS)[number];
+
+/** Append a single individually-removable grid override to a curtain wall instance. */
+export function addCurtainGridOverride(
+  element: Element,
+  id: string,
+  input: GridOverrideInput,
+): GridOverride[] {
+  const list = readOverrides(element.parameters[GRID_OVERRIDES_PARAMETER]);
+  const next: GridOverride[] = [...list, { ...input, id }];
+  element.parameters = {
+    ...element.parameters,
+    [GRID_OVERRIDES_PARAMETER]: JSON.stringify(next),
+  };
+  return next;
+}
+
+/** Remove one grid override by id, leaving the parametric rule and all other overrides intact. */
+export function removeCurtainGridOverride(element: Element, overrideId: string): GridOverride[] {
+  const next = readOverrides(element.parameters[GRID_OVERRIDES_PARAMETER]).filter(
+    (o) => o.id !== overrideId,
+  );
+  element.parameters = {
+    ...element.parameters,
+    [GRID_OVERRIDES_PARAMETER]: JSON.stringify(next),
+  };
+  return next;
+}
+
+/** Override a single curtain wall cell's panel kind (`Glazed` resets to default). */
+export function setCurtainPanelType(
+  element: Element,
+  u: number,
+  v: number,
+  kind: CurtainPanelKind,
+): Record<string, string> {
+  let map: Record<string, string> = {};
+  const raw = element.parameters[PANEL_TYPES_PARAMETER];
+  if (typeof raw === "string") {
+    try {
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed === "object") map = { ...parsed };
+    } catch {
+      map = {};
+    }
+  }
+  const cellKey = `${u},${v}`;
+  if (kind === "Glazed") delete map[cellKey];
+  else map[cellKey] = kind;
+  element.parameters = {
+    ...element.parameters,
+    [PANEL_TYPES_PARAMETER]: JSON.stringify(map),
+  };
+  return map;
+}
+
 /**
  * Solve a curtain wall (§8), or say why it cannot be solved.
  *

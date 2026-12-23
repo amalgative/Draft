@@ -725,3 +725,198 @@ export function cutListToCsv(parts: readonly CabinetPart[]): string {
   );
   return [header, ...rows].join("\n");
 }
+
+export interface MillworkPricing {
+  readonly sheetPriceUsd?: number;
+  readonly edgeBandPerMUsd?: number;
+  readonly hingeUsd?: number;
+  readonly slidePairUsd?: number;
+  readonly pullUsd?: number;
+  readonly shelfPinUsd?: number;
+}
+
+export interface MillworkCostEstimate {
+  readonly sheetCount: number;
+  readonly sheetCostUsd: number;
+  readonly edgeBandCostUsd: number;
+  readonly hardwareCostUsd: number;
+  readonly totalCostUsd: number;
+}
+
+/** Estimate sheet material, edge-banding, and hardware costs for a cabinet specification. */
+export function estimateMillworkCost(
+  _spec: CabinetSpec,
+  parts: readonly CabinetPart[],
+  bom: MillworkHardwareBom,
+  sheetWidth = 2440,
+  sheetHeight = 1220,
+  pricing: MillworkPricing = {},
+): MillworkCostEstimate {
+  const sheetAreaMm2 = Math.max(1, sheetWidth * sheetHeight);
+  const partsAreaMm2 = parts.reduce((sum, p) => sum + p.length * p.width * p.quantity, 0);
+  const sheetCount = Math.max(1, Math.ceil((partsAreaMm2 * 1.18) / sheetAreaMm2));
+  const sheetCostUsd = Number((sheetCount * (pricing.sheetPriceUsd ?? 78)).toFixed(2));
+  const edgeBandCostUsd = Number((bom.edgeBandingM * (pricing.edgeBandPerMUsd ?? 1.25)).toFixed(2));
+  const hardwareCostUsd = Number(
+    (
+      bom.cupHinges * (pricing.hingeUsd ?? 4.5) +
+      bom.drawerSlidePairs * (pricing.slidePairUsd ?? 24) +
+      bom.pulls * (pricing.pullUsd ?? 6.5) +
+      bom.shelfPins * (pricing.shelfPinUsd ?? 0.35)
+    ).toFixed(2),
+  );
+  const totalCostUsd = Number((sheetCostUsd + edgeBandCostUsd + hardwareCostUsd).toFixed(2));
+  return { sheetCount, sheetCostUsd, edgeBandCostUsd, hardwareCostUsd, totalCostUsd };
+}
+
+export function millworkBomToCsv(
+  spec: CabinetSpec,
+  parts: readonly CabinetPart[],
+  bom: MillworkHardwareBom,
+  cost: MillworkCostEstimate,
+): string {
+  const rows = [
+    cutListToCsv(parts),
+    "",
+    "summaryItem,quantity,unitOrCost",
+    ["cabinet", spec.id, [spec.width, spec.depth, spec.height].join("x")].join(","),
+    ["sheets", cost.sheetCount, cost.sheetCostUsd.toFixed(2)].join(","),
+    ["edgeBandingM", bom.edgeBandingM, cost.edgeBandCostUsd.toFixed(2)].join(","),
+    ["cupHinges", bom.cupHinges, ""].join(","),
+    ["drawerSlidePairs", bom.drawerSlidePairs, ""].join(","),
+    ["pulls", bom.pulls, ""].join(","),
+    ["shelfPins", bom.shelfPins, ""].join(","),
+    ["hardwareCostUsd", 1, cost.hardwareCostUsd.toFixed(2)].join(","),
+    ["totalCostUsd", 1, cost.totalCostUsd.toFixed(2)].join(","),
+  ];
+  return rows.join("\n");
+}
+
+/**
+ * Generate a 2D production shop-drawing sheet (Front Elevation + Side Section + Plan View
+ * + Overall Dimension Callouts + Hardware & Cut-List Summary) on `MILLWORK_OWNER`.
+ */
+export function buildCabinetShopDrawingEntities(
+  spec: CabinetSpec,
+  parts: readonly CabinetPart[],
+  bom: MillworkHardwareBom,
+  layerId: string,
+): Entity[] {
+  const out: Entity[] = [];
+  // 1. Front elevation at origin
+  out.push(...buildCabinetElevationEntities(spec, layerId));
+
+  // 2. Side section to the right of front elevation
+  const secX = spec.width + 300;
+  out.push({
+    ...makePolyline(
+      ["mw:shop:sec:outer", spec.id].join(":"),
+      [
+        { x: secX, y: 0, bulge: 0 },
+        { x: secX + spec.depth, y: 0, bulge: 0 },
+        { x: secX + spec.depth, y: spec.height, bulge: 0 },
+        { x: secX, y: spec.height, bulge: 0 },
+      ],
+      true,
+      layerId,
+    ),
+    ...DEFAULT_APPEARANCE,
+    generatedBy: MILLWORK_OWNER,
+  });
+  const toe = spec.toeKickHeight ?? 0;
+  if (toe > 0) {
+    out.push({
+      ...makeLine(["mw:shop:sec:toe", spec.id].join(":"), { x: secX, y: toe }, { x: secX + spec.depth, y: toe }, layerId),
+      ...DEFAULT_APPEARANCE,
+      generatedBy: MILLWORK_OWNER,
+    });
+  }
+  const interiorH = Math.max(50, spec.height - toe - spec.panelThickness * 2);
+  for (let s = 1; s <= spec.shelfCount; s++) {
+    const sy = toe + spec.panelThickness + (interiorH * s) / (spec.shelfCount + 1);
+    out.push({
+      ...makeLine(
+        ["mw:shop:sec:shelf", spec.id, String(s)].join(":"),
+        { x: secX + spec.panelThickness, y: sy },
+        { x: secX + spec.depth - spec.panelThickness, y: sy },
+        layerId,
+      ),
+      ...DEFAULT_APPEARANCE,
+      generatedBy: MILLWORK_OWNER,
+    });
+  }
+
+  // 3. Plan view directly above front elevation
+  const planY = spec.height + 260;
+  out.push({
+    ...makePolyline(
+      ["mw:shop:plan", spec.id].join(":"),
+      [
+        { x: 0, y: planY, bulge: 0 },
+        { x: spec.width, y: planY, bulge: 0 },
+        { x: spec.width, y: planY + spec.depth, bulge: 0 },
+        { x: 0, y: planY + spec.depth, bulge: 0 },
+      ],
+      true,
+      layerId,
+    ),
+    ...DEFAULT_APPEARANCE,
+    generatedBy: MILLWORK_OWNER,
+  });
+
+  // 4. Dimension callout ticks & text
+  out.push({
+    ...makeLine(["mw:shop:dimw", spec.id].join(":"), { x: 0, y: -120 }, { x: spec.width, y: -120 }, layerId),
+    ...DEFAULT_APPEARANCE,
+    color: "#38bdf8",
+    generatedBy: MILLWORK_OWNER,
+  });
+  out.push({
+    ...makeText(["mw:shop:dimw:t", spec.id].join(":"), { x: spec.width * 0.42, y: -195 }, [String(spec.width), "mm"].join(" "), 45, layerId),
+    ...DEFAULT_APPEARANCE,
+    color: "#38bdf8",
+    generatedBy: MILLWORK_OWNER,
+  });
+  out.push({
+    ...makeLine(["mw:shop:dimd", spec.id].join(":"), { x: secX, y: -120 }, { x: secX + spec.depth, y: -120 }, layerId),
+    ...DEFAULT_APPEARANCE,
+    color: "#38bdf8",
+    generatedBy: MILLWORK_OWNER,
+  });
+  out.push({
+    ...makeText(["mw:shop:dimd:t", spec.id].join(":"), { x: secX + spec.depth * 0.35, y: -195 }, [String(spec.depth), "mm"].join(" "), 45, layerId),
+    ...DEFAULT_APPEARANCE,
+    color: "#38bdf8",
+    generatedBy: MILLWORK_OWNER,
+  });
+
+  // 5. Cut-list & hardware BOM schedule block to the right of section
+  const tblX = secX + spec.depth + 260;
+  const rowH = 75;
+  const headerLines = [
+    [spec.id, [spec.width, spec.depth, spec.height].join("x")].join(" · "),
+    ["H:", String(bom.cupHinges), "S:", String(bom.drawerSlidePairs), "P:", String(bom.pulls), "EB:", String(bom.edgeBandingM) + "m"].join(" "),
+  ];
+  headerLines.forEach((line, idx) => {
+    out.push({
+      ...makeText(["mw:shop:hdr", String(idx)].join(":"), { x: tblX, y: spec.height - idx * rowH }, line, 42, layerId),
+      ...DEFAULT_APPEARANCE,
+      generatedBy: MILLWORK_OWNER,
+    });
+  });
+  parts.forEach((p, idx) => {
+    out.push({
+      ...makeText(
+        ["mw:shop:row", String(idx)].join(":"),
+        { x: tblX, y: spec.height - (idx + 3) * rowH },
+        [p.name, "x" + String(p.quantity), [Math.round(p.length), Math.round(p.width)].join("x")].join("  "),
+        36,
+        layerId,
+      ),
+      ...DEFAULT_APPEARANCE,
+      generatedBy: MILLWORK_OWNER,
+    });
+  });
+
+  return out;
+}

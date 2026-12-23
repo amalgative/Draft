@@ -416,3 +416,183 @@ export function updateLevelElevation(
   if (!res) return { ok: false, reason: "invalid_level_or_elevation" };
   return { ok: true, ...res };
 }
+
+/**
+ * Create a parallel offset copy of a straight or arc wall at `offsetMm` on the side of
+ * `sidePoint`, cloning its type, level, and non-geometric parameters.
+ */
+export function offsetBimWall(
+  model: ElementModel,
+  wallId: ElementId,
+  offsetMm: number,
+  sidePoint: Point,
+): { ok: true; newWallId: ElementId } | { ok: false; reason: string } {
+  if (!Number.isFinite(offsetMm) || Math.abs(offsetMm) < 10) {
+    return { ok: false, reason: "invalid_offset" };
+  }
+  const wall = model.element(wallId);
+  if (!wall || wall.category !== "wall" || !wall.location) {
+    return { ok: false, reason: "requires_wall" };
+  }
+  const absOff = Math.abs(offsetMm);
+
+  if (wall.location.kind === "line") {
+    const { start, end } = wall.location;
+    const dx = end.x - start.x;
+    const dy = end.y - start.y;
+    const len = Math.hypot(dx, dy);
+    if (len < 1e-6) return { ok: false, reason: "wall_degenerate" };
+    const nx = -dy / len;
+    const ny = dx / len;
+    const cross = (sidePoint.x - start.x) * nx + (sidePoint.y - start.y) * ny;
+    const sign = cross >= 0 ? 1 : -1;
+    const ox = nx * absOff * sign;
+    const oy = ny * absOff * sign;
+    const id = model.mint();
+    const refused = model.addElement({
+      ...wall,
+      id,
+      location: {
+        kind: "line",
+        start: { x: start.x + ox, y: start.y + oy },
+        end: { x: end.x + ox, y: end.y + oy },
+      },
+      parameters: { ...wall.parameters },
+    });
+    if (refused) return { ok: false, reason: refused };
+    return { ok: true, newWallId: id };
+  }
+
+  if (wall.location.kind === "arc") {
+    const { center, radius, startAngle, endAngle } = wall.location;
+    const dSide = Math.hypot(sidePoint.x - center.x, sidePoint.y - center.y);
+    const nextR = dSide >= radius ? radius + absOff : radius - absOff;
+    if (nextR < 100) return { ok: false, reason: "radius_too_small" };
+    const id = model.mint();
+    const refused = model.addElement({
+      ...wall,
+      id,
+      location: { kind: "arc", center: { ...center }, radius: nextR, startAngle, endAngle },
+      parameters: { ...wall.parameters },
+    });
+    if (refused) return { ok: false, reason: refused };
+    return { ok: true, newWallId: id };
+  }
+
+  return { ok: false, reason: "requires_wall" };
+}
+
+function mirrorPointAcrossLine(p: Point, a: Point, b: Point): Point {
+  const dx = b.x - a.x;
+  const dy = b.y - a.y;
+  const lenSq = dx * dx + dy * dy;
+  if (lenSq < 1e-9) return { ...p };
+  const s = ((p.x - a.x) * dx + (p.y - a.y) * dy) / lenSq;
+  const px = a.x + s * dx;
+  const py = a.y + s * dy;
+  return { x: 2 * px - p.x, y: 2 * py - p.y };
+}
+
+/**
+ * Mirror selected BIM elements across the line `(axisA -> axisB)`, automatically
+ * mirroring & re-hosting hosted doors/windows/openings onto mirrored walls (flipping hand).
+ */
+export function mirrorBimElements(
+  model: ElementModel,
+  elementIds: readonly ElementId[],
+  axisA: Point,
+  axisB: Point,
+  keepSource = true,
+): { ok: true; createdIds: ElementId[] } | { ok: false; reason: string } {
+  if (dist(axisA, axisB) < 1e-3) return { ok: false, reason: "axis_degenerate" };
+  const idSet = new Set(elementIds);
+  const sources = elementIds
+    .map((id) => model.element(id))
+    .filter((e): e is NonNullable<typeof e> => Boolean(e));
+  if (sources.length === 0) return { ok: false, reason: "nothing_selected" };
+
+  // Include hosted openings belonging to any mirrored wall
+  for (const el of model.elements()) {
+    if (
+      (el.category === "door" || el.category === "window" || el.category === "opening") &&
+      el.host.kind === "element" &&
+      idSet.has(el.host.id) &&
+      !idSet.has(el.id)
+    ) {
+      idSet.add(el.id);
+      sources.push(el);
+    }
+  }
+
+  const axisAngle = Math.atan2(axisB.y - axisA.y, axisB.x - axisA.x);
+  const mirrorAngle = (ang: number) => 2 * axisAngle - ang;
+  const createdIds: ElementId[] = [];
+  const hostMap = new Map<ElementId, ElementId>();
+
+  const primary = sources.filter((e) => e.host.kind !== "element");
+  const hosted = sources.filter((e) => e.host.kind === "element");
+
+  for (const src of primary) {
+    const nextId = model.mint();
+    hostMap.set(src.id, nextId);
+    let nextLoc = src.location ? structuredClone(src.location) : undefined;
+    if (nextLoc?.kind === "line") {
+      nextLoc = {
+        kind: "line",
+        start: mirrorPointAcrossLine(nextLoc.start, axisA, axisB),
+        end: mirrorPointAcrossLine(nextLoc.end, axisA, axisB),
+      };
+    } else if (nextLoc?.kind === "arc") {
+      nextLoc = {
+        kind: "arc",
+        center: mirrorPointAcrossLine(nextLoc.center, axisA, axisB),
+        radius: nextLoc.radius,
+        startAngle: mirrorAngle(nextLoc.endAngle),
+        endAngle: mirrorAngle(nextLoc.startAngle),
+      };
+    } else if (nextLoc?.kind === "boundary" || nextLoc?.kind === "polyline") {
+      nextLoc = {
+        kind: nextLoc.kind,
+        points: nextLoc.points.map((p) => mirrorPointAcrossLine(p, axisA, axisB)).reverse(),
+      };
+    }
+    const nextParams = { ...src.parameters };
+    if (typeof nextParams.x === "number" && typeof nextParams.y === "number") {
+      const mp = mirrorPointAcrossLine({ x: nextParams.x, y: nextParams.y }, axisA, axisB);
+      nextParams.x = mp.x;
+      nextParams.y = mp.y;
+    }
+    const refused = model.addElement({
+      ...src,
+      id: nextId,
+      location: nextLoc,
+      parameters: nextParams,
+    });
+    if (!refused) createdIds.push(nextId);
+  }
+
+  for (const src of hosted) {
+    if (src.host.kind !== "element") continue;
+    const mappedHost = hostMap.get(src.host.id);
+    if (!mappedHost) continue;
+    const nextId = model.mint();
+    const nextParams = { ...src.parameters };
+    if (src.category === "door" || src.category === "window") {
+      nextParams.flipHand = !Boolean(nextParams.flipHand);
+    }
+    const refused = model.addElement({
+      ...src,
+      id: nextId,
+      host: { kind: "element", id: mappedHost },
+      parameters: nextParams,
+    });
+    if (!refused) createdIds.push(nextId);
+  }
+
+  if (!keepSource) {
+    for (const src of hosted) model.deleteElement(src.id);
+    for (const src of primary) model.deleteElement(src.id);
+  }
+
+  return { ok: true, createdIds };
+}

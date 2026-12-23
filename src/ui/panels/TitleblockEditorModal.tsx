@@ -402,6 +402,16 @@ export function TitleblockEditorModal({
                     />
                   </label>
                 ))}
+                <label style={fieldRow}>
+                  <span style={labelStyle}>{t("titleblock.firmLogo")}</span>
+                  <input
+                    type="text"
+                    value={draft.firmLogoText ?? ""}
+                    placeholder={t("titleblock.firmLogo")}
+                    onChange={(e) => updateField("firmLogoText", e.target.value)}
+                    style={inputStyle}
+                  />
+                </label>
               </>
             )}
           </div>

@@ -17,17 +17,22 @@ import {
 import {
   analyzeTopoSlope,
   appendSurveySpotCsv,
+  buildContourLabelEntities,
+  buildDrainageArrowEntities,
   buildGradingPadEntities,
   buildSetbackEntities,
   buildTopoEntities,
   buildTopoGrid,
   buildTopoSurfaceEntity,
   computeCutFill,
+  computeDrainageArrows,
   extractContours,
   extractPadFromSelection,
+  formatEarthworkCsv,
   parseSurveyCsv,
   SAMPLE_TOPO_POINTS,
   SITE_OWNER,
+  solveBalancedPadElevation,
   type CutFillResult,
   type SlopeAnalysis,
 } from "../../engine/workspaces/siteCivil";
@@ -50,6 +55,8 @@ export function SitePanel({
   const [padElevRaw, setPadElevRaw] = useState("101.8");
   const [include3dMesh, setInclude3dMesh] = useState(true);
   const [drawSetbacks, setDrawSetbacks] = useState(true);
+  const [showDrainage, setShowDrainage] = useState(true);
+  const [showContourLabels, setShowContourLabels] = useState(true);
   const [sbFront, setSbFront] = useState("6000");
   const [sbBack, setSbBack] = useState("3000");
   const [sbLeft, setSbLeft] = useState("2000");
@@ -101,6 +108,8 @@ export function SitePanel({
     const prev = [...drawing.modelSpace().all()].filter((e) => e.generatedBy === SITE_OWNER);
     const next = [
       ...buildTopoEntities(contours, drawing.activeLayer),
+      ...(showContourLabels ? buildContourLabelEntities(contours, drawing.activeLayer) : []),
+      ...(showDrainage ? buildDrainageArrowEntities(computeDrainageArrows(grid), drawing.activeLayer) : []),
       ...buildGradingPadEntities(pad, cf, drawing.activeLayer),
       ...(include3dMesh ? [buildTopoSurfaceEntity(grid, drawing.activeLayer)] : []),
       ...(drawSetbacks
@@ -176,6 +185,67 @@ export function SitePanel({
     generateTopo(csvText, nextBounds);
   };
 
+  const handleAutoBalance = () => {
+    const pts = parseSurveyCsv(csvText);
+    if (pts.length < 3) {
+      setNotice(t("site.needPoints"));
+      return;
+    }
+    const grid = buildTopoGrid(pts, 24);
+    const bounds = padBounds ?? {
+      minX: grid.minX + (grid.maxX - grid.minX) * 0.25,
+      maxX: grid.minX + (grid.maxX - grid.minX) * 0.75,
+      minY: grid.minY + (grid.maxY - grid.minY) * 0.25,
+      maxY: grid.minY + (grid.maxY - grid.minY) * 0.75,
+    };
+    const balanced = solveBalancedPadElevation(grid, bounds);
+    setPadElevRaw(String(balanced.elevation));
+    setCutFill(balanced.cutFill);
+    const interval = Math.max(0.1, Number(intervalRaw) || 0.5);
+    const contours = extractContours(grid, interval);
+    const sl = analyzeTopoSlope(grid);
+    setSlope(sl);
+    const pad = { ...bounds, elevation: balanced.elevation };
+    const prev = [...drawing.modelSpace().all()].filter((e) => e.generatedBy === SITE_OWNER);
+    const next = [
+      ...buildTopoEntities(contours, drawing.activeLayer),
+      ...(showContourLabels ? buildContourLabelEntities(contours, drawing.activeLayer) : []),
+      ...(showDrainage ? buildDrainageArrowEntities(computeDrainageArrows(grid), drawing.activeLayer) : []),
+      ...buildGradingPadEntities(pad, balanced.cutFill, drawing.activeLayer),
+      ...(include3dMesh ? [buildTopoSurfaceEntity(grid, drawing.activeLayer)] : []),
+    ];
+    historyFor(drawing).execute(
+      new ModifyEntitiesCommand(drawing, prev, next, t("site.balanceBtn")),
+    );
+    setNotice(t("site.balancedSummary", { elev: balanced.elevation.toFixed(2) }));
+  };
+
+  const exportEarthworkCsv = () => {
+    if (!cutFill) return;
+    const pts = parseSurveyCsv(csvText);
+    const grid = pts.length >= 3 ? buildTopoGrid(pts, 16) : null;
+    const pad = padBounds
+      ? { ...padBounds, elevation: Number(padElevRaw) || 101.8 }
+      : {
+          minX: grid?.minX ?? 0,
+          minY: grid?.minY ?? 0,
+          maxX: grid?.maxX ?? 10000,
+          maxY: grid?.maxY ?? 10000,
+          elevation: Number(padElevRaw) || 101.8,
+        };
+    try {
+      const blob = new Blob([formatEarthworkCsv(cutFill, slope, pad)], { type: "text/csv" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = "site-earthwork.csv";
+      a.click();
+      URL.revokeObjectURL(url);
+    } catch {
+      // Ignore in headless/jsdom
+    }
+  };
+
   return (
     <div
       data-testid="site-workspace-panel"
@@ -226,7 +296,7 @@ export function SitePanel({
         </label>
       </div>
 
-      <div style={{ display: "flex", gap: 10, fontSize: 11 }}>
+      <div style={{ display: "flex", flexWrap: "wrap", gap: 10, fontSize: 11 }}>
         <label style={{ display: "flex", alignItems: "center", gap: 4 }}>
           <input
             type="checkbox"
@@ -242,6 +312,22 @@ export function SitePanel({
             onChange={(e) => setDrawSetbacks(e.target.checked)}
           />
           <span>{t("site.setbacksLabel")}</span>
+        </label>
+        <label style={{ display: "flex", alignItems: "center", gap: 4 }}>
+          <input
+            type="checkbox"
+            checked={showDrainage}
+            onChange={(e) => setShowDrainage(e.target.checked)}
+          />
+          <span>{t("site.drainageLabel")}</span>
+        </label>
+        <label style={{ display: "flex", alignItems: "center", gap: 4 }}>
+          <input
+            type="checkbox"
+            checked={showContourLabels}
+            onChange={(e) => setShowContourLabels(e.target.checked)}
+          />
+          <span>{t("site.contourLabels")}</span>
         </label>
       </div>
 
@@ -302,9 +388,17 @@ export function SitePanel({
         </div>
       )}
 
-      <button type="button" data-testid="site-generate-btn" style={btnPrimary} onClick={() => generateTopo()}>
-        {t("site.generateBtn")}
-      </button>
+      <div style={{ display: "flex", gap: 6 }}>
+        <button type="button" data-testid="site-generate-btn" style={{ ...btnPrimary, flex: 1 }} onClick={() => generateTopo()}>
+          {t("site.generateBtn")}
+        </button>
+        <button type="button" data-testid="site-balance-btn" style={btnStyle} onClick={handleAutoBalance}>
+          {t("site.balanceBtn")}
+        </button>
+        <button type="button" data-testid="site-earthwork-csv-btn" style={btnStyle} disabled={!cutFill} onClick={exportEarthworkCsv}>
+          {t("site.earthworkCsvBtn")}
+        </button>
+      </div>
 
       {notice && <div style={{ fontSize: 11, color: "var(--text-dim)" }}>{notice}</div>}
 

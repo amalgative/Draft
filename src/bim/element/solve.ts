@@ -146,7 +146,12 @@ import {
   resolveWallSweepSolids,
 } from "./wallProfile";
 import type { WallGeom } from "./join/junctions";
-import { resolveBimMaterialId, BIM_MATERIAL_IDS } from "./materials";
+import { resolveBimMaterialId, resolveMaterialToken, BIM_MATERIAL_IDS } from "./materials";
+import {
+  readWallElevationProfile,
+  WALL_ELEVATION_PROFILE_PARAMETER,
+} from "./wallElevationProfile";
+import { emitBimMepRunEntities, isBimMepRun } from "./mepBim";
 import type { Grid } from "./datum/grid";
 import type { Element } from "./element";
 import type { ElementModel } from "./model";
@@ -600,10 +605,11 @@ function openingSolids(
   const openH = Math.max(50, span.head - span.sill);
   if (width <= 20) return [];
 
-  const prism = (
+  const prismOffset = (
     suffix: string,
     u0: number,
     u1: number,
+    vCenter: number,
     halfThick: number,
     baseZ: number,
     height: number,
@@ -611,10 +617,10 @@ function openingSolids(
   ): SolidEntity | null => {
     if (u1 - u0 <= 1e-3 || halfThick <= 1e-3 || height <= 1e-3) return null;
     const pts = [
-      wallPoint(loc, u0, vMid - halfThick),
-      wallPoint(loc, u1, vMid - halfThick),
-      wallPoint(loc, u1, vMid + halfThick),
-      wallPoint(loc, u0, vMid + halfThick),
+      wallPoint(loc, u0, vCenter - halfThick),
+      wallPoint(loc, u1, vCenter - halfThick),
+      wallPoint(loc, u1, vCenter + halfThick),
+      wallPoint(loc, u0, vCenter + halfThick),
     ];
     const origin = pts[0]!;
     const solid: SolidEntity = {
@@ -637,37 +643,137 @@ function openingSolids(
     return elevation !== 0 ? { ...solid, elevation } : solid;
   };
 
+  const prism = (
+    suffix: string,
+    u0: number,
+    u1: number,
+    halfThick: number,
+    baseZ: number,
+    height: number,
+    material: string,
+  ): SolidEntity | null => prismOffset(suffix, u0, u1, vMid, halfThick, baseZ, height, material);
+
+  const wallThick = Math.max(40, Math.abs(outer - inner));
+  const frameHalf = Math.min(wallThick * 0.42, 48);
+
   if (opening.category === "window") {
     const out: Entity[] = [];
-    const pad = Math.min(35, width * 0.15);
-    const frameH = Math.min(35, openH * 0.15);
-    const glass = prism(
-      "glazing3d",
-      uStart + pad,
-      uEnd - pad,
-      12,
-      span.sill + frameH,
-      Math.max(20, openH - frameH * 2),
-      BIM_MATERIAL_IDS.glass,
+    const pad = Math.min(45, width * 0.12);
+    const frameH = Math.min(45, openH * 0.12);
+    const innerH = Math.max(20, openH - frameH * 2);
+    const pushIf = (s: SolidEntity | null) => {
+      if (s) out.push(s);
+    };
+    // Recessed translucent glazing pane
+    pushIf(
+      prism(
+        "glazing3d",
+        uStart + pad,
+        uEnd - pad,
+        10,
+        span.sill + frameH,
+        innerH,
+        BIM_MATERIAL_IDS.glass,
+      ),
     );
-    const sill = prism("frameSill", uStart, uEnd, 24, span.sill, frameH, BIM_MATERIAL_IDS.steel);
-    if (glass) out.push(glass);
-    if (sill) out.push(sill);
+    // 4-sided perimeter frame + protruding exterior sill lip
+    const sillOverhang = outer >= inner ? 28 : -28;
+    pushIf(
+      prismOffset(
+        "frameSill",
+        uStart - 25,
+        uEnd + 25,
+        vMid + sillOverhang * 0.35,
+        frameHalf + 18,
+        span.sill,
+        frameH,
+        BIM_MATERIAL_IDS.steel,
+      ),
+    );
+    pushIf(
+      prism("frameHead", uStart, uEnd, frameHalf, span.sill + openH - frameH, frameH, BIM_MATERIAL_IDS.steel),
+    );
+    pushIf(
+      prism("frameLeft", uStart, uStart + pad, frameHalf, span.sill + frameH, innerH, BIM_MATERIAL_IDS.steel),
+    );
+    pushIf(
+      prism("frameRight", uEnd - pad, uEnd, frameHalf, span.sill + frameH, innerH, BIM_MATERIAL_IDS.steel),
+    );
+    // Center vertical mullion for wide windows (>= 1000 mm)
+    if (width >= 1000) {
+      const uMid = (uStart + uEnd) / 2;
+      pushIf(
+        prism("mullionCenter", uMid - 18, uMid + 18, frameHalf * 0.72, span.sill + frameH, innerH, BIM_MATERIAL_IDS.steel),
+      );
+    }
+    // Horizontal transom bar for tall windows (>= 1400 mm)
+    if (openH >= 1400) {
+      const zTransom = span.sill + openH * 0.68;
+      pushIf(
+        prism("transomMid", uStart + pad, uEnd - pad, frameHalf * 0.72, zTransom - 18, 36, BIM_MATERIAL_IDS.steel),
+      );
+    }
     return out;
   }
 
   if (opening.category === "door") {
-    const pad = Math.min(30, width * 0.12);
-    const leaf = prism(
-      "leaf3d",
-      uStart + pad,
-      uEnd - pad,
-      22.5,
-      span.sill,
-      Math.max(50, openH - 25),
-      resolveBimMaterialId(model, opening),
+    const out: Entity[] = [];
+    const pad = Math.min(40, width * 0.1);
+    const headH = Math.min(45, openH * 0.08);
+    const leafH = Math.max(50, openH - headH);
+    const flipHand = Boolean(opening.parameters[FLIP_HAND_PARAMETER]);
+    const flipFacing = Boolean(opening.parameters[FLIP_FACING_PARAMETER]);
+    const leafShift = (flipFacing ? -1 : 1) * Math.min(20, wallThick * 0.12);
+    const doorMat = resolveBimMaterialId(model, opening);
+    const pushIf = (s: SolidEntity | null) => {
+      if (s) out.push(s);
+    };
+    // 3-sided casing frame + low metal threshold
+    pushIf(prism("frameLeft", uStart, uStart + pad, frameHalf, span.sill, openH, doorMat));
+    pushIf(prism("frameRight", uEnd - pad, uEnd, frameHalf, span.sill, openH, doorMat));
+    pushIf(prism("frameHead", uStart, uEnd, frameHalf, span.sill + openH - headH, headH, doorMat));
+    pushIf(prism("threshold", uStart + pad, uEnd - pad, frameHalf * 0.85, span.sill, 14, BIM_MATERIAL_IDS.steel));
+    // Solid door leaf slightly inset toward swing face
+    pushIf(
+      prismOffset(
+        "leaf3d",
+        uStart + pad,
+        uEnd - pad,
+        vMid + leafShift,
+        22,
+        span.sill + 14,
+        Math.max(50, leafH - 14),
+        doorMat,
+      ),
     );
-    return leaf ? [leaf] : [];
+    // Exterior and interior lever handle hardware on latch side (~1000 mm height)
+    const latchU = flipHand ? uStart + pad + 70 : uEnd - pad - 70;
+    const handleZ = span.sill + Math.min(1000, leafH * 0.48);
+    pushIf(
+      prismOffset(
+        "handleExt",
+        latchU - 45,
+        latchU + 45,
+        vMid + leafShift + 38,
+        14,
+        handleZ,
+        26,
+        BIM_MATERIAL_IDS.steel,
+      ),
+    );
+    pushIf(
+      prismOffset(
+        "handleInt",
+        latchU - 45,
+        latchU + 45,
+        vMid + leafShift - 38,
+        14,
+        handleZ,
+        26,
+        BIM_MATERIAL_IDS.steel,
+      ),
+    );
+    return out;
   }
 
   return [];
@@ -810,22 +916,19 @@ function attachedProfile(
   full: number,
 ): { t: number; height: number }[] | null {
   const roofId = element.parameters[ATTACHED_ROOF_PARAMETER];
-  if (typeof roofId !== "string" || !roofId) return null;
-  const roof = model.element(roofId);
-  if (!roof || roof.category !== "roof") return null;
-  const raw = roofProfileAlong(model, roof, line.start, line.end);
-  if (!raw.length) return null;
-  // ⚠⚠ **The roof REPLACES the wall's height — it does not merely cap it**, and the first
-  // version of this line clamped with `Math.min(full, …)`. That is wrong for the case §6.2
-  // actually names: a 2400 wall under a roof peaking at 3000 has to REACH the ridge, or there is
-  // a triangular hole between the wall and the roof it is attached to. Attaching extends as well
-  // as trims — which is what the word means, and what a gable is.
-  //
-  // The wall's own height survives only where there is no roof at all (`null`).
-  return raw.map((point) => ({
-    t: point.t,
-    height: point.height === null ? full : Math.max(0, point.height),
-  }));
+  if (typeof roofId === "string" && roofId) {
+    const roof = model.element(roofId);
+    if (roof && roof.category === "roof") {
+      const raw = roofProfileAlong(model, roof, line.start, line.end);
+      if (raw.length) {
+        return raw.map((point) => ({
+          t: point.t,
+          height: point.height === null ? full : Math.max(0, point.height),
+        }));
+      }
+    }
+  }
+  return readWallElevationProfile(element.parameters[WALL_ELEVATION_PROFILE_PARAMETER]);
 }
 
 /** The part of a profile that lies over one piece, with its ends interpolated exactly. */
@@ -2010,8 +2113,38 @@ function emitCurtainWall(model: ElementModel, element: Element): EmitResult {
       return;
     }
 
-    entities.push(
-      slab(
+    const pKind = p.typeName.toLowerCase();
+    if (pKind === "empty") return;
+    if (pKind === "louver") {
+      const bladeCount = Math.max(3, Math.floor((p.to.up - p.from.up) / 140));
+      const stepV = (p.to.up - p.from.up) / bladeCount;
+      const bladeH = Math.max(18, stepV * 0.35);
+      for (let b = 0; b < bladeCount; b++) {
+        const v0 = p.from.up + b * stepV + stepV * 0.25;
+        entities.push({
+          ...slab(
+            `${element.id}:p${i}:lv${b}`,
+            [
+              { x: p.from.along, y: v0 },
+              { x: p.to.along, y: v0 },
+              { x: p.to.along, y: v0 + bladeH },
+              { x: p.from.along, y: v0 + bladeH },
+            ],
+            Math.max(type.panelThickness, 40),
+          ),
+          material: BIM_MATERIAL_IDS.steel,
+        });
+      }
+      return;
+    }
+    const panelMaterial =
+      pKind === "spandrel"
+        ? BIM_MATERIAL_IDS.steel
+        : pKind === "solid"
+          ? BIM_MATERIAL_IDS.concrete
+          : BIM_MATERIAL_IDS.glass;
+    entities.push({
+      ...slab(
         `${element.id}:p${i}`,
         [
           { x: p.from.along, y: p.from.up },
@@ -2019,9 +2152,12 @@ function emitCurtainWall(model: ElementModel, element: Element): EmitResult {
           { x: p.to.along, y: p.to.up },
           { x: p.from.along, y: p.to.up },
         ],
-        type.panelThickness,
+        pKind === "spandrel" || pKind === "solid"
+          ? Math.max(type.panelThickness + 12, 48)
+          : type.panelThickness,
       ),
-    );
+      material: panelMaterial,
+    });
   });
 
   // §8's MULLIONS. ⚠ Emitted AFTER the panels so a mullion wins the id space over the panel it
@@ -2489,6 +2625,9 @@ function emitRaw(model: ElementModel, element: Element): EmitResult {
     case "room":
       return emitRoom(model, element);
     case "genericModel":
+      if (isBimMepRun(element)) {
+        return { entities: emitBimMepRunEntities(model, element), refusal: null };
+      }
       return emitFamilyEntities(model, element);
     default:
       // ⚠ Not a failure and not reported: most categories are simply not built yet, and
@@ -2801,6 +2940,65 @@ export function regenerate(model: ElementModel, view?: RegenView): RegenResult {
             : pieceSolid(model, element, wall.footprint, key, piece);
           if (solid) {
             entities.push(...withElementMaterials(model, element, [solid]));
+            // Multi-layer architectural finish skins: when a composite wall has distinct
+            // exterior vs. interior materials (e.g., Brick exterior + Gypsum interior),
+            // emit thin exterior & interior finish veneers with their respective PBR materials.
+            if (!reachesTop && straight) {
+              const { layers: wLayers } = stackOf(model, element);
+              if (wLayers.length >= 2) {
+                const extMat = resolveMaterialToken(wLayers[0]!.material);
+                const intMat = resolveMaterialToken(wLayers[wLayers.length - 1]!.material);
+                if (extMat && intMat && extMat !== intMat) {
+                  const [outerEdge, innerEdge] = wall.footprint;
+                  const emitVeneer = (
+                    vSuffix: string,
+                    faceA: { start: Point; end: Point },
+                    towardB: { start: Point; end: Point },
+                    mat: string,
+                  ) => {
+                    const a0 = at(faceA.start, faceA.end, piece.fromT);
+                    const a1 = at(faceA.start, faceA.end, piece.toT);
+                    const b0 = at(towardB.start, towardB.end, piece.fromT);
+                    const b1 = at(towardB.start, towardB.end, piece.toT);
+                    const d0 = Math.hypot(b0.x - a0.x, b0.y - a0.y);
+                    const d1 = Math.hypot(b1.x - a1.x, b1.y - a1.y);
+                    if (d0 < 10 || d1 < 10) return;
+                    const skinMm = 4;
+                    const out0 = {
+                      x: a0.x - ((b0.x - a0.x) / d0) * skinMm,
+                      y: a0.y - ((b0.y - a0.y) / d0) * skinMm,
+                    };
+                    const out1 = {
+                      x: a1.x - ((b1.x - a1.x) / d1) * skinMm,
+                      y: a1.y - ((b1.y - a1.y) / d1) * skinMm,
+                    };
+                    const vLoop = [out0, out1, a1, a0];
+                    const vOrigin = vLoop[0]!;
+                    const levelBase = model.level(element.level)?.elevation ?? 0;
+                    const elev = levelBase + piece.base;
+                    const vSolid: SolidEntity = {
+                      id: `${element.id}:${vSuffix}.${piece.suffix}`,
+                      type: "solid",
+                      layerId: EMIT_LAYER,
+                      ...DEFAULT_APPEARANCE,
+                      material: mat,
+                      at: { x: vOrigin.x, y: vOrigin.y },
+                      rotation: 0,
+                      primitive: {
+                        kind: "extrusion",
+                        profileId: key,
+                        loop: toLocal(vOrigin, 0, vLoop),
+                        height: piece.height,
+                      },
+                      generatedBy: key,
+                    };
+                    entities.push(elev !== 0 ? { ...vSolid, elevation: elev } : vSolid);
+                  };
+                  emitVeneer("extSkin", outerEdge, innerEdge, extMat);
+                  emitVeneer("intSkin", innerEdge, outerEdge, intMat);
+                }
+              }
+            }
           }
         }
       }

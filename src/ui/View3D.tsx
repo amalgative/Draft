@@ -156,6 +156,7 @@ import {
   type GripGizmoKind,
 } from "../commands/draw3d/gripGizmo";
 import { gripColors } from "./gripColors";
+import { getBimCanvasHooks } from "../state/bimCanvasHooks";
 import {
   constructionElevation,
   fromUcs,
@@ -4414,6 +4415,32 @@ export function View3D({
           />
         </div>
       )}
+      {documentKindOf(drawing) === "ambd" &&
+        drawing.selected.size > 0 &&
+        (() => {
+          const badge = getBimCanvasHooks()?.getSelectedBimBadge?.(drawing, drawing.selected);
+          if (!badge) return null;
+          return (
+            <div
+              data-testid="view3d-bim-badge"
+              style={{
+                position: "absolute",
+                bottom: 10,
+                left: 10,
+                padding: "4px 9px",
+                borderRadius: 5,
+                background: "rgba(15, 23, 42, 0.86)",
+                border: "1px solid var(--accent)",
+                color: "#e0f2fe",
+                fontSize: 11,
+                fontFamily: '"IBM Plex Mono", ui-monospace, monospace',
+                pointerEvents: "none",
+              }}
+            >
+              {badge}
+            </div>
+          );
+        })()}
       {vpMenu && (
         <ContextMenu
           hideTail
@@ -4496,6 +4523,18 @@ export function View3D({
             },
             ...(drawing.selected.size > 0
               ? [
+                  ...(documentKindOf(drawing) === "ambd"
+                    ? (getBimCanvasHooks()?.getBimContextActions?.(drawing, drawing.selected) ?? []).map(
+                        (act) => ({
+                          label: act.label,
+                          separatorBefore: act.separatorBefore,
+                          onClick: () => {
+                            setVpMenu(null);
+                            act.run();
+                          },
+                        }),
+                      )
+                    : []),
                   {
                     label: t("vpMenu.assignNodeGraph"),
                     separatorBefore: true,

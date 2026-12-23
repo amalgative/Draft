@@ -1,4 +1,7 @@
 import { t, tPlural } from "../../i18n/t";
+import { bus } from "../../ipc/bus";
+import { consumeDialogBypass } from "../../commands/dialogBypass";
+import { replayInFlight } from "../../commands/replayState";
 import type { CommandDef } from "../../commands/types";
 import type { Element } from "../element/element";
 import { elementOfEmitted } from "../element/solve";
@@ -6,10 +9,18 @@ import {
   DISTANCE_PARAMETER,
   FLIP_FACING_PARAMETER,
   FLIP_HAND_PARAMETER,
+  HEIGHT_PARAMETER,
+  SILL_PARAMETER,
   WIDTH_PARAMETER,
 } from "../element/opening";
+import { ALIGNMENT_PARAMETER } from "../element/wallType";
 import type { JoinStyle } from "../element/join/joinWalls";
 import { findJunctions, junctionKey, singleLayer } from "../element/join/junctions";
+import {
+  beginPlacementTool,
+  endPlacementTool,
+  getPlacementOptions,
+} from "../state/placementOptions";
 import { echoBimRefusal, ensureDefaultElementType, finishBimSync, requireBimLevel, requireBimState } from "./bimContext";
 
 const JOIN_STYLES: readonly JoinStyle[] = ["mitre", "butt", "none"];
@@ -32,36 +43,79 @@ export const wallCommand: CommandDef = {
   async run(ctx) {
     const state = requireBimState(ctx);
     if (!state) return;
-    let from = await ctx.getPoint({ prompt: t("bim.prompt.wallStart") });
-    if (from.kind !== "point") return;
-
+    const fallbackTypeId = defaultWallTypeId(state);
+    beginPlacementTool("wall", state.model);
     let drawn = 0;
-    for (;;) {
-      const to = await ctx.getPoint({
-        prompt: t("bim.prompt.nextPoint"),
-        basePoint: from.point,
-      });
-      if (to.kind !== "point") break;
+    try {
+      let from = await ctx.getPoint({ prompt: t("bim.prompt.wallStart") });
+      if (from.kind !== "point") return;
 
-      const level = requireBimLevel(ctx, state.model);
-      if (!level) return;
-      const element: Element = {
-        id: state.model.mint(),
-        category: "wall",
-        typeId: defaultWallTypeId(state),
-        host: { kind: "level", id: level.id },
-        level: level.id,
-        location: { kind: "line", start: { ...from.point }, end: { ...to.point } },
-        parameters: {},
-      };
-      const refusal = state.model.addElement(element);
-      if (refusal) {
-        echoBimRefusal(ctx, refusal);
-        return;
+      for (;;) {
+        const to = await ctx.getPoint({
+          prompt: t("bim.prompt.nextPoint"),
+          basePoint: from.point,
+        });
+        if (to.kind !== "point") break;
+
+        const opts = getPlacementOptions();
+        const level =
+          (opts.levelId ? state.model.level(opts.levelId) : undefined) ??
+          requireBimLevel(ctx, state.model);
+        if (!level) return;
+
+        let start = { ...from.point };
+        let end = { ...to.point };
+        if (opts.offsetMm !== 0) {
+          const dx = end.x - start.x;
+          const dy = end.y - start.y;
+          const len = Math.hypot(dx, dy);
+          if (len > 1e-6) {
+            const px = (-dy / len) * opts.offsetMm;
+            const py = (dx / len) * opts.offsetMm;
+            start = { x: start.x + px, y: start.y + py };
+            end = { x: end.x + px, y: end.y + py };
+          }
+        }
+
+        const chosenTypeId =
+          opts.typeId && state.model.type(opts.typeId)?.category === "wall"
+            ? opts.typeId
+            : fallbackTypeId;
+        const params: Record<string, string | number | boolean> = {};
+        if (opts.alignment !== "wallCentre") {
+          params[ALIGNMENT_PARAMETER] = opts.alignment;
+        }
+        if (opts.heightMm > 0 && opts.heightMm !== 3000) {
+          params.height = opts.heightMm;
+        }
+
+        const element: Element = {
+          id: state.model.mint(),
+          category: "wall",
+          typeId: chosenTypeId,
+          host: { kind: "level", id: level.id },
+          level: level.id,
+          location: { kind: "line", start, end },
+          parameters: params,
+        };
+        const refusal = state.model.addElement(element);
+        if (refusal) {
+          echoBimRefusal(ctx, refusal);
+          return;
+        }
+        finishBimSync(ctx, state, "Wall");
+        drawn += 1;
+
+        if (!opts.chain) {
+          const nextStart = await ctx.getPoint({ prompt: t("bim.prompt.wallStart") });
+          if (nextStart.kind !== "point") break;
+          from = nextStart;
+        } else {
+          from = to;
+        }
       }
-      finishBimSync(ctx, state, "Wall");
-      drawn += 1;
-      from = to;
+    } finally {
+      endPlacementTool();
     }
 
     if (drawn > 0) {
@@ -78,6 +132,14 @@ export const wallTypeCommand: CommandDef = {
   async run(ctx) {
     const state = requireBimState(ctx);
     if (!state) return;
+    if (
+      !consumeDialogBypass("bim.wallType") &&
+      !replayInFlight() &&
+      bus.hasListeners("dialog:bimAssembly")
+    ) {
+      bus.emit("dialog:bimAssembly", { category: "wall" });
+      return;
+    }
     const nameRes = await ctx.getString({
       prompt: t("bim.prompt.typeName"),
       defaultValue: `Wall ${state.model.types().filter((ty) => ty.category === "wall").length + 1}`,
@@ -113,9 +175,33 @@ async function runHostedOpening(
 ) {
   const state = requireBimState(ctx);
   if (!state) return;
-  const pick = await ctx.getPoint({ prompt: t("bim.prompt.pickHostWall") });
+
+  const fallbackTypeId = ensureDefaultElementType(
+    state.model,
+    category,
+    defaultName,
+    [
+      { name: WIDTH_PARAMETER, kind: "length", binding: "type" },
+      { name: HEIGHT_PARAMETER, kind: "length", binding: "type" },
+      { name: SILL_PARAMETER, kind: "length", binding: "type" },
+    ],
+    { width, height, sillHeight },
+  );
+
+  beginPlacementTool(category, state.model, {
+    widthMm: width,
+    openingHeightMm: height,
+    sillHeightMm: sillHeight,
+  });
+  let pick: Awaited<ReturnType<typeof ctx.getPoint>>;
+  try {
+    pick = await ctx.getPoint({ prompt: t("bim.prompt.pickHostWall") });
+  } finally {
+    endPlacementTool();
+  }
   if (pick.kind !== "point") return;
 
+  const opts = getPlacementOptions();
   const walls = state.model
     .elementsOfCategory("wall")
     .filter((w) => w.location?.kind === "line" || w.location?.kind === "arc");
@@ -173,25 +259,31 @@ async function runHostedOpening(
   }
   if (!bestWall) return;
 
-  const typeId = ensureDefaultElementType(
-    state.model,
-    category,
-    defaultName,
-    [
-      { name: WIDTH_PARAMETER, kind: "length", binding: "type" },
-      { name: "height", kind: "length", binding: "type" },
-      { name: "sillHeight", kind: "length", binding: "type" },
-    ],
-    { width, height, sillHeight },
-  );
+  const chosenTypeId =
+    opts.typeId && state.model.type(opts.typeId)?.category === category
+      ? opts.typeId
+      : fallbackTypeId;
+  const chosenWidth = opts.widthMm > 0 ? opts.widthMm : width;
+  const params: Record<string, string | number | boolean> = {
+    [DISTANCE_PARAMETER]: bestDistMm,
+    [WIDTH_PARAMETER]: chosenWidth,
+  };
+  if (opts.openingHeightMm > 0 && opts.openingHeightMm !== height) {
+    params[HEIGHT_PARAMETER] = opts.openingHeightMm;
+  }
+  if (opts.sillHeightMm !== sillHeight) {
+    params[SILL_PARAMETER] = opts.sillHeightMm;
+  }
+  if (opts.flipHand) params[FLIP_HAND_PARAMETER] = true;
+  if (opts.flipFacing) params[FLIP_FACING_PARAMETER] = true;
 
   const el: Element = {
     id: state.model.mint(),
     category,
-    typeId,
+    typeId: chosenTypeId,
     host: { kind: "element", id: bestWall.id },
     level: bestWall.level,
-    parameters: { [DISTANCE_PARAMETER]: bestDistMm, [WIDTH_PARAMETER]: width },
+    parameters: params,
   };
   const refusal = state.model.addElement(el);
   if (refusal) {

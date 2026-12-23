@@ -144,6 +144,14 @@ export type AppEvents = {
   "dialog:hatch": void;
   /** Open the Array dialog. */
   "dialog:array": void;
+  /** Open the BIM Type & Composite Assembly Manager modal. */
+  "dialog:bimAssembly": { category?: string; typeId?: string } | undefined;
+  /** Open the BIM Visual Custom Family (.amfam) Editor modal. */
+  "dialog:bimFamilyEditor": { familyId?: string } | undefined;
+  /** Open the New BIM Project Setup Wizard modal. */
+  "dialog:bimProjectSetup": void;
+  /** Open the BIM Copy Elements to Levels dialog. */
+  "dialog:bimCopyLevels": { elementIds?: string[] } | undefined;
   /** Dock layout changed (panel added/removed/moved). */
   "layout:changed": void;
   /** A line for the command line's execution log (spec.md §10.4). */

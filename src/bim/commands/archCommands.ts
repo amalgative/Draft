@@ -5,8 +5,19 @@ import type { Element } from "../element/element";
 import { LAYERS_PARAMETER } from "../element/wallType";
 import { elementOfEmitted } from "../element/solve";
 import { addRoofTrimAllEdges, attachWallsToRoof, detachWallsFromRoof } from "../element/roofPresets";
-import { BIM_FAMILY_CATALOG, placeFamilyComponent } from "../element/family";
+import { allFamiliesForModel, BIM_FAMILY_CATALOG, placeFamilyComponent } from "../element/family";
 import type { TrimKind } from "../element/roof/trim";
+import {
+  BOUNDARY_FACE_PARAMETER,
+  BOUNDARY_WALL_IDS_PARAMETER,
+  computeBoundaryFromWallIds,
+} from "../element/pickWallsBoundary";
+import {
+  beginPlacementTool,
+  endPlacementTool,
+  getPlacementOptions,
+  updatePlacementOptions,
+} from "../state/placementOptions";
 import { echoBimRefusal, finishBimSync, ensureDefaultElementType, requireBimLevel, requireBimState } from "./bimContext";
 
 async function pickClosedLoop(ctx: Parameters<CommandDef["run"]>[0]): Promise<Point[] | null> {
@@ -14,6 +25,7 @@ async function pickClosedLoop(ctx: Parameters<CommandDef["run"]>[0]): Promise<Po
   const first = await ctx.getPoint({ prompt: t("bim.prompt.startPoint") });
   if (first.kind !== "point") return null;
   pts.push({ ...first.point });
+  updatePlacementOptions({ boundaryPoints: [...pts] });
 
   for (;;) {
     const next = await ctx.getPoint({
@@ -22,6 +34,7 @@ async function pickClosedLoop(ctx: Parameters<CommandDef["run"]>[0]): Promise<Po
     });
     if (next.kind !== "point") break;
     pts.push({ ...next.point });
+    updatePlacementOptions({ boundaryPoints: [...pts] });
   }
   return pts.length >= 3 ? pts : null;
 }
@@ -45,10 +58,8 @@ function makeSlabCommand(
       if (!state) return;
       const level = requireBimLevel(ctx, state.model);
       if (!level) return;
-      const loop = await pickClosedLoop(ctx);
-      if (!loop) return;
 
-      const typeId = ensureDefaultElementType(
+      const fallbackTypeId = ensureDefaultElementType(
         state.model,
         category,
         defaultName,
@@ -59,14 +70,60 @@ function makeSlabCommand(
           ...extraValues,
         },
       );
+
+      beginPlacementTool(category, state.model);
+      let loop: Point[] | null = null;
+      let linkedWallIds: string[] | null = null;
+      try {
+        const initialOpts = getPlacementOptions();
+        if (initialOpts.slabBoundaryMode === "pickWalls") {
+          const sel = await ctx.getSelection({
+            prompt: t("bim.placement.prompt.pickBoundaryWalls"),
+            useExisting: true,
+          });
+          if (sel.kind !== "selection") return;
+          const wIds: string[] = [];
+          for (const entId of sel.ids) {
+            const ent = ctx.drawing.get(entId);
+            const owner = ent ? elementOfEmitted(ent) : null;
+            if (owner && state.model.element(owner)?.category === "wall" && !wIds.includes(owner)) {
+              wIds.push(owner);
+            }
+          }
+          loop = computeBoundaryFromWallIds(state.model, wIds, "exterior");
+          if (loop) linkedWallIds = wIds;
+        } else {
+          loop = await pickClosedLoop(ctx);
+        }
+      } finally {
+        endPlacementTool();
+      }
+      if (!loop) return;
+
+      const opts = getPlacementOptions();
+      const chosenLevel = (opts.levelId ? state.model.level(opts.levelId) : undefined) ?? level;
+      const chosenTypeId =
+        opts.typeId && state.model.type(opts.typeId)?.category === category
+          ? opts.typeId
+          : fallbackTypeId;
+      const params: Record<string, string | number | boolean> = {};
+      if (category === "roof") {
+        params.slope = opts.roofSlopeDeg;
+        params.overhang = opts.roofOverhangMm;
+      }
+      if (linkedWallIds) {
+        params[BOUNDARY_WALL_IDS_PARAMETER] = JSON.stringify(linkedWallIds);
+        params[BOUNDARY_FACE_PARAMETER] = "exterior";
+      }
+
       const element: Element = {
         id: state.model.mint(),
         category,
-        typeId,
-        host: { kind: "level", id: level.id },
-        level: level.id,
+        typeId: chosenTypeId,
+        host: { kind: "level", id: chosenLevel.id },
+        level: chosenLevel.id,
         location: { kind: "boundary", points: loop },
-        parameters: {},
+        parameters: params,
       };
       const refusal = state.model.addElement(element);
       if (refusal) {
@@ -140,20 +197,39 @@ function makeLinearElementCommand(
       if (!state) return;
       const level = requireBimLevel(ctx, state.model);
       if (!level) return;
-      const p1 = await ctx.getPoint({ prompt: t("bim.prompt.startPoint") });
-      if (p1.kind !== "point") return;
-      const p2 = await ctx.getPoint({ prompt: t("bim.prompt.endPoint"), basePoint: p1.point });
+      const fallbackTypeId = ensureDefaultElementType(state.model, category, defaultName, [], values);
+      beginPlacementTool(category, state.model);
+      let p1: Awaited<ReturnType<typeof ctx.getPoint>>;
+      let p2: Awaited<ReturnType<typeof ctx.getPoint>>;
+      try {
+        p1 = await ctx.getPoint({ prompt: t("bim.prompt.startPoint") });
+        if (p1.kind !== "point") return;
+        p2 = await ctx.getPoint({ prompt: t("bim.prompt.endPoint"), basePoint: p1.point });
+      } finally {
+        endPlacementTool();
+      }
       if (p2.kind !== "point") return;
 
-      const typeId = ensureDefaultElementType(state.model, category, defaultName, [], values);
+      const opts = getPlacementOptions();
+      const chosenLevel = (opts.levelId ? state.model.level(opts.levelId) : undefined) ?? level;
+      const typeId =
+        opts.typeId && state.model.type(opts.typeId)?.category === category
+          ? opts.typeId
+          : fallbackTypeId;
+      const params: Record<string, string | number | boolean> = {};
+      if (category === "stair") {
+        params.width = opts.stairWidthMm;
+        params.tread = opts.stairTreadMm;
+        params.riser = opts.stairRiserMm;
+      }
       const element: Element = {
         id: state.model.mint(),
         category,
         typeId,
-        host: { kind: "level", id: level.id },
-        level: level.id,
+        host: { kind: "level", id: chosenLevel.id },
+        level: chosenLevel.id,
         location: { kind: "line", start: { ...p1.point }, end: { ...p2.point } },
-        parameters: {},
+        parameters: params,
       };
       const refusal = state.model.addElement(element);
       if (refusal) {
@@ -309,19 +385,39 @@ export const componentCommand: CommandDef = {
   async run(ctx) {
     const state = requireBimState(ctx);
     if (!state) return;
-    const idRes = await ctx.getString({
-      prompt: t("bim.families.promptFamily"),
-      defaultValue: BIM_FAMILY_CATALOG[0]!.id,
-    });
-    if (idRes.kind !== "string" || !idRes.value.trim()) return;
-    const pt = await ctx.getPoint({ prompt: t("bim.prompt.startPoint") });
+    beginPlacementTool("component", state.model);
+    let famId = getPlacementOptions().componentFamilyId || BIM_FAMILY_CATALOG[0]!.id;
+    let pt: Awaited<ReturnType<typeof ctx.getPoint>>;
+    try {
+      const idRes = await ctx.getString({
+        prompt: t("bim.families.promptFamily"),
+        defaultValue: famId,
+      });
+      if (idRes.kind !== "string" || !idRes.value.trim()) return;
+      const q = idRes.value.trim();
+      const allFams = allFamiliesForModel(state.model);
+      famId = allFams.find((f) => f.id === q || f.name.toLowerCase() === q.toLowerCase())?.id ?? q;
+      updatePlacementOptions({ componentFamilyId: famId });
+      pt = await ctx.getPoint({ prompt: t("bim.prompt.startPoint") });
+    } finally {
+      endPlacementTool();
+    }
     if (pt.kind !== "point") return;
-    const res = placeFamilyComponent(state.model, idRes.value.trim(), pt.point);
+    const opts = getPlacementOptions();
+    const res = placeFamilyComponent(
+      state.model,
+      opts.componentFamilyId || famId,
+      pt.point,
+      {
+        levelId: opts.levelId || undefined,
+        rotationDeg: opts.componentRotationDeg,
+      },
+    );
     if ("refused" in res) {
       echoBimRefusal(ctx, res.refused);
       return;
     }
     finishBimSync(ctx, state, t("cmd.bim.component.title"));
-    ctx.echo(t("bim.echo.elementPlaced", { name: idRes.value.trim() }));
+    ctx.echo(t("bim.echo.elementPlaced", { name: opts.componentFamilyId || famId }));
   },
 };

@@ -34,6 +34,11 @@ import {
 } from "../element/foundation";
 import { elementOfEmitted } from "../element/solve";
 import { STRUCTURAL_PARAMETER } from "../element/structural";
+import {
+  beginPlacementTool,
+  endPlacementTool,
+  getPlacementOptions,
+} from "../state/placementOptions";
 import { echoBimRefusal, ensureDefaultElementType, finishBimSync, requireBimLevel, requireBimState } from "./bimContext";
 
 export const columnCommand: CommandDef = {
@@ -46,10 +51,7 @@ export const columnCommand: CommandDef = {
     if (!state) return;
     const level = requireBimLevel(ctx, state.model);
     if (!level) return;
-    const pick = await ctx.getPoint({ prompt: t("bim.prompt.columnPoint") });
-    if (pick.kind !== "point") return;
-
-    const typeId = ensureDefaultElementType(
+    const fallbackTypeId = ensureDefaultElementType(
       state.model,
       "column",
       "Concrete Column 400x400",
@@ -59,6 +61,21 @@ export const columnCommand: CommandDef = {
       ],
       { [SECTION_WIDTH_PARAMETER]: 400, [SECTION_DEPTH_PARAMETER]: 400, profile: "rectangle" },
     );
+    beginPlacementTool("column", state.model);
+    let pick: Awaited<ReturnType<typeof ctx.getPoint>>;
+    try {
+      pick = await ctx.getPoint({ prompt: t("bim.prompt.columnPoint") });
+    } finally {
+      endPlacementTool();
+    }
+    if (pick.kind !== "point") return;
+
+    const opts = getPlacementOptions();
+    const chosenLevel = (opts.levelId ? state.model.level(opts.levelId) : undefined) ?? level;
+    const typeId =
+      opts.typeId && state.model.type(opts.typeId)?.category === "column"
+        ? opts.typeId
+        : fallbackTypeId;
 
     const grids = state.model.grids();
     let bestDist = Infinity;
@@ -79,8 +96,8 @@ export const columnCommand: CommandDef = {
       id: state.model.mint(),
       category: "column",
       typeId,
-      host: snappedPair ? { kind: "grid", id: snappedPair[0] } : { kind: "level", id: level.id },
-      level: level.id,
+      host: snappedPair ? { kind: "grid", id: snappedPair[0] } : { kind: "level", id: chosenLevel.id },
+      level: chosenLevel.id,
       parameters: snappedPair
         ? { [GRID_A_PARAMETER]: snappedPair[0], [GRID_B_PARAMETER]: snappedPair[1] }
         : {},
@@ -105,12 +122,7 @@ export const beamCommand: CommandDef = {
     if (!state) return;
     const level = requireBimLevel(ctx, state.model);
     if (!level) return;
-    const p1 = await ctx.getPoint({ prompt: t("bim.prompt.startPoint") });
-    if (p1.kind !== "point") return;
-    const p2 = await ctx.getPoint({ prompt: t("bim.prompt.endPoint"), basePoint: p1.point });
-    if (p2.kind !== "point") return;
-
-    const typeId = ensureDefaultElementType(
+    const fallbackTypeId = ensureDefaultElementType(
       state.model,
       "beam",
       "Concrete Beam 300x500",
@@ -120,13 +132,31 @@ export const beamCommand: CommandDef = {
       ],
       { width: 300, depth: 500, profile: "rectangle" },
     );
+    beginPlacementTool("beam", state.model);
+    let p1: Awaited<ReturnType<typeof ctx.getPoint>>;
+    let p2: Awaited<ReturnType<typeof ctx.getPoint>>;
+    try {
+      p1 = await ctx.getPoint({ prompt: t("bim.prompt.startPoint") });
+      if (p1.kind !== "point") return;
+      p2 = await ctx.getPoint({ prompt: t("bim.prompt.endPoint"), basePoint: p1.point });
+    } finally {
+      endPlacementTool();
+    }
+    if (p2.kind !== "point") return;
+
+    const opts = getPlacementOptions();
+    const chosenLevel = (opts.levelId ? state.model.level(opts.levelId) : undefined) ?? level;
+    const typeId =
+      opts.typeId && state.model.type(opts.typeId)?.category === "beam"
+        ? opts.typeId
+        : fallbackTypeId;
 
     const element: Element = {
       id: state.model.mint(),
       category: "beam",
       typeId,
-      host: { kind: "level", id: level.id },
-      level: level.id,
+      host: { kind: "level", id: chosenLevel.id },
+      level: chosenLevel.id,
       location: { kind: "line", start: { ...p1.point }, end: { ...p2.point } },
       parameters: {},
     };

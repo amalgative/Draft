@@ -43,6 +43,7 @@ import {
   buildViewportTitleEntities,
   planBatchRenumber,
   SHEET_INDEX_GENERATED_BY,
+  syncSheetIndexOnAllLayouts,
   vpTitleGeneratedBy,
 } from "../../engine/scene/sheetOrganizer";
 import { pageSetupAppliedMessage } from "../../commands/layout/pageSetupOutput";
@@ -68,6 +69,7 @@ import { TitleblockEditorModal } from "./TitleblockEditorModal";
 import { RedlineReviewSection } from "./RedlineReviewSection";
 import {
   applyTitleblockToAllLayouts,
+  applyWatermarkToAllLayouts,
   buildTitleblockEntities,
   stampRevisionOnAllLayouts,
   TITLEBLOCK_GENERATED_BY,
@@ -162,6 +164,7 @@ export function SheetPanel({ drawing, session }: { drawing: Drawing; session?: C
   const [renumStart, setRenumStart] = useState("101");
   const [batchRev, setBatchRev] = useState("R1");
   const [batchNote, setBatchNote] = useState("");
+  const [batchWatermark, setBatchWatermark] = useState("");
   const [batchNotice, setBatchNotice] = useState<string | null>(null);
 
   const layout = drawing.layout(drawing.activeSpace);
@@ -724,6 +727,17 @@ export function SheetPanel({ drawing, session }: { drawing: Drawing; session?: C
           />
           <button
             type="button"
+            data-testid="sheet-sync-index-btn"
+            style={button}
+            onClick={() => {
+              const res = syncSheetIndexOnAllLayouts(drawing);
+              setBatchNotice(t("sheetPanel.org.indexSynced", { count: String(res.updatedLayouts) }));
+            }}
+          >
+            {t("sheetPanel.org.syncIndex")}
+          </button>
+          <button
+            type="button"
             style={button}
             onClick={() => {
               const prev = [...layout.space.all()].filter((e) => e.generatedBy === SHEET_INDEX_GENERATED_BY);
@@ -900,6 +914,31 @@ export function SheetPanel({ drawing, session }: { drawing: Drawing; session?: C
                   }}
                 >
                   {t("sheetPanel.batch.stampAll")}
+                </button>
+              </div>
+              <div style={{ display: "flex", gap: 4, alignItems: "center" }}>
+                <input
+                  type="text"
+                  aria-label={t("sheetPanel.batch.watermarkPlaceholder")}
+                  placeholder={t("sheetPanel.batch.watermarkPlaceholder")}
+                  value={batchWatermark}
+                  onChange={(e) => setBatchWatermark(e.target.value)}
+                  style={{ ...input, flex: 1, minWidth: 0 }}
+                />
+                <button
+                  type="button"
+                  data-testid="sheet-batch-watermark-btn"
+                  style={button}
+                  onClick={() => {
+                    const count = applyWatermarkToAllLayouts(drawing, batchWatermark, drawing.activeLayer);
+                    setBatchNotice(
+                      batchWatermark.trim()
+                        ? t("sheetPanel.batch.watermarkApplied", { count: String(count) })
+                        : t("sheetPanel.batch.watermarkCleared", { count: String(count) }),
+                    );
+                  }}
+                >
+                  {t("sheetPanel.batch.watermarkApply")}
                 </button>
               </div>
               {batchNotice && (

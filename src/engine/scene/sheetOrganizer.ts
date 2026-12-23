@@ -1,5 +1,9 @@
+import type { Drawing } from "./drawing";
 import { makeCircle, makeLine, makeText, type Entity, type ViewportEntity } from "./entity";
-import { formatScale, type Layout, type PaperSize } from "./layout";
+import { formatScale, type Layout, type PaperSize, type SpaceId } from "./layout";
+import type { Command } from "../commands/history";
+import { historyFor } from "../commands/historyFor";
+import { t } from "../../i18n/t";
 
 export const SHEET_INDEX_GENERATED_BY = "sheet:index";
 
@@ -258,4 +262,58 @@ export function computePaperSnapGuides(
   if (guideX) guides.push(guideX);
   if (guideY) guides.push(guideY);
   return { dx: bestDx, dy: bestDy, guides };
+}
+
+class SyncSheetIndexesCommand implements Command {
+  readonly label: string;
+  constructor(
+    private readonly drawing: Drawing,
+    private readonly deltas: readonly { readonly spaceId: SpaceId; readonly prev: readonly Entity[]; readonly next: readonly Entity[] }[],
+    label: string,
+  ) {
+    this.label = label;
+  }
+  do(): void {
+    for (const d of this.deltas) {
+      const sp = this.drawing.layout(d.spaceId)?.space;
+      if (sp && d.prev.length > 0) sp.remove(d.prev.map((e) => e.id));
+      if (d.next.length > 0) this.drawing.addManyTo(d.spaceId, d.next);
+    }
+  }
+  undo(): void {
+    for (const d of this.deltas) {
+      const sp = this.drawing.layout(d.spaceId)?.space;
+      if (sp && d.next.length > 0) sp.remove(d.next.map((e) => e.id));
+      if (d.prev.length > 0) this.drawing.addManyTo(d.spaceId, d.prev);
+    }
+  }
+}
+
+/**
+ * Refresh every existing Sheet Index table across all layouts (or insert one on the
+ * active layout if none exists yet) in a single undoable command.
+ */
+export function syncSheetIndexOnAllLayouts(drawing: Drawing): { readonly updatedLayouts: number } {
+  const layouts = drawing.layouts();
+  if (layouts.length === 0) return { updatedLayouts: 0 };
+
+  const targets = layouts.filter((l) =>
+    [...l.space.all()].some((e) => e.generatedBy === SHEET_INDEX_GENERATED_BY),
+  );
+  const chosen = targets.length > 0
+    ? targets
+    : [drawing.layout(drawing.activeSpace) ?? layouts[0]!];
+
+  const deltas = chosen.map((layout) => {
+    const prev = [...layout.space.all()].filter((e) => e.generatedBy === SHEET_INDEX_GENERATED_BY);
+    const next = buildSheetIndexEntities(layouts, layout.paper, drawing.activeLayer, {
+      idPrefix: ["sheetidx", layout.id].join(":"),
+    });
+    return { spaceId: layout.id, prev, next };
+  });
+
+  historyFor(drawing).execute(
+    new SyncSheetIndexesCommand(drawing, deltas, t("sheetPanel.org.syncIndex")),
+  );
+  return { updatedLayouts: deltas.length };
 }

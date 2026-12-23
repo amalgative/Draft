@@ -12,7 +12,7 @@ import { PANEL_PATHS } from "./icons";
  * data-driven surface has — the ribbon reads `categories.ts` and `groups.ts` and
  * has nothing else to look an icon up by.
  *
- * **A missing icon is not an error.** 500 commands and no drawing tool needs a
+ * **A missing icon is not an error.** 506 commands and no drawing tool needs a
  * glyph for VIEWTRANS; a command with no icon shows its label alone, and the
  * ribbon lays out fine either way. *(⚠ This said **128** until 2026-08-30 —
  * `registry.all().length`, and it had doubled underneath the sentence.)* That is deliberate: the alternative is a
@@ -2698,6 +2698,47 @@ export const COMMAND_ICONS: Record<string, ReactNode> = {
     <>
       <path d="M4 18V7h15v4H8v7z" {...S} />
       <circle cx="8" cy="7" r="1.2" {...S} />
+    </>
+  ),
+  "bim.trim": (
+    <>
+      <path d="M5 19V7h12" {...S} />
+      <line x1="17" y1="7" x2="21" y2="7" strokeDasharray="2 2" {...REF} />
+      <circle cx="5" cy="7" r="1.3" {...S} />
+    </>
+  ),
+  "bim.split": (
+    <>
+      <line x1="3" y1="12" x2="9.5" y2="12" {...S} />
+      <line x1="14.5" y1="12" x2="21" y2="12" {...S} />
+      <line x1="12" y1="5" x2="12" y2="19" strokeDasharray="2 2" {...REF} />
+    </>
+  ),
+  "bim.align": (
+    <>
+      <line x1="5" y1="4" x2="5" y2="20" {...S} />
+      <rect x="8" y="6" width="11" height="4" {...S} />
+      <rect x="8" y="14" width="7" height="4" {...REF} />
+    </>
+  ),
+  "bim.match": (
+    <>
+      <path d="M15 4l5 5-9 9-5 1 1-5 8-10z" {...S} />
+      <line x1="12.5" y1="6.5" x2="17.5" y2="11.5" {...REF} />
+    </>
+  ),
+  "bim.offset": (
+    <>
+      <line x1="4" y1="9" x2="20" y2="9" {...REF} />
+      <line x1="4" y1="16" x2="20" y2="16" {...S} />
+      <path d="M12 10v5m-2-2l2 2 2-2" {...S} />
+    </>
+  ),
+  "bim.mirror": (
+    <>
+      <line x1="12" y1="3" x2="12" y2="21" strokeDasharray="2.5 2" {...REF} />
+      <polygon points="4,17 9,7 9,17" {...REF} />
+      <polygon points="20,17 15,7 15,17" {...S} />
     </>
   ),
   "bim.floor": (

@@ -572,3 +572,183 @@ export function mepScheduleToCsv(runs: readonly MepRun[]): string {
   });
   return [header, ...rows].join("\n");
 }
+
+export interface MepNetworkSummary {
+  readonly runCount: number;
+  readonly totalLengthM: number;
+  readonly totalPressureDropPa: number;
+  readonly peakVelocityMps: number;
+  readonly overVelocityRunIds: readonly string[];
+  readonly totalFittings: number;
+  readonly teeCount: number;
+}
+
+/**
+ * Aggregate total network length, straight + equivalent-fitting pressure drop (Pa),
+ * peak fluid/air velocity (m/s), and velocity-limit exceedances across all runs.
+ */
+export function analyzeMepNetwork(
+  runs: readonly MepRun[],
+  tees: readonly MepTeeFitting[] = [],
+): MepNetworkSummary {
+  let totalLengthM = 0;
+  let totalPressureDropPa = 0;
+  let peakVelocityMps = 0;
+  let totalFittings = tees.length;
+  const overVelocityRunIds: string[] = [];
+
+  for (const run of runs) {
+    const a = analyzeMepRun(run);
+    totalLengthM += a.totalLengthM;
+    totalFittings += a.fittingCount;
+
+    const isAir = run.system === "supplyAir" || run.system === "returnAir";
+    const areaM2 =
+      run.profile === "rect"
+        ? Math.max(1e-5, (run.sizeMm / 1000) * ((run.heightMm ?? run.sizeMm * 0.6) / 1000))
+        : Math.max(1e-5, Math.PI * Math.pow(run.sizeMm / 2000, 2));
+    const flowM3s = (run.flowLps ?? (isAir ? 250 : 2)) / 1000;
+    const velocity = flowM3s / areaM2;
+    if (velocity > peakVelocityMps) peakVelocityMps = velocity;
+    const limit = isAir ? 8.0 : 2.5;
+    if (velocity > limit) overVelocityRunIds.push(run.id);
+
+    const sized = sizeMepConduit(run.system, Math.max(0.1, run.flowLps ?? (isAir ? 250 : 2)));
+    const equivFittingM = a.fittingCount * (isAir ? 2.5 : 1.2);
+    totalPressureDropPa += (a.totalLengthM + equivFittingM) * sized.pressureDropPaPerM;
+  }
+
+  // Add minor loss contribution for tee junctions
+  totalPressureDropPa += tees.length * 18;
+
+  return {
+    runCount: runs.length,
+    totalLengthM: Number(totalLengthM.toFixed(2)),
+    totalPressureDropPa: Math.round(totalPressureDropPa),
+    peakVelocityMps: Number(peakVelocityMps.toFixed(2)),
+    overVelocityRunIds,
+    totalFittings,
+    teeCount: tees.length,
+  };
+}
+
+export type MepEquipmentKind = "ahu" | "vav" | "waterHeater" | "panelboard" | "sprinklerRiser";
+
+export interface MepEquipmentItem {
+  readonly id: string;
+  readonly tag: string;
+  readonly kind: MepEquipmentKind;
+  readonly system: MepSystemKind;
+  readonly capacity: string;
+  readonly elevationMm: number;
+}
+
+/** Synthesize a clean MEP equipment schedule from active systems/runs. */
+export function buildDefaultMepEquipment(runs: readonly MepRun[]): MepEquipmentItem[] {
+  const bySystem = new Map<MepSystemKind, { count: number; totalFlow: number; maxElev: number }>();
+  for (const r of runs) {
+    const prev = bySystem.get(r.system) ?? { count: 0, totalFlow: 0, maxElev: 0 };
+    const z = r.points[0]?.z ?? 0;
+    bySystem.set(r.system, {
+      count: prev.count + 1,
+      totalFlow: prev.totalFlow + (r.flowLps ?? 0),
+      maxElev: Math.max(prev.maxElev, z),
+    });
+  }
+
+  const out: MepEquipmentItem[] = [];
+  let seq = 1;
+  for (const [sys, info] of bySystem.entries()) {
+    const kind: MepEquipmentKind =
+      sys === "supplyAir"
+        ? "ahu"
+        : sys === "returnAir"
+          ? "vav"
+          : sys === "hotWater" || sys === "coldWater" || sys === "sanitary"
+            ? "waterHeater"
+            : sys === "electrical"
+              ? "panelboard"
+              : "sprinklerRiser";
+    const prefix =
+      kind === "ahu"
+        ? "AHU"
+        : kind === "vav"
+          ? "VAV"
+          : kind === "waterHeater"
+            ? "WH"
+            : kind === "panelboard"
+              ? "LP"
+              : "FP";
+    const cap =
+      info.totalFlow > 0
+        ? [String(Math.round(info.totalFlow)), "L/s"].join(" ")
+        : [String(info.count), "runs"].join(" ");
+    out.push({
+      id: ["eq", String(seq)].join("-"),
+      tag: [prefix, String(seq).padStart(2, "0")].join("-"),
+      kind,
+      system: sys,
+      capacity: cap,
+      elevationMm: Math.round(info.maxElev),
+    });
+    seq++;
+  }
+  return out;
+}
+
+export function mepEquipmentScheduleToCsv(items: readonly MepEquipmentItem[]): string {
+  const header = "id,tag,kind,system,capacity,elevationMm";
+  const rows = items.map((it) =>
+    [it.id, it.tag, it.kind, it.system, `"${it.capacity}"`, it.elevationMm].join(","),
+  );
+  return [header, ...rows].join("\n");
+}
+
+/**
+ * Emit a 2D vertical schematic riser diagram showing each MEP run's stack elevation,
+ * horizontal branch span, and system color coding on `MEP_OWNER`.
+ */
+export function buildMepRiserDiagramEntities(
+  runs: readonly MepRun[],
+  layerId: string,
+  origin: { readonly x: number; readonly y: number } = { x: 8000, y: 0 },
+): Entity[] {
+  const out: Entity[] = [];
+  if (runs.length === 0) return out;
+  const colSpacing = 1400;
+  runs.forEach((run, idx) => {
+    const x = origin.x + idx * colSpacing;
+    const zMin = Math.min(...run.points.map((p) => p.z), 0);
+    const zMax = Math.max(...run.points.map((p) => p.z), 3000);
+    const y0 = origin.y + zMin;
+    const y1 = origin.y + Math.max(zMin + 1200, zMax);
+    const color = MEP_SYSTEM_COLORS[run.system];
+    out.push({
+      ...makeLine(["mep:riser:stack", run.id].join(":"), { x, y: y0 }, { x, y: y1 }, layerId),
+      ...DEFAULT_APPEARANCE,
+      color,
+      generatedBy: MEP_OWNER,
+    });
+    // Branch tick at top elevation
+    out.push({
+      ...makeLine(["mep:riser:branch", run.id].join(":"), { x, y: y1 }, { x: x + 750, y: y1 }, layerId),
+      ...DEFAULT_APPEARANCE,
+      color,
+      generatedBy: MEP_OWNER,
+    });
+    // Tag text
+    out.push({
+      ...makeText(
+        ["mep:riser:lbl", run.id].join(":"),
+        { x: x + 80, y: y1 + 120 },
+        [run.name, String(run.sizeMm) + "mm"].join(" "),
+        110,
+        layerId,
+      ),
+      ...DEFAULT_APPEARANCE,
+      color,
+      generatedBy: MEP_OWNER,
+    });
+  });
+  return out;
+}

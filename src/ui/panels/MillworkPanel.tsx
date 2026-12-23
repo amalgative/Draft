@@ -20,12 +20,15 @@ import {
 import {
   buildCabinet3DEntities,
   buildCabinetElevationEntities,
+  buildCabinetShopDrawingEntities,
   buildFlatCutListEntities,
   CABINET_PRESETS,
   computeMillworkHardwareBom,
   cutListToCsv,
+  estimateMillworkCost,
   generateCabinetCutList,
   MILLWORK_OWNER,
+  millworkBomToCsv,
   type CabinetSpec,
 } from "../../engine/workspaces/millwork";
 
@@ -68,6 +71,13 @@ export function MillworkPanel({
   };
   const parts = generateCabinetCutList(spec);
   const bom = computeMillworkHardwareBom(spec, parts);
+  const cost = estimateMillworkCost(
+    spec,
+    parts,
+    bom,
+    Math.max(400, Number(sheetW) || 2440),
+    Math.max(400, Number(sheetH) || 1220),
+  );
 
   const selectPreset = (nextId: string) => {
     setPresetId(nextId);
@@ -114,13 +124,38 @@ export function MillworkPanel({
     setNotice(t("millwork.nestedSummary", { sheets: String(res.nest.sheetCount) }));
   };
 
+  const insertShopSheet = () => {
+    const prev = [...drawing.modelSpace().all()].filter((e) => e.generatedBy === MILLWORK_OWNER);
+    const next = buildCabinetShopDrawingEntities(spec, parts, bom, drawing.activeLayer);
+    historyFor(drawing).execute(
+      new ModifyEntitiesCommand(drawing, prev, next, t("millwork.shopSheetBtn")),
+    );
+    setNotice(t("millwork.shopSheetDone"));
+  };
+
   const sendToCam = () => {
     const w = Math.max(400, Number(sheetW) || 2440);
     const h = Math.max(400, Number(sheetH) || 1220);
     insertFlatCutList();
     const curCam = getCamSetup(drawing);
+    const ops =
+      curCam.operations.length > 0
+        ? curCam.operations
+        : [
+            {
+              id: ["mw-prof", String(Date.now())].join("-"),
+              kind: "profile" as const,
+              name: spec.name,
+              enabled: true,
+              toolId: curCam.activeToolId,
+              cutDepth: spec.panelThickness,
+              stepoverPct: 45,
+              tabsCount: 4,
+            },
+          ];
     setCamSetup(drawing, {
       ...curCam,
+      operations: ops,
       stock: {
         ...DEFAULT_CAM_STOCK,
         enabled: true,
@@ -131,6 +166,20 @@ export function MillworkPanel({
       material: "plywood",
     });
     setDocumentMode(drawing, "cam");
+  };
+
+  const exportBomCsv = () => {
+    try {
+      const blob = new Blob([millworkBomToCsv(spec, parts, bom, cost)], { type: "text/csv" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = [spec.id, "bom.csv"].join("-");
+      a.click();
+      URL.revokeObjectURL(url);
+    } catch {
+      // Headless/jsdom environment
+    }
   };
 
   const exportCsv = () => {
@@ -314,8 +363,17 @@ export function MillworkPanel({
         <button type="button" style={btnPrimary} onClick={sendToCam}>
           {t("millwork.sendToCam")}
         </button>
+        <button type="button" data-testid="millwork-shop-sheet-btn" style={btnStyle} onClick={insertShopSheet}>
+          {t("millwork.shopSheetBtn")}
+        </button>
+      </div>
+
+      <div style={{ display: "flex", gap: 6 }}>
         <button type="button" style={btnStyle} onClick={exportCsv}>
           {t("millwork.exportCsv")}
+        </button>
+        <button type="button" data-testid="millwork-bom-csv-btn" style={btnStyle} onClick={exportBomCsv}>
+          {t("millwork.bomCsvBtn")}
         </button>
       </div>
 
@@ -340,6 +398,12 @@ export function MillworkPanel({
         <span>{t("millwork.bom.pins")}: {String(bom.shelfPins)}</span>
         <span style={{ gridColumn: "1 / -1", color: "var(--text-dim)" }}>
           {t("millwork.bom.edgeBand")}: {String(bom.edgeBandingM)} m
+        </span>
+        <span style={{ gridColumn: "1 / -1", fontWeight: 600 }}>
+          {t("millwork.bom.estCost", {
+            sheets: String(cost.sheetCount),
+            total: cost.totalCostUsd.toFixed(0),
+          })}
         </span>
       </div>
 

@@ -98,6 +98,7 @@ import {
 } from "../state/documents";
 
 const LazyBimWorkspaceSidebar = lazy(() => import("../bim/ui/BimWorkspaceSidebar"));
+const LazyBimViewportChrome = lazy(() => import("../bim/ui/BimViewportChrome"));
 const LazyCoordinationPanel = lazy(() =>
   import("./panels/CoordinationPanel").then((m) => ({ default: m.CoordinationPanel })),
 );
@@ -2706,6 +2707,11 @@ function Workspace({
             onClose={() => setSettingsOpen(false)}
             session={session}
           />
+        </Suspense>
+      )}
+      {documentKindOf(drawing) === "ambd" && (
+        <Suspense fallback={null}>
+          <LazyBimViewportChrome drawing={drawing} />
         </Suspense>
       )}
       {sunVisualOpen && (

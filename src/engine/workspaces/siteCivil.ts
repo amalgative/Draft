@@ -6,6 +6,7 @@
 
 import {
   DEFAULT_APPEARANCE,
+  makeLine,
   makePolyline,
   makeText,
   type Entity,
@@ -555,4 +556,183 @@ export function appendSurveySpotCsv(
     : `${Math.round(x)},${Math.round(y)},${Number(z.toFixed(2))}`;
   const trimmed = csv.trimEnd();
   return trimmed ? `${trimmed}\n${row}` : row;
+}
+
+export interface DrainageArrow {
+  readonly x: number;
+  readonly y: number;
+  readonly dx: number;
+  readonly dy: number;
+  readonly slopePct: number;
+  readonly isLowPoint: boolean;
+}
+
+/** Sample steepest-descent surface drainage flow vectors and low-point basins over a `TopoGrid`. */
+export function computeDrainageArrows(grid: TopoGrid, stride = 4): DrainageArrow[] {
+  const step = Math.max(1, Math.round(stride));
+  const out: DrainageArrow[] = [];
+  const dxStep = (grid.maxX - grid.minX) / Math.max(1, grid.cols - 1);
+  const dyStep = (grid.maxY - grid.minY) / Math.max(1, grid.rows - 1);
+
+  const zAt = (c: number, r: number) =>
+    grid.values[Math.max(0, Math.min(grid.rows - 1, r)) * grid.cols + Math.max(0, Math.min(grid.cols - 1, c))]!;
+
+  for (let r = 1; r < grid.rows - 1; r += step) {
+    for (let c = 1; c < grid.cols - 1; c += step) {
+      const zc = zAt(c, r);
+      const gx = (zAt(c + 1, r) - zAt(c - 1, r)) / Math.max(1e-6, 2 * dxStep);
+      const gy = (zAt(c, r + 1) - zAt(c, r - 1)) / Math.max(1e-6, 2 * dyStep);
+      // Downhill vector is -gradient
+      const mag = Math.hypot(gx, gy);
+      const isLow =
+        zc <= zAt(c - 1, r) &&
+        zc <= zAt(c + 1, r) &&
+        zc <= zAt(c, r - 1) &&
+        zc <= zAt(c, r + 1);
+      const ux = mag > 1e-7 ? -gx / mag : 0;
+      const uy = mag > 1e-7 ? -gy / mag : 0;
+      // Grid coordinates may be in mm while Z is in m — normalize slope pct safely
+      const horizScale = Math.max(grid.maxX - grid.minX, grid.maxY - grid.minY) > 500 ? 1000 : 1;
+      const slopePct = Number((mag * horizScale * 100).toFixed(1));
+      out.push({
+        x: grid.minX + c * dxStep,
+        y: grid.minY + r * dyStep,
+        dx: ux,
+        dy: uy,
+        slopePct,
+        isLowPoint: isLow,
+      });
+    }
+  }
+  return out;
+}
+
+/** Emit directional drainage slope arrows and low-point pond markers on `SITE_OWNER`. */
+export function buildDrainageArrowEntities(
+  arrows: readonly DrainageArrow[],
+  layerId: string,
+  arrowLen = 800,
+): Entity[] {
+  const out: Entity[] = [];
+  arrows.forEach((a, idx) => {
+    if (a.isLowPoint || Math.hypot(a.dx, a.dy) < 1e-4) {
+      out.push({
+        ...makePolyline(
+          ["site:basin", String(idx)].join(":"),
+          [
+            { x: a.x - 160, y: a.y, bulge: 0 },
+            { x: a.x, y: a.y + 160, bulge: 0 },
+            { x: a.x + 160, y: a.y, bulge: 0 },
+            { x: a.x, y: a.y - 160, bulge: 0 },
+          ],
+          true,
+          layerId,
+        ),
+        ...DEFAULT_APPEARANCE,
+        color: "#0ea5e9",
+        generatedBy: SITE_OWNER,
+      });
+      return;
+    }
+    const ex = a.x + a.dx * arrowLen;
+    const ey = a.y + a.dy * arrowLen;
+    const px = -a.dy;
+    const py = a.dx;
+    const head = arrowLen * 0.28;
+    out.push({
+      ...makeLine(["site:drain:shaft", String(idx)].join(":"), { x: a.x, y: a.y }, { x: ex, y: ey }, layerId),
+      ...DEFAULT_APPEARANCE,
+      color: "#38bdf8",
+      generatedBy: SITE_OWNER,
+    });
+    out.push({
+      ...makePolyline(
+        ["site:drain:head", String(idx)].join(":"),
+        [
+          { x: ex - a.dx * head + px * head * 0.55, y: ey - a.dy * head + py * head * 0.55, bulge: 0 },
+          { x: ex, y: ey, bulge: 0 },
+          { x: ex - a.dx * head - px * head * 0.55, y: ey - a.dy * head - py * head * 0.55, bulge: 0 },
+        ],
+        false,
+        layerId,
+      ),
+      ...DEFAULT_APPEARANCE,
+      color: "#38bdf8",
+      generatedBy: SITE_OWNER,
+    });
+  });
+  return out;
+}
+
+/** Emit elevation text labels at contour midpoints on `SITE_OWNER`. */
+export function buildContourLabelEntities(
+  contours: readonly ContourLine[],
+  layerId: string,
+): Entity[] {
+  const out: Entity[] = [];
+  contours.forEach((c, idx) => {
+    if (c.points.length < 2) return;
+    const mid = c.points[Math.floor(c.points.length / 2)]!;
+    out.push({
+      ...makeText(
+        ["site:clbl", String(idx)].join(":"),
+        { x: mid.x, y: mid.y },
+        c.elevation.toFixed(1),
+        140,
+        layerId,
+      ),
+      ...DEFAULT_APPEARANCE,
+      color: "#94a3b8",
+      generatedBy: SITE_OWNER,
+    });
+  });
+  return out;
+}
+
+/**
+ * Binary-search the pad elevation `z` that minimizes net earthwork (`|cut - fill|`)
+ * inside `bounds` over `grid`.
+ */
+export function solveBalancedPadElevation(
+  grid: TopoGrid,
+  bounds: { readonly minX: number; readonly minY: number; readonly maxX: number; readonly maxY: number },
+): { readonly elevation: number; readonly cutFill: CutFillResult } {
+  let lo = Math.min(...grid.values);
+  let hi = Math.max(...grid.values);
+  if (hi - lo <= 1e-6) {
+    const cf = computeCutFill(grid, { ...bounds, elevation: lo });
+    return { elevation: Number(lo.toFixed(2)), cutFill: cf };
+  }
+  for (let iter = 0; iter < 24; iter++) {
+    const mid = (lo + hi) * 0.5;
+    const cf = computeCutFill(grid, { ...bounds, elevation: mid });
+    // netVolumeM3 = cut - fill; positive means pad is too low (more cut than fill)
+    if (cf.netVolumeM3 > 0) lo = mid;
+    else hi = mid;
+  }
+  const bestElev = Number(((lo + hi) * 0.5).toFixed(2));
+  return {
+    elevation: bestElev,
+    cutFill: computeCutFill(grid, { ...bounds, elevation: bestElev }),
+  };
+}
+
+export function formatEarthworkCsv(
+  cutFill: CutFillResult,
+  slope: SlopeAnalysis | null,
+  pad: GradingPad,
+): string {
+  const rows = [
+    "metric,value,unit",
+    ["padElevation", pad.elevation.toFixed(2), "m"].join(","),
+    ["padArea", cutFill.areaM2.toFixed(2), "m2"].join(","),
+    ["cutVolume", cutFill.cutVolumeM3.toFixed(2), "m3"].join(","),
+    ["fillVolume", cutFill.fillVolumeM3.toFixed(2), "m3"].join(","),
+    ["netVolume", cutFill.netVolumeM3.toFixed(2), "m3"].join(","),
+  ];
+  if (slope) {
+    rows.push(["maxSlope", slope.maxSlopePct.toFixed(1), "%"].join(","));
+    rows.push(["avgSlope", slope.avgSlopePct.toFixed(1), "%"].join(","));
+  }
+  return rows.join("\n");
 }

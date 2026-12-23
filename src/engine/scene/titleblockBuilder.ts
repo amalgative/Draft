@@ -8,6 +8,7 @@ import { t } from "../../i18n/t";
 
 export const TITLEBLOCK_GENERATED_BY = "titleblock:sheet";
 export const REVISION_STAMP_GENERATED_BY = "sheet:revisionStamp";
+export const WATERMARK_GENERATED_BY = "sheet:watermark";
 
 export type TitleblockLayout = "right" | "bottom";
 
@@ -36,6 +37,7 @@ export interface TitleblockConfig {
   readonly showZoneGrid?: boolean;
   readonly showNorthArrow?: boolean;
   readonly showScaleBar?: boolean;
+  readonly firmLogoText?: string;
 }
 
 export interface TitleblockSegment {
@@ -185,6 +187,26 @@ export function titleblockGeometry(config: TitleblockConfig): TitleblockGeometry
         metaH,
       );
       pushRow(0.9, 1.0, config.sheetNumber, titleH * 1.15, true);
+    }
+
+    if (config.firmLogoText?.trim()) {
+      const boxW = Math.min(stripW - padX * 2, minDim * 0.09);
+      const boxH = Math.min(innerH * 0.08, boxW * 0.6);
+      const lx = right - padX - boxW;
+      const ly = top - innerH * 0.02 - boxH;
+      segments.push(
+        { a: { x: lx, y: ly }, b: { x: lx + boxW, y: ly } },
+        { a: { x: lx + boxW, y: ly }, b: { x: lx + boxW, y: ly + boxH } },
+        { a: { x: lx + boxW, y: ly + boxH }, b: { x: lx, y: ly + boxH } },
+        { a: { x: lx, y: ly + boxH }, b: { x: lx, y: ly } },
+      );
+      texts.push({
+        at: { x: lx + boxW * 0.14, y: ly + boxH * 0.35 },
+        content: config.firmLogoText.trim().slice(0, 12),
+        height: Math.max(metaH, boxH * 0.42),
+        bold: true,
+        wrapWidth: Math.max(1, boxW * 0.8),
+      });
     }
   } else {
     const stripH = Math.min(innerH * 0.22, Math.max(innerH * 0.14, minDim * 0.15));
@@ -524,6 +546,55 @@ export function stampRevisionOnAllLayouts(
   });
   historyFor(drawing).execute(
     new BatchLayoutsEntitiesCommand(drawing, deltas, t("sheetPanel.batch.stampAll")),
+  );
+  return deltas.length;
+}
+
+/** Build a diagonal sheet watermark entity (e.g. PRELIMINARY / FOR PERMIT). */
+export function buildWatermarkEntities(
+  paperWidth: number,
+  paperHeight: number,
+  text: string,
+  layerId: string,
+  idPrefix = "wm",
+): Entity[] {
+  const trimmed = text.trim();
+  if (!trimmed) return [];
+  const minDim = Math.min(paperWidth, paperHeight);
+  const h = Math.max(0.4, minDim * 0.065);
+  const cx = paperWidth * 0.22;
+  const cy = paperHeight * 0.34;
+  return [
+    {
+      ...makeText([idPrefix, "text"].join(":"), { x: cx, y: cy }, trimmed, h, layerId, { rotation: Math.PI / 6 }),
+      ...DEFAULT_APPEARANCE,
+      color: "#94a3b8",
+      generatedBy: WATERMARK_GENERATED_BY,
+    },
+  ];
+}
+
+/** Apply (or clear when blank) a diagonal watermark across every sheet layout undoably. */
+export function applyWatermarkToAllLayouts(
+  drawing: Drawing,
+  text: string,
+  layerId: string,
+): number {
+  const layouts = drawing.layouts();
+  if (layouts.length === 0) return 0;
+  const deltas: LayoutBatchDelta[] = layouts.map((layout) => {
+    const prev = [...layout.space.all()].filter((e) => e.generatedBy === WATERMARK_GENERATED_BY);
+    const next = buildWatermarkEntities(
+      layout.paper.width,
+      layout.paper.height,
+      text,
+      layerId,
+      ["wm", layout.id].join(":"),
+    );
+    return { spaceId: layout.id, prev, next };
+  });
+  historyFor(drawing).execute(
+    new BatchLayoutsEntitiesCommand(drawing, deltas, t("sheetPanel.batch.watermarkApply")),
   );
   return deltas.length;
 }

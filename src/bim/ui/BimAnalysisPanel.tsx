@@ -14,7 +14,14 @@ import {
   analyzeModelDaylightAndEnergy,
   formatEnergyDaylightCsv,
 } from "../analysis/energyDaylight";
-import { getBimState, subscribeBimState } from "../state/bimDocumentStore";
+import { getBimState, notifyBimState, subscribeBimState } from "../state/bimDocumentStore";
+import {
+  createBimMepRun,
+  createWallPenetrationSleeves,
+  detectMepWallPenetrations,
+  isBimMepRun,
+} from "../element/mepBim";
+import { syncEmitted } from "../element/sync";
 
 function downloadFile(name: string, content: string, mime: string) {
   try {
@@ -249,6 +256,70 @@ export function BimAnalysisPanel({ drawing }: { drawing: Drawing }) {
           </div>
         )}
       </div>
+
+      {/* Native MEP-in-BIM Hosting & Wall Penetration Sleeves */}
+      {(() => {
+        const mepRuns = state.model.elements().filter(isBimMepRun);
+        const pens = detectMepWallPenetrations(state.model);
+        const unsleeved = pens.filter((p) => !p.alreadySleeved).length;
+        return (
+          <div data-testid="bim-mep-coord-card" style={cardStyle}>
+            <div style={headingStyle}>{t("bim.mep.coordHeading")}</div>
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: 4 }}>
+              <div style={kpiStyle}>
+                <div style={kpiVal}>{mepRuns.length}</div>
+                <div style={kpiLbl}>{t("bim.mep.runsCount")}</div>
+              </div>
+              <div style={kpiStyle}>
+                <div style={kpiVal}>{unsleeved} / {pens.length}</div>
+                <div style={kpiLbl}>{t("bim.mep.penetrations")}</div>
+              </div>
+            </div>
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: 4 }}>
+              <button
+                type="button"
+                data-testid="bim-mep-add-duct"
+                style={btnStyle}
+                onClick={() => {
+                  const lvl = state.model.activeLevel() ?? state.model.levels()[0];
+                  if (!lvl) return;
+                  createBimMepRun(state.model, {
+                    start: { x: 500, y: 1500 },
+                    end: { x: 6500, y: 1500 },
+                    levelId: lvl.id,
+                    system: "supply_air",
+                    shape: "rect",
+                    widthMm: 400,
+                    heightMm: 250,
+                    elevationMm: 2400,
+                  });
+                  notifyBimState(drawing);
+                  syncEmitted(drawing, state.model, t("bim.mep.addDuct"));
+                  setNotice(t("bim.mep.addedNotice"));
+                }}
+              >
+                {t("bim.mep.addDuct")}
+              </button>
+              <button
+                type="button"
+                data-testid="bim-mep-cut-sleeves"
+                disabled={unsleeved === 0}
+                style={btnStyle}
+                onClick={() => {
+                  const res = createWallPenetrationSleeves(state.model);
+                  if (res.created > 0) {
+                    notifyBimState(drawing);
+                    syncEmitted(drawing, state.model, t("bim.mep.cutSleeves"));
+                    setNotice(t("bim.mep.sleevesCreated", { count: String(res.created) }));
+                  }
+                }}
+              >
+                {t("bim.mep.cutSleeves")}
+              </button>
+            </div>
+          </div>
+        );
+      })()}
     </div>
   );
 }

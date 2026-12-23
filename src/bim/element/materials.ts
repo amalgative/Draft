@@ -150,6 +150,12 @@ function mapMaterialKeyword(raw: string): string | null {
   return null;
 }
 
+/** Map a free-text material name or `bim-mat:*` token to a deterministic BIM PBR material ID. */
+export function resolveMaterialToken(raw: string): string | null {
+  if (raw.startsWith(BIM_MAT_PREFIX)) return raw;
+  return mapMaterialKeyword(raw);
+}
+
 /** Resolve deterministic PBR material ID for a BIM element from its layer, type, or category. */
 export function resolveBimMaterialId(model: ElementModel, element: Element): string {
   const type = model.type(element.typeId);

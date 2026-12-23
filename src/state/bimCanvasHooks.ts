@@ -1,6 +1,7 @@
 /**
- * Lazy hook seam connecting `DrawingView` canvas inference and direct gestures to
- * `src/bim/` without introducing any static import from `src/ui/` into `src/bim/`.
+ * Lazy hook seam connecting `DrawingView` and `View3D` canvas inference, direct gestures,
+ * placement previews, and BIM context actions to `src/bim/` without introducing any static
+ * import from `src/ui/` into `src/bim/`.
  */
 
 import type { Point } from "../engine/geometry/vec";
@@ -23,7 +24,9 @@ export interface BimGestureHandle {
     | "linearEnd"
     | "arcEnd"
     | "arcRadius"
-    | "roomTag";
+    | "roomTag"
+    | "sectionLevel"
+    | "sectionHeight";
   readonly elementId: string;
   readonly meta: unknown;
 }
@@ -48,6 +51,28 @@ export interface BimListeningDimVisual {
   readonly label: string;
 }
 
+export interface BimGhostArc {
+  readonly center: Point;
+  readonly radius: number;
+  readonly startAngle: number;
+  readonly endAngle: number;
+}
+
+export interface BimPlacementGhost {
+  readonly polygons: readonly (readonly Point[])[];
+  readonly lines: readonly (readonly [Point, Point])[];
+  readonly arcs: readonly BimGhostArc[];
+  readonly labels: readonly { readonly point: Point; readonly text: string }[];
+  readonly snapped: boolean;
+}
+
+export interface BimContextAction {
+  readonly id: string;
+  readonly label: string;
+  readonly separatorBefore?: boolean;
+  readonly run: () => void;
+}
+
 export interface BimCanvasHooks {
   infer(
     drawing: Drawing,
@@ -68,6 +93,20 @@ export interface BimCanvasHooks {
   getSelectedGrips(drawing: Drawing, selectedEntityIds: ReadonlySet<string>): BimGripVisual[];
   getListeningDims?(drawing: Drawing, selectedEntityIds: ReadonlySet<string>): BimListeningDimVisual[];
   commitListeningDim?(drawing: Drawing, dimId: string, nextMm: number): boolean;
+  getPlacementGhost?(
+    drawing: Drawing,
+    cursor: Point,
+    basePoint: Point | null,
+  ): BimPlacementGhost | null;
+  togglePlacementFlip?(): boolean;
+  getBimContextActions?(
+    drawing: Drawing,
+    selectedEntityIds: ReadonlySet<string>,
+  ): BimContextAction[];
+  getSelectedBimBadge?(
+    drawing: Drawing,
+    selectedEntityIds: ReadonlySet<string>,
+  ): string | null;
 }
 
 let activeHooks: BimCanvasHooks | null = null;

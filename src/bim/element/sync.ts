@@ -40,6 +40,7 @@ import { annotateView } from "../views/annotate";
 import { CD_MARKERS_OWNER, emitCdPlanMarkers } from "../views/cdMarkers";
 import { projectBimSectionOrElevation } from "../views/sectionView";
 import { ensureBimMaterialsOnDrawing, scheduleStatusMaterialId } from "./materials";
+import { syncSlabBoundariesFromWalls } from "./pickWallsBoundary";
 import { NOT_IN_DOCUMENT, type ColourStatus } from "../io/scheduleStatus";
 import { setIssues } from "./issues";
 import { GRAPH_NS } from "./ids";
@@ -175,6 +176,7 @@ export function syncEmitted(
   alsoRemove: readonly Entity[] = [],
 ): SyncResult {
   const state = ensureBimState(drawing, model);
+  syncSlabBoundariesFromWalls(model);
   const before = existingEmitted(drawing);
   // ⚠ Captured BEFORE `regenerate`, because §3.6's mass associations write to the model
   // during the solve — so a snapshot taken afterwards would already include them and undo

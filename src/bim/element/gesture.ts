@@ -20,12 +20,13 @@
 
 import { t } from "../../i18n/t";
 import { dist, type Point } from "../../engine/geometry/vec";
+import type { Entity } from "../../engine/scene/entity";
 import type { Element } from "./element";
 import type { ElementModel } from "./model";
 import { beamRun, END_A_PARAMETER, END_B_PARAMETER, writeEnd } from "./beam";
 import { braceRun, BRACE_START_PARAMETER, BRACE_END_PARAMETER, writeBraceEnd } from "./brace";
 import { massFaces, massFootprint, massOwnsGeometry, polygonArea } from "./mass";
-import { DISTANCE_PARAMETER, WIDTH_PARAMETER } from "./opening";
+import { DISTANCE_PARAMETER, HEIGHT_PARAMETER, SILL_PARAMETER, WIDTH_PARAMETER } from "./opening";
 import { typeEditWarning } from "./elementType";
 import {
   ALIGNMENT_PARAMETER,
@@ -63,7 +64,11 @@ export type WallGrab =
   /** Drag radius of a curved arc wall. */
   | { readonly kind: "arcRadius"; readonly elementId: string }
   /** Drag a room tag offset (adds a leader line when offset > 50 mm). */
-  | { readonly kind: "roomTag"; readonly elementId: string };
+  | { readonly kind: "roomTag"; readonly elementId: string }
+  /** Drag a Level datum line/bubble vertically inside a live section or elevation view. */
+  | { readonly kind: "sectionLevel"; readonly elementId: string }
+  /** Drag top/head or sill height of a wall/door/window vertically inside a section/elevation view. */
+  | { readonly kind: "sectionHeight"; readonly elementId: string; readonly edge: "top" | "sill" };
 
 export type BimGrab = WallGrab;
 
@@ -845,4 +850,191 @@ export function bimGripsForSelection(
     }
   }
   return out;
+}
+
+function projectedBoundsForOwner(
+  entities: Iterable<Entity>,
+  ownerKey: string,
+): { minX: number; maxX: number; minY: number; maxY: number } | null {
+  let minX = Infinity;
+  let maxX = -Infinity;
+  let minY = Infinity;
+  let maxY = -Infinity;
+  const bump = (p: Point) => {
+    if (p.x < minX) minX = p.x;
+    if (p.x > maxX) maxX = p.x;
+    if (p.y < minY) minY = p.y;
+    if (p.y > maxY) maxY = p.y;
+  };
+  for (const e of entities) {
+    if (e.generatedBy !== ownerKey) continue;
+    if (e.type === "line") {
+      bump(e.a);
+      bump(e.b);
+    } else if (e.type === "polyline") {
+      for (const v of e.vertices) bump(v);
+    }
+  }
+  if (!Number.isFinite(minX)) return null;
+  return { minX, maxX, minY, maxY };
+}
+
+/**
+ * Interactive vertical grips for live section and elevation views:
+ * - Circle grips at the right end of every Level datum line to adjust storey elevation.
+ * - Diamond grips at the top (and sill for windows) of selected walls, doors, and windows.
+ */
+export function sectionGripsForSelection(
+  model: ElementModel,
+  entities: readonly Entity[],
+  selectedElementIds: ReadonlySet<string>,
+): BimGripVisual[] {
+  const out: BimGripVisual[] = [];
+  for (const lvl of model.levels()) {
+    const b = projectedBoundsForOwner(entities, `level:${lvl.id}`);
+    if (b) {
+      out.push({
+        point: { x: b.maxX, y: lvl.elevation },
+        kind: "sectionLevel",
+        shape: "circle",
+        elementId: lvl.id,
+      });
+    }
+  }
+  for (const id of selectedElementIds) {
+    const el = model.element(id);
+    if (!el || (el.category !== "wall" && el.category !== "door" && el.category !== "window")) {
+      continue;
+    }
+    const b = projectedBoundsForOwner(entities, `element:${id}`);
+    if (!b) continue;
+    const midX = (b.minX + b.maxX) / 2;
+    out.push({
+      point: { x: midX, y: b.maxY },
+      kind: "sectionHeight",
+      shape: "diamond",
+      elementId: id,
+    });
+    if (el.category === "window") {
+      out.push({
+        point: { x: midX, y: b.minY },
+        kind: "sectionHeight",
+        shape: "diamond",
+        elementId: id,
+      });
+    }
+  }
+  return out;
+}
+
+/** Hit-test vertical level and element height grips in an active section or elevation view. */
+export function grabSectionAt(
+  model: ElementModel,
+  entities: readonly Entity[],
+  selectedElementIds: ReadonlySet<string>,
+  world: Point,
+  tolerance: number,
+): Extract<WallGrab, { kind: "sectionLevel" | "sectionHeight" }> | null {
+  for (const id of selectedElementIds) {
+    const el = model.element(id);
+    if (!el || (el.category !== "wall" && el.category !== "door" && el.category !== "window")) {
+      continue;
+    }
+    const b = projectedBoundsForOwner(entities, `element:${id}`);
+    if (!b) continue;
+    const midX = (b.minX + b.maxX) / 2;
+    const dTop = dist(world, { x: midX, y: b.maxY });
+    if (dTop <= tolerance) {
+      return { kind: "sectionHeight", elementId: id, edge: "top" };
+    }
+    const dSill = dist(world, { x: midX, y: b.minY });
+    if (el.category === "window" && dSill <= tolerance) {
+      return { kind: "sectionHeight", elementId: id, edge: "sill" };
+    }
+  }
+  for (const lvl of model.levels()) {
+    const b = projectedBoundsForOwner(entities, `level:${lvl.id}`);
+    if (!b) continue;
+    const dBubble = dist(world, { x: b.maxX, y: lvl.elevation });
+    if (
+      dBubble <= tolerance * 1.4 ||
+      (world.x >= b.minX && world.x <= b.maxX && Math.abs(world.y - lvl.elevation) <= tolerance)
+    ) {
+      return { kind: "sectionLevel", elementId: lvl.id };
+    }
+  }
+  return null;
+}
+
+/** Drag a Level datum line vertically in a section/elevation view to update its elevation. */
+export function dragSectionLevel(
+  model: ElementModel,
+  grab: Extract<WallGrab, { kind: "sectionLevel" }>,
+  to: Point,
+  options?: { preview?: boolean },
+): { readonly feedback: { readonly label: string; readonly typeWarning: string | null } } | { readonly refused: string } {
+  const lvl = model.level(grab.elementId);
+  if (!lvl) return { refused: t("bim.gesture.refuse.missingElement") };
+  const before = Math.round(lvl.elevation);
+  const nextElev = Math.round(to.y / 10) * 10;
+  const feedback = {
+    label: t("bim.gesture.label.levelElevation", { name: lvl.name, from: before, to: nextElev }),
+    typeWarning: null,
+  };
+  if (options?.preview) return { feedback };
+  model.addLevel({ ...lvl, elevation: nextElev });
+  return { feedback };
+}
+
+/** Drag a wall top or door/window head or sill vertically in a section/elevation view. */
+export function dragSectionHeight(
+  model: ElementModel,
+  grab: Extract<WallGrab, { kind: "sectionHeight" }>,
+  to: Point,
+  options?: { preview?: boolean },
+): { readonly feedback: { readonly label: string; readonly typeWarning: string | null } } | { readonly refused: string } {
+  const el = model.element(grab.elementId);
+  if (!el) return { refused: t("bim.gesture.refuse.missingElement") };
+  const baseElev = model.level(el.level)?.elevation ?? 0;
+  const targetRel = Math.round((to.y - baseElev) / 10) * 10;
+
+  if (el.category === "wall") {
+    const nextH = Math.max(300, targetRel);
+    const prevH = Number(el.parameters.height ?? model.type(el.typeId)?.values.height ?? 3000);
+    const feedback = {
+      label: t("bim.gesture.label.elementHeight", { from: Math.round(prevH), to: nextH }),
+      typeWarning: null,
+    };
+    if (options?.preview) return { feedback };
+    el.parameters.height = nextH;
+    return { feedback };
+  }
+
+  if (el.category === "door" || el.category === "window") {
+    const ty = model.type(el.typeId);
+    const prevSill = Number(el.parameters[SILL_PARAMETER] ?? ty?.values[SILL_PARAMETER] ?? (el.category === "window" ? 900 : 0));
+    const prevH = Number(el.parameters[HEIGHT_PARAMETER] ?? ty?.values[HEIGHT_PARAMETER] ?? (el.category === "window" ? 1200 : 2100));
+    if (grab.edge === "sill") {
+      const nextSill = Math.max(0, Math.min(prevSill + prevH - 200, targetRel));
+      const nextH = Math.max(200, prevSill + prevH - nextSill);
+      const feedback = {
+        label: t("bim.gesture.label.sillHeight", { from: Math.round(prevSill), to: nextSill }),
+        typeWarning: null,
+      };
+      if (options?.preview) return { feedback };
+      el.parameters[SILL_PARAMETER] = nextSill;
+      el.parameters[HEIGHT_PARAMETER] = nextH;
+      return { feedback };
+    }
+    const nextH = Math.max(300, targetRel - prevSill);
+    const feedback = {
+      label: t("bim.gesture.label.elementHeight", { from: Math.round(prevH), to: nextH }),
+      typeWarning: null,
+    };
+    if (options?.preview) return { feedback };
+    el.parameters[HEIGHT_PARAMETER] = nextH;
+    return { feedback };
+  }
+
+  return { refused: t("bim.gesture.refuse.missingElement") };
 }

@@ -598,6 +598,12 @@ export const COMMAND_GROUPS: Record<CommandCategory, readonly CommandGroup[]> = 
         "bim.opening",
         "bim.flip",
         "bim.join",
+        "bim.trim",
+        "bim.split",
+        "bim.align",
+        "bim.match",
+        "bim.offset",
+        "bim.mirror",
       ],
     },
     {

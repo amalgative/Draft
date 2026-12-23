@@ -18,6 +18,27 @@ Versions are `X.Y.Z` with a channel suffix: **B**eta, **RC**, **R**elease.
 
 ---
 
+## 0.9.20 — 2026-12-22
+### Added
+
+- **Workspace Depth Parity (MEP, Site, Millwork & Sheets):** MEP network pressure-drop & peak-velocity analysis with over-velocity warnings, clickable structural clearance clashes (zoom-to-clash), 2D **Riser Diagram** generation, and **Equipment CSV** export; Site **Auto-Balance** cut/fill pad elevation solver, downhill **Drainage Arrows**, **Contour Labels**, and **Earthwork CSV**; Millwork material/hardware cost estimation, **Full BOM CSV**, full 2D **Shop Drawing Sheet** (Elevation + Section + Plan + Cut-List), and automatic `profile` CAM op creation on **Send to CAM**; Sheets framed firm-monogram titleblock badge, **Sync Sheet Index**, and undoable **Batch Watermark** across all layouts.
+- **Live BIM Placement Options Bar & Ghost Previews:** floating Options Bar (`BimPlacementBar`) and translucent 2D ghost previews across Wall, Door, Window, Opening, Column, Beam, Floor, Roof, Ceiling (live `m²` area + associative **Pick-Walls** boundary mode), Stair (risers + Blondel code check), Ramp, Railing, Curtain Wall, and rotatable Component (`Space` flips swing/hand or rotates 90°).
+- **Visual BIM Type/Assembly & Custom Family Modals:** dialog-first **Type & Composite Assembly Manager** (`WALLTYPE` / **Edit Types…**) with multi-layer skin table, live scaled SVG cross-section preview, automatic ISO 6946 **R/U thermal values**, and type duplication; plus **Visual Custom Family (`.amfam`) Editor** with side-by-side 2D Plan + 3D Isometric SVG previews and multi-part box/cylinder builder.
+- **Direct On-Canvas BIM Editing & 3D Context:** clickable on-canvas temporary listening dimensions (inline mm input), interactive vertical **Level** datum & **Element Height / Sill** grips inside Section and Elevation views, and a 3D BIM selection HUD badge plus right-click BIM context actions (**Edit Type Assembly…**, **Flip Swing / Hand**, **Select Same Type**, **Copy to Levels…**) in both 2D and 3D viewports.
+- **Presentation-Grade 3D Architectural Fidelity:** 4-sided 3D window frames with protruding exterior sill lip, center mullions, and horizontal transoms; 3-sided 3D door casing frames, metal threshold strip, face-offset leaf, and exterior/interior lever handles; and distinct exterior/interior PBR finish veneers on multi-layer composite walls.
+- **Interactive Canvas BIM Modify Commands:** 6 new `.ambd` modify commands wired into the BIM Ribbon (`Build → Walls & Openings`), cascading menus, SVG icons, and shortcuts — `BIMTRIM` (`WTRIM`), `BIMSPLIT` (`WSPLIT`), `BIMALIGN` (`BALIGN`), `BIMMATCH` (`BMATCH`), `BIMOFFSET` (`WOFFSET`), and `BIMMIRROR` (`BMIRROR`).
+- **BIM 4.0 Architectural Depth & Multi-Storey Tools:** **New BIM Project Setup Wizard** (stories, optional basement `B1`, orthogonal grids, pochè, True North, starter assembly kit, initial views), **Copy Aligned to Selected Levels** (re-hosting openings cleanly), quick Plan **Underlay Ghost Level** picker, **Wall Elevation Profiles** (`Sloped`, `Gable`, `Stepped Parapet`), interactive **Curtain Wall Grid & Panel overrides** (`Glazed`, `Spandrel`, `Louver` 3D blades, `Solid`, `Empty`), and **Native MEP-in-BIM Hosting** with automatic wall-penetration crossing detection and 1-click **Cut Wall Sleeves**.
+
+### Changed
+
+- **Complete 21-Locale Parity & Command Register:** `506` registered commands (`970` aliases) and `9,336` catalogue keys (`+179`) with `0` missing across all 21 locales.
+
+### Fixed
+
+### Removed
+
+---
+
 ## 0.9.19 — 2026-12-22
 ### Added
 

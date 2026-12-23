@@ -9,6 +9,8 @@ import { panelLevelItems } from "./panelLevelMenu";
 import { WorkspaceHeader } from "./WorkspaceHeader";
 import { historyFor } from "../../engine/commands/historyFor";
 import { ModifyEntitiesCommand } from "../../engine/commands/entityCommands";
+import { entityBounds } from "../../engine/scene/entity";
+import { bus } from "../../ipc/bus";
 import {
   clearWorkspaceCanvasTool,
   getWorkspaceCanvasTool,
@@ -16,7 +18,10 @@ import {
   subscribeWorkspaceCanvasTool,
 } from "../../state/workspaceCanvasTool";
 import {
+  analyzeMepNetwork,
   analyzeMepRun,
+  buildDefaultMepEquipment,
+  buildMepRiserDiagramEntities,
   buildMepRunEntities,
   buildMepTeeEntities,
   buildSlopedMepPoints,
@@ -24,8 +29,10 @@ import {
   detectMepTees,
   extractMepRouteFromSelection,
   MEP_OWNER,
+  mepEquipmentScheduleToCsv,
   mepScheduleToCsv,
   sizeMepConduit,
+  type MepClearanceIssue,
   type MepPoint3,
   type MepRun,
   type MepSizingResult,
@@ -78,6 +85,7 @@ export function MepPanel({
   const [sizing, setSizing] = useState<MepSizingResult | null>(null);
   const [runs, setRuns] = useState<MepRun[]>([]);
   const [teeCount, setTeeCount] = useState(0);
+  const [clashes, setClashes] = useState<readonly MepClearanceIssue[]>([]);
   const [notice, setNotice] = useState<string | null>(null);
   const [toolSnap, setToolSnap] = useState(() => getWorkspaceCanvasTool());
 
@@ -114,6 +122,7 @@ export function MepPanel({
       new ModifyEntitiesCommand(drawing, prev, nextEntities, t("mep.runAdded")),
     );
     const clearance = checkMepStructuralClearances(drawing, nextRuns);
+    setClashes(clearance);
     setNotice(
       tees.length > 0
         ? t("mep.routeAddedSummary", {
@@ -196,9 +205,46 @@ export function MepPanel({
     }
     setRuns([]);
     setTeeCount(0);
+    setClashes([]);
     clearWorkspaceCanvasTool();
     setNotice(t("mep.cleared"));
   };
+
+  const emitRiser = () => {
+    if (runs.length === 0) return;
+    const entities = buildMepRiserDiagramEntities(runs, drawing.activeLayer);
+    if (entities.length === 0) return;
+    historyFor(drawing).execute(
+      new ModifyEntitiesCommand(drawing, [], entities, t("mep.riserBtn")),
+    );
+    setNotice(t("mep.riserEmitted", { count: String(runs.length) }));
+  };
+
+  const exportEquipmentCsv = () => {
+    const items = buildDefaultMepEquipment(runs);
+    try {
+      const blob = new Blob([mepEquipmentScheduleToCsv(items)], { type: "text/csv" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = "mep-equipment-schedule.csv";
+      a.click();
+      URL.revokeObjectURL(url);
+    } catch {
+      // Headless/jsdom environment
+    }
+  };
+
+  const focusClashSolid = (solidId: string) => {
+    const ent = drawing.get(solidId);
+    if (!ent) return;
+    drawing.setSelection([ent.id]);
+    const b = entityBounds(ent);
+    const pad = Math.max(400, Math.max(b.maxX - b.minX, b.maxY - b.minY) * 0.3);
+    bus.emit("view:fitBounds", { minX: b.minX - pad, minY: b.minY - pad, maxX: b.maxX + pad, maxY: b.maxY + pad });
+  };
+
+  const network = analyzeMepNetwork(runs, detectMepTees(runs));
 
   const addSampleRun = () => {
     const z = Number(elevRaw) || 2750;
@@ -347,10 +393,67 @@ export function MepPanel({
         <button type="button" style={btnStyle} disabled={runs.length === 0} onClick={exportCsv}>
           {t("mep.exportCsv")}
         </button>
+        <button type="button" data-testid="mep-equip-csv-btn" style={btnStyle} disabled={runs.length === 0} onClick={exportEquipmentCsv}>
+          {t("mep.equipCsvBtn")}
+        </button>
+      </div>
+
+      <div style={{ display: "flex", gap: 6 }}>
+        <button type="button" data-testid="mep-riser-btn" style={btnStyle} disabled={runs.length === 0} onClick={emitRiser}>
+          {t("mep.riserBtn")}
+        </button>
         <button type="button" data-testid="mep-clear-btn" style={btnStyle} disabled={runs.length === 0} onClick={clearRuns}>
           {t("mep.clearBtn")}
         </button>
       </div>
+
+      {runs.length > 0 && (
+        <div
+          data-testid="mep-network-summary"
+          style={{
+            display: "flex",
+            flexDirection: "column",
+            gap: 4,
+            padding: 6,
+            borderRadius: 3,
+            border: "1px solid var(--border)",
+            background: "var(--bg-panel)",
+            fontSize: 10.5,
+          }}
+        >
+          <div style={{ display: "flex", justifyContent: "space-between" }}>
+            <span>{t("mep.net.pressureDrop")}: <strong>{network.totalPressureDropPa} Pa</strong></span>
+            <span>{t("mep.net.peakVel")}: <strong>{network.peakVelocityMps} m/s</strong></span>
+          </div>
+          {network.overVelocityRunIds.length > 0 && (
+            <div style={{ color: "#ef4444" }}>
+              {t("mep.net.overVelocity", { count: String(network.overVelocityRunIds.length) })}
+            </div>
+          )}
+          {clashes.length > 0 && (
+            <div style={{ display: "flex", flexWrap: "wrap", gap: 4 }}>
+              {clashes.slice(0, 8).map((c, idx) => (
+                <button
+                  key={`${c.runId}-${c.solidId}-${idx}`}
+                  type="button"
+                  onClick={() => focusClashSolid(c.solidId)}
+                  style={{
+                    padding: "2px 6px",
+                    borderRadius: 3,
+                    border: "1px solid #ef4444",
+                    background: "rgba(239,68,68,0.12)",
+                    color: "var(--text)",
+                    fontSize: 10,
+                    cursor: "pointer",
+                  }}
+                >
+                  {c.runId} ↔ {c.solidId} ({c.minDistanceMm} mm)
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
 
       {sizing && (
         <div style={{ fontSize: 10.5, color: "var(--text-dim)" }}>

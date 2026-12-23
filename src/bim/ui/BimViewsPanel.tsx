@@ -14,6 +14,7 @@ import { useSettingsStore } from "../../state/settingsStore";
 import { Select } from "../../ui/common/Select";
 import { syncEmitted } from "../element/sync";
 import { updateLevelElevation } from "../element/directEdit";
+import { setViewUnderlayLevel } from "../element/multiStorey";
 import {
   applyCustomViewTemplate,
   applyTemplateToViews,
@@ -293,7 +294,53 @@ export function BimViewsPanel({ drawing }: { drawing: Drawing }) {
         >
           {t("bim.views.newRcp")}
         </button>
+        <button
+          type="button"
+          data-testid="bim-views-project-setup-btn"
+          style={actionBtn}
+          onClick={() => bus.emit("dialog:bimProjectSetup", undefined)}
+        >
+          {t("bim.wizard.openBtn")}
+        </button>
+        <button
+          type="button"
+          data-testid="bim-views-edit-types-btn"
+          style={actionBtn}
+          onClick={() => bus.emit("dialog:bimAssembly", undefined)}
+        >
+          {t("bim.placement.editTypes")}
+        </button>
       </div>
+
+      {/* Quick Underlay Ghost Level picker for active Plan views */}
+      {(() => {
+        const curPlan = state.model.activeView();
+        if (!curPlan || curPlan.type !== "plan" || state.model.levels().length <= 1) return null;
+        return (
+          <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+            <span style={{ fontSize: 11, color: "var(--text-dim)", whiteSpace: "nowrap" }}>
+              {t("bim.views.underlayLabel")}
+            </span>
+            <div style={{ flex: 1, minWidth: 0 }}>
+              <Select
+                value={curPlan.underlayLevelId ?? ""}
+                ariaLabel={t("bim.views.underlayLabel")}
+                options={[
+                  { value: "", label: t("bim.views.underlayNone") },
+                  ...state.model
+                    .levels()
+                    .filter((l) => l.id !== curPlan.level)
+                    .map((l) => ({ value: l.id, label: l.name })),
+                ]}
+                onChange={(val) => {
+                  setViewUnderlayLevel(state.model, curPlan.id, val || null);
+                  syncEmitted(drawing, state.model, t("bim.views.underlayLabel"));
+                }}
+              />
+            </div>
+          </div>
+        );
+      })()}
 
       {/* Project-wide Cut Pochè Default (firm design preference, overridable per view & print) */}
       <div style={{ display: "flex", alignItems: "center", gap: 6 }}>

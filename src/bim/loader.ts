@@ -1,3 +1,4 @@
+import { bus } from "../ipc/bus";
 import { t, tPlural } from "../i18n/t";
 import {
   bimClashCommand,
@@ -50,6 +51,14 @@ import {
   windowCommand,
 } from "./commands/wallCommands";
 import {
+  bimAlignCommand,
+  bimMatchCommand,
+  bimMirrorCommand,
+  bimOffsetCommand,
+  bimSplitCommand,
+  bimTrimCommand,
+} from "./commands/modifyCommands";
+import {
   attachRoofCommand,
   ceilingCommand,
   componentCommand,
@@ -79,14 +88,25 @@ import {
   dragArcWallRadius,
   dragLinearEnd,
   dragRoomTag,
+  dragSectionHeight,
+  dragSectionLevel,
   dragWallEnd,
   grabAt,
+  grabSectionAt,
   movePointElement,
   pushMassFace,
   pushWallFace,
+  sectionGripsForSelection,
   slideOpening,
   type WallGrab,
 } from "./element/gesture";
+import {
+  computeBimPlacementGhost,
+  cyclePlacementFlip,
+  getPlacementOptions,
+} from "./state/placementOptions";
+import { FLIP_FACING_PARAMETER, FLIP_HAND_PARAMETER } from "./element/opening";
+import { notifyBimState } from "./state/bimDocumentStore";
 import { applyListeningDim, computeListeningDims } from "./element/listeningDims";
 import {
   bimCalloutCommand,
@@ -113,6 +133,12 @@ const BIM_COMMANDS = [
   openingCommand,
   flipCommand,
   joinCommand,
+  bimTrimCommand,
+  bimSplitCommand,
+  bimAlignCommand,
+  bimMatchCommand,
+  bimOffsetCommand,
+  bimMirrorCommand,
   floorCommand,
   roofCommand,
   attachRoofCommand,
@@ -255,6 +281,26 @@ const bimCanvasHooks: BimCanvasHooks = {
   beginGesture(drawing, world, tolerance) {
     const state = getBimState(drawing);
     if (!state) return null;
+    const activeView = state.model.activeView();
+    if (activeView && (activeView.type === "section" || activeView.type === "elevation")) {
+      const selectedElIds = new Set<string>();
+      const space = drawing.modelSpace();
+      for (const entId of drawing.selected) {
+        const ent = space.get(entId);
+        if (ent?.generatedBy?.startsWith("element:")) {
+          selectedElIds.add(ent.generatedBy.slice("element:".length));
+        }
+      }
+      const secGrab = grabSectionAt(
+        state.model,
+        [...space.all()],
+        selectedElIds,
+        world,
+        tolerance,
+      );
+      if (secGrab) return { kind: secGrab.kind, elementId: secGrab.elementId, meta: secGrab };
+      return null;
+    }
     const grab = grabAt(state.model, world, tolerance);
     if (!grab) return null;
     return { kind: grab.kind, elementId: grab.elementId, meta: grab };
@@ -304,6 +350,16 @@ const bimCanvasHooks: BimCanvasHooks = {
     }
     if (grab.kind === "roomTag") {
       const res = dragRoomTag(state.model, grab, world, { preview: true });
+      if ("refused" in res) return { label: "", typeWarning: null, refused: res.refused };
+      return res.feedback;
+    }
+    if (grab.kind === "sectionLevel") {
+      const res = dragSectionLevel(state.model, grab, world, { preview: true });
+      if ("refused" in res) return { label: "", typeWarning: null, refused: res.refused };
+      return res.feedback;
+    }
+    if (grab.kind === "sectionHeight") {
+      const res = dragSectionHeight(state.model, grab, world, { preview: true });
       if ("refused" in res) return { label: "", typeWarning: null, refused: res.refused };
       return res.feedback;
     }
@@ -388,6 +444,26 @@ const bimCanvasHooks: BimCanvasHooks = {
       syncEmitted(drawing, state.model, t("bim.inspector.resetRoomTag"));
       return true;
     }
+    if (grab.kind === "sectionLevel") {
+      const res = dragSectionLevel(state.model, grab, world);
+      if ("refused" in res) {
+        echo(res.refused, "error");
+        return false;
+      }
+      syncEmitted(drawing, state.model, t("bim.gesture.action.levelElev"));
+      notifyBimState(drawing);
+      return true;
+    }
+    if (grab.kind === "sectionHeight") {
+      const res = dragSectionHeight(state.model, grab, world);
+      if ("refused" in res) {
+        echo(res.refused, "error");
+        return false;
+      }
+      syncEmitted(drawing, state.model, t("bim.gesture.action.elementHeight"));
+      notifyBimState(drawing);
+      return true;
+    }
     const res = pushMassFace(state.model, grab, world);
     if ("refused" in res) {
       echo(res.refused, "error");
@@ -398,14 +474,18 @@ const bimCanvasHooks: BimCanvasHooks = {
   },
   getSelectedGrips(drawing, selectedEntityIds) {
     const state = getBimState(drawing);
-    if (!state || selectedEntityIds.size === 0) return [];
-    const elementIds = new Set<string>();
+    if (!state) return [];
     const space = drawing.modelSpace();
+    const elementIds = new Set<string>();
     for (const entId of selectedEntityIds) {
       const ent = space.get(entId);
       if (ent?.generatedBy?.startsWith("element:")) {
         elementIds.add(ent.generatedBy.slice("element:".length));
       }
+    }
+    const activeView = state.model.activeView();
+    if (activeView && (activeView.type === "section" || activeView.type === "elevation")) {
+      return sectionGripsForSelection(state.model, [...space.all()], elementIds);
     }
     return elementIds.size > 0 ? bimGripsForSelection(state.model, elementIds) : [];
   },
@@ -443,7 +523,104 @@ const bimCanvasHooks: BimCanvasHooks = {
     const res = applyListeningDim(state.model, target, nextMm);
     if (!res.ok) return false;
     syncEmitted(drawing, state.model, "Listening Dim");
+    notifyBimState(drawing);
     return true;
+  },
+  getPlacementGhost(drawing, cursor, basePoint) {
+    const state = getBimState(drawing);
+    if (!state) return null;
+    const opts = getPlacementOptions();
+    if (!opts.activeTool) return null;
+    return computeBimPlacementGhost(state.model, opts, cursor, basePoint);
+  },
+  togglePlacementFlip() {
+    return cyclePlacementFlip();
+  },
+  getSelectedBimBadge(drawing, selectedEntityIds) {
+    const state = getBimState(drawing);
+    if (!state || selectedEntityIds.size === 0) return null;
+    const space = drawing.modelSpace();
+    const elIds = new Set<string>();
+    for (const entId of selectedEntityIds) {
+      const ent = space.get(entId);
+      if (ent?.generatedBy?.startsWith("element:")) {
+        elIds.add(ent.generatedBy.slice("element:".length));
+      }
+    }
+    if (elIds.size === 0) return null;
+    if (elIds.size > 1) {
+      return t("bim.viewport.selectedBadgeMulti", { count: elIds.size });
+    }
+    const firstId = [...elIds][0]!;
+    const el = state.model.element(firstId);
+    if (!el) return null;
+    const ty = state.model.type(el.typeId);
+    const lvl = state.model.level(el.level);
+    const badgeParts = [el.category, ty?.name ?? el.typeId];
+    if (lvl) badgeParts.push(lvl.name);
+    return badgeParts.join(" · ");
+  },
+  getBimContextActions(drawing, selectedEntityIds) {
+    const state = getBimState(drawing);
+    if (!state || selectedEntityIds.size === 0) return [];
+    const space = drawing.modelSpace();
+    const elIds = new Set<string>();
+    for (const entId of selectedEntityIds) {
+      const ent = space.get(entId);
+      if (ent?.generatedBy?.startsWith("element:")) {
+        elIds.add(ent.generatedBy.slice("element:".length));
+      }
+    }
+    if (elIds.size === 0) return [];
+    const first = state.model.element([...elIds][0]!);
+    if (!first) return [];
+    const actions = [
+      {
+        id: "bim.ctx.editType",
+        label: t("bim.ctx.editType"),
+        separatorBefore: true,
+        run: () => bus.emit("dialog:bimAssembly", { category: first.category, typeId: first.typeId }),
+      },
+      {
+        id: "bim.ctx.selectSameType",
+        label: t("bim.ctx.selectSameType"),
+        run: () => {
+          const matching = new Set(
+            state.model
+              .elements()
+              .filter((e) => e.typeId === first.typeId)
+              .map((e) => `element:${e.id}`),
+          );
+          const ids: string[] = [];
+          for (const ent of space.all()) {
+            if (ent.generatedBy && matching.has(ent.generatedBy)) ids.push(ent.id);
+          }
+          if (ids.length > 0) drawing.setSelection(ids);
+        },
+      },
+      {
+        id: "bim.ctx.copyToLevels",
+        label: t("bim.ctx.copyToLevels"),
+        run: () => bus.emit("dialog:bimCopyLevels", { elementIds: [...elIds] }),
+      },
+    ];
+    if (first.category === "door" || first.category === "window") {
+      actions.splice(1, 0, {
+        id: "bim.ctx.flipSwing",
+        label: t("bim.ctx.flipSwing"),
+        run: () => {
+          for (const id of elIds) {
+            const el = state.model.element(id);
+            if (!el || (el.category !== "door" && el.category !== "window")) continue;
+            el.parameters[FLIP_HAND_PARAMETER] = !el.parameters[FLIP_HAND_PARAMETER];
+            el.parameters[FLIP_FACING_PARAMETER] = !el.parameters[FLIP_FACING_PARAMETER];
+          }
+          syncEmitted(drawing, state.model, t("bim.ctx.flipSwing"));
+          notifyBimState(drawing);
+        },
+      });
+    }
+    return actions;
   },
 };
 
@@ -468,6 +645,10 @@ export async function loadBimWorkspace(): Promise<void> {
     { key: "mod+shift+d", command: "bim.door", when: "bimDoc" },
     { key: "mod+shift+l", command: "bim.level", when: "bimDoc" },
     { key: "mod+shift+g", command: "bim.grid", when: "bimDoc" },
+    { key: "mod+shift+t", command: "bim.trim", when: "bimDoc" },
+    { key: "mod+shift+x", command: "bim.split", when: "bimDoc" },
+    { key: "mod+shift+a", command: "bim.align", when: "bimDoc" },
+    { key: "mod+shift+m", command: "bim.match", when: "bimDoc" },
   ]);
 }
 

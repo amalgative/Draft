@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { t } from "../../i18n/t";
 import { useLanguage } from "../../i18n/useLanguage";
 import type { Drawing } from "../../engine/scene/drawing";
+import { bus } from "../../ipc/bus";
 import { Select } from "../../ui/common/Select";
 import {
   allFamiliesForModel,
@@ -210,6 +211,23 @@ export function BimFamiliesPanel({ drawing }: { drawing: Drawing }) {
           {t("bim.amfam.heading")}
         </div>
         <div style={{ display: "flex", gap: 4, flexWrap: "wrap" }}>
+          <button
+            type="button"
+            data-testid="bim-amfam-visual-editor"
+            style={{
+              padding: "3px 6px",
+              borderRadius: 3,
+              border: "1px solid var(--accent)",
+              background: "var(--bg-panel)",
+              color: "var(--accent)",
+              cursor: "pointer",
+              fontSize: 10.5,
+              fontWeight: 600,
+            }}
+            onClick={() => bus.emit("dialog:bimFamilyEditor", undefined)}
+          >
+            {t("bim.familyEditor.openBtn")}
+          </button>
           <button
             type="button"
             style={{

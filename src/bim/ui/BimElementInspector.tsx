@@ -43,6 +43,33 @@ import {
   slabSlopeGrade,
   writeSlabSlope,
 } from "../element/slabSlope";
+import {
+  WALL_ELEVATION_PROFILE_PARAMETER,
+  makeGableWallProfile,
+  makeSlopedWallProfile,
+  makeSteppedParapetProfile,
+  readWallElevationProfile,
+  writeWallElevationProfile,
+} from "../element/wallElevationProfile";
+import {
+  CURTAIN_PANEL_KINDS,
+  GRID_OVERRIDES_PARAMETER,
+  addCurtainGridOverride,
+  readOverrides,
+  removeCurtainGridOverride,
+  setCurtainPanelType,
+  solveCurtainWall,
+  type CurtainPanelKind,
+} from "../element/curtainWall";
+import {
+  BIM_MEP_SYSTEMS,
+  MEP_DIAMETER_PARAMETER,
+  MEP_ELEVATION_PARAMETER,
+  MEP_HEIGHT_PARAMETER,
+  MEP_SYSTEM_PARAMETER,
+  MEP_WIDTH_PARAMETER,
+  isBimMepRun,
+} from "../element/mepBim";
 import { normalisedBoundary } from "../element/floor";
 import { createInteriorElevationSet } from "../views/cdMarkers";
 import { ATTACHED_ROOF_PARAMETER } from "../element/wallType";
@@ -479,6 +506,51 @@ export function BimElementInspector({
           }}
         >
           {t("bim.inspector.selectSameType")}
+        </button>
+      </div>
+      <div style={{ display: "flex", gap: 4, marginBottom: 6 }}>
+        <button
+          type="button"
+          data-testid="bim-inspector-edit-type-btn"
+          onClick={() =>
+            bus.emit("dialog:bimAssembly", {
+              category: first.category,
+              typeId: first.typeId,
+            })
+          }
+          style={{
+            flex: 1,
+            padding: "3px 6px",
+            borderRadius: 3,
+            border: "1px solid var(--border)",
+            background: "var(--bg)",
+            color: "var(--text)",
+            fontSize: 10.5,
+            cursor: "pointer",
+          }}
+        >
+          {t("bim.ctx.editType")}
+        </button>
+        <button
+          type="button"
+          data-testid="bim-inspector-copy-levels-btn"
+          onClick={() =>
+            bus.emit("dialog:bimCopyLevels", {
+              elementIds: [...elements.keys()],
+            })
+          }
+          style={{
+            flex: 1,
+            padding: "3px 6px",
+            borderRadius: 3,
+            border: "1px solid var(--border)",
+            background: "var(--bg)",
+            color: "var(--text)",
+            fontSize: 10.5,
+            cursor: "pointer",
+          }}
+        >
+          {t("bim.ctx.copyToLevels")}
         </button>
       </div>
       <div style={{ display: "grid", gridTemplateColumns: "82px 1fr", gap: "4px 8px", alignItems: "center" }}>
@@ -1324,6 +1396,261 @@ export function BimElementInspector({
           </div>
         );
       })()}
+      {first.category === "wall" && first.location?.kind === "line" && (() => {
+        const elevProf = readWallElevationProfile(first.parameters[WALL_ELEVATION_PROFILE_PARAMETER]);
+        const baseH = Number(first.parameters.height ?? state.model.type(first.typeId)?.values.height ?? 3000);
+        const applyProf = (verts: readonly { t: number; height: number }[] | null) => {
+          const next = { ...first.parameters };
+          if (!verts) delete next[WALL_ELEVATION_PROFILE_PARAMETER];
+          else next[WALL_ELEVATION_PROFILE_PARAMETER] = writeWallElevationProfile(verts);
+          first.parameters = next;
+          notifyBimState(drawing);
+          syncEmitted(drawing, state.model, t("bim.wallElev.heading"));
+        };
+        return (
+          <div
+            data-testid="bim-wall-elev-profile-section"
+            style={{
+              marginTop: 8,
+              paddingTop: 8,
+              borderTop: "1px solid var(--border)",
+              display: "flex",
+              flexDirection: "column",
+              gap: 5,
+            }}
+          >
+            <div style={{ fontSize: 10.5, fontWeight: 600, color: "var(--accent)", textTransform: "uppercase" }}>
+              {t("bim.wallElev.heading")}
+            </div>
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: 4 }}>
+              <button
+                type="button"
+                data-testid="bim-wall-elev-sloped"
+                style={inspectorBtnStyle}
+                onClick={() => applyProf(makeSlopedWallProfile(baseH, baseH + 900))}
+              >
+                {t("bim.wallElev.sloped")}
+              </button>
+              <button
+                type="button"
+                data-testid="bim-wall-elev-gable"
+                style={inspectorBtnStyle}
+                onClick={() => applyProf(makeGableWallProfile(baseH, baseH + 1200, 0.5))}
+              >
+                {t("bim.wallElev.gable")}
+              </button>
+              <button
+                type="button"
+                data-testid="bim-wall-elev-parapet"
+                style={inspectorBtnStyle}
+                onClick={() => applyProf(makeSteppedParapetProfile(baseH, baseH + 600))}
+              >
+                {t("bim.wallElev.parapet")}
+              </button>
+              <button
+                type="button"
+                data-testid="bim-wall-elev-reset"
+                disabled={!elevProf}
+                style={inspectorBtnStyle}
+                onClick={() => applyProf(null)}
+              >
+                {t("bim.wallElev.reset")}
+              </button>
+            </div>
+          </div>
+        );
+      })()}
+      {first.category === "curtainWall" && (() => {
+        const solved = solveCurtainWall(state.model, first);
+        if ("refusal" in solved) return null;
+        const sol = solved.solution;
+        const overrides = readOverrides(first.parameters[GRID_OVERRIDES_PARAMETER]);
+        const maxU = Math.max(0, ...sol.panels.map((p) => p.u));
+        const maxV = Math.max(0, ...sol.panels.map((p) => p.v));
+        const cyclePanel = (u: number, v: number, currentKind: string) => {
+          const idx = CURTAIN_PANEL_KINDS.findIndex((k) => k.toLowerCase() === currentKind.toLowerCase());
+          const nextKind: CurtainPanelKind = CURTAIN_PANEL_KINDS[(idx + 1) % CURTAIN_PANEL_KINDS.length]!;
+          setCurtainPanelType(first, u, v, nextKind);
+          notifyBimState(drawing);
+          syncEmitted(drawing, state.model, t("bim.cw.heading"));
+        };
+        return (
+          <div
+            data-testid="bim-curtain-wall-editor"
+            style={{
+              marginTop: 8,
+              paddingTop: 8,
+              borderTop: "1px solid var(--border)",
+              display: "flex",
+              flexDirection: "column",
+              gap: 6,
+            }}
+          >
+            <div style={{ fontSize: 10.5, fontWeight: 600, color: "var(--accent)", textTransform: "uppercase" }}>
+              {t("bim.cw.heading")}
+            </div>
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: 4 }}>
+              <button
+                type="button"
+                data-testid="bim-cw-add-u"
+                style={inspectorBtnStyle}
+                onClick={() => {
+                  const mid = Math.round(sol.length * (0.35 + (overrides.length % 5) * 0.1));
+                  addCurtainGridOverride(first, state.model.mint(), { kind: "add", direction: "u", at: mid });
+                  notifyBimState(drawing);
+                  syncEmitted(drawing, state.model, t("bim.cw.heading"));
+                }}
+              >
+                {t("bim.cw.addU")}
+              </button>
+              <button
+                type="button"
+                data-testid="bim-cw-add-v"
+                style={inspectorBtnStyle}
+                onClick={() => {
+                  const mid = Math.round(sol.height * (0.35 + (overrides.length % 4) * 0.12));
+                  addCurtainGridOverride(first, state.model.mint(), { kind: "add", direction: "v", at: mid });
+                  notifyBimState(drawing);
+                  syncEmitted(drawing, state.model, t("bim.cw.heading"));
+                }}
+              >
+                {t("bim.cw.addV")}
+              </button>
+            </div>
+            {overrides.length > 0 && (
+              <div style={{ display: "flex", flexWrap: "wrap", gap: 4 }}>
+                {overrides.map((ov) => (
+                  <button
+                    key={ov.id}
+                    type="button"
+                    style={{ ...inspectorBtnStyle, fontSize: 10 }}
+                    onClick={() => {
+                      removeCurtainGridOverride(first, ov.id);
+                      notifyBimState(drawing);
+                      syncEmitted(drawing, state.model, t("bim.cw.heading"));
+                    }}
+                  >
+                    {[ov.direction.toUpperCase(), ov.kind === "add" || ov.kind === "move" ? String(Math.round(ov.at)) : String(ov.index), "×"].join(" ")}
+                  </button>
+                ))}
+              </div>
+            )}
+            <div style={{ fontSize: 10, color: "var(--text-dim)" }}>{t("bim.cw.panelHint")}</div>
+            <div
+              style={{
+                display: "grid",
+                gridTemplateColumns: `repeat(${maxU + 1}, minmax(0, 1fr))`,
+                gap: 3,
+              }}
+            >
+              {Array.from({ length: maxV + 1 }, (_, ri) => maxV - ri).flatMap((v) =>
+                Array.from({ length: maxU + 1 }, (_, u) => {
+                  const cell = sol.panels.find((p) => p.u === u && p.v === v);
+                  const kind = cell?.typeName ?? "Glazed";
+                  return (
+                    <button
+                      key={`${u},${v}`}
+                      type="button"
+                      data-testid={`bim-cw-cell-${u}-${v}`}
+                      onClick={() => cyclePanel(u, v, kind)}
+                      style={{
+                        padding: "4px 2px",
+                        fontSize: 9.5,
+                        borderRadius: 3,
+                        border: "1px solid var(--border)",
+                        background:
+                          kind === "Spandrel"
+                            ? "#334155"
+                            : kind === "Louver"
+                              ? "#475569"
+                              : kind === "Empty"
+                                ? "transparent"
+                                : "rgba(56,189,248,0.18)",
+                        color: "var(--text)",
+                        cursor: "pointer",
+                        overflow: "hidden",
+                        textOverflow: "ellipsis",
+                      }}
+                    >
+                      {kind.slice(0, 4)}
+                    </button>
+                  );
+                }),
+              )}
+            </div>
+          </div>
+        );
+      })()}
+      {isBimMepRun(first) && (
+        <div
+          data-testid="bim-mep-run-inspector"
+          style={{
+            marginTop: 8,
+            paddingTop: 8,
+            borderTop: "1px solid var(--border)",
+            display: "flex",
+            flexDirection: "column",
+            gap: 5,
+          }}
+        >
+          <div style={{ fontSize: 10.5, fontWeight: 600, color: "var(--accent)", textTransform: "uppercase" }}>
+            {t("bim.mep.inspectorHeading")}
+          </div>
+          <label style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 6, fontSize: 11 }}>
+            <span>{t("bim.mep.system")}</span>
+            <select
+              value={String(first.parameters[MEP_SYSTEM_PARAMETER] ?? "supply_air")}
+              onChange={(e) => {
+                first.parameters = { ...first.parameters, [MEP_SYSTEM_PARAMETER]: e.target.value };
+                notifyBimState(drawing);
+                syncEmitted(drawing, state.model, t("bim.mep.inspectorHeading"));
+              }}
+              style={{ background: "var(--bg)", color: "var(--text)", border: "1px solid var(--border)", borderRadius: 3, padding: "2px 4px", fontSize: 11 }}
+            >
+              {BIM_MEP_SYSTEMS.map((sys) => (
+                <option key={sys} value={sys}>
+                  {sys}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 6, fontSize: 11 }}>
+            <span>{t("bim.mep.elevation")}</span>
+            <input
+              type="number"
+              step={100}
+              value={Number(first.parameters[MEP_ELEVATION_PARAMETER] ?? 2400)}
+              onChange={(e) => {
+                first.parameters = { ...first.parameters, [MEP_ELEVATION_PARAMETER]: Number(e.target.value) || 0 };
+                notifyBimState(drawing);
+                syncEmitted(drawing, state.model, t("bim.mep.inspectorHeading"));
+              }}
+              style={{ width: 72, background: "var(--bg)", color: "var(--text)", border: "1px solid var(--border)", borderRadius: 3, padding: "2px 4px", fontSize: 11 }}
+            />
+          </label>
+          <label style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 6, fontSize: 11 }}>
+            <span>{t("bim.mep.size")}</span>
+            <input
+              type="number"
+              min={25}
+              step={25}
+              value={Number(first.parameters[MEP_WIDTH_PARAMETER] ?? first.parameters[MEP_DIAMETER_PARAMETER] ?? 250)}
+              onChange={(e) => {
+                const v = Math.max(25, Number(e.target.value) || 150);
+                first.parameters = {
+                  ...first.parameters,
+                  [MEP_WIDTH_PARAMETER]: v,
+                  [MEP_DIAMETER_PARAMETER]: v,
+                  [MEP_HEIGHT_PARAMETER]: Math.round(v * 0.7),
+                };
+                notifyBimState(drawing);
+                syncEmitted(drawing, state.model, t("bim.mep.inspectorHeading"));
+              }}
+              style={{ width: 72, background: "var(--bg)", color: "var(--text)", border: "1px solid var(--border)", borderRadius: 3, padding: "2px 4px", fontSize: 11 }}
+            />
+          </label>
+        </div>
+      )}
       {first.category === "room" && (
         <button
           type="button"

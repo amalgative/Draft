@@ -213,6 +213,15 @@ export function DrawingView({
   const otrackRaysRef = useRef<readonly OtrackRay[]>([]);
   /** Latest constrained plan point and screen position for the F12 Dynamic Input HUD. */
   const lastHudCursorRef = useRef<{ screen: Point; plan: Point } | null>(null);
+  const listeningDimRectsRef = useRef<
+    { id: string; label: string; x: number; y: number; w: number; h: number }[]
+  >([]);
+  const [editingListeningDim, setEditingListeningDim] = useState<{
+    id: string;
+    x: number;
+    y: number;
+    value: string;
+  } | null>(null);
   /**
    * §2.5's PARALLEL references, acquired by HOVER (ruled 2026-09-01).
    *
@@ -706,7 +715,8 @@ export function DrawingView({
           gripStyle,
           gripLinePx,
         );
-        if (!session.isBusy && documentKindOf(drawing) === "ambd" && drawing.selected.size > 0) {
+        listeningDimRectsRef.current = [];
+        if (!session.isBusy && documentKindOf(drawing) === "ambd") {
           const bimGrips = getBimCanvasHooks()?.getSelectedGrips(drawing, drawing.selected) ?? [];
           if (bimGrips.length > 0) {
             const half = Math.max(3, gripPx / 2);
@@ -740,7 +750,10 @@ export function DrawingView({
             }
             ctx.restore();
           }
-          const listeningDims = getBimCanvasHooks()?.getListeningDims?.(drawing, drawing.selected) ?? [];
+          const listeningDims =
+            drawing.selected.size > 0
+              ? (getBimCanvasHooks()?.getListeningDims?.(drawing, drawing.selected) ?? [])
+              : [];
           if (listeningDims.length > 0) {
             ctx.save();
             ctx.font = '11px "IBM Plex Mono", ui-monospace, monospace';
@@ -760,9 +773,9 @@ export function DrawingView({
               const mx = (p1.x + p2.x) / 2;
               const my = (p1.y + p2.y) / 2;
               const tw = ctx.measureText(ld.label).width;
-              const bw = tw + 10;
-              const bh = 16;
-              ctx.fillStyle = "rgba(15, 23, 42, 0.88)";
+              const bw = tw + 12;
+              const bh = 18;
+              ctx.fillStyle = "rgba(15, 23, 42, 0.9)";
               ctx.strokeStyle = "#38bdf8";
               ctx.lineWidth = 1;
               ctx.beginPath();
@@ -771,6 +784,74 @@ export function DrawingView({
               ctx.stroke();
               ctx.fillStyle = "#e0f2fe";
               ctx.fillText(ld.label, mx, my);
+              listeningDimRectsRef.current.push({
+                id: ld.id,
+                label: ld.label,
+                x: mx - bw / 2,
+                y: my - bh / 2,
+                w: bw,
+                h: bh,
+              });
+            }
+            ctx.restore();
+          }
+        }
+        if (session.isBusy && documentKindOf(drawing) === "ambd" && lastHudCursorRef.current) {
+          const ghost = getBimCanvasHooks()?.getPlacementGhost?.(
+            drawing,
+            lastHudCursorRef.current.plan,
+            session.pendingBasePoint,
+          );
+          if (ghost) {
+            ctx.save();
+            ctx.fillStyle = "rgba(56, 189, 248, 0.18)";
+            ctx.strokeStyle = "#38bdf8";
+            ctx.lineWidth = 1.5;
+            for (const poly of ghost.polygons) {
+              if (poly.length < 2) continue;
+              ctx.beginPath();
+              const s0 = worldToScreen(cam, poly[0]!.x, poly[0]!.y);
+              ctx.moveTo(s0.x, s0.y);
+              for (let i = 1; i < poly.length; i++) {
+                const si = worldToScreen(cam, poly[i]!.x, poly[i]!.y);
+                ctx.lineTo(si.x, si.y);
+              }
+              ctx.closePath();
+              ctx.fill();
+              ctx.stroke();
+            }
+            for (const [a, b] of ghost.lines) {
+              const sa = worldToScreen(cam, a.x, a.y);
+              const sb = worldToScreen(cam, b.x, b.y);
+              ctx.beginPath();
+              ctx.moveTo(sa.x, sa.y);
+              ctx.lineTo(sb.x, sb.y);
+              ctx.stroke();
+            }
+            for (const arc of ghost.arcs) {
+              const sc = worldToScreen(cam, arc.center.x, arc.center.y);
+              const sr = Math.abs(worldToScreen(cam, arc.center.x + arc.radius, arc.center.y).x - sc.x);
+              ctx.beginPath();
+              ctx.arc(sc.x, sc.y, sr, -arc.startAngle, -arc.endAngle, true);
+              ctx.stroke();
+            }
+            ctx.font = '11px "IBM Plex Mono", ui-monospace, monospace';
+            ctx.textAlign = "center";
+            ctx.textBaseline = "middle";
+            for (const lbl of ghost.labels) {
+              const sp = worldToScreen(cam, lbl.point.x, lbl.point.y);
+              const tw = ctx.measureText(lbl.text).width;
+              const bw = tw + 10;
+              const bh = 16;
+              ctx.fillStyle = "rgba(15, 23, 42, 0.9)";
+              ctx.strokeStyle = "#38bdf8";
+              ctx.lineWidth = 1;
+              ctx.beginPath();
+              ctx.roundRect(sp.x - bw / 2, sp.y - bh / 2, bw, bh, 4);
+              ctx.fill();
+              ctx.stroke();
+              ctx.fillStyle = "#e0f2fe";
+              ctx.fillText(lbl.text, sp.x, sp.y);
             }
             ctx.restore();
           }
@@ -2264,6 +2345,21 @@ export function DrawingView({
         !e.metaKey &&
         documentKindOf(drawing) === "ambd"
       ) {
+        const rect = host.getBoundingClientRect();
+        const sx = e.clientX - rect.left;
+        const sy = e.clientY - rect.top;
+        const dimHit = listeningDimRectsRef.current.find(
+          (r) => sx >= r.x && sx <= r.x + r.w && sy >= r.y && sy <= r.y + r.h,
+        );
+        if (dimHit) {
+          setEditingListeningDim({
+            id: dimHit.id,
+            x: dimHit.x + dimHit.w / 2,
+            y: dimHit.y + dimHit.h / 2,
+            value: dimHit.label,
+          });
+          return;
+        }
         const gHandle = getBimCanvasHooks()?.beginGesture(drawing, world, tol);
         if (gHandle) {
           bimGestureRef.current = {
@@ -3171,6 +3267,43 @@ export function DrawingView({
           }}
         />
       )}
+      {editingListeningDim && (
+        <input
+          type="number"
+          autoFocus
+          data-testid="bim-listening-dim-input"
+          value={editingListeningDim.value}
+          onChange={(e) =>
+            setEditingListeningDim((prev) => (prev ? { ...prev, value: e.target.value } : null))
+          }
+          onKeyDown={(e) => {
+            if (e.key === "Enter") {
+              const val = Number(editingListeningDim.value);
+              if (Number.isFinite(val) && val >= 0) {
+                getBimCanvasHooks()?.commitListeningDim?.(drawing, editingListeningDim.id, val);
+              }
+              setEditingListeningDim(null);
+            } else if (e.key === "Escape") {
+              setEditingListeningDim(null);
+            }
+          }}
+          onBlur={() => setEditingListeningDim(null)}
+          style={{
+            position: "absolute",
+            left: Math.max(8, editingListeningDim.x - 42),
+            top: Math.max(8, editingListeningDim.y - 13),
+            width: 84,
+            padding: "2px 6px",
+            fontSize: 12,
+            fontFamily: '"IBM Plex Mono", ui-monospace, monospace',
+            background: "#0f172a",
+            color: "#e0f2fe",
+            border: "1.5px solid #38bdf8",
+            borderRadius: 4,
+            textAlign: "center",
+          }}
+        />
+      )}
       {textEdit && (
         <InPlaceTextEditor
           // Keyed by the entity so switching from one text to another remounts
@@ -3207,24 +3340,38 @@ export function DrawingView({
           x={menu.x}
           y={menu.y}
           onClose={() => setMenu(null)}
-          items={menu.items.map((item) => ({
-            label: item.label,
-            separatorBefore: item.separatorBefore,
-            onClick: () => {
-              setMenu(null);
-              if (item.kind === "cancel") session.cancel();
-              else if (item.kind === "submit") session.submitText(item.text);
-              else if (item.kind === "deselect") drawing.clearSelection();
-              else if (item.kind === "assignGraph") {
-                void assignSelectionToNodeGraph(drawing, session).catch(() => {});
-              } else {
-                // ⚠ Through the registry by id, so the menu runs the SAME
-                // command the palette and the command line do.
-                const def = registry.get(item.id);
-                if (def) void session.run(def);
-              }
-            },
-          }))}
+          items={[
+            ...menu.items.map((item) => ({
+              label: item.label,
+              separatorBefore: item.separatorBefore,
+              onClick: () => {
+                setMenu(null);
+                if (item.kind === "cancel") session.cancel();
+                else if (item.kind === "submit") session.submitText(item.text);
+                else if (item.kind === "deselect") drawing.clearSelection();
+                else if (item.kind === "assignGraph") {
+                  void assignSelectionToNodeGraph(drawing, session).catch(() => {});
+                } else {
+                  // ⚠ Through the registry by id, so the menu runs the SAME
+                  // command the palette and the command line do.
+                  const def = registry.get(item.id);
+                  if (def) void session.run(def);
+                }
+              },
+            })),
+            ...(documentKindOf(drawing) === "ambd" && drawing.selected.size > 0
+              ? (getBimCanvasHooks()?.getBimContextActions?.(drawing, drawing.selected) ?? []).map(
+                  (act) => ({
+                    label: act.label,
+                    separatorBefore: act.separatorBefore,
+                    onClick: () => {
+                      setMenu(null);
+                      act.run();
+                    },
+                  }),
+                )
+              : []),
+          ]}
         />
       )}
     </>
