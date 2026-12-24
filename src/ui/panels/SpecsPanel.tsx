@@ -23,6 +23,11 @@ import {
 import { exportSpecManualPdf } from "../../bim/io/specPdf";
 import { SpecItemEditor } from "../../bim/ui/SpecItemEditor";
 import { createStarterSpecDocument, divisionTitle } from "../../bim/io/csiStarter";
+import {
+  CSI_CATALOG_PRESETS,
+  buildSubmittalLogCsv,
+  computeSpecCompleteness,
+} from "../../bim/io/csiClauseTemplates";
 import { historyFor } from "../../engine/commands/historyFor";
 import { ModifyEntitiesCommand } from "../../engine/commands/entityCommands";
 import { DEFAULT_APPEARANCE, type TextEntity } from "../../engine/scene/entity";
@@ -63,7 +68,9 @@ export function SpecsPanel({
   const [, bump] = useState(0);
   const [filter, setFilter] = useState("");
   const [divFilter, setDivFilter] = useState("all");
+  const [statusFilter, setStatusFilter] = useState<"all" | "active" | "excluded">("all");
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [quickPresetCode, setQuickPresetCode] = useState<string>(CSI_CATALOG_PRESETS[0]!.code);
   const [showHeader, setShowHeader] = useState(false);
   const [showAdd, setShowAdd] = useState(false);
   const [newCode, setNewCode] = useState("");
@@ -105,10 +112,13 @@ export function SpecsPanel({
   const items = doc?.items ?? [];
   const activeCount = items.filter((i) => i.status === "active").length;
   const excludedCount = items.length - activeCount;
+  const completeness = computeSpecCompleteness(doc);
 
   const divisions = [...new Set(items.map((i) => divisionFromCode(i.code)))].sort();
   const q = filter.trim().toLowerCase();
   const visible = items.filter((item) => {
+    if (statusFilter === "active" && item.status !== "active") return false;
+    if (statusFilter === "excluded" && item.status !== "excluded") return false;
     if (divFilter !== "all" && divisionFromCode(item.code) !== divFilter) return false;
     if (!q) return true;
     return (
@@ -224,6 +234,16 @@ export function SpecsPanel({
     setNotice(t("specsPanel.notice.exported"));
   };
 
+  const exportSubmittalsCsv = () => {
+    if (!doc) return;
+    downloadBlob(
+      [exportBaseName(drawing) || "project", "-submittals.csv"].join(""),
+      buildSubmittalLogCsv(doc),
+      "text/csv",
+    );
+    setNotice(t("specsPanel.notice.exported"));
+  };
+
   const exportCsv = () => {
     if (!doc) return;
     const esc = (s: string) => `"${s.replace(/"/g, '""')}"`;
@@ -331,6 +351,15 @@ export function SpecsPanel({
           </button>
           <button
             type="button"
+            data-testid="spec-export-submittals"
+            style={smallBtn}
+            disabled={!doc}
+            onClick={exportSubmittalsCsv}
+          >
+            {t("specEditor.exportSubmittals")}
+          </button>
+          <button
+            type="button"
             data-testid="specs-export-pdf"
             style={smallBtn}
             disabled={!doc || activeCount === 0}
@@ -389,6 +418,53 @@ export function SpecsPanel({
 
         {showAdd && (
           <div style={{ display: "flex", flexDirection: "column", gap: 5, padding: 8, border: "1px solid var(--border)", borderRadius: 4, background: "var(--bg-elev)" }}>
+            <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr) auto", gap: 4 }}>
+              <Select
+                ariaLabel={t("specEditor.csiPickerLabel")}
+                value={quickPresetCode}
+                options={CSI_CATALOG_PRESETS.map((p) => ({ value: p.code, label: `${p.code} — ${p.title}` }))}
+                onChange={(code) => {
+                  setQuickPresetCode(code);
+                  const found = CSI_CATALOG_PRESETS.find((p) => p.code === code);
+                  if (found) {
+                    setNewCode(found.code);
+                    setNewTitle(found.title);
+                    setNewKeynote(found.keynote);
+                  }
+                }}
+              />
+              <button
+                type="button"
+                style={smallBtn}
+                onClick={() => {
+                  const found = CSI_CATALOG_PRESETS.find((p) => p.code === quickPresetCode);
+                  if (!found) return;
+                  const base: SpecDocument = doc ?? {
+                    format: AMSPEC_FORMAT,
+                    schemaVersion: AMSPEC_SCHEMA_VERSION,
+                    classification: "csi-masterformat",
+                    project: { name: documentLabel(drawing), number: "" },
+                    items: [],
+                  };
+                  const item: SpecItem = {
+                    id: `sec-${Date.now()}-${base.items.length + 1}`,
+                    division: found.division,
+                    code: found.code,
+                    title: found.title,
+                    keynote: found.keynote,
+                    status: "active",
+                    mode: "threePart",
+                    metadata: { submittals: [...found.submittals] },
+                    parts: { general: found.general, products: found.products, execution: found.execution },
+                  };
+                  updateDoc(normalizeSpecDocument({ ...base, items: [...base.items, item] }));
+                  setSelectedId(item.id);
+                  setShowAdd(false);
+                }}
+              >
+                {t("specEditor.addPreset")}
+              </button>
+            </div>
             <input type="text" style={inputStyle} value={newCode} placeholder="09 29 00" onChange={(e) => setNewCode(e.target.value)} data-testid="specs-new-code" />
             <input type="text" style={inputStyle} value={newTitle} placeholder={t("specsPanel.titlePlaceholder")} onChange={(e) => setNewTitle(e.target.value)} data-testid="specs-new-title" />
             <input type="text" style={inputStyle} value={newKeynote} placeholder={t("specsPanel.keynotePlaceholder")} onChange={(e) => setNewKeynote(e.target.value)} />
@@ -397,6 +473,42 @@ export function SpecsPanel({
             </button>
           </div>
         )}
+
+        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 4, fontSize: 10, color: "var(--text-dim)" }}>
+          <span data-testid="spec-completeness-pill">
+            {t("specEditor.completeness", {
+              pct: String(completeness.completenessPct),
+              subs: String(completeness.submittalTotal),
+            })}
+          </span>
+          <div style={{ display: "flex", gap: 2 }}>
+            {(["all", "active", "excluded"] as const).map((st) => (
+              <button
+                key={st}
+                type="button"
+                aria-pressed={statusFilter === st}
+                onClick={() => setStatusFilter(st)}
+                style={{
+                  padding: "1px 4px",
+                  borderRadius: 3,
+                  border: statusFilter === st ? "1px solid var(--accent)" : "1px solid var(--border)",
+                  background: statusFilter === st ? "color-mix(in srgb, var(--accent) 16%, transparent)" : "var(--bg)",
+                  color: statusFilter === st ? "var(--accent)" : "var(--text-dim)",
+                  fontSize: 9.5,
+                  cursor: "pointer",
+                }}
+              >
+                {t(
+                  st === "all"
+                    ? "specEditor.filter.all"
+                    : st === "active"
+                      ? "specEditor.filter.active"
+                      : "specEditor.filter.excluded",
+                )}
+              </button>
+            ))}
+          </div>
+        </div>
 
         <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr) 110px", gap: 6 }}>
           <input

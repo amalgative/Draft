@@ -281,4 +281,14 @@ export function saveBlockEditOnClose(
   return true;
 }
 
+/** Discard edits in a `BEDIT` tab and close it without writing back to the host drawing. */
+export function discardBlockEdit(editDrawingId: string): boolean {
+  if (!blockEditFor(editDrawingId)) return false;
+  const doc = documents().find((d) => d.drawing.id === editDrawingId);
+  doc?.drawing.markSaved();
+  forgetBlockEdit(editDrawingId);
+  closeDocument(editDrawingId);
+  return true;
+}
+
 export const blockEditCommands = [blockEditCommand, blockCloseCommand];

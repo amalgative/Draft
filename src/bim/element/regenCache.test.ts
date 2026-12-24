@@ -68,4 +68,85 @@ describe("BimRegenCache incremental dirty-level regeneration", () => {
     const fullIds = full.entities.map((e) => e.id).sort();
     expect(incIds).toEqual(fullIds);
   });
+
+  it("handles a 5-storey 400+ element model with rooms and single-storey columns incrementally", () => {
+    const m = new ElementModel(new IdMinter("b5"));
+    const levelIds: string[] = [];
+    for (let i = 0; i < 5; i++) {
+      const lid = `L${i + 1}`;
+      levelIds.push(lid);
+      m.addLevel({ id: lid, name: `Level ${i + 1}`, elevation: i * 3200, story: true, generatesPlan: true });
+    }
+    m.addType({
+      id: "wt",
+      category: "wall",
+      name: "W200",
+      parameters: [],
+      values: { layers: JSON.stringify([{ material: BIM_MATERIAL_IDS.concrete, thickness: 200, function: "structure" }]) },
+    });
+    m.addType({
+      id: "ct",
+      category: "column",
+      name: "C300",
+      parameters: [],
+      values: { sectionWidth: 300, sectionDepth: 300, material: "concrete" },
+    });
+    m.addType({ id: "rt", category: "room", name: "Room", parameters: [], values: {} });
+
+    // 5 storeys x (40 walls + 40 single-storey columns + 1 room) = 405 elements
+    for (let li = 0; li < 5; li++) {
+      const lid = levelIds[li]!;
+      for (let wi = 0; wi < 40; wi++) {
+        m.addElement({
+          id: `w-${li}-${wi}`,
+          category: "wall",
+          typeId: "wt",
+          host: { kind: "level", id: lid },
+          level: lid,
+          location: {
+            kind: "line",
+            start: { x: wi * 2000, y: 0 },
+            end: { x: wi * 2000 + 1800, y: 0 },
+          },
+          parameters: { height: 3000 },
+        });
+      }
+      for (let ci = 0; ci < 40; ci++) {
+        m.addElement({
+          id: `c-${li}-${ci}`,
+          category: "column",
+          typeId: "ct",
+          host: { kind: "level", id: lid },
+          level: lid,
+          location: { kind: "line", start: { x: ci * 2000, y: 4000 }, end: { x: ci * 2000, y: 4000 } },
+          parameters: { x: ci * 2000, y: 4000 },
+        });
+      }
+      m.addElement({
+        id: `r-${li}`,
+        category: "room",
+        typeId: "rt",
+        host: { kind: "level", id: lid },
+        level: lid,
+        location: { kind: "line", start: { x: 1000, y: 2000 }, end: { x: 1000, y: 2000 } },
+        parameters: { name: `Room ${li + 1}`, number: `${li + 1}01` },
+      });
+    }
+    expect(m.elements().length).toBeGreaterThanOrEqual(400);
+
+    const cache = new BimRegenCache();
+    const cold = cache.regenerateWithCache(m);
+    expect(cold.stats.fullFallback).toBe(true);
+
+    // Modify one wall on Level 3 only
+    const edited = m.element("w-2-0")!;
+    edited.location = { kind: "line", start: { x: 0, y: 0 }, end: { x: 1950, y: 0 } };
+    const inc = cache.regenerateWithCache(m);
+    expect(inc.stats.fullFallback).toBe(false);
+    expect(inc.stats.recomputedLevels).toBe(1);
+    expect(inc.stats.reusedLevels).toBe(4);
+
+    const full = regenerate(m);
+    expect(inc.entities.map((e) => e.id).sort()).toEqual(full.entities.map((e) => e.id).sort());
+  });
 });

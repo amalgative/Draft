@@ -3,6 +3,7 @@ import { t } from "../../i18n/t";
 import { failureText } from "../../failureText";
 import { useLanguage } from "../../i18n/useLanguage";
 import type { Drawing } from "../../engine/scene/drawing";
+import type { CommandSession } from "../../commands/session";
 import {
   getLightingState,
   updateLightingState,
@@ -64,9 +65,20 @@ import {
   type AssemblyPresetId,
 } from "../element/assemblyPresets";
 import type { Category } from "../element/category";
-import type { Dimension } from "../views/annotation";
+import {
+  DETAIL_OVERLAY_PATTERNS,
+  type DetailOverlayAnnotation,
+  type DetailOverlayKind,
+  type DetailOverlayPattern,
+  type Dimension,
+} from "../views/annotation";
+import {
+  makeDetailOverlayCommand,
+  updateDetailOverlay,
+} from "../commands/detailOverlayCommands";
+import { nextViewportPlacement } from "../views/sheetComposer";
 import { makeBlockRefFields } from "../../engine/scene/block";
-import { DEFAULT_APPEARANCE, type Entity } from "../../engine/scene/entity";
+import { DEFAULT_APPEARANCE, entityBounds, type Entity } from "../../engine/scene/entity";
 import {
   alreadyPlaced,
   makeSheet,
@@ -86,7 +98,7 @@ import { ModifyEntitiesCommand } from "../../engine/commands/entityCommands";
 
 const BIM_VIEW_SCALES = [20, 50, 100, 200, 500] as const;
 
-export function BimViewsPanel({ drawing }: { drawing: Drawing }) {
+export function BimViewsPanel({ drawing, session }: { drawing: Drawing; session?: CommandSession }) {
   useLanguage();
   const [, bump] = useState(0);
   const [cutLevelId, setCutLevelId] = useState<string>("");
@@ -112,6 +124,8 @@ export function BimViewsPanel({ drawing }: { drawing: Drawing }) {
   const [linkDisc, setLinkDisc] = useState<LinkDiscipline>("structural");
   const [renamingViewId, setRenamingViewId] = useState<string | null>(null);
   const [renameDraft, setRenameDraft] = useState<string>("");
+  const [insulWidthMm, setInsulWidthMm] = useState<string>("120");
+  const [regionPattern, setRegionPattern] = useState<DetailOverlayPattern>("hatch");
 
   useEffect(() => subscribeBimState(drawing, () => bump((n) => n + 1)), [drawing]);
   useEffect(() => bus.on("view3d:lighting", setRig), []);
@@ -1108,6 +1122,265 @@ export function BimViewsPanel({ drawing }: { drawing: Drawing }) {
                 {t("bim.tagAll.btn")}
               </button>
             </div>
+            {(() => {
+              const detailOverlays = state.model
+                .annotations(active.id)
+                .filter((a): a is DetailOverlayAnnotation => a.kind === "detail");
+              const insertOverlay = (detailKind: DetailOverlayKind) => {
+                const selectedBounds = [...drawing.selected]
+                  .map((id) => drawing.get(id))
+                  .filter((e): e is NonNullable<typeof e> => Boolean(e))
+                  .map((e) => entityBounds(e));
+                let cx = 2000;
+                let cy = 2000;
+                let span = 2400;
+                if (selectedBounds.length > 0) {
+                  let minX = Infinity;
+                  let minY = Infinity;
+                  let maxX = -Infinity;
+                  let maxY = -Infinity;
+                  for (const b of selectedBounds) {
+                    if (!b) continue;
+                    if (b.minX < minX) minX = b.minX;
+                    if (b.minY < minY) minY = b.minY;
+                    if (b.maxX > maxX) maxX = b.maxX;
+                    if (b.maxY > maxY) maxY = b.maxY;
+                  }
+                  cx = (minX + maxX) * 0.5;
+                  cy = (minY + maxY) * 0.5;
+                  span = Math.max(800, Math.min(4000, Math.hypot(maxX - minX, maxY - minY) * 0.6));
+                }
+                const half = span * 0.5;
+                const points =
+                  detailKind === "filledRegion"
+                    ? [
+                        { x: cx - half * 0.6, y: cy - half * 0.4 },
+                        { x: cx + half * 0.6, y: cy + half * 0.4 },
+                      ]
+                    : detailKind === "calloutNote"
+                      ? [
+                          { x: cx - half * 0.3, y: cy - half * 0.1 },
+                          { x: cx + half * 0.45, y: cy + half * 0.35 },
+                        ]
+                      : [
+                          { x: cx - half, y: cy },
+                          { x: cx + half, y: cy },
+                        ];
+                const overlay: DetailOverlayAnnotation = {
+                  kind: "detail",
+                  id: state.model.mint(),
+                  viewId: active.id,
+                  detailKind,
+                  points,
+                  ...(detailKind === "insulation" ? { widthMm: 120 } : {}),
+                  ...(detailKind === "filledRegion" ? { pattern: "hatch" } : {}),
+                  ...(detailKind === "calloutNote" ? { label: t("bim.detail.defaultNote") } : {}),
+                };
+                state.model.addAnnotation(overlay);
+                notifyBimState(drawing);
+                syncEmitted(drawing, state.model, "AddOverlay");
+              };
+              const detailKinds: readonly { readonly id: DetailOverlayKind; readonly text: string }[] = [
+                { id: "detailLine", text: t("bim.detail.kind.detailLine") },
+                { id: "filledRegion", text: t("bim.detail.kind.filledRegion") },
+                { id: "insulation", text: t("bim.detail.kind.insulation") },
+                { id: "breakLine", text: t("bim.detail.kind.breakLine") },
+                { id: "calloutNote", text: t("bim.detail.kind.calloutNote") },
+              ];
+              return (
+                <div
+                  data-testid="bim-detail-overlays"
+                  style={{
+                    borderTop: "1px solid var(--border)",
+                    paddingTop: 6,
+                    display: "flex",
+                    flexDirection: "column",
+                    gap: 4,
+                  }}
+                >
+                  <div style={{ fontSize: 10, fontWeight: 600, textTransform: "uppercase", color: "var(--text-dim)" }}>
+                    {t("bim.detail.heading")}
+                  </div>
+                  <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap", fontSize: 10.5 }}>
+                    <label style={{ display: "inline-flex", alignItems: "center", gap: 4, color: "var(--text-dim)" }}>
+                      <span>{t("bim.detail.widthLabel")}</span>
+                      <input
+                        type="number"
+                        min={10}
+                        value={insulWidthMm}
+                        aria-label={t("bim.detail.widthLabel")}
+                        onChange={(e) => setInsulWidthMm(e.target.value)}
+                        style={{
+                          width: 52,
+                          padding: "2px 4px",
+                          borderRadius: 3,
+                          border: "1px solid var(--border)",
+                          background: "var(--bg)",
+                          color: "var(--text)",
+                          fontSize: 10.5,
+                        }}
+                      />
+                    </label>
+                    <div style={{ width: 88 }}>
+                      <Select
+                        ariaLabel={t("bim.detail.patternLabel")}
+                        value={regionPattern}
+                        options={DETAIL_OVERLAY_PATTERNS.map((pat) => ({
+                          value: pat,
+                          label: t(
+                            pat === "hatch"
+                              ? "bim.detail.pattern.hatch"
+                              : pat === "solid"
+                                ? "bim.detail.pattern.solid"
+                                : "bim.detail.pattern.mask",
+                          ),
+                        }))}
+                        onChange={(val) => setRegionPattern(val as DetailOverlayPattern)}
+                      />
+                    </div>
+                  </div>
+                  <div style={{ fontSize: 10, color: "var(--text-dim)" }}>
+                    {t("bim.detail.drawHint")}
+                  </div>
+                  <div style={{ display: "flex", flexWrap: "wrap", gap: 4 }}>
+                    {detailKinds.map((dk) => (
+                      <button
+                        key={dk.id}
+                        type="button"
+                        data-testid={`bim-detail-add-${dk.id}`}
+                        style={smallBtn}
+                        onClick={() => {
+                          if (session) {
+                            const width = Math.max(10, Number(insulWidthMm) || 120);
+                            void session
+                              .run(
+                                makeDetailOverlayCommand(dk.id, {
+                                  widthMm: width,
+                                  pattern: regionPattern,
+                                }),
+                              )
+                              .catch(() => {});
+                            return;
+                          }
+                          insertOverlay(dk.id);
+                        }}
+                      >
+                        {dk.text}
+                      </button>
+                    ))}
+                  </div>
+                  {detailOverlays.length > 0 && (
+                    <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>
+                      {detailOverlays.map((ov) => (
+                        <div
+                          key={ov.id}
+                          style={{
+                            display: "flex",
+                            alignItems: "center",
+                            justifyContent: "space-between",
+                            gap: 4,
+                            fontSize: 10.5,
+                            padding: "2px 4px",
+                            borderRadius: 3,
+                            border: "1px solid var(--border)",
+                            background: "var(--bg)",
+                          }}
+                        >
+                          <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                            {ov.detailKind}
+                          </span>
+                          <div style={{ display: "flex", alignItems: "center", gap: 4, minWidth: 0 }}>
+                            {ov.detailKind === "calloutNote" && (
+                              <input
+                                type="text"
+                                data-testid={`bim-detail-label-${ov.id}`}
+                                aria-label={t("bim.detail.promptNoteText")}
+                                value={ov.label ?? ""}
+                                onChange={(e) => {
+                                  updateDetailOverlay(state.model, ov.id, { label: e.target.value });
+                                  notifyBimState(drawing);
+                                  syncEmitted(drawing, state.model, "UpdateOverlay");
+                                }}
+                                style={{
+                                  width: 82,
+                                  padding: "1px 4px",
+                                  borderRadius: 3,
+                                  border: "1px solid var(--border)",
+                                  background: "var(--bg-panel)",
+                                  color: "var(--text)",
+                                  fontSize: 10,
+                                }}
+                              />
+                            )}
+                            {ov.detailKind === "insulation" && (
+                              <input
+                                type="number"
+                                min={10}
+                                data-testid={`bim-detail-width-${ov.id}`}
+                                aria-label={t("bim.detail.widthLabel")}
+                                value={ov.widthMm ?? 120}
+                                onChange={(e) => {
+                                  const w = Number(e.target.value);
+                                  if (!Number.isFinite(w) || w < 10) return;
+                                  updateDetailOverlay(state.model, ov.id, { widthMm: w });
+                                  notifyBimState(drawing);
+                                  syncEmitted(drawing, state.model, "UpdateOverlay");
+                                }}
+                                style={{
+                                  width: 48,
+                                  padding: "1px 4px",
+                                  borderRadius: 3,
+                                  border: "1px solid var(--border)",
+                                  background: "var(--bg-panel)",
+                                  color: "var(--text)",
+                                  fontSize: 10,
+                                }}
+                              />
+                            )}
+                            {ov.detailKind === "filledRegion" && (
+                              <div data-testid={`bim-detail-pattern-${ov.id}`} style={{ width: 68 }}>
+                                <Select
+                                  ariaLabel={t("bim.detail.patternLabel")}
+                                  value={ov.pattern ?? "hatch"}
+                                  options={DETAIL_OVERLAY_PATTERNS.map((pat) => ({
+                                    value: pat,
+                                    label: t(
+                                      pat === "hatch"
+                                        ? "bim.detail.pattern.hatch"
+                                        : pat === "solid"
+                                          ? "bim.detail.pattern.solid"
+                                          : "bim.detail.pattern.mask",
+                                    ),
+                                  }))}
+                                  onChange={(val) => {
+                                    updateDetailOverlay(state.model, ov.id, {
+                                      pattern: val as DetailOverlayPattern,
+                                    });
+                                    notifyBimState(drawing);
+                                    syncEmitted(drawing, state.model, "UpdateOverlay");
+                                  }}
+                                />
+                              </div>
+                            )}
+                            <button
+                              type="button"
+                              style={smallBtn}
+                              onClick={() => {
+                                state.model.deleteAnnotation(ov.id);
+                                notifyBimState(drawing);
+                                syncEmitted(drawing, state.model, "RemoveOverlay");
+                              }}
+                            >
+                              {t("bim.detail.remove")}
+                            </button>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              );
+            })()}
           </div>
         );
       })()}
@@ -1606,6 +1879,14 @@ export function BimViewsPanel({ drawing }: { drawing: Drawing }) {
           >
             {t("bim.cd.generateSet")}
           </button>
+          <button
+            type="button"
+            style={{ ...smallBtn, borderColor: "var(--accent)", color: "var(--accent)", fontWeight: 600 }}
+            data-testid="bim-sheets-open-composer"
+            onClick={() => bus.emit("dialog:bimSheetComposer", undefined)}
+          >
+            {t("bim.sheetComposer.openBtn")}
+          </button>
           <button type="button" style={smallBtn} onClick={() => setTbOpen(true)}>
             {t("titleblock.button")}
           </button>
@@ -1736,16 +2017,26 @@ export function BimViewsPanel({ drawing }: { drawing: Drawing }) {
               <span style={{ fontWeight: 600 }}>
                 {s.number} — {s.name}
               </span>
-              <button
-                type="button"
-                style={smallBtn}
-                disabled={publishingSheetId === s.id}
-                onClick={() => handleSendToRedline(s.id)}
-              >
-                {publishingSheetId === s.id
-                  ? t("bim.sheets.redlineSending")
-                  : t("bim.sheets.sendToRedline")}
-              </button>
+              <div style={{ display: "flex", gap: 4 }}>
+                <button
+                  type="button"
+                  data-testid={`bim-sheet-open-canvas-${s.id}`}
+                  style={{ ...smallBtn, borderColor: "var(--accent)", color: "var(--accent)" }}
+                  onClick={() => bus.emit("dialog:bimSheetComposer", { sheetId: s.id })}
+                >
+                  {t("bim.sheetComposer.composeShort")}
+                </button>
+                <button
+                  type="button"
+                  style={smallBtn}
+                  disabled={publishingSheetId === s.id}
+                  onClick={() => handleSendToRedline(s.id)}
+                >
+                  {publishingSheetId === s.id
+                    ? t("bim.sheets.redlineSending")
+                    : t("bim.sheets.sendToRedline")}
+                </button>
+              </div>
             </div>
             {s.viewports.length > 0 && (
               <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>
@@ -1803,10 +2094,13 @@ export function BimViewsPanel({ drawing }: { drawing: Drawing }) {
               }
               onClick={() => {
                 if (!active || alreadyPlaced(sheets, active.id)) return;
+                const placement = nextViewportPlacement(state.model, s);
                 s.viewports.push({
                   id: state.model.mint(),
                   viewId: active.id,
-                  at: { x: 420, y: 297 },
+                  at: placement.at,
+                  widthMm: placement.widthMm,
+                  heightMm: placement.heightMm,
                   showTitle: true,
                 });
                 notifyBimState(drawing);

@@ -219,6 +219,8 @@ import { useSettingsStore } from "../state/settingsStore";
 import { suppressesNativeMenu } from "./nativeContextMenu";
 import { resolve3dViewportBg } from "../theme/viewportColors";
 import { assignSelectionToNodeGraph } from "./assignToNodeGraph";
+import { exportSelectionAsAmfam } from "./exportSelectionAsAmfam";
+import { getBlockSelectionContextActions } from "./blockContextActions";
 import { wheelZoomFactor } from "../engine/viewport/zoomSpeed";
 import type { Drawing } from "../engine/scene/drawing";
 import type { Point } from "../engine/geometry/vec";
@@ -4543,6 +4545,25 @@ export function View3D({
                       void assignSelectionToNodeGraph(drawing, session).catch(() => {});
                     },
                   },
+                  ...(documentKindOf(drawing) !== "ambd"
+                    ? [
+                        ...getBlockSelectionContextActions(drawing, session).map((act) => ({
+                          label: act.label,
+                          separatorBefore: act.separatorBefore,
+                          onClick: () => {
+                            setVpMenu(null);
+                            act.onClick();
+                          },
+                        })),
+                        {
+                          label: t("bim.familyCanvas.exportSelectionBtn"),
+                          onClick: () => {
+                            setVpMenu(null);
+                            void exportSelectionAsAmfam(drawing).catch(() => {});
+                          },
+                        },
+                      ]
+                    : []),
                 ]
               : []),
           ]}

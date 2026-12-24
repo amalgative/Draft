@@ -78,9 +78,20 @@ export interface BlockEditLink {
 }
 
 const links = new Map<string, BlockEditLink>();
+const listeners = new Set<() => void>();
+
+function notify(): void {
+  for (const fn of listeners) fn();
+}
+
+export function subscribeBlockEdits(fn: () => void): () => void {
+  listeners.add(fn);
+  return () => listeners.delete(fn);
+}
 
 export function registerBlockEdit(editDrawingId: string, link: BlockEditLink): void {
   links.set(editDrawingId, link);
+  notify();
 }
 
 export function blockEditFor(editDrawingId: string): BlockEditLink | undefined {
@@ -132,11 +143,13 @@ export function openEditOf(blockId: BlockDefinitionId): string | undefined {
 
 export function forgetBlockEdit(editDrawingId: string): void {
   links.delete(editDrawingId);
+  notify();
 }
 
 /** ⚠ TEST ONLY — the registry outlives a document, so cases must not leak into each other. */
 export function resetBlockEdits(): void {
   links.clear();
+  notify();
 }
 
 /**

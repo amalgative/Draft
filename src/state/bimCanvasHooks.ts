@@ -107,6 +107,8 @@ export interface BimCanvasHooks {
     drawing: Drawing,
     selectedEntityIds: ReadonlySet<string>,
   ): string | null;
+  isFamilyEditTab?(drawingId: string): boolean;
+  onBeforeCloseTab?(drawingId: string): boolean | undefined;
 }
 
 let activeHooks: BimCanvasHooks | null = null;

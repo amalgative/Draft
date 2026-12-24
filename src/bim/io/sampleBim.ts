@@ -25,6 +25,8 @@ import {
   THICKNESS_PARAMETER,
 } from "../element/roof";
 import { STRUCTURAL_PARAMETER } from "../element/structural";
+import { createBimMepRun } from "../element/mepBim";
+import { BIM_MATERIAL_IDS } from "../element/materials";
 import type { Point } from "../../engine/geometry/vec";
 
 function addWall(
@@ -130,7 +132,15 @@ export function populateSampleBimModel(model: ElementModel): void {
     category: "wall",
     name: "EXT-260 Concrete",
     parameters: [{ name: "thickness", kind: "length", binding: "type" }],
-    values: { thickness: 260, material: "concrete" },
+    values: {
+      thickness: 260,
+      material: "concrete",
+      layers: JSON.stringify([
+        { material: BIM_MATERIAL_IDS.concrete, thickness: 80, function: "finish" },
+        { material: BIM_MATERIAL_IDS.wallGypsum, thickness: 60, function: "thermal" },
+        { material: BIM_MATERIAL_IDS.concrete, thickness: 120, function: "structure" },
+      ]),
+    },
   });
   assignSpecToType(model, extWallType, "spec:03-30-00");
 
@@ -613,6 +623,50 @@ export function populateSampleBimModel(model: ElementModel): void {
   addKeynote(mainDoor, { x: -18, y: -30 });
   addKeynote(cwSouthL1, { x: 20, y: -38 });
   addKeynote(l1EastWall, { x: 36, y: 28 });
+
+  // Showcase native MEP-in-BIM runs on Main Reading Floor (L1)
+  createBimMepRun(model, {
+    start: { x: 8000, y: 31000 },
+    end: { x: 56000, y: 31000 },
+    levelId: l1.id,
+    system: "supply_air",
+    shape: "rect",
+    widthMm: 450,
+    heightMm: 280,
+    elevationMm: 2900,
+  });
+  createBimMepRun(model, {
+    start: { x: 50000, y: 26000 },
+    end: { x: 50000, y: 42000 },
+    levelId: l1.id,
+    system: "cold_water",
+    shape: "round",
+    diameterMm: 100,
+    elevationMm: 2600,
+  });
+
+  // Sample 2D detail overlays on Ground Plan view
+  model.addAnnotation({
+    kind: "detail",
+    id: model.mint(),
+    viewId: groundPlanView.id,
+    detailKind: "insulation",
+    points: [
+      { x: 49500, y: 17500 },
+      { x: 56500, y: 17500 },
+    ],
+    widthMm: 140,
+  });
+  model.addAnnotation({
+    kind: "detail",
+    id: model.mint(),
+    viewId: groundPlanView.id,
+    detailKind: "breakLine",
+    points: [
+      { x: 46000, y: 10000 },
+      { x: 48200, y: 10000 },
+    ],
+  });
 
   const tb: Titleblock = {
     id: model.mint(),

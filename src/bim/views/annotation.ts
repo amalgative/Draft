@@ -154,6 +154,31 @@ export interface AnnotationText {
 export const SPOT_KINDS = ["elevation", "coordinate", "slope"] as const;
 export type SpotKind = (typeof SPOT_KINDS)[number];
 
+export const DETAIL_OVERLAY_KINDS = [
+  "detailLine",
+  "filledRegion",
+  "insulation",
+  "breakLine",
+  "calloutNote",
+] as const;
+export type DetailOverlayKind = (typeof DETAIL_OVERLAY_KINDS)[number];
+
+export const DETAIL_OVERLAY_PATTERNS = ["solid", "hatch", "mask"] as const;
+export type DetailOverlayPattern = (typeof DETAIL_OVERLAY_PATTERNS)[number];
+
+/** View-owned 2D drafting overlay pinned to a BIM view without polluting the 3D model. */
+export interface DetailOverlayAnnotation {
+  readonly kind: "detail";
+  readonly id: string;
+  readonly viewId: string;
+  readonly detailKind: DetailOverlayKind;
+  readonly points: readonly Point[];
+  readonly widthMm?: number;
+  readonly pattern?: DetailOverlayPattern;
+  readonly color?: string;
+  readonly label?: string;
+}
+
 /** Auto-updating Spot Elevation, Spot Coordinate, or Spot Slope annotation (BIM 3.0 Phase C). */
 export interface SpotAnnotation {
   readonly kind: "spot";
@@ -165,7 +190,12 @@ export interface SpotAnnotation {
   offsetMm?: { x: number; y: number };
 }
 
-export type Annotation = Dimension | Tag | AnnotationText | SpotAnnotation;
+export type Annotation =
+  | Dimension
+  | Tag
+  | AnnotationText
+  | SpotAnnotation
+  | DetailOverlayAnnotation;
 
 /** Compute the live formatted text for a spot annotation against the current model state. */
 export function resolveSpotText(

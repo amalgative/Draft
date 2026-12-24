@@ -15,7 +15,9 @@ import { syncEmitted } from "../element/sync";
 import { getBimState, notifyBimState } from "../state/bimDocumentStore";
 import { BimAssemblyModal } from "./BimAssemblyModal";
 import { BimFamilyEditorModal } from "./BimFamilyEditorModal";
+import { BimFamilyEditBanner } from "./BimFamilyEditBanner";
 import { BimPlacementBar } from "./BimPlacementBar";
+import { BimSheetComposerModal } from "./BimSheetComposerModal";
 import { NewBimWizardModal } from "./NewBimWizardModal";
 
 function CopyToLevelsModal({
@@ -143,22 +145,26 @@ export default function BimViewportChrome({ drawing }: { drawing: Drawing }) {
   const [familyOpen, setFamilyOpen] = useState<{ familyId?: string } | null>(null);
   const [wizardOpen, setWizardOpen] = useState(false);
   const [copyLevelsIds, setCopyLevelsIds] = useState<string[] | null>(null);
+  const [sheetComposer, setSheetComposer] = useState<{ sheetId?: string } | null>(null);
 
   useEffect(() => {
     const u1 = bus.on("dialog:bimAssembly", (p) => setAssemblyOpen(p ?? {}));
     const u2 = bus.on("dialog:bimFamilyEditor", (p) => setFamilyOpen(p ?? {}));
     const u3 = bus.on("dialog:bimProjectSetup", () => setWizardOpen(true));
     const u4 = bus.on("dialog:bimCopyLevels", (p) => setCopyLevelsIds(p?.elementIds ?? []));
+    const u5 = bus.on("dialog:bimSheetComposer", (p) => setSheetComposer(p ?? {}));
     return () => {
       u1();
       u2();
       u3();
       u4();
+      u5();
     };
   }, []);
 
   return (
     <>
+      <BimFamilyEditBanner drawing={drawing} />
       <BimPlacementBar drawing={drawing} />
       <BimAssemblyModal
         open={assemblyOpen !== null}
@@ -183,6 +189,12 @@ export default function BimViewportChrome({ drawing }: { drawing: Drawing }) {
         drawing={drawing}
         elementIds={copyLevelsIds ?? []}
         onClose={() => setCopyLevelsIds(null)}
+      />
+      <BimSheetComposerModal
+        open={sheetComposer !== null}
+        drawing={drawing}
+        initialSheetId={sheetComposer?.sheetId}
+        onClose={() => setSheetComposer(null)}
       />
     </>
   );

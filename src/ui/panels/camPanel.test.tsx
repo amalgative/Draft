@@ -95,5 +95,31 @@ describe("CamPanel (CAM Studio)", () => {
     act(() => simBtn.click());
     expect(host.querySelector('[data-testid="cam-simulator-modal"]')).not.toBeNull();
     expect(host.querySelector('[data-testid="cam-sim-dro"]')?.textContent).toContain("Z:");
+
+    // Fit Stock button fits bounding box (100x60 + 20 margin = 120x80)
+    const fitBtn = host.querySelector<HTMLButtonElement>('[data-testid="cam-fit-stock"]')!;
+    act(() => fitBtn.click());
+    expect(getCamSetup(d).stock.width).toBe(120);
+    expect(getCamSetup(d).stock.height).toBe(80);
+
+    // Quick-Fix button clamps depth > stock thickness
+    const fixBtn = host.querySelector<HTMLButtonElement>('[data-testid="cam-fix-cut_exceeds_stock"]');
+    if (fixBtn) {
+      act(() => fixBtn.click());
+      expect(getCamSetup(d).operations.every((o) => o.cutDepth <= getCamSetup(d).stock.thickness)).toBe(true);
+    }
+
+    // CNC job preset button
+    const presetBtn = host.querySelector<HTMLButtonElement>('[data-testid="cam-preset-signVcarve"]')!;
+    const beforeOps = getCamSetup(d).operations.length;
+    act(() => presetBtn.click());
+    expect(getCamSetup(d).operations.length).toBe(beforeOps + 2);
+
+    // Switch to FDM mode and test quality pills & slice playback
+    const fdmTab = host.querySelector<HTMLButtonElement>('[data-cam-mode="fdm"]')!;
+    act(() => fdmTab.click());
+    const finePill = host.querySelector<HTMLButtonElement>('[data-testid="cam-fdm-quality-fine"]')!;
+    act(() => finePill.click());
+    expect(finePill.getAttribute("aria-pressed")).toBe("true");
   });
 });

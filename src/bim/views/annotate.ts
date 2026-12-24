@@ -71,6 +71,195 @@ export function annotateView(model: ElementModel, view: View): AnnotateResult {
       continue;
     }
 
+    if (a.kind === "detail") {
+      const pts = a.points;
+      if (pts.length < 2) continue;
+      const appearance = a.color ? { ...DEFAULT_APPEARANCE, color: a.color } : DEFAULT_APPEARANCE;
+
+      if (a.detailKind === "detailLine") {
+        entities.push({
+          ...makePolyline(
+            `${a.id}:dline`,
+            pts.map((p) => ({ x: p.x, y: p.y, bulge: 0 })),
+            false,
+            EMIT_LAYER,
+          ),
+          ...appearance,
+          generatedBy: key,
+        });
+        continue;
+      }
+
+      if (a.detailKind === "filledRegion") {
+        const polyPts =
+          pts.length === 2
+            ? [
+                { x: pts[0]!.x, y: pts[0]!.y },
+                { x: pts[1]!.x, y: pts[0]!.y },
+                { x: pts[1]!.x, y: pts[1]!.y },
+                { x: pts[0]!.x, y: pts[1]!.y },
+              ]
+            : pts;
+        entities.push({
+          ...makePolyline(
+            `${a.id}:freg:border`,
+            polyPts.map((p) => ({ x: p.x, y: p.y, bulge: 0 })),
+            true,
+            EMIT_LAYER,
+          ),
+          ...appearance,
+          generatedBy: key,
+        });
+        if (a.pattern === "hatch" || !a.pattern) {
+          let minX = Infinity;
+          let minY = Infinity;
+          let maxX = -Infinity;
+          let maxY = -Infinity;
+          for (const p of polyPts) {
+            if (p.x < minX) minX = p.x;
+            if (p.y < minY) minY = p.y;
+            if (p.x > maxX) maxX = p.x;
+            if (p.y > maxY) maxY = p.y;
+          }
+          const spanW = maxX - minX;
+          const spanH = maxY - minY;
+          const step = Math.max(paperToModel(2.5, view), Math.min(spanW, spanH) / 14);
+          let idx = 0;
+          if (step > 0 && Number.isFinite(step) && idx < 80) {
+            for (let d = step; d < spanW + spanH && idx < 80; d += step) {
+              const x1 = minX + Math.max(0, d - spanH);
+              const y1 = minY + Math.min(d, spanH);
+              const x2 = minX + Math.min(d, spanW);
+              const y2 = minY + Math.max(0, d - spanW);
+              if (Math.hypot(x2 - x1, y2 - y1) > 1e-3) {
+                entities.push({
+                  ...makeLine(`${a.id}:freg:h${idx++}`, { x: x1, y: y1 }, { x: x2, y: y2 }, EMIT_LAYER),
+                  ...appearance,
+                  generatedBy: key,
+                });
+              }
+            }
+          }
+        }
+        continue;
+      }
+
+      if (a.detailKind === "insulation") {
+        const p0 = pts[0]!;
+        const p1 = pts[pts.length - 1]!;
+        const dx = p1.x - p0.x;
+        const dy = p1.y - p0.y;
+        const len = Math.hypot(dx, dy);
+        if (len <= 1e-3) continue;
+        const ux = dx / len;
+        const uy = dy / len;
+        const nx = -uy;
+        const ny = ux;
+        const width = Math.max(10, a.widthMm ?? 100);
+        const halfW = width * 0.5;
+        const pitch = Math.max(width * 0.45, len / 40);
+        const steps = Math.max(4, Math.min(80, Math.round(len / pitch)));
+        const verts: { x: number; y: number; bulge: number }[] = [];
+        for (let i = 0; i <= steps; i++) {
+          const tPos = (len * i) / steps;
+          const side = i % 2 === 0 ? -1 : 1;
+          verts.push({
+            x: p0.x + ux * tPos + nx * halfW * side,
+            y: p0.y + uy * tPos + ny * halfW * side,
+            bulge: 0,
+          });
+        }
+        entities.push({
+          ...makePolyline(`${a.id}:insul`, verts, false, EMIT_LAYER),
+          ...appearance,
+          generatedBy: key,
+        });
+        continue;
+      }
+
+      if (a.detailKind === "breakLine") {
+        const p0 = pts[0]!;
+        const p1 = pts[pts.length - 1]!;
+        const dx = p1.x - p0.x;
+        const dy = p1.y - p0.y;
+        const len = Math.hypot(dx, dy);
+        if (len <= 1e-3) continue;
+        const ux = dx / len;
+        const uy = dy / len;
+        const nx = -uy;
+        const ny = ux;
+        const midX = (p0.x + p1.x) * 0.5;
+        const midY = (p0.y + p1.y) * 0.5;
+        const jogHalf = Math.min(len * 0.14, Math.max(paperToModel(2.2, view), len * 0.08));
+        const amp = jogHalf * 1.4;
+        entities.push({
+          ...makePolyline(
+            `${a.id}:break`,
+            [
+              { x: p0.x, y: p0.y, bulge: 0 },
+              { x: midX - ux * jogHalf, y: midY - uy * jogHalf, bulge: 0 },
+              { x: midX - ux * (jogHalf * 0.35) + nx * amp, y: midY - uy * (jogHalf * 0.35) + ny * amp, bulge: 0 },
+              { x: midX + ux * (jogHalf * 0.35) - nx * amp, y: midY + uy * (jogHalf * 0.35) - ny * amp, bulge: 0 },
+              { x: midX + ux * jogHalf, y: midY + uy * jogHalf, bulge: 0 },
+              { x: p1.x, y: p1.y, bulge: 0 },
+            ],
+            false,
+            EMIT_LAYER,
+          ),
+          ...appearance,
+          generatedBy: key,
+        });
+        continue;
+      }
+
+      if (a.detailKind === "calloutNote") {
+        const anchor = pts[0]!;
+        const tip = pts[pts.length - 1]!;
+        const textH = paperToModel(2.4, view);
+        const text = a.label?.trim() || "NOTE";
+        const padX = textH * 0.6;
+        const padY = textH * 0.45;
+        const boxW = Math.max(textH * 4, text.length * textH * 0.62) + padX * 2;
+        const boxH = textH + padY * 2;
+        const left = tip.x;
+        const bottom = tip.y - boxH * 0.5;
+        entities.push({
+          ...makeLine(`${a.id}:cn:ldr`, anchor, { x: left, y: tip.y }, EMIT_LAYER),
+          ...appearance,
+          generatedBy: key,
+        });
+        entities.push({
+          ...makePolyline(
+            `${a.id}:cn:box`,
+            [
+              { x: left, y: bottom, bulge: 0 },
+              { x: left + boxW, y: bottom, bulge: 0 },
+              { x: left + boxW, y: bottom + boxH, bulge: 0 },
+              { x: left, y: bottom + boxH, bulge: 0 },
+            ],
+            true,
+            EMIT_LAYER,
+          ),
+          ...appearance,
+          generatedBy: key,
+        });
+        entities.push({
+          ...makeText(
+            `${a.id}:cn:txt`,
+            { x: left + padX, y: tip.y },
+            text,
+            textH,
+            EMIT_LAYER,
+            { hAlign: "left", vAlign: "middle" },
+          ),
+          ...appearance,
+          generatedBy: key,
+        });
+        continue;
+      }
+      continue;
+    }
+
     if (a.kind === "spot") {
       const r = paperToModel(1.5, view);
       const off = a.offsetMm ?? { x: 6, y: 6 };

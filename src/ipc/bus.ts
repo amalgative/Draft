@@ -152,6 +152,8 @@ export type AppEvents = {
   "dialog:bimProjectSetup": void;
   /** Open the BIM Copy Elements to Levels dialog. */
   "dialog:bimCopyLevels": { elementIds?: string[] } | undefined;
+  /** Open the Visual BIM Sheet Composer modal. */
+  "dialog:bimSheetComposer": { sheetId?: string } | undefined;
   /** Dock layout changed (panel added/removed/moved). */
   "layout:changed": void;
   /** A line for the command line's execution log (spec.md §10.4). */

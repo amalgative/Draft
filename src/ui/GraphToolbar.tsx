@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react";
-import { nodeAddCommand, nodeDeleteCommand } from "../commands/graph/nodeCommands";
+import { nodeAddCommand, nodeDeleteCommand, nodeTextCommand } from "../commands/graph/nodeCommands";
+import { GRAPH_RECIPES } from "../engine/graph/recipes";
 import { runGesture } from "../commands/gesture";
 import { groupKey, paletteShelves } from "./nodePalette";
 import { t } from "../i18n/t";
@@ -57,6 +58,7 @@ export function GraphToolbar({
 }) {
   useLanguage();
   const [query, setQuery] = useState("");
+  const [recipesOpen, setRecipesOpen] = useState(false);
 
   const shelves = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -150,6 +152,53 @@ export function GraphToolbar({
         minHeight: 0,
       }}
     >
+      <div
+        style={{
+          padding: "5px 6px 0",
+          flex: "0 0 auto",
+          display: "flex",
+          flexDirection: "column",
+          gap: 4,
+        }}
+      >
+        <button
+          type="button"
+          data-testid="graph-toolbar-recipes-btn"
+          style={{ ...button, width: "100%", fontWeight: 600 }}
+          onClick={() => setRecipesOpen((v) => !v)}
+        >
+          {t("graphRecipe.button")}
+        </button>
+        {recipesOpen && (
+          <div
+            data-testid="graph-toolbar-recipes-list"
+            style={{
+              display: "flex",
+              flexDirection: "column",
+              gap: 3,
+              padding: 4,
+              borderRadius: 3,
+              border: "1px solid var(--border, #2a2d33)",
+              background: "var(--bg)",
+            }}
+          >
+            {GRAPH_RECIPES.map((rec) => (
+              <button
+                key={rec.id}
+                type="button"
+                title={t(rec.descKey)}
+                style={{ ...button, textAlign: "left", fontSize: 10.5 }}
+                onClick={() => {
+                  void runGesture(session, nodeTextCommand, [rec.code]).catch(() => {});
+                  setRecipesOpen(false);
+                }}
+              >
+                {t(rec.titleKey)}
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
       <div
         style={{
           display: "flex",

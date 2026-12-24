@@ -26,6 +26,11 @@ import {
   type SpecItem,
 } from "../io/amspec";
 import { createStarterSpecDocument, divisionTitle } from "../io/csiStarter";
+import {
+  CSI_CATALOG_PRESETS,
+  buildSubmittalLogCsv,
+  computeSpecCompleteness,
+} from "../io/csiClauseTemplates";
 import { SpecItemEditor } from "./SpecItemEditor";
 import { buildRecordHandoffZip, computeRecordSpecDiff, applyRecordSpecDiff, type SpecDiffPreview } from "../io/recordHandoff";
 import { SpecReconcileModal } from "./SpecReconcileModal";
@@ -49,9 +54,11 @@ export function BimSpecPanel({
   const [, bump] = useState(0);
   const [filter, setFilter] = useState("");
   const [divFilter, setDivFilter] = useState("all");
+  const [statusFilter, setStatusFilter] = useState<"all" | "active" | "excluded" | "unassigned">("all");
   const [showHeader, setShowHeader] = useState(false);
   const [showExcluded, setShowExcluded] = useState(true);
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [quickAddCode, setQuickAddCode] = useState<string>(CSI_CATALOG_PRESETS[0]!.code);
   const [handoffNotice, setHandoffNotice] = useState<{ kind: "ok" | "err"; message: string } | null>(null);
   const [reconcilePreview, setReconcilePreview] = useState<SpecDiffPreview | null>(null);
   const reconcileInputRef = useRef<HTMLInputElement>(null);
@@ -108,10 +115,19 @@ export function BimSpecPanel({
     }
   };
   const items = spec?.items ?? [];
+  const audit = auditModelSpecs(state.model);
+  const usageBySpecId = new Map<string, number>();
+  for (const a of audit.manifest.assigned) {
+    usageBySpecId.set(a.specItemId, a.elementCount);
+  }
+  const completeness = computeSpecCompleteness(spec);
   const divisions = [...new Set(items.map((i) => divisionFromCode(i.code)))].sort();
   const q = filter.trim().toLowerCase();
   const visible = items.filter((item) => {
     if (!showExcluded && item.status !== "active") return false;
+    if (statusFilter === "active" && item.status !== "active") return false;
+    if (statusFilter === "excluded" && item.status !== "excluded") return false;
+    if (statusFilter === "unassigned" && (usageBySpecId.get(item.id) ?? 0) > 0) return false;
     if (divFilter !== "all" && divisionFromCode(item.code) !== divFilter) return false;
     if (!q) return true;
     return (
@@ -123,12 +139,6 @@ export function BimSpecPanel({
 
   const activeItem =
     items.find((i) => i.id === selectedId) ?? visible[0] ?? items[0] ?? null;
-
-  const audit = auditModelSpecs(state.model);
-  const usageBySpecId = new Map<string, number>();
-  for (const a of audit.manifest.assigned) {
-    usageBySpecId.set(a.specItemId, a.elementCount);
-  }
 
   const runViaSession = (id: string) => {
     const def = registry.get(id);
@@ -144,18 +154,26 @@ export function BimSpecPanel({
   };
 
   const handleAddSection = () => {
-    const n = items.length + 1;
-    const code = `00 ${String(n).padStart(2, "0")} 00`;
+    const preset = CSI_CATALOG_PRESETS.find((p) => p.code === quickAddCode);
+    const code = preset ? preset.code : `00 ${String(items.length + 1).padStart(2, "0")} 00`;
     const newItem: SpecItem = {
       id: `spec:${state.model.mint()}`,
       code,
       division: divisionFromCode(code),
-      title: t("bim.spec.ui.newSectionTitle"),
-      keynote: code,
+      title: preset ? preset.title : t("bim.spec.ui.newSectionTitle"),
+      keynote: preset ? preset.keynote : code,
       status: "active",
-      mode: "outline",
-      metadata: { submittals: [] },
-      outlineNotes: "",
+      mode: preset ? "threePart" : "outline",
+      metadata: { submittals: preset ? [...preset.submittals] : [] },
+      ...(preset
+        ? {
+            parts: {
+              general: preset.general,
+              products: preset.products,
+              execution: preset.execution,
+            },
+          }
+        : { outlineNotes: "" }),
     };
     if (!spec) {
       state.model.setSpec({
@@ -224,6 +242,24 @@ export function BimSpecPanel({
       kind: "ok",
       message: t("bim.spec.ui.autoAssigned", { count: String(res.assignedCount) }),
     });
+  };
+
+  const handleExportSubmittalsCsv = () => {
+    const csv = buildSubmittalLogCsv(spec);
+    if (typeof URL !== "undefined" && typeof URL.createObjectURL === "function") {
+      try {
+        const blob = new Blob([csv], { type: "text/csv" });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = "submittal-log.csv";
+        a.click();
+        URL.revokeObjectURL(url);
+      } catch {
+        // Ignore in headless/jsdom
+      }
+    }
+    setHandoffNotice({ kind: "ok", message: t("specsPanel.notice.exported") });
   };
 
   const handleExportTakeoffCsv = () => {
@@ -372,6 +408,15 @@ export function BimSpecPanel({
           onClick={() => reconcileInputRef.current?.click()}
         >
           {t("bim.spec.ui.reconcileBtn")}
+        </button>
+        <button
+          type="button"
+          data-testid="spec-export-submittals"
+          className="collab-btn"
+          disabled={!spec}
+          onClick={handleExportSubmittalsCsv}
+        >
+          {t("specEditor.exportSubmittals")}
         </button>
         <input
           ref={reconcileInputRef}
@@ -525,6 +570,56 @@ export function BimSpecPanel({
               </div>
             </div>
           )}
+
+          <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr) auto", gap: 4, alignItems: "center" }} data-testid="bim-spec-quick-add">
+            <Select
+              ariaLabel={t("specEditor.csiPickerLabel")}
+              value={quickAddCode}
+              options={CSI_CATALOG_PRESETS.map((p) => ({ value: p.code, label: `${p.code} — ${p.title}` }))}
+              onChange={setQuickAddCode}
+            />
+            <button type="button" className="collab-btn collab-btn--primary" onClick={handleAddSection}>
+              {t("specEditor.addPreset")}
+            </button>
+          </div>
+
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 4, fontSize: 10, color: "var(--text-dim)" }}>
+            <span data-testid="spec-completeness-pill">
+              {t("specEditor.completeness", {
+                pct: String(completeness.completenessPct),
+                subs: String(completeness.submittalTotal),
+              })}
+            </span>
+            <div style={{ display: "flex", gap: 2 }}>
+              {(["all", "active", "excluded", "unassigned"] as const).map((st) => (
+                <button
+                  key={st}
+                  type="button"
+                  aria-pressed={statusFilter === st}
+                  onClick={() => setStatusFilter(st)}
+                  style={{
+                    padding: "1px 4px",
+                    borderRadius: 3,
+                    border: statusFilter === st ? "1px solid var(--accent)" : "1px solid var(--border)",
+                    background: statusFilter === st ? "color-mix(in srgb, var(--accent) 16%, transparent)" : "var(--bg)",
+                    color: statusFilter === st ? "var(--accent)" : "var(--text-dim)",
+                    fontSize: 9.5,
+                    cursor: "pointer",
+                  }}
+                >
+                  {t(
+                    st === "all"
+                      ? "specEditor.filter.all"
+                      : st === "active"
+                        ? "specEditor.filter.active"
+                        : st === "excluded"
+                          ? "specEditor.filter.excluded"
+                          : "specEditor.filter.unassigned",
+                  )}
+                </button>
+              ))}
+            </div>
+          </div>
 
           <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr) 104px", gap: 4, alignItems: "center" }}>
             <input

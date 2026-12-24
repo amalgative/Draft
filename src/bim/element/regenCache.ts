@@ -26,11 +26,9 @@ const CROSS_LEVEL_CATEGORIES = new Set([
   "stair",
   "ramp",
   "railing",
-  "column",
   "brace",
   "roof",
   "roofTrim",
-  "room",
 ]);
 
 function stableJson(value: unknown): string {
@@ -72,6 +70,10 @@ function elementFingerprint(el: Element): string {
 
 function isCrossLevelElement(el: Element): boolean {
   if (CROSS_LEVEL_CATEGORIES.has(el.category)) return true;
+  if (el.category === "column") {
+    const topLevel = el.parameters.topLevel;
+    return typeof topLevel === "string" && topLevel.length > 0 && topLevel !== el.level;
+  }
   if (el.category === "opening" && el.parameters.shaft === true) return true;
   return false;
 }

@@ -67,9 +67,21 @@ export function BlocksPanel({
    * makes for its own sentinel.
    */
   const [renaming, setRenaming] = useState<{ id: string; text: string } | null>(null);
+  const [query, setQuery] = useState("");
+  const [kindFilter, setKindFilter] = useState<"all" | "blocks" | "components" | "xrefs">("all");
 
   const blocks = drawing.blocks();
   const usage = drawing.blockUsage();
+  const q = query.trim().toLowerCase();
+  const filtered = blocks.filter((b) => {
+    if (q && !b.name.toLowerCase().includes(q)) return false;
+    const isXref = b.source !== undefined;
+    const isComp = !isXref && (Boolean(b.graph) || Object.keys(b.params ?? {}).length > 0);
+    if (kindFilter === "xrefs") return isXref;
+    if (kindFilter === "components") return isComp;
+    if (kindFilter === "blocks") return !isXref && !isComp;
+    return true;
+  });
 
   /** Run a command by id, with an optional preselection — §3.4's noun first. */
   const run = (id: string, before?: () => void) => {
@@ -129,6 +141,7 @@ export function BlocksPanel({
       session={session}
       items={[
         { command: "block.define" },
+        { command: "block.compnew" },
         { command: "block.wblock" },
         { command: "block.purge" },
         { command: "block.library", separatorBefore: true },
@@ -214,7 +227,69 @@ export function BlocksPanel({
       }}
     >
       {toolbar}
-      {blocks.map((b) => {
+      <div
+        style={{
+          display: "flex",
+          flexDirection: "column",
+          gap: 4,
+          padding: "4px 6px",
+          borderBottom: "1px solid var(--border)",
+        }}
+      >
+        <input
+          type="text"
+          data-testid="blocks-panel-search"
+          value={query}
+          placeholder={t("blocksPanel.searchPlaceholder")}
+          aria-label={t("blocksPanel.searchPlaceholder")}
+          onChange={(e) => setQuery(e.target.value)}
+          style={{
+            width: "100%",
+            boxSizing: "border-box",
+            padding: "3px 6px",
+            borderRadius: 3,
+            border: "1px solid var(--border)",
+            background: "var(--bg-panel)",
+            color: "var(--text)",
+            fontSize: 11,
+          }}
+        />
+        <div style={{ display: "flex", gap: 3, flexWrap: "wrap" }}>
+          {(
+            [
+              ["all", t("blocksPanel.filter.all")],
+              ["blocks", t("blocksPanel.filter.blocks")],
+              ["components", t("blocksPanel.filter.components")],
+              ["xrefs", t("blocksPanel.filter.xrefs")],
+            ] as const
+          ).map(([id, label]) => (
+            <button
+              key={id}
+              type="button"
+              data-testid={["blocks-filter", id].join("-")}
+              aria-pressed={kindFilter === id}
+              onClick={() => setKindFilter(id)}
+              style={{
+                padding: "2px 6px",
+                borderRadius: 3,
+                border: kindFilter === id ? "1px solid var(--accent)" : "1px solid var(--border)",
+                background: kindFilter === id ? "color-mix(in srgb, var(--accent) 16%, transparent)" : "transparent",
+                color: kindFilter === id ? "var(--accent)" : "var(--text-dim)",
+                fontSize: 10.5,
+                cursor: "pointer",
+              }}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+      </div>
+      {filtered.length === 0 && (
+        <div style={{ padding: "8px 10px", fontSize: 11, color: "var(--text-dim)" }}>
+          {t("blocksPanel.noMatches")}
+        </div>
+      )}
+      {filtered.map((b) => {
         const used = usage.get(b.id) ?? 0;
         const src = b.source;
         return (

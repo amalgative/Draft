@@ -136,7 +136,7 @@ describe("Built-in Sample Projects", () => {
     expect(model.elementsOfCategory("stair").length).toBe(1);
     expect(model.elementsOfCategory("room").length).toBe(4);
     expect(model.spec()?.items.length).toBeGreaterThan(0);
-    expect(model.annotations().length).toBe(4);
+    expect(model.annotations().length).toBe(6);
     expect(model.sheets().some((s) => s.number === "A101")).toBe(true);
     expect([...drawing.all()].some((e) => e.generatedBy === "element:keynote-legend")).toBe(true);
     for (const roof of model.elementsOfCategory("roof")) {

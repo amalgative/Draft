@@ -1,4 +1,4 @@
-import { useEffect, useReducer, useState, type ReactNode } from "react";
+import { useEffect, useReducer, useRef, useState, type ReactNode } from "react";
 import { t, tPlural } from "../../i18n/t";
 import { useLanguage } from "../../i18n/useLanguage";
 import { bus } from "../../ipc/bus";
@@ -22,6 +22,7 @@ import {
   logoutServerAuth,
   onServerAuthChange,
   parseConnectUri,
+  ServerHttpError,
   setStoredServerSession,
   startEmailAuth,
   verifyEmailAuth,
@@ -32,14 +33,17 @@ import {
 import {
   createDraftSpace,
   createDraftSpaceDrawing,
+  fetchDraftSpaceAsset,
   inviteToDraftSpace,
   joinDraftSpace,
   listDraftSpaceInvites,
   putDraftCheckpoint,
   removeDraftSpaceInvite,
+  uploadDraftSpaceAsset,
   type DraftSpaceInvite,
   type DraftSpaceInviteRole,
   type DraftSpaceMode,
+  type ResumableUploadProgress,
 } from "../../net/draftSpacesClient";
 import { currentPeers, currentShare, onPresenceChange, onShareChange } from "../../commands/version/shareCommands";
 import { PeerRosterSection } from "./collab/PeerRosterSection";
@@ -160,6 +164,10 @@ export function CollabPanel({
   const [inviteRole, setInviteRole] = useState<DraftSpaceInviteRole>("edit");
   const [invites, setInvites] = useState<readonly DraftSpaceInvite[]>([]);
   const [codeCopied, setCodeCopied] = useState(false);
+  const [uploadProgress, setUploadProgress] = useState<ResumableUploadProgress | null>(null);
+  const [uploadError, setUploadError] = useState<string | null>(null);
+  const uploadAbortRef = useRef<AbortController | null>(null);
+  const assetInputRef = useRef<HTMLInputElement>(null);
 
   const activeServer = wsToHttpBase(collabServerUrl.trim() || FALLBACK_SERVER_URL);
   const storedSession = getStoredServerSession(activeServer);
@@ -250,6 +258,69 @@ export function CollabPanel({
       session.echo(t("serverAuth.echo.signedOut"));
     } finally {
       setBusy(false);
+    }
+  };
+
+  const handleUploadAssetFile = async (file: File) => {
+    if (!space) return;
+    const ctrl = new AbortController();
+    uploadAbortRef.current = ctrl;
+    setUploadError(null);
+    setUploadProgress({ uploadId: "", uploadedBytes: 0, totalBytes: file.size });
+    try {
+      const buf = new Uint8Array(await file.arrayBuffer());
+      await uploadDraftSpaceAsset(
+        activeServer,
+        space.spaceId,
+        space.ticket,
+        {
+          name: file.name,
+          bytes: buf,
+          contentType: file.type || "application/octet-stream",
+        },
+        {
+          resumable: "auto",
+          signal: ctrl.signal,
+          onProgress: (p) => setUploadProgress(p),
+        },
+      );
+      await refreshDraftSpace(space);
+    } catch (err) {
+      if (err instanceof ServerHttpError && err.status === 413) {
+        setUploadError(t("collabPanel.assets.quotaExceeded"));
+      } else if ((err as { name?: string })?.name !== "AbortError") {
+        setUploadError(t("collabPanel.error", { detail: errorText(err) }));
+      }
+    } finally {
+      uploadAbortRef.current = null;
+      setUploadProgress(null);
+    }
+  };
+
+  const handleDownloadAsset = async (assetId: string, name: string) => {
+    if (!space) return;
+    setUploadError(null);
+    try {
+      const res = await fetchDraftSpaceAsset(
+        activeServer,
+        space.spaceId,
+        assetId,
+        space.ticket,
+        space.assetCache,
+      );
+      if (typeof URL !== "undefined" && typeof URL.createObjectURL === "function") {
+        const copy = new Uint8Array(res.bytes.byteLength);
+        copy.set(res.bytes);
+        const blob = new Blob([copy], { type: res.contentType });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = name;
+        a.click();
+        URL.revokeObjectURL(url);
+      }
+    } catch (err) {
+      setUploadError(t("collabPanel.error", { detail: errorText(err) }));
     }
   };
 
@@ -1060,16 +1131,89 @@ export function CollabPanel({
               </ul>
             )}
 
-            <div style={{ fontSize: 11, fontWeight: 600, color: "var(--text-dim)", marginTop: 4 }}>
-              {t("collabPanel.label.spaceAssets")}
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", fontSize: 11, fontWeight: 600, color: "var(--text-dim)", marginTop: 4 }}>
+              <span>{t("collabPanel.label.spaceAssets")}</span>
+              <div>
+                <input
+                  ref={assetInputRef}
+                  type="file"
+                  style={{ display: "none" }}
+                  onChange={(e) => {
+                    const f = e.target.files?.[0];
+                    e.target.value = "";
+                    if (f) void handleUploadAssetFile(f);
+                  }}
+                />
+                <button
+                  type="button"
+                  data-testid="collab-asset-upload-btn"
+                  className="collab-btn collab-btn--inline"
+                  disabled={Boolean(uploadProgress)}
+                  onClick={() => assetInputRef.current?.click()}
+                >
+                  {t("collabPanel.assets.upload")}
+                </button>
+              </div>
             </div>
+            {uploadProgress && (() => {
+              const uploadPct =
+                uploadProgress.totalBytes > 0
+                  ? Math.min(100, Math.round((uploadProgress.uploadedBytes / uploadProgress.totalBytes) * 100))
+                  : 0;
+              return (
+                <div data-testid="collab-asset-progress" style={{ display: "flex", flexDirection: "column", gap: 3 }}>
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", fontSize: 10.5 }}>
+                    <span>
+                      {t("collabPanel.assets.uploading", {
+                        pct: String(uploadPct),
+                      })}
+                    </span>
+                    <button
+                      type="button"
+                      className="collab-btn collab-btn--inline collab-btn--danger"
+                      onClick={() => uploadAbortRef.current?.abort()}
+                    >
+                      {t("collabPanel.assets.cancel")}
+                    </button>
+                  </div>
+                  <div style={{ height: 4, borderRadius: 2, background: "var(--border)", overflow: "hidden" }}>
+                    <div
+                      style={{
+                        height: "100%",
+                        width: String(uploadPct) + "%",
+                        background: "var(--accent)",
+                      }}
+                    />
+                  </div>
+                </div>
+              );
+            })()}
+            {uploadError && (
+              <div data-testid="collab-asset-error" style={{ fontSize: 10.5, color: "var(--danger, #e5534b)" }}>
+                {uploadError}
+              </div>
+            )}
             {space.assets.length === 0 ? (
               <div style={{ fontSize: 11, color: "var(--text-dim)" }}>{t("collabPanel.status.noAssets")}</div>
             ) : (
               <ul className="palette-list">
                 {space.assets.map((a) => (
-                  <li key={a.assetId} className="palette-row" style={{ fontSize: 11 }}>
-                    {a.name} ({a.bytes} B)
+                  <li
+                    key={a.assetId}
+                    className="palette-row"
+                    style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 6, fontSize: 11 }}
+                  >
+                    <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                      {a.name} ({a.bytes} B)
+                    </span>
+                    <button
+                      type="button"
+                      data-testid={`collab-asset-download-${a.assetId}`}
+                      className="collab-btn collab-btn--inline"
+                      onClick={() => void handleDownloadAsset(a.assetId, a.name)}
+                    >
+                      {t("collabPanel.assets.download")}
+                    </button>
                   </li>
                 ))}
               </ul>
@@ -1278,6 +1422,7 @@ export function CollabPanel({
           <CloudHubSection
             serverUrl={activeServer}
             token={storedSession?.token ?? null}
+            activeDraftSpace={space ? { spaceId: space.spaceId, title: space.title } : null}
           />
         </SectionBox>
       )}

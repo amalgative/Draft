@@ -5,6 +5,9 @@ import { useEffect, useRef, useState } from "react";
 import { ContextMenu } from "./common/ContextMenu";
 import { rightClickMenu, type RightClickItem } from "../commands/rightClick";
 import { assignSelectionToNodeGraph } from "./assignToNodeGraph";
+import { exportSelectionAsAmfam } from "./exportSelectionAsAmfam";
+import { getBlockSelectionContextActions } from "./blockContextActions";
+import { preselectBlockToEdit } from "../commands/block/blockEditCommands";
 import { snapOverrideMenu } from "../commands/snapOverride";
 import { armOverride, currentOverride } from "../engine/snap/armedOverride";
 import { CanvasStack } from "../engine/render/CanvasStack";
@@ -2181,6 +2184,18 @@ export function DrawingView({
           }
           return;
         }
+        if (under?.type === "blockref") {
+          const def = drawing.block(under.definitionId);
+          if (def) {
+            drawing.setSelection([under.id]);
+            const cmd = registry.get("block.edit");
+            if (cmd) {
+              preselectBlockToEdit(def.name);
+              void session.run(cmd).catch(() => {});
+            }
+          }
+          return;
+        }
       }
 
       // Mid-`getPoint`, a click is a COORDINATE and nothing else — no marquee, no
@@ -3370,7 +3385,26 @@ export function DrawingView({
                     },
                   }),
                 )
-              : []),
+              : documentKindOf(drawing) !== "ambd" && drawing.selected.size > 0
+                ? [
+                    ...getBlockSelectionContextActions(drawing, session).map((act) => ({
+                      label: act.label,
+                      separatorBefore: act.separatorBefore,
+                      onClick: () => {
+                        setMenu(null);
+                        act.onClick();
+                      },
+                    })),
+                    {
+                      label: t("bim.familyCanvas.exportSelectionBtn"),
+                      separatorBefore: true,
+                      onClick: () => {
+                        setMenu(null);
+                        void exportSelectionAsAmfam(drawing).catch(() => {});
+                      },
+                    },
+                  ]
+                : []),
           ]}
         />
       )}

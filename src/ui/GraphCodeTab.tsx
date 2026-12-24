@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from "react";
-import { matchesGraph, printGraph } from "../engine/graph/graphText";
+import { matchesGraph, parseGraph, printGraph } from "../engine/graph/graphText";
+import { GRAPH_RECIPES, getGraphRecipe, type GraphRecipeDef } from "../engine/graph/recipes";
+import { Select } from "./common/Select";
 import { buildGraphLlmReference } from "../engine/graph/llmReference";
 import { resolveEditorCommand } from "../engine/externalEditor";
 import { nodeTextCommand } from "../commands/graph/nodeCommands";
@@ -41,6 +43,13 @@ export function GraphCodeTab({
   const webModRef = useRef<number>(0);
   const [webWatching, setWebWatching] = useState(false);
   const lastSyncedRef = useRef<string>(text);
+  const [selectedRecipe, setSelectedRecipe] = useState<GraphRecipeDef["id"]>(GRAPH_RECIPES[0]!.id);
+  const [livePreview, setLivePreview] = useState(false);
+
+  const parseCheck = parseGraph(text);
+  const parseValid = !("problems" in parseCheck);
+  const parseNodeCount = parseValid ? parseCheck.graph.nodes.length : 0;
+  const parseErrorLine = "problems" in parseCheck ? parseCheck.problems[0]?.line : undefined;
 
   const setBoth = (next: boolean) => {
     dirtyRef.current = next;
@@ -208,6 +217,33 @@ export function GraphCodeTab({
 
   const watching = Boolean(watchPath) || webWatching;
 
+  // Debounced live preview: automatically apply valid edits when enabled.
+  useEffect(() => {
+    if (!livePreview || !dirty || !parseValid) return;
+    const timer = window.setTimeout(() => {
+      void runGesture(session, nodeTextCommand, [text]).then(() => {
+        if (matchesGraph(text, drawing.nodeGraph())) {
+          lastSyncedRef.current = text;
+          setBoth(false);
+        }
+      }).catch(() => {});
+    }, 350);
+    return () => window.clearTimeout(timer);
+  }, [livePreview, dirty, parseValid, text, session, drawing]);
+
+  const loadRecipe = async () => {
+    const rec = getGraphRecipe(selectedRecipe);
+    if (!rec) return;
+    setText(rec.code);
+    await runGesture(session, nodeTextCommand, [rec.code]);
+    if (matchesGraph(rec.code, drawing.nodeGraph())) {
+      lastSyncedRef.current = rec.code;
+      setBoth(false);
+    } else {
+      setBoth(true);
+    }
+  };
+
   const button = {
     font: "12px system-ui, sans-serif",
     padding: "3px 9px",
@@ -278,6 +314,57 @@ export function GraphCodeTab({
         >
           {t("graphCode.openExternal")}
         </button>
+        <div style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
+          <div style={{ width: 140 }}>
+            <Select
+              ariaLabel={t("graphRecipe.heading")}
+              value={selectedRecipe}
+              options={GRAPH_RECIPES.map((r) => ({ value: r.id, label: t(r.titleKey) }))}
+              onChange={(v) => setSelectedRecipe(v as GraphRecipeDef["id"])}
+            />
+          </div>
+          <button
+            type="button"
+            style={button}
+            data-testid="graph-load-recipe"
+            onClick={() => void loadRecipe().catch(() => {})}
+          >
+            {t("graphRecipe.load")}
+          </button>
+        </div>
+        <label
+          style={{
+            display: "inline-flex",
+            alignItems: "center",
+            gap: 4,
+            font: "11px system-ui, sans-serif",
+            color: "var(--text-dim, #9aa0a6)",
+            cursor: "pointer",
+          }}
+        >
+          <input
+            type="checkbox"
+            data-testid="graph-live-preview"
+            checked={livePreview}
+            onChange={(e) => setLivePreview(e.target.checked)}
+          />
+          {t("graphCode.livePreview")}
+        </label>
+        <span
+          data-testid="graph-parse-status"
+          style={{
+            font: "11px system-ui, sans-serif",
+            padding: "1px 6px",
+            borderRadius: 3,
+            border: parseValid ? "1px solid #22c55e" : "1px solid #ef4444",
+            color: parseValid ? "#22c55e" : "#ef4444",
+            whiteSpace: "nowrap",
+          }}
+        >
+          {parseValid
+            ? t("graphCode.validNodes", { count: String(parseNodeCount) })
+            : t("graphCode.errorLine", { line: String(parseErrorLine ?? 1) })}
+        </span>
         {watching && (
           <>
             <span

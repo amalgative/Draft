@@ -54,6 +54,10 @@ export interface Viewport {
   readonly viewId: string;
   /** Centre of the viewport on the paper, in mm from the sheet's bottom-left. */
   at: { x: number; y: number };
+  /** Optional custom viewport width on paper, in mm (defaults to 75% of sheet width). */
+  widthMm?: number;
+  /** Optional custom viewport height on paper, in mm (defaults to 70% of sheet height). */
+  heightMm?: number;
   /**
    * §12.1's view title — *"the view name, its number on the sheet, and its scale"*.
    *

@@ -32,6 +32,13 @@ import { hostedOpenings } from "./element/opening";
 import { hostDeletionReport } from "./element/element";
 import { elementOfEmitted } from "./element/solve";
 import { syncEmitted } from "./element/sync";
+import { buildFamilyFromEntities } from "./element/familyCanvas";
+import { FAMILY_ID_PARAMETER } from "./element/family";
+import {
+  familyEditFor,
+  openFamilyInCanvasTab,
+  saveFamilyEditOnClose,
+} from "./state/familyEditSession";
 import { makeView } from "./views/view";
 import {
   ensureBimState,
@@ -620,7 +627,51 @@ const bimCanvasHooks: BimCanvasHooks = {
         },
       });
     }
+    const famId =
+      typeof first.parameters[FAMILY_ID_PARAMETER] === "string"
+        ? (first.parameters[FAMILY_ID_PARAMETER] as string)
+        : undefined;
+    if (famId && state.model.customFamilies().some((f) => f.id === famId)) {
+      actions.push({
+        id: "bim.ctx.editFamilyCanvas",
+        label: t("bim.familyCanvas.editBtn"),
+        run: () => {
+          openFamilyInCanvasTab(drawing, famId);
+        },
+      });
+    }
+    const selectedEntities = [...selectedEntityIds]
+      .map((id) => space.get(id))
+      .filter((e): e is NonNullable<typeof e> => Boolean(e));
+    if (selectedEntities.length > 0) {
+      actions.push({
+        id: "bim.ctx.saveAsFamily",
+        label: t("bim.familyCanvas.saveSelectionBtn"),
+        run: () => {
+          const nextNum = state.model.customFamilies().length + 1;
+          const id = ["amfam", String(nextNum)].join("-");
+          const name = [t("bim.familyEditor.name"), String(nextNum)].join(" ");
+          const def = buildFamilyFromEntities(selectedEntities, {
+            id,
+            name,
+            discipline: "furniture",
+            ifcClass: "IfcFurnishingElement",
+          });
+          if (!def) return;
+          state.model.addCustomFamily(def);
+          notifyBimState(drawing);
+          openFamilyInCanvasTab(drawing, def.id);
+        },
+      });
+    }
     return actions;
+  },
+  isFamilyEditTab(drawingId) {
+    return Boolean(familyEditFor(drawingId));
+  },
+  onBeforeCloseTab(drawingId) {
+    if (!familyEditFor(drawingId)) return undefined;
+    return saveFamilyEditOnClose(drawingId);
   },
 };
 

@@ -75,6 +75,7 @@ describe("Wave 3 Node Graph UX", () => {
     );
     expect(el.querySelector('[data-testid="graph-view-bar"]')).not.toBeNull();
     expect(el.querySelector('[data-testid="graph-code-pane"]')).toBeNull();
+    expect(el.querySelector('[data-testid="graph-toolbar-recipes-btn"]')).not.toBeNull();
 
     const splitBtn = el.querySelector<HTMLButtonElement>('[data-graph-view="split"]')!;
     act(() => splitBtn.click());
@@ -85,6 +86,9 @@ describe("Wave 3 Node Graph UX", () => {
     const codeBtn = el.querySelector<HTMLButtonElement>('[data-graph-view="code"]')!;
     act(() => codeBtn.click());
     expect(el.querySelector('[data-testid="graph-code-pane"]')).not.toBeNull();
+    expect(el.querySelector('[data-testid="graph-live-preview"]')).not.toBeNull();
+    expect(el.querySelector('[data-testid="graph-parse-status"]')).not.toBeNull();
+    expect(el.querySelector('[data-testid="graph-load-recipe"]')).not.toBeNull();
   });
 
   it("assigns selected eligible entities to a pick node and refuses generated entities", async () => {

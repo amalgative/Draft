@@ -141,7 +141,7 @@ export default function BimWorkspaceSidebar({
       </div>
 
       <div style={{ flex: 1, overflowY: "auto", minHeight: 0 }}>
-        {tab === "views" && <BimViewsPanel drawing={drawing} />}
+        {tab === "views" && <BimViewsPanel drawing={drawing} session={session} />}
         {tab === "families" && <BimFamiliesPanel drawing={drawing} />}
         {tab === "inspector" && <BimElementInspector drawing={drawing} session={session} />}
         {tab === "schedules" && <BimSchedulesPanel drawing={drawing} />}

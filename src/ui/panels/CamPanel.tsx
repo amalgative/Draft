@@ -1,4 +1,4 @@
-import { useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { t } from "../../i18n/t";
 import { useLanguage } from "../../i18n/useLanguage";
 import type { StringKey } from "../../i18n/catalog";
@@ -38,6 +38,13 @@ import {
   upsertCamTool,
 } from "../../engine/cam/toolLibrary";
 import { applyCornerOvercuts, type CornerOvercutMode } from "../../engine/cam/dogbone";
+import {
+  CAM_JOB_PRESETS,
+  FDM_QUALITY_PRESETS,
+  computeStockFromDrawing,
+  estimateFdmFilamentMetrics,
+  type CamJobPreset,
+} from "../../engine/cam/camQuickPresets";
 import { buildShopSetupSheetPdf } from "../../engine/cam/setupSheet";
 import { historyFor } from "../../engine/commands/historyFor";
 import { ModifyEntitiesCommand } from "../../engine/commands/entityCommands";
@@ -112,6 +119,7 @@ export function CamPanel({
   const [fdmSlice, setFdmSlice] = useState<FdmSliceResult | null>(null);
   const [fdmLayer, setFdmLayer] = useState(1);
   const [fdmShow3d, setFdmShow3d] = useState(true);
+  const [fdmPlaying, setFdmPlaying] = useState(false);
   const toolImportRef = useRef<HTMLInputElement>(null);
 
   const setup = useSyncExternalStore(
@@ -312,6 +320,69 @@ export function CamPanel({
     : "";
   const fdmPlateReadout = fdmSlice ? [t("camPanel.fdm.plateCount"), ": ", fdmSlice.plateItems.length].join("") : "";
   const fdmTimeReadout = fdmSlice ? [t("camPanel.fdm.estTime"), ": ", fdmSlice.estimatedMinutes, " min"].join("") : "";
+  const fdmFilamentMetrics = estimateFdmFilamentMetrics(
+    fdmSlice ? fdmSlice.filamentGrams : fdmAnalysis.filamentGrams,
+  );
+  const fdmFilamentReadout = [
+    fdmFilamentMetrics.lengthMeters,
+    "m ·",
+    "$" + fdmFilamentMetrics.estimatedCost.toFixed(2),
+  ].join(" ");
+
+  useEffect(() => {
+    if (!fdmPlaying || !fdmSlice || fdmSlice.layers.length <= 1) return;
+    const timer = window.setInterval(() => {
+      setFdmLayer((prev) => {
+        const next = prev >= fdmSlice.layers.length ? 1 : prev + 1;
+        pushFdmPreview(fdmSlice, next, fdmShow3d);
+        return next;
+      });
+    }, 250);
+    return () => window.clearInterval(timer);
+  }, [fdmPlaying, fdmSlice, fdmShow3d]);
+
+  const handleFitStock = () => {
+    const fitted = computeStockFromDrawing(drawing, 10);
+    if (!fitted) return;
+    updateCamStock(drawing, { width: fitted.width, height: fitted.height });
+    setNotice(t("camPanel.stock.fitted", { w: String(fitted.width), h: String(fitted.height) }));
+  };
+
+  const handleApplyJobPreset = (preset: CamJobPreset) => {
+    setCamMaterial(drawing, preset.material);
+    updateCamStock(drawing, { thickness: preset.stockThickness });
+    for (const opSpec of preset.operations) {
+      addCamOperation(drawing, {
+        kind: opSpec.kind,
+        name: opSpec.kind,
+        enabled: true,
+        toolId: activeTool?.id ?? setup.activeToolId,
+        cutDepth: opSpec.cutDepth,
+        stepoverPct: opSpec.stepoverPct,
+        tabsCount: opSpec.tabsCount,
+        ...(opSpec.vBitAngleDeg ? { vBitAngleDeg: opSpec.vBitAngleDeg } : {}),
+      });
+    }
+    setNotice(t("camPanel.preset.applied"));
+  };
+
+  const handleQuickFixIssue = (code: CamValidationCode, opId?: string) => {
+    if (code === "no_ops") {
+      addOp("profile");
+      return;
+    }
+    if (code === "cut_exceeds_stock" && opId) {
+      updateCamOperation(drawing, opId, { cutDepth: setup.stock.thickness });
+      return;
+    }
+    if ((code === "plunge_gt_feed" || code === "stepdown_gt_diameter")) {
+      handleApplyFeeds();
+      return;
+    }
+    if (code === "missing_tool" && opId && activeTool) {
+      updateCamOperation(drawing, opId, { toolId: activeTool.id });
+    }
+  };
   const pushFdmPreview = (slice: FdmSliceResult | null, layer: number, show: boolean) => {
     const prev = getCamPreview();
     if (!slice || !show || slice.layers.length === 0) {
@@ -526,6 +597,40 @@ export function CamPanel({
                 }}
               />
             </label>
+            <div style={{ display: "flex", gap: 4, flexWrap: "wrap" }} data-testid="cam-fdm-quality-pills">
+              {FDM_QUALITY_PRESETS.map((qp) => {
+                const active =
+                  Math.abs(fdm.layerHeightMm - qp.patch.layerHeightMm) < 0.01 &&
+                  fdm.wallLoops === qp.patch.wallLoops &&
+                  fdm.infillPct === qp.patch.infillPct;
+                const labelKey =
+                  qp.id === "draft"
+                    ? "camPanel.fdm.quality.draft"
+                    : qp.id === "standard"
+                      ? "camPanel.fdm.quality.standard"
+                      : qp.id === "fine"
+                        ? "camPanel.fdm.quality.fine"
+                        : "camPanel.fdm.quality.strong";
+                return (
+                  <button
+                    key={qp.id}
+                    type="button"
+                    data-testid={`cam-fdm-quality-${qp.id}`}
+                    aria-pressed={active}
+                    onClick={() => setFdm((p) => ({ ...p, ...qp.patch }))}
+                    style={{
+                      ...miniBtn,
+                      flex: 1,
+                      fontWeight: active ? 600 : 400,
+                      borderColor: active ? "var(--accent)" : undefined,
+                      color: active ? "var(--accent)" : undefined,
+                    }}
+                  >
+                    {t(labelKey)}
+                  </button>
+                );
+              })}
+            </div>
             <div style={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: 6, fontSize: 11 }}>
               <label style={{ display: "flex", flexDirection: "column", gap: 2 }}>
                 <span style={{ color: "var(--text-dim)" }}>{t("camPanel.fdm.nozzle")}</span>
@@ -621,9 +726,46 @@ export function CamPanel({
                   pushFdmPreview(fdmSlice, next, fdmShow3d);
                 }}
               />
+              <div style={{ display: "flex", gap: 4 }}>
+                <button
+                  type="button"
+                  data-testid="cam-fdm-layer-prev"
+                  style={miniBtn}
+                  onClick={() => {
+                    const next = Math.max(1, fdmLayer - 1);
+                    setFdmLayer(next);
+                    pushFdmPreview(fdmSlice, next, fdmShow3d);
+                  }}
+                >
+                  ◀
+                </button>
+                <button
+                  type="button"
+                  data-testid="cam-fdm-layer-play"
+                  style={miniBtn}
+                  onClick={() => setFdmPlaying((p) => !p)}
+                >
+                  {fdmPlaying ? t("camPanel.fdm.pause") : t("camPanel.fdm.play")}
+                </button>
+                <button
+                  type="button"
+                  data-testid="cam-fdm-layer-next"
+                  style={miniBtn}
+                  onClick={() => {
+                    const next = Math.min(fdmSlice.layers.length, fdmLayer + 1);
+                    setFdmLayer(next);
+                    pushFdmPreview(fdmSlice, next, fdmShow3d);
+                  }}
+                >
+                  ▶
+                </button>
+              </div>
               <div style={{ display: "flex", justifyContent: "space-between", fontSize: 10.5, color: "var(--text-dim)" }}>
                 <span>{fdmPlateReadout}</span>
                 <span>{fdmTimeReadout}</span>
+              </div>
+              <div data-testid="cam-fdm-filament-metrics" style={{ fontSize: 10.5, color: "var(--text-dim)", fontVariantNumeric: "tabular-nums" }}>
+                {fdmFilamentReadout}
               </div>
               <label style={{ display: "flex", alignItems: "center", gap: 4, fontSize: 11 }}>
                 <input
@@ -762,6 +904,27 @@ export function CamPanel({
             {t("camPanel.studio.tbone")}
           </button>
         </div>
+        <div style={{ display: "flex", gap: 4, flexWrap: "wrap" }} data-testid="cam-job-presets">
+          {CAM_JOB_PRESETS.map((jp) => {
+            const labelKey =
+              jp.id === "signVcarve"
+                ? "camPanel.preset.signVcarve"
+                : jp.id === "sheetThroughCut"
+                  ? "camPanel.preset.sheetThroughCut"
+                  : "camPanel.preset.aluminumPocketDrill";
+            return (
+              <button
+                key={jp.id}
+                type="button"
+                data-testid={`cam-preset-${jp.id}`}
+                style={{ ...miniBtn, flex: 1, fontSize: 10.5 }}
+                onClick={() => handleApplyJobPreset(jp)}
+              >
+                {t(labelKey)}
+              </button>
+            );
+          })}
+        </div>
         <button type="button" style={miniBtn} onClick={handleExportSetupSheet}>
           {t("camPanel.studio.setupSheet")}
         </button>
@@ -785,22 +948,55 @@ export function CamPanel({
             {t("camPanel.validate.ok")}
           </div>
         ) : (
-          issues.map((issue) => (
-            <div
-              key={issue.id}
-              data-severity={issue.severity}
-              style={{
-                padding: "3px 7px",
-                borderRadius: 4,
-                border: `1px solid ${issue.severity === "error" ? "#ef4444" : "#f59e0b"}`,
-                color: issue.severity === "error" ? "#f87171" : "#fbbf24",
-                fontSize: 10.5,
-              }}
-            >
-              {issue.opName ? issue.opName + ": " : ""}
-              {t(VALIDATION_KEY[issue.code])}
-            </div>
-          ))
+          issues.map((issue) => {
+            const canFix =
+              issue.code === "no_ops" ||
+              issue.code === "cut_exceeds_stock" ||
+              issue.code === "plunge_gt_feed" ||
+              issue.code === "stepdown_gt_diameter" ||
+              issue.code === "missing_tool";
+            return (
+              <div
+                key={issue.id}
+                data-severity={issue.severity}
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "space-between",
+                  gap: 6,
+                  padding: "3px 7px",
+                  borderRadius: 4,
+                  border: `1px solid ${issue.severity === "error" ? "#ef4444" : "#f59e0b"}`,
+                  color: issue.severity === "error" ? "#f87171" : "#fbbf24",
+                  fontSize: 10.5,
+                }}
+              >
+                <span>
+                  {issue.opName ? issue.opName + ": " : ""}
+                  {t(VALIDATION_KEY[issue.code])}
+                </span>
+                {canFix && (
+                  <button
+                    type="button"
+                    data-testid={`cam-fix-${issue.code}`}
+                    onClick={() => handleQuickFixIssue(issue.code, issue.opId)}
+                    style={{
+                      padding: "1px 5px",
+                      borderRadius: 3,
+                      border: "1px solid currentColor",
+                      background: "transparent",
+                      color: "inherit",
+                      fontSize: 10,
+                      cursor: "pointer",
+                      whiteSpace: "nowrap",
+                    }}
+                  >
+                    {t("camPanel.validate.fix")}
+                  </button>
+                )}
+              </div>
+            );
+          })
         )}
       </div>
 
@@ -820,8 +1016,19 @@ export function CamPanel({
 
       {/* Stock / Sheet Setup */}
       <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-        <div style={{ fontSize: 11, fontWeight: 600, color: "var(--text-dim)" }}>
-          {t("camPanel.section.stock")}
+        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 6 }}>
+          <div style={{ fontSize: 11, fontWeight: 600, color: "var(--text-dim)" }}>
+            {t("camPanel.section.stock")}
+          </div>
+          <button
+            type="button"
+            data-testid="cam-fit-stock"
+            disabled={!drawing}
+            onClick={handleFitStock}
+            style={{ ...miniBtn, flex: "none", padding: "2px 6px", fontSize: 10.5 }}
+          >
+            {t("camPanel.stock.fit")}
+          </button>
         </div>
         <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 4 }}>
           <label style={{ display: "flex", flexDirection: "column", gap: 2, fontSize: 10.5, color: "var(--text-dim)" }}>

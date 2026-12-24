@@ -1,9 +1,12 @@
 import { describe, expect, it } from "vitest";
 import {
+  createCloudBillingPortal,
+  createCloudProject,
   fetchCloudMe,
   fetchCloudNotifications,
   fetchCloudProjectLinks,
   fetchCloudProjects,
+  linkCloudProjectResource,
   markCloudNotificationRead,
   parseSseChunk,
   streamCloudNotifications,
@@ -141,5 +144,43 @@ describe("cloudClient", () => {
     expect(connectedRecipient).toBe("ada@acme.example");
     expect(mentions).toHaveLength(1);
     expect(mentions[0]?.id).toBe("m9");
+  });
+
+  it("supports org-owner project creation, resource linking, and billing portal", async () => {
+    const calls: { method: string; url: string; body: unknown }[] = [];
+    const mockFetch: FetchLike = async (input, init) => {
+      const url = String(input);
+      const method = init?.method ?? "GET";
+      const body = init?.body ? JSON.parse(String(init.body)) : undefined;
+      calls.push({ method, url, body });
+      if (method === "POST" && url.endsWith("/cloud/projects")) {
+        return jsonRes(201, { project: { id: "prj_2", orgId: "org_1", name: "River Annex", createdAt: 100 } });
+      }
+      if (method === "POST" && url.endsWith("/cloud/projects/prj_2/links")) {
+        return jsonRes(201, {
+          link: { projectId: "prj_2", kind: "draft_space", resourceId: "sp_9", label: "Model", linkedAt: 101 },
+        });
+      }
+      if (method === "POST" && url.endsWith("/cloud/billing/portal")) {
+        return jsonRes(200, { url: "https://billing.example/session/abc" });
+      }
+      return jsonRes(404, { error: "not found" });
+    };
+
+    const proj = await createCloudProject("https://cloud.example", "ams_tok", "River Annex", mockFetch);
+    expect(proj.id).toBe("prj_2");
+
+    const link = await linkCloudProjectResource(
+      "https://cloud.example",
+      "ams_tok",
+      "prj_2",
+      { kind: "draft_space", resourceId: "sp_9", label: "Model" },
+      mockFetch,
+    );
+    expect(link.resourceId).toBe("sp_9");
+
+    const portal = await createCloudBillingPortal("https://cloud.example", "ams_tok", undefined, mockFetch);
+    expect(portal.url).toBe("https://billing.example/session/abc");
+    expect(calls).toHaveLength(3);
   });
 });

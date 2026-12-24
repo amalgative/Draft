@@ -19,6 +19,7 @@ import {
 } from "../element/customFamily";
 import { syncEmitted } from "../element/sync";
 import { getBimState, notifyBimState } from "../state/bimDocumentStore";
+import { openFamilyInCanvasTab } from "../state/familyEditSession";
 
 export interface BimFamilyEditorModalProps {
   readonly open: boolean;
@@ -553,22 +554,47 @@ export function BimFamilyEditorModal({
           ))}
         </div>
 
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginTop: 4 }}>
-          <button
-            type="button"
-            data-testid="bim-family-export-btn"
-            onClick={handleExport}
-            style={{
-              padding: "5px 10px",
-              borderRadius: 4,
-              border: "1px solid var(--border)",
-              background: "var(--bg)",
-              color: "var(--text)",
-              cursor: "pointer",
-            }}
-          >
-            {t("bim.familyEditor.exportBtn")}
-          </button>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 6, marginTop: 4 }}>
+          <div style={{ display: "flex", gap: 6 }}>
+            <button
+              type="button"
+              data-testid="bim-family-export-btn"
+              onClick={handleExport}
+              style={{
+                padding: "5px 10px",
+                borderRadius: 4,
+                border: "1px solid var(--border)",
+                background: "var(--bg)",
+                color: "var(--text)",
+                cursor: "pointer",
+              }}
+            >
+              {t("bim.familyEditor.exportBtn")}
+            </button>
+            <button
+              type="button"
+              data-testid="bim-family-open-canvas-btn"
+              onClick={() => {
+                const def = buildDef();
+                model.addCustomFamily(def);
+                syncEmitted(drawing, model, t("bim.familyEditor.saveAction"));
+                notifyBimState(drawing);
+                onClose();
+                openFamilyInCanvasTab(drawing, def.id);
+              }}
+              style={{
+                padding: "5px 10px",
+                borderRadius: 4,
+                border: "1px solid var(--accent)",
+                background: "var(--bg)",
+                color: "var(--accent)",
+                fontWeight: 600,
+                cursor: "pointer",
+              }}
+            >
+              {t("bim.familyCanvas.openBtn")}
+            </button>
+          </div>
           <button
             type="button"
             data-testid="bim-family-save-btn"

@@ -13,6 +13,7 @@ import { toggleGripFrame } from "../commands/draw3d/gripGizmo";
 import { windowOwnsEscape } from "./escapeRouting";
 import { DockviewReact, type DockviewApi, type DockviewReadyEvent, type IDockviewPanelProps } from "dockview-react";
 import { DrawingView } from "./DrawingView";
+import { BlockEditBanner } from "./BlockEditBanner";
 import { SettingsNotices } from "./SettingsNotices";
 import { WebUpdateNotice } from "./WebUpdateNotice";
 import { LayersPanel } from "./panels/LayersPanel";
@@ -25,6 +26,7 @@ import { useUpdaterStore } from "../state/updaterStore";
 import { reopenAfterUpdate } from "../updater/reopenOnLaunch";
 import { saveBlockEditOnClose } from "../commands/block/blockEditCommands";
 import { blockEditFor } from "../commands/block/blockEditSession";
+import { getBimCanvasHooks } from "../state/bimCanvasHooks";
 import { guardUnsavedClose, allowDiscard, unsavedBecause } from "../commands/file/closeGuard";
 import { whyNotQuit, allowQuit } from "../commands/file/quitGuard";
 import {
@@ -359,6 +361,9 @@ function Workspace({
             const survivor = documents().find((d) => d.drawing.id !== id);
             survivor?.session.echo(text, kind);
           });
+        }
+        if (getBimCanvasHooks()?.onBeforeCloseTab?.(id)) {
+          return true;
         }
         const doc = documents().find((d) => d.drawing.id === id);
         if (!doc) return true;
@@ -2709,7 +2714,8 @@ function Workspace({
           />
         </Suspense>
       )}
-      {documentKindOf(drawing) === "ambd" && (
+      <BlockEditBanner drawing={drawing} session={session} />
+      {(documentKindOf(drawing) === "ambd" || Boolean(getBimCanvasHooks()?.isFamilyEditTab?.(drawing.id))) && (
         <Suspense fallback={null}>
           <LazyBimViewportChrome drawing={drawing} />
         </Suspense>

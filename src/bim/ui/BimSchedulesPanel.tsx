@@ -31,6 +31,7 @@ import { columnHeading, formatCell } from "../views/scheduleTable";
 import { buildAreaPlanSchedule } from "../views/areaPlan";
 import { renumberMarksInSchedule } from "../views/cdAutomation";
 import { exportCobieSingleCsv } from "../io/cobieExport";
+import { buildOpeningElevationSpec } from "../views/openingElevationSvg";
 
 type SchedulePresetId = "doors" | "windows" | "rooms" | "walls" | "structure" | "areaPlan";
 
@@ -128,6 +129,7 @@ export function BimSchedulesPanel({ drawing }: { drawing: Drawing }) {
   const [newParamBinding, setNewParamBinding] = useState<"instance" | "type">("instance");
   const paramImportRef = useRef<HTMLInputElement>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [showElevations, setShowElevations] = useState(false);
 
   useEffect(() => subscribeBimState(drawing, () => bump((n) => n + 1)), [drawing]);
 
@@ -388,20 +390,36 @@ export function BimSchedulesPanel({ drawing }: { drawing: Drawing }) {
           />
         </div>
         {(preset.id === "doors" || preset.id === "windows") && (
-          <button
-            type="button"
-            data-testid="bim-schedule-renumber"
-            style={{ ...actionBtn, flex: "0 0 auto" }}
-            onClick={() => {
-              const cat = preset.id === "doors" ? "door" : "window";
-              const res = renumberMarksInSchedule(state.model, cat);
-              notifyBimState(drawing);
-              syncEmitted(drawing, state.model, "Auto-Number Marks");
-              setNotice(t("bim.schedule.marksRenumbered", { count: String(res.updated) }));
-            }}
-          >
-            {t("bim.schedule.renumberMarks")}
-          </button>
+          <>
+            <button
+              type="button"
+              data-testid="bim-schedule-elevations-toggle"
+              aria-pressed={showElevations}
+              style={{
+                ...actionBtn,
+                flex: "0 0 auto",
+                borderColor: showElevations ? "var(--accent)" : undefined,
+                color: showElevations ? "var(--accent)" : undefined,
+              }}
+              onClick={() => setShowElevations((v) => !v)}
+            >
+              {t("bim.schedule.elevationsToggle")}
+            </button>
+            <button
+              type="button"
+              data-testid="bim-schedule-renumber"
+              style={{ ...actionBtn, flex: "0 0 auto" }}
+              onClick={() => {
+                const cat = preset.id === "doors" ? "door" : "window";
+                const res = renumberMarksInSchedule(state.model, cat);
+                notifyBimState(drawing);
+                syncEmitted(drawing, state.model, "Auto-Number Marks");
+                setNotice(t("bim.schedule.marksRenumbered", { count: String(res.updated) }));
+              }}
+            >
+              {t("bim.schedule.renumberMarks")}
+            </button>
+          </>
         )}
         <button
           type="button"
@@ -616,6 +634,92 @@ export function BimSchedulesPanel({ drawing }: { drawing: Drawing }) {
       {!tableData.rows.length ? (
         <div style={{ color: "var(--text-dim)", fontSize: 11.5, padding: "12px 4px" }}>
           {t("bim.schedule.empty")}
+        </div>
+      ) : showElevations && (preset.id === "doors" || preset.id === "windows") ? (
+        <div
+          data-testid="bim-schedule-elevations-grid"
+          style={{
+            display: "grid",
+            gridTemplateColumns: "repeat(auto-fill, minmax(112px, 1fr))",
+            gap: 6,
+          }}
+        >
+          {tableData.rows.flatMap((entry) =>
+            entry.row.elementIds.slice(0, 1).map((eid) => {
+              const el = state.model.element(eid);
+              if (!el) return null;
+              const spec = buildOpeningElevationSpec(state.model, el);
+              if (!spec) return null;
+              return (
+                <button
+                  key={eid}
+                  type="button"
+                  data-testid={`bim-elev-card-${eid}`}
+                  onClick={() => locateRow(entry.row.elementIds)}
+                  style={{
+                    display: "flex",
+                    flexDirection: "column",
+                    alignItems: "center",
+                    gap: 3,
+                    padding: 6,
+                    borderRadius: 4,
+                    border: "1px solid var(--border)",
+                    background: "var(--bg)",
+                    color: "var(--text)",
+                    cursor: "pointer",
+                    textAlign: "center",
+                  }}
+                >
+                  <svg
+                    viewBox={`0 0 ${spec.viewBoxWidth} ${spec.viewBoxHeight}`}
+                    width="100%"
+                    height={84}
+                    aria-label={spec.mark}
+                  >
+                    {spec.rects.map((r, i) => (
+                      <rect
+                        key={`r-${i}`}
+                        x={r.x}
+                        y={r.y}
+                        width={r.width}
+                        height={r.height}
+                        fill={r.fill}
+                        stroke={r.stroke}
+                        strokeWidth={r.strokeWidth}
+                      />
+                    ))}
+                    {spec.lines.map((ln, i) => (
+                      <line
+                        key={`l-${i}`}
+                        x1={ln.x1}
+                        y1={ln.y1}
+                        x2={ln.x2}
+                        y2={ln.y2}
+                        stroke={ln.stroke}
+                        strokeWidth={ln.strokeWidth}
+                        strokeDasharray={ln.dashed ? "3 2" : undefined}
+                      />
+                    ))}
+                    {spec.circles.map((c, i) => (
+                      <circle key={`c-${i}`} cx={c.cx} cy={c.cy} r={c.r} fill={c.fill} />
+                    ))}
+                  </svg>
+                  <div style={{ fontSize: 11, fontWeight: 600 }}>{spec.mark}</div>
+                  <div style={{ fontSize: 9.5, color: "var(--text-dim)", overflow: "hidden", textOverflow: "ellipsis", maxWidth: "100%", whiteSpace: "nowrap" }}>
+                    {spec.typeName}
+                  </div>
+                  <div style={{ fontSize: 9.5, fontVariantNumeric: "tabular-nums", color: "var(--text-dim)" }}>
+                    {spec.dimensionLabel}
+                  </div>
+                  {spec.fireRating && (
+                    <div style={{ fontSize: 9, color: "var(--accent)", fontWeight: 600 }}>
+                      {spec.fireRating}
+                    </div>
+                  )}
+                </button>
+              );
+            }),
+          )}
         </div>
       ) : (
         <div

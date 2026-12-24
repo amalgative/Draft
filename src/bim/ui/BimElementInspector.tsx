@@ -82,7 +82,8 @@ import {
   type RoofPreset,
 } from "../element/roofPresets";
 import { ROOM_TAG_OFFSET_X_PARAMETER, ROOM_TAG_OFFSET_Y_PARAMETER } from "../element/gesture";
-import { rotateComponent } from "../element/family";
+import { FAMILY_ID_PARAMETER, rotateComponent } from "../element/family";
+import { openFamilyInCanvasTab } from "../state/familyEditSession";
 import { PHASE_CREATED_PARAMETER, PHASE_DEMOLISHED_PARAMETER } from "../element/phase";
 import { DESIGN_OPTION_PARAMETER } from "../element/designOption";
 import {
@@ -239,6 +240,7 @@ export function BimElementInspector({
   useLanguage();
   const [, bump] = useState(0);
   const [profilePreset, setProfilePreset] = useState<WallProfilePreset>("baseboard");
+  const [searchQuery, setSearchQuery] = useState("");
   useEffect(() => {
     const u1 = drawing.subscribe(() => bump((n) => n + 1));
     const u2 = subscribeBimState(drawing, () => bump((n) => n + 1));
@@ -267,18 +269,142 @@ export function BimElementInspector({
   }
 
   if (elements.size === 0) {
+    const allEls = state.model.elements();
     const counts = new Map<Category, number>();
-    for (const el of state.model.elements()) {
+    for (const el of allEls) {
       counts.set(el.category, (counts.get(el.category) ?? 0) + 1);
     }
     const rows = [...counts.entries()].sort((a, b) => b[1] - a[1]);
+    const q = searchQuery.trim().toLowerCase();
+    const matches = q
+      ? allEls
+          .filter((el) => {
+            const ty = state.model.type(el.typeId);
+            const lv = state.model.level(el.level);
+            const mark = typeof el.parameters.mark === "string" ? el.parameters.mark : "";
+            const name = typeof el.parameters.name === "string" ? el.parameters.name : "";
+            return (
+              el.category.toLowerCase().includes(q) ||
+              mark.toLowerCase().includes(q) ||
+              name.toLowerCase().includes(q) ||
+              (ty?.name ?? "").toLowerCase().includes(q) ||
+              (lv?.name ?? "").toLowerCase().includes(q)
+            );
+          })
+          .slice(0, 25)
+      : [];
+    const activeView = state.model.activeView();
     return (
       <div
         data-testid="bim-quick-browser"
         style={{ padding: "8px 10px", fontSize: 11.5, display: "flex", flexDirection: "column", gap: 6 }}
       >
         <div style={{ color: "var(--text-dim)" }}>{t("bim.inspector.empty")}</div>
-        {rows.length > 0 && (
+        <input
+          type="search"
+          data-testid="bim-quick-search"
+          value={searchQuery}
+          aria-label={t("bim.inspector.searchPlaceholder")}
+          placeholder={t("bim.inspector.searchPlaceholder")}
+          onChange={(e) => setSearchQuery(e.target.value)}
+          style={{
+            width: "100%",
+            boxSizing: "border-box",
+            padding: "4px 6px",
+            borderRadius: 3,
+            border: "1px solid var(--border)",
+            background: "var(--bg)",
+            color: "var(--text)",
+            fontSize: 11,
+          }}
+        />
+        {activeView && activeView.filterIds.includes("filter:isolate") && (
+          <button
+            type="button"
+            data-testid="bim-show-all-categories"
+            onClick={() => {
+              activeView.filterIds = activeView.filterIds.filter((id) => id !== "filter:isolate");
+              notifyBimState(drawing);
+              syncEmitted(drawing, state.model, "ResetFilter");
+            }}
+            style={{
+              padding: "3px 6px",
+              borderRadius: 3,
+              border: "1px solid var(--accent)",
+              background: "color-mix(in srgb, var(--accent) 14%, transparent)",
+              color: "var(--accent)",
+              fontSize: 10.5,
+              cursor: "pointer",
+            }}
+          >
+            {t("bim.inspector.showAllCategories")}
+          </button>
+        )}
+        {q ? (
+          <div data-testid="bim-quick-search-results" style={{ display: "flex", flexDirection: "column", gap: 3 }}>
+            {matches.length === 0 ? (
+              <div style={{ fontSize: 10.5, color: "var(--text-dim)" }}>{t("bim.inspector.noMatches")}</div>
+            ) : (
+              matches.map((el) => {
+                const ty = state.model.type(el.typeId);
+                const lv = state.model.level(el.level);
+                const label =
+                  (typeof el.parameters.mark === "string" && el.parameters.mark) ||
+                  (typeof el.parameters.name === "string" && el.parameters.name) ||
+                  ty?.name ||
+                  el.category;
+                return (
+                  <button
+                    key={el.id}
+                    type="button"
+                    onClick={() => {
+                      const ents = [...drawing.all()]
+                        .filter((ent) => elementOfEmitted(ent) === el.id)
+                        .map((ent) => ent.id);
+                      if (ents.length > 0) {
+                        drawing.setSelection(ents);
+                        const firstEnt = drawing.get(ents[0]!);
+                        if (firstEnt) {
+                          const b = entityBounds(firstEnt);
+                          if (b) {
+                            const pad = Math.max(250, Math.max(b.maxX - b.minX, b.maxY - b.minY) * 0.25);
+                            bus.emit("view:fitBounds", {
+                              minX: b.minX - pad,
+                              minY: b.minY - pad,
+                              maxX: b.maxX + pad,
+                              maxY: b.maxY + pad,
+                            });
+                          }
+                        }
+                      }
+                    }}
+                    style={{
+                      display: "flex",
+                      justifyContent: "space-between",
+                      alignItems: "center",
+                      gap: 4,
+                      padding: "3px 6px",
+                      borderRadius: 3,
+                      border: "1px solid var(--border)",
+                      background: "var(--bg)",
+                      color: "var(--text)",
+                      fontSize: 10.5,
+                      cursor: "pointer",
+                      textAlign: "left",
+                    }}
+                  >
+                    <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                      {label}
+                    </span>
+                    <span style={{ color: "var(--text-dim)", fontSize: 9.5, flexShrink: 0 }}>
+                      {el.category}{lv ? ` · ${lv.name}` : ""}
+                    </span>
+                  </button>
+                );
+              })
+            )}
+          </div>
+        ) : rows.length > 0 && (
           <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
             <div style={{ fontSize: 10, fontWeight: 600, textTransform: "uppercase", color: "var(--accent)" }}>
               {t("bim.inspector.quickSelect")}
@@ -417,6 +543,93 @@ export function BimElementInspector({
           opacity: worksetLock.allowed ? 1 : 0.65,
         }}
       >
+      {state.model.activeView() && (
+        <div style={{ display: "flex", gap: 4, marginBottom: 6 }}>
+          <button
+            type="button"
+            data-testid="bim-isolate-category"
+            onClick={() => {
+              const av = state.model.activeView();
+              if (!av) return;
+              state.model.addFilter({
+                id: "filter:isolate",
+                name: "Isolate",
+                categories: [first.category],
+                typeIds: [],
+                hide: false,
+              });
+              if (!av.filterIds.includes("filter:isolate")) {
+                av.filterIds = [...av.filterIds, "filter:isolate"];
+              }
+              notifyBimState(drawing);
+              syncEmitted(drawing, state.model, "Isolate Category");
+            }}
+            style={{
+              flex: 1,
+              padding: "3px 6px",
+              borderRadius: 3,
+              border: "1px solid var(--border)",
+              background: "var(--bg)",
+              color: "var(--text)",
+              fontSize: 10.5,
+              cursor: "pointer",
+            }}
+          >
+            {t("bim.inspector.isolateCategory")}
+          </button>
+          {state.model.activeView()!.filterIds.includes("filter:isolate") && (
+            <button
+              type="button"
+              data-testid="bim-show-all-categories"
+              onClick={() => {
+                const av = state.model.activeView();
+                if (!av) return;
+                av.filterIds = av.filterIds.filter((id) => id !== "filter:isolate");
+                notifyBimState(drawing);
+                syncEmitted(drawing, state.model, "ResetFilter");
+              }}
+              style={{
+                flex: 1,
+                padding: "3px 6px",
+                borderRadius: 3,
+                border: "1px solid var(--accent)",
+                background: "color-mix(in srgb, var(--accent) 14%, transparent)",
+                color: "var(--accent)",
+                fontSize: 10.5,
+                cursor: "pointer",
+              }}
+            >
+              {t("bim.inspector.showAllCategories")}
+            </button>
+          )}
+          {(() => {
+            const famId =
+              typeof first.parameters[FAMILY_ID_PARAMETER] === "string"
+                ? (first.parameters[FAMILY_ID_PARAMETER] as string)
+                : undefined;
+            if (!famId || !state.model.customFamilies().some((f) => f.id === famId)) return null;
+            return (
+              <button
+                type="button"
+                data-testid="bim-inspector-edit-family-canvas"
+                onClick={() => openFamilyInCanvasTab(drawing, famId)}
+                style={{
+                  flex: 1,
+                  padding: "3px 6px",
+                  borderRadius: 3,
+                  border: "1px solid var(--accent)",
+                  background: "var(--bg)",
+                  color: "var(--accent)",
+                  fontSize: 10.5,
+                  cursor: "pointer",
+                }}
+              >
+                {t("bim.familyCanvas.editBtn")}
+              </button>
+            );
+          })()}
+        </div>
+      )}
       <div
         style={{
           fontSize: 11,

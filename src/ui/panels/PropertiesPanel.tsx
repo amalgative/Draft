@@ -19,6 +19,9 @@ import { entityTypeName } from "../../i18n/entityTypeName";
 import { useLanguage } from "../../i18n/useLanguage";
 import { useSettingsStore } from "../../state/settingsStore";
 import { assignMaterial, canCarryMaterial, materialChoices } from "../../engine/scene/materialEdit";
+import { whyNotEditable } from "../../engine/scene/blockEdit";
+import { preselectBlockToEdit } from "../../commands/block/blockEditCommands";
+import { resetBlockRefParams } from "../blockContextActions";
 import {
   componentParamFields,
   displayFields,
@@ -395,6 +398,13 @@ export function PropertiesPanel({
           these are not the reference's geometry, they are the definition's
           declared numbers as this instance holds them. */}
       {selected.length === 1 && selected[0].type === "blockref" && (
+        <BlockInstanceActions
+          entity={selected[0]}
+          drawing={drawing}
+          session={session}
+        />
+      )}
+      {selected.length === 1 && selected[0].type === "blockref" && (
         <ComponentParams
           entity={selected[0]}
           drawing={drawing}
@@ -484,6 +494,79 @@ function DimOverrides({
  * had some; `COMPPARAM` is how a hidden one is shown, and the command line is
  * where that is said.
  */
+function BlockInstanceActions({
+  entity,
+  drawing,
+  session,
+}: {
+  entity: Entity;
+  drawing: Drawing;
+  session: CommandSession;
+}) {
+  if (entity.type !== "blockref") return null;
+  const def = drawing.block(entity.definitionId);
+  if (!def) return null;
+  const used = drawing.blockUsage().get(def.id) ?? 0;
+  const refusal = whyNotEditable(def);
+  const hasOverrides = Boolean(entity.params && Object.keys(entity.params).length > 0);
+  const refLabel = used === 0 ? t("blocks.use.unused") : tPlural("blocks.use.refs", used);
+  return (
+    <Group name={t("propPanel.block.group")}>
+      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 6, fontSize: 11 }}>
+        <strong style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+          {def.name}
+        </strong>
+        <span style={{ color: "var(--text-dim)", whiteSpace: "nowrap" }}>{refLabel}</span>
+      </div>
+      <div style={{ display: "flex", gap: 6, marginTop: 4 }}>
+        <button
+          type="button"
+          data-testid="prop-block-edit-btn"
+          disabled={refusal !== null}
+          title={refusal ?? t("blocksPanel.tip.edit", { name: def.name })}
+          onClick={() => {
+            const cmd = registry.get("block.edit");
+            if (!cmd) return;
+            preselectBlockToEdit(def.name);
+            void session.run(cmd).catch(() => {});
+          }}
+          style={{
+            flex: 1,
+            padding: "4px 6px",
+            borderRadius: 4,
+            border: "1px solid var(--accent)",
+            background: "var(--bg-panel)",
+            color: refusal ? "var(--text-dim)" : "var(--accent)",
+            fontSize: 11,
+            fontWeight: 600,
+            cursor: refusal ? "default" : "pointer",
+          }}
+        >
+          {t("propPanel.block.editDef")}
+        </button>
+        {hasOverrides && (
+          <button
+            type="button"
+            data-testid="prop-component-reset-btn"
+            onClick={() => resetBlockRefParams(drawing, entity.id)}
+            style={{
+              padding: "4px 6px",
+              borderRadius: 4,
+              border: "1px solid var(--border)",
+              background: "var(--bg-panel)",
+              color: "var(--text)",
+              fontSize: 11,
+              cursor: "pointer",
+            }}
+          >
+            {t("propPanel.block.resetParams")}
+          </button>
+        )}
+      </div>
+    </Group>
+  );
+}
+
 function ComponentParams({
   entity,
   drawing,

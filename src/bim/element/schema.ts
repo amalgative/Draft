@@ -49,8 +49,18 @@ import {
   type Titleblock,
   type Viewport,
 } from "../views/sheet";
-import type { AnnotationText, Dimension, Tag } from "../views/annotation";
-import { SPOT_KINDS, TAG_SHAPES } from "../views/annotation";
+import type {
+  AnnotationText,
+  DetailOverlayAnnotation,
+  Dimension,
+  Tag,
+} from "../views/annotation";
+import {
+  DETAIL_OVERLAY_KINDS,
+  DETAIL_OVERLAY_PATTERNS,
+  SPOT_KINDS,
+  TAG_SHAPES,
+} from "../views/annotation";
 import type { Revision, RevisionCloud } from "../views/revision";
 import { BOUNDARY_RULES, DEFAULT_BOUNDARY_RULE } from "./room";
 import { DEFAULT_STAIR_RULE_SET, STAIR_RULE_SET_IDS } from "./stair";
@@ -544,6 +554,17 @@ export const AnnotationSchema = z.discriminatedUnion("kind", [
     elementId: z.string().min(1).optional(),
     offsetMm: z.object({ x: z.number().finite(), y: z.number().finite() }).optional(),
   }),
+  z.object({
+    kind: z.literal("detail"),
+    id: z.string().min(1),
+    viewId: z.string().min(1),
+    detailKind: z.enum(DETAIL_OVERLAY_KINDS),
+    points: z.array(PointSchema).min(2),
+    widthMm: z.number().finite().positive().optional(),
+    pattern: z.enum(DETAIL_OVERLAY_PATTERNS).optional(),
+    color: z.string().optional(),
+    label: z.string().optional(),
+  }),
 ]);
 
 export const FamilySymbolicPrimitiveSchema = z.discriminatedUnion("kind", [
@@ -643,6 +664,8 @@ export const ViewportSchema = z.object({
   id: z.string().min(1),
   viewId: z.string().min(1),
   at: z.object({ x: z.number().finite(), y: z.number().finite() }),
+  widthMm: z.number().finite().positive().optional(),
+  heightMm: z.number().finite().positive().optional(),
   showTitle: z.boolean(),
 });
 
@@ -784,6 +807,10 @@ const _textIsFullyPersisted: NothingUnpersisted<
   AnnotationText,
   Extract<z.infer<typeof AnnotationSchema>, { kind: "text" }>
 > = true;
+const _detailOverlayIsFullyPersisted: NothingUnpersisted<
+  DetailOverlayAnnotation,
+  Extract<z.infer<typeof AnnotationSchema>, { kind: "detail" }>
+> = true;
 const _sheetIsFullyPersisted: NothingUnpersisted<Sheet, z.infer<typeof SheetSchema>> = true;
 const _revisionIsFullyPersisted: NothingUnpersisted<Revision, z.infer<typeof RevisionSchema>> =
   true;
@@ -864,6 +891,7 @@ export const PERSISTENCE_GUARDS = [
   _dimensionIsFullyPersisted,
   _tagIsFullyPersisted,
   _textIsFullyPersisted,
+  _detailOverlayIsFullyPersisted,
   _sheetIsFullyPersisted,
   _revisionIsFullyPersisted,
   _cloudIsFullyPersisted,

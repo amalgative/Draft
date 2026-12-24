@@ -1,0 +1,328 @@
+[
+  {
+    "code": "03 30 00",
+    "division": "03",
+    "title": "Cast-in-Place Concrete",
+    "keynote": "03.30",
+    "general": "Section includes cast-in-place structural concrete, formwork, reinforcement, placement, and curing.",
+    "products": "Portland cement Type I/II per ASTM C150; deformed reinforcing steel Grade 60 per ASTM A615; vapor retarder 15 mil.",
+    "execution": "Verify formwork alignment and rebar clearances before pour. Consolidate with internal vibrators and cure continuously for 7 days.",
+    "submittals": [
+      "Product Data",
+      "Shop Drawings",
+      "Test Reports"
+    ]
+  },
+  {
+    "code": "03 45 00",
+    "division": "03",
+    "title": "Precast Architectural Concrete",
+    "keynote": "03.45",
+    "general": "Section includes plant-cast architectural precast concrete wall panels and facade fins.",
+    "products": "Minimum 5000 psi concrete mix with architectural exposed aggregate finish and stainless steel embedded anchors.",
+    "execution": "Erect panels plumb and level within PCI tolerances. Seal panel joints with backer rod and elastomeric sealant.",
+    "submittals": [
+      "Shop Drawings",
+      "Samples",
+      "Test Reports"
+    ]
+  },
+  {
+    "code": "04 20 00",
+    "division": "04",
+    "title": "Unit Masonry",
+    "keynote": "04.20",
+    "general": "Section includes concrete masonry units (CMU), mortar, grout, reinforcing, and masonry accessories.",
+    "products": "ASTM C90 load-bearing normal-weight CMU; Type S mortar per ASTM C270; galvanized ladder-type joint reinforcement.",
+    "execution": "Lay units in running bond with full head and bed joints. Tool exposed joints concave and grout reinforced cells solid.",
+    "submittals": [
+      "Product Data",
+      "Samples",
+      "Mockup"
+    ]
+  },
+  {
+    "code": "05 12 00",
+    "division": "05",
+    "title": "Structural Steel Framing",
+    "keynote": "05.12",
+    "general": "Section includes wide-flange beams, columns, base plates, bracing, and bolted/welded connections.",
+    "products": "ASTM A992 structural shapes; ASTM A500 Grade C HSS; ASTM F3125 high-strength bolts.",
+    "execution": "Fabricate and erect per AISC 360 and AISC Code of Standard Practice. Torque structural bolts and inspect welds.",
+    "submittals": [
+      "Shop Drawings",
+      "Test Reports"
+    ]
+  },
+  {
+    "code": "05 50 00",
+    "division": "05",
+    "title": "Metal Fabrications",
+    "keynote": "05.50",
+    "general": "Section includes miscellaneous steel framing, lintels, stairs, handrails, and embedded plates.",
+    "products": "ASTM A36 steel plate and bars; shop-primed with zinc-rich rust-inhibitive primer.",
+    "execution": "Install square, plumb, and securely anchored. Touch up field welds and abrasions with compatible primer.",
+    "submittals": [
+      "Shop Drawings",
+      "Product Data"
+    ]
+  },
+  {
+    "code": "06 10 00",
+    "division": "06",
+    "title": "Rough Carpentry",
+    "keynote": "06.10",
+    "general": "Section includes wood framing, sheathing, blocking, nailers, and engineered lumber.",
+    "products": "Kiln-dried No. 2 SPF framing lumber; APA-rated exterior CDX plywood sheathing; hot-dip galvanized fasteners.",
+    "execution": "Frame walls and roofs straight and true; install solid blocking for mounted fixtures and casework.",
+    "submittals": [
+      "Product Data"
+    ]
+  },
+  {
+    "code": "06 40 00",
+    "division": "06",
+    "title": "Architectural Woodwork",
+    "keynote": "06.40",
+    "general": "Section includes custom architectural casework, millwork, paneling, and wood stair treads.",
+    "products": "AWI Custom Grade veneer plywood and solid hardwood trim; concealed European hinges and soft-close slides.",
+    "execution": "Acclimate woodwork to site conditions prior to installation. Scribe cleanly to adjacent finishes and adjust hardware.",
+    "submittals": [
+      "Shop Drawings",
+      "Samples",
+      "Warranty"
+    ]
+  },
+  {
+    "code": "07 21 00",
+    "division": "07",
+    "title": "Thermal Insulation",
+    "keynote": "07.21",
+    "general": "Section includes rigid board, mineral wool, and batt thermal/acoustic insulation.",
+    "products": "Extruded polystyrene (XPS) rigid board R-5/in; unfaced mineral wool sound attenuation batts.",
+    "execution": "Fit tightly without compression or gaps around framing, boxes, and penetrations. Stagger rigid board joints.",
+    "submittals": [
+      "Product Data",
+      "Test Reports"
+    ]
+  },
+  {
+    "code": "07 54 00",
+    "division": "07",
+    "title": "Thermoplastic Membrane Roofing",
+    "keynote": "07.54",
+    "general": "Section includes single-ply TPO roofing membrane, cover board, tapered insulation, and flashings.",
+    "products": "60-mil reinforced white TPO membrane; polyisocyanurate roof insulation; prefabricated pipe boots.",
+    "execution": "Mechanically attach insulation and heat-weld membrane seams. Perform water cut-off and flood/inspection check.",
+    "submittals": [
+      "Product Data",
+      "Shop Drawings",
+      "Warranty"
+    ]
+  },
+  {
+    "code": "07 92 00",
+    "division": "07",
+    "title": "Joint Sealants",
+    "keynote": "07.92",
+    "general": "Section includes exterior weatherproofing and interior acoustic/finish joint sealants.",
+    "products": "Low-modulus neutral-cure silicone for exterior glazing; paintable acrylic latex for interior trim.",
+    "execution": "Clean substrates, install closed-cell backer rod, apply continuous bead, and tool concave for full adhesion.",
+    "submittals": [
+      "Product Data",
+      "Samples"
+    ]
+  },
+  {
+    "code": "08 11 13",
+    "division": "08",
+    "title": "Hollow Metal Doors and Frames",
+    "keynote": "08.11",
+    "general": "Section includes steel doors and welded hollow metal frames for interior and exterior openings.",
+    "products": "16-gauge exterior / 18-gauge interior steel doors; 14-gauge or 16-gauge frames; UL fire labels where scheduled.",
+    "execution": "Set frames plumb, square, and braced prior to wall closure. Hang doors with uniform perimeter clearances.",
+    "submittals": [
+      "Shop Drawings",
+      "Product Data"
+    ]
+  },
+  {
+    "code": "08 14 00",
+    "division": "08",
+    "title": "Wood Doors",
+    "keynote": "08.14",
+    "general": "Section includes solid-core architectural flush wood doors with factory finish.",
+    "products": "AWI Custom Grade rift-cut oak veneer, solid particleboard or mineral core per fire rating schedule.",
+    "execution": "Install with scheduled hardware; seal top and bottom edges; adjust latch and closer operation.",
+    "submittals": [
+      "Product Data",
+      "Samples",
+      "Warranty"
+    ]
+  },
+  {
+    "code": "08 41 13",
+    "division": "08",
+    "title": "Aluminum-Framed Entrances & Storefronts",
+    "keynote": "08.41",
+    "general": "Section includes thermally broken aluminum curtain wall, storefront framing, and entrance doors.",
+    "products": "2-1/2 x 6 in thermally broken anodized aluminum framing; low-E insulated glazing units.",
+    "execution": "Anchor frame perimeter with shims and flashing; integrate sill pan drainage; seal glazing perimeter continuous.",
+    "submittals": [
+      "Shop Drawings",
+      "Samples",
+      "Test Reports",
+      "Warranty"
+    ]
+  },
+  {
+    "code": "08 51 13",
+    "division": "08",
+    "title": "Aluminum Windows",
+    "keynote": "08.51",
+    "general": "Section includes operable and fixed commercial aluminum windows.",
+    "products": "AAMA-rated thermally broken aluminum window units with 1 in argon-filled double glazing.",
+    "execution": "Install level and plumb with sill flashing and air/water barrier integration. Test operable sashes.",
+    "submittals": [
+      "Shop Drawings",
+      "Product Data",
+      "Test Reports",
+      "Warranty"
+    ]
+  },
+  {
+    "code": "08 71 00",
+    "division": "08",
+    "title": "Door Hardware",
+    "keynote": "08.71",
+    "general": "Section includes locksets, hinges, closers, panic devices, stops, and thresholds.",
+    "products": "ANSI/BHMA Grade 1 commercial hardware in satin stainless steel (630) finish.",
+    "execution": "Coordinate mounting heights with ADA/accessibility codes; test keying, latching, and egress force.",
+    "submittals": [
+      "Product Data",
+      "Warranty"
+    ]
+  },
+  {
+    "code": "09 29 00",
+    "division": "09",
+    "title": "Gypsum Board",
+    "keynote": "09.29",
+    "general": "Section includes interior gypsum wallboard, moisture-resistant board, and joint finishing.",
+    "products": "5/8 in Type X gypsum board per ASTM C1396; fiberglass mesh or paper tape and joint compound.",
+    "execution": "Stagger panel joints; finish to Level 4 for painted surfaces and Level 5 for critical lighting walls.",
+    "submittals": [
+      "Product Data"
+    ]
+  },
+  {
+    "code": "09 30 00",
+    "division": "09",
+    "title": "Tiling",
+    "keynote": "09.30",
+    "general": "Section includes ceramic and porcelain wall and floor tile, setting materials, and grout.",
+    "products": "ANSI A137.1 porcelain tile; polymer-modified thin-set mortar; stain-resistant epoxy grout.",
+    "execution": "Install waterproofing membrane in wet areas; lay tile plumb with balanced cuts and consistent grout joints.",
+    "submittals": [
+      "Product Data",
+      "Samples",
+      "Mockup"
+    ]
+  },
+  {
+    "code": "09 51 00",
+    "division": "09",
+    "title": "Acoustical Ceilings",
+    "keynote": "09.51",
+    "general": "Section includes suspended grid systems and acoustical ceiling panels.",
+    "products": "15/16 in exposed steel T-grid; NRC 0.70 / CAC 35 lay-in mineral fiber tiles.",
+    "execution": "Suspend grid level within 1/8 in per 12 ft; coordinate diffusers, sprinklers, and luminaires.",
+    "submittals": [
+      "Product Data",
+      "Samples"
+    ]
+  },
+  {
+    "code": "09 91 00",
+    "division": "09",
+    "title": "Painting",
+    "keynote": "09.91",
+    "general": "Section includes interior and exterior surface preparation, priming, and finish painting.",
+    "products": "Zero-VOC waterborne acrylic primer and eggshell/semi-gloss topcoats from approved manufacturer.",
+    "execution": "Apply minimum one primer coat and two finish coats with uniform coverage and crisp cut-in lines.",
+    "submittals": [
+      "Product Data",
+      "Samples"
+    ]
+  },
+  {
+    "code": "10 21 13",
+    "division": "10",
+    "title": "Toilet Compartments",
+    "keynote": "10.21",
+    "general": "Section includes solid phenolic or stainless steel toilet partitions and hardware.",
+    "products": "Floor-mounted, overhead-braced solid phenolic core panels with stainless steel brackets.",
+    "execution": "Anchor securely to blocking; verify ADA stall clearances and latch alignment.",
+    "submittals": [
+      "Shop Drawings",
+      "Samples",
+      "Warranty"
+    ]
+  },
+  {
+    "code": "12 36 00",
+    "division": "12",
+    "title": "Countertops",
+    "keynote": "12.36",
+    "general": "Section includes quartz, solid surface, and laminated architectural countertops.",
+    "products": "2 cm or 3 cm engineered quartz slab with eased edge and integrated backsplash.",
+    "execution": "Template field conditions; shim level; seal perimeter and sink cutout joints with silicone.",
+    "submittals": [
+      "Shop Drawings",
+      "Samples",
+      "Warranty"
+    ]
+  },
+  {
+    "code": "22 10 00",
+    "division": "22",
+    "title": "Plumbing Piping",
+    "keynote": "22.10",
+    "general": "Section includes domestic water, sanitary waste, vent piping, valves, and hangers.",
+    "products": "Type L copper water piping; cast iron or Schedule 40 PVC DWV piping; elastomeric insulation.",
+    "execution": "Slope sanitary lines 1/4 in/ft minimum; pressure-test all water lines prior to concealment.",
+    "submittals": [
+      "Product Data",
+      "Shop Drawings",
+      "Test Reports"
+    ]
+  },
+  {
+    "code": "23 31 00",
+    "division": "23",
+    "title": "HVAC Ducts and Casings",
+    "keynote": "23.31",
+    "general": "Section includes galvanized sheet-metal supply, return, and exhaust ductwork.",
+    "products": "SMACNA-compliant galvanized steel ducts with external foil-faced fiberglass wrap insulation.",
+    "execution": "Seal longitudinal and transverse joints; install volume dampers; balance airflow to scheduled CFM.",
+    "submittals": [
+      "Shop Drawings",
+      "Product Data",
+      "Test Reports"
+    ]
+  },
+  {
+    "code": "26 51 00",
+    "division": "26",
+    "title": "Interior Lighting",
+    "keynote": "26.51",
+    "general": "Section includes LED interior luminaires, drivers, emergency packs, and dimming controls.",
+    "products": "High-efficacy 3500K/4000K CRI 90 LED fixtures with 0-10V or DALI dimming drivers.",
+    "execution": "Support fixtures independent of ceiling tiles; verify switching, dimming, and emergency egress levels.",
+    "submittals": [
+      "Product Data",
+      "Shop Drawings",
+      "Warranty"
+    ]
+  }
+]

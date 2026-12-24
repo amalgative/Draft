@@ -18,6 +18,26 @@ Versions are `X.Y.Z` with a channel suffix: **B**eta, **RC**, **R**elease.
 
 ---
 
+## 0.9.21 — 2026-12-23
+### Added
+
+- **BIM Family Canvas Editor (`.amfam`):** dedicated `BEDIT`-style 2D/3D canvas edit tab with `REF-PLANES`, `2D-SYMBOLIC`, `3D-SOLIDS`, and `CONNECTORS` layers, floating `BimFamilyEditBanner` (inline metadata, layer pills, `+ Connector`, 2D/3D toggle, `.amfam` export, Discard, and Save & Return that regenerates all placed instances), plus right-click **Save Selection as BIM Family…** (BIM) and **Export as BIM Family (`.amfam`)…** (2D/3D CAD).
+- **Visual BIM Sheet Composer & Interactive 2D Detail Drafting:** full-screen SVG paper-space `BimSheetComposerModal` with draggable/resizable viewports (`widthMm`/`heightMm` persisted in `.ambd` and honored in PDF/DWG export), 10 mm grid snap, non-overlapping **Auto-Arrange**, live miniature plan/overlay/schedule previews, titleblock & revision table previews, and inline scale/detail controls; plus interactive click-to-draw 2D detail overlay commands (`detailLine`, `filledRegion`, `insulation`, `breakLine`, `calloutNote`) with live `GhostBuffer` previews and inline overlay editing in the Views panel.
+- **CAD Block (`BEDIT`/`BCLOSE`) & Parametric Component UX:** floating `BlockEditBanner` with Block/Component badge, live host reference count, `2D Canvas` / `Node Graph` mode pills, `+ Parameter`, `Discard`, and `Save & Close`; double-click `BEDIT` on canvas `blockref`s; 2D & 3D right-click **Edit / Explode / Reset Parameters**; `PropertiesPanel` **Edit Definition** & **Reset Defaults**; and `BlocksPanel` live search, `All` / `Blocks` / `Components` / `Xrefs` filter pills, and `+ New Component` toolbar action.
+- **BIM, Collaboration, Node Graph, CAM & Specifications Usability (Wave 5):** incremental per-level `BimRegenCache`, graphical Door/Window elevation schedules, Inspector quick model search & category isolate, enriched Canal Library sample, resumable Draft Space asset uploads with HTTP 413 quota UX, Cloud Project Hub org-owner create/link/billing controls, deduplicated Redline → BIM Issue promotion, 6 Node Graph parametric starter recipes with live preview, CAM Fit Stock / inline quick-fix validation / job presets / FDM quality pills & layer playback, and 24 CSI MasterFormat 3-part clause templates with submittal chips, completeness readout, and Submittals CSV.
+
+### Changed
+
+- **Complete 21-Locale Parity & Command Register:** `506` registered commands (`970` aliases) and `9,470` catalogue keys (`+134` since `0.9.20`) with `0` missing across all 21 locales.
+
+### Fixed
+
+- `IFCCURTAINWALL` export in `src/bim/io/ifcExport.ts` now exports curtain walls cleanly instead of filtering only plain walls.
+
+### Removed
+
+---
+
 ## 0.9.20 — 2026-12-22
 ### Added
 

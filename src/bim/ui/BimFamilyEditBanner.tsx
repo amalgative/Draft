@@ -1,0 +1,251 @@
+/**
+ * Floating top toolbar banner displayed inside a dedicated `.amfam` Family Canvas Edit tab.
+ * Mirrors CAD `BEDIT` ergonomics with inline metadata, layer pills (`2D-SYMBOLIC` / `3D-SOLIDS`),
+ * quick MEP connector placement, 2D/3D toggle, `.amfam` export, Discard, and Save & Return.
+ */
+
+import { useEffect, useState } from "react";
+import { t } from "../../i18n/t";
+import { useLanguage } from "../../i18n/useLanguage";
+import type { Drawing } from "../../engine/scene/drawing";
+import { Select } from "../../ui/common/Select";
+import { bus } from "../../ipc/bus";
+import { FAMILY_DISCIPLINES, type FamilyDiscipline } from "../element/family";
+import {
+  FAMILY_CONNECTOR_KINDS,
+  serializeAmfam,
+  type FamilyConnectorKind,
+} from "../element/customFamily";
+import {
+  FAMILY_LAYER_2D,
+  FAMILY_LAYER_3D,
+  captureFamilyFromDrawing,
+} from "../element/familyCanvas";
+import {
+  addConnectorEntityToFamilyEdit,
+  commitFamilyEdit,
+  familyEditFor,
+  subscribeFamilyEdits,
+  updateFamilyEditMeta,
+} from "../state/familyEditSession";
+
+export function BimFamilyEditBanner({ drawing }: { drawing: Drawing }) {
+  useLanguage();
+  const [, bump] = useState(0);
+  const [connKind, setConnKind] = useState<FamilyConnectorKind>("plumbing");
+  const [is3d, setIs3d] = useState(false);
+
+  useEffect(() => {
+    const u1 = subscribeFamilyEdits(() => bump((n) => n + 1));
+    const u2 = drawing.subscribe(() => bump((n) => n + 1));
+    return () => {
+      u1();
+      u2();
+    };
+  }, [drawing]);
+
+  const link = familyEditFor(drawing.id);
+  if (!link) return null;
+
+  const activeLayerObj = drawing.layers().find((l) => l.id === drawing.activeLayer);
+  const activeLayerName = activeLayerObj?.name.toUpperCase() ?? "";
+
+  const setNamedLayer = (name: string) => {
+    const layer = drawing.layers().find((l) => l.name.toUpperCase() === name.toUpperCase());
+    if (layer) {
+      drawing.setActiveLayer(layer.id);
+      bump((n) => n + 1);
+    }
+  };
+
+  const handleExport = () => {
+    const def = captureFamilyFromDrawing(drawing, link.meta);
+    const json = serializeAmfam([def]);
+    if (typeof URL !== "undefined" && typeof URL.createObjectURL === "function") {
+      try {
+        const blob = new Blob([json], { type: "application/json" });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = `${def.id}.amfam`;
+        a.click();
+        URL.revokeObjectURL(url);
+      } catch {
+        // Ignore in headless/jsdom
+      }
+    }
+  };
+
+  return (
+    <div
+      data-testid="bim-family-edit-banner"
+      style={{
+        position: "fixed",
+        top: 78,
+        left: "50%",
+        transform: "translateX(-50%)",
+        zIndex: 860,
+        display: "flex",
+        alignItems: "center",
+        flexWrap: "wrap",
+        gap: 6,
+        padding: "5px 8px",
+        borderRadius: 6,
+        border: "1px solid var(--accent)",
+        background: "var(--bg-panel)",
+        boxShadow: "0 4px 16px rgba(0,0,0,0.28)",
+        fontSize: 11,
+        maxWidth: "96vw",
+      }}
+    >
+      <span style={{ fontWeight: 700, color: "var(--accent)", whiteSpace: "nowrap" }}>
+        {t("bim.familyCanvas.badge")}
+      </span>
+
+      <input
+        type="text"
+        data-testid="bim-family-canvas-name"
+        aria-label={t("bim.familyEditor.name")}
+        value={link.meta.name}
+        onChange={(e) => updateFamilyEditMeta(drawing.id, { name: e.target.value })}
+        style={{
+          width: 130,
+          padding: "2px 6px",
+          borderRadius: 3,
+          border: "1px solid var(--border)",
+          background: "var(--bg)",
+          color: "var(--text)",
+          fontSize: 11,
+        }}
+      />
+
+      <div style={{ width: 102 }}>
+        <Select
+          ariaLabel={t("bim.familyEditor.discipline")}
+          value={link.meta.discipline}
+          options={FAMILY_DISCIPLINES.map((d) => ({ value: d, label: d }))}
+          onChange={(v) => updateFamilyEditMeta(drawing.id, { discipline: v as FamilyDiscipline })}
+        />
+      </div>
+
+      <input
+        type="text"
+        aria-label={t("bim.familyEditor.ifcClass")}
+        value={link.meta.ifcClass ?? ""}
+        placeholder={t("bim.familyEditor.ifcClass")}
+        onChange={(e) => updateFamilyEditMeta(drawing.id, { ifcClass: e.target.value })}
+        style={{
+          width: 120,
+          padding: "2px 6px",
+          borderRadius: 3,
+          border: "1px solid var(--border)",
+          background: "var(--bg)",
+          color: "var(--text)",
+          fontSize: 11,
+        }}
+      />
+
+      <div style={{ display: "inline-flex", gap: 2 }}>
+        <button
+          type="button"
+          data-testid="bim-family-layer-2d"
+          aria-pressed={activeLayerName === FAMILY_LAYER_2D}
+          onClick={() => setNamedLayer(FAMILY_LAYER_2D)}
+          style={pillBtn(activeLayerName === FAMILY_LAYER_2D)}
+        >
+          {t("bim.familyCanvas.layer2d")}
+        </button>
+        <button
+          type="button"
+          data-testid="bim-family-layer-3d"
+          aria-pressed={activeLayerName === FAMILY_LAYER_3D}
+          onClick={() => setNamedLayer(FAMILY_LAYER_3D)}
+          style={pillBtn(activeLayerName === FAMILY_LAYER_3D)}
+        >
+          {t("bim.familyCanvas.layer3d")}
+        </button>
+      </div>
+
+      <div style={{ display: "inline-flex", alignItems: "center", gap: 2 }}>
+        <div style={{ width: 88 }}>
+          <Select
+            ariaLabel={t("bim.familyCanvas.connectorKind")}
+            value={connKind}
+            options={FAMILY_CONNECTOR_KINDS.map((k) => ({ value: k, label: k }))}
+            onChange={(v) => setConnKind(v as FamilyConnectorKind)}
+          />
+        </div>
+        <button
+          type="button"
+          data-testid="bim-family-add-connector"
+          onClick={() => addConnectorEntityToFamilyEdit(drawing, connKind, 60)}
+          style={pillBtn(false)}
+        >
+          {t("bim.familyCanvas.addConnector")}
+        </button>
+      </div>
+
+      <button
+        type="button"
+        data-testid="bim-family-toggle-3d"
+        onClick={() => {
+          const next = !is3d;
+          setIs3d(next);
+          bus.emit("pane:mode", { documentId: drawing.id, mode: next ? "3d" : "2d" });
+        }}
+        style={pillBtn(is3d)}
+      >
+        {is3d ? "2D" : "3D"}
+      </button>
+
+      <button type="button" onClick={handleExport} style={pillBtn(false)}>
+        {t("bim.familyEditor.exportBtn")}
+      </button>
+
+      <button
+        type="button"
+        data-testid="bim-family-canvas-discard"
+        onClick={() => commitFamilyEdit(drawing.id, { discard: true })}
+        style={{
+          ...pillBtn(false),
+          color: "var(--danger, #e06c75)",
+        }}
+      >
+        {t("bim.familyCanvas.discard")}
+      </button>
+
+      <button
+        type="button"
+        data-testid="bim-family-canvas-save"
+        onClick={() => commitFamilyEdit(drawing.id)}
+        style={{
+          padding: "3px 10px",
+          borderRadius: 4,
+          border: "none",
+          background: "var(--accent)",
+          color: "#fff",
+          fontWeight: 600,
+          fontSize: 11,
+          cursor: "pointer",
+          whiteSpace: "nowrap",
+        }}
+      >
+        {t("bim.familyCanvas.saveReturn")}
+      </button>
+    </div>
+  );
+}
+
+function pillBtn(active: boolean): React.CSSProperties {
+  return {
+    padding: "3px 7px",
+    borderRadius: 4,
+    border: active ? "1px solid var(--accent)" : "1px solid var(--border)",
+    background: active ? "color-mix(in srgb, var(--accent) 18%, transparent)" : "var(--bg)",
+    color: active ? "var(--accent)" : "var(--text)",
+    fontWeight: active ? 600 : 400,
+    fontSize: 11,
+    cursor: "pointer",
+    whiteSpace: "nowrap",
+  };
+}

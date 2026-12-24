@@ -12,6 +12,7 @@ import {
 } from "../../state/documents";
 import { CamPanel } from "./CamPanel";
 import { RenderPanel } from "./RenderPanel";
+import { SpecsPanel } from "./SpecsPanel";
 import { PropertiesPanel } from "./PropertiesPanel";
 import { ActivityBar } from "./ActivityBar";
 import { clearCamSetup, getCamSetup } from "../../state/camSetupStore";
@@ -148,5 +149,28 @@ describe("Workspace-specific panels & filtered ActivityBar", () => {
     expect(overview!.textContent).toContain("3D & Parametric");
     expect(overview!.textContent).toContain("Model");
     expect(overview!.textContent).toContain("Objects");
+  });
+
+  it("SpecsPanel renders CSI quick-add presets, completeness pill, submittal chips, and Fill 3-Part template", () => {
+    const drawing = new Drawing("ws-specs-doc", "SpecsDoc");
+    const session = new CommandSession(drawing, {
+      onRepaint: () => {},
+      onPromptChange: () => {},
+      onEcho: () => {},
+    });
+    const { host, root } = renderIntoDom(<SpecsPanel drawing={drawing} session={session} />);
+    cleanups.push(() => act(() => root.unmount()));
+
+    const starterBtn = host.querySelector<HTMLButtonElement>('[data-testid="specs-load-starter"]')!;
+    act(() => starterBtn.click());
+    expect(host.querySelector('[data-testid="spec-completeness-pill"]')).not.toBeNull();
+    expect(host.querySelector('[data-testid="spec-export-submittals"]')).not.toBeNull();
+
+    // Select first section row and test Fill 3-Part + submittal chips
+    const row = host.querySelector<HTMLElement>('[data-testid="specs-section-row"]')!;
+    act(() => row.click());
+    const fillBtn = host.querySelector<HTMLButtonElement>('[data-testid="spec-fill-template"]')!;
+    act(() => fillBtn.click());
+    expect(host.querySelector('[data-testid="spec-submittal-chips"]')).not.toBeNull();
   });
 });

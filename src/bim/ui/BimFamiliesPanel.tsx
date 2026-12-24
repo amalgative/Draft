@@ -17,6 +17,7 @@ import {
   serializeAmfam,
 } from "../element/customFamily";
 import { syncEmitted } from "../element/sync";
+import { openFamilyInCanvasTab } from "../state/familyEditSession";
 import { getBimState, notifyBimState, subscribeBimState } from "../state/bimDocumentStore";
 
 function FamilyThumb({ discipline }: { discipline: FamilyDiscipline }) {
@@ -227,6 +228,23 @@ export function BimFamiliesPanel({ drawing }: { drawing: Drawing }) {
             onClick={() => bus.emit("dialog:bimFamilyEditor", undefined)}
           >
             {t("bim.familyEditor.openBtn")}
+          </button>
+          <button
+            type="button"
+            data-testid="bim-amfam-new-canvas"
+            style={{
+              padding: "3px 6px",
+              borderRadius: 3,
+              border: "1px solid var(--accent)",
+              background: "color-mix(in srgb, var(--accent) 14%, transparent)",
+              color: "var(--accent)",
+              cursor: "pointer",
+              fontSize: 10.5,
+              fontWeight: 600,
+            }}
+            onClick={() => openFamilyInCanvasTab(drawing)}
+          >
+            {t("bim.familyCanvas.newBtn")}
           </button>
           <button
             type="button"
@@ -450,9 +468,27 @@ export function BimFamiliesPanel({ drawing }: { drawing: Drawing }) {
                 {t("bim.families.place")}
               </button>
               {isCustom && (
-                <button
-                  type="button"
-                  style={{
+                <>
+                  <button
+                    type="button"
+                    data-testid={`bim-family-canvas-${fam.id}`}
+                    style={{
+                      padding: "3px 6px",
+                      borderRadius: 3,
+                      border: "1px solid var(--accent)",
+                      background: "var(--bg-panel)",
+                      color: "var(--accent)",
+                      cursor: "pointer",
+                      fontSize: 10.5,
+                      whiteSpace: "nowrap",
+                    }}
+                    onClick={() => openFamilyInCanvasTab(drawing, fam.id)}
+                  >
+                    {t("bim.familyCanvas.canvasShort")}
+                  </button>
+                  <button
+                    type="button"
+                    style={{
                     padding: "3px 6px",
                     borderRadius: 3,
                     border: "1px solid var(--border)",
@@ -468,6 +504,7 @@ export function BimFamiliesPanel({ drawing }: { drawing: Drawing }) {
                 >
                   {t("bim.amfam.delete")}
                 </button>
+                </>
               )}
             </div>
           </div>

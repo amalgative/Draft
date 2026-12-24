@@ -159,6 +159,90 @@ export async function markCloudNotificationRead(
   return data.ok !== false;
 }
 
+export async function createCloudProject(
+  serverUrl: string,
+  token: string,
+  name: string,
+  fetchFn: FetchLike = fetch,
+): Promise<CloudProject> {
+  const base = wsToHttpBase(serverUrl);
+  const res = await fetchFn(`${base}/cloud/projects`, {
+    method: "POST",
+    headers: {
+      ...bearer(token),
+      "content-type": "application/json",
+    },
+    body: JSON.stringify({ name: name.trim() }),
+  });
+  const data = await readJsonResponse<{ project?: CloudProject } & Partial<CloudProject>>(res);
+  if (data.project) return data.project;
+  return {
+    id: data.id ?? "",
+    orgId: data.orgId ?? "",
+    name: data.name ?? name.trim(),
+    createdAt: data.createdAt ?? Date.now(),
+  };
+}
+
+export async function linkCloudProjectResource(
+  serverUrl: string,
+  token: string,
+  projectId: string,
+  req: {
+    readonly kind: CloudProjectResourceKind;
+    readonly resourceId: string;
+    readonly label?: string;
+  },
+  fetchFn: FetchLike = fetch,
+): Promise<CloudProjectLink> {
+  const base = wsToHttpBase(serverUrl);
+  const res = await fetchFn(
+    `${base}/cloud/projects/${encodeURIComponent(projectId)}/links`,
+    {
+      method: "POST",
+      headers: {
+        ...bearer(token),
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({
+        kind: req.kind,
+        resourceId: req.resourceId,
+        ...(req.label ? { label: req.label } : {}),
+      }),
+    },
+  );
+  const data = await readJsonResponse<{ link?: CloudProjectLink } & Partial<CloudProjectLink>>(res);
+  if (data.link) return data.link;
+  return {
+    projectId: data.projectId ?? projectId,
+    kind: data.kind ?? req.kind,
+    resourceId: data.resourceId ?? req.resourceId,
+    label: data.label ?? req.label ?? req.resourceId,
+    linkedAt: data.linkedAt ?? Date.now(),
+    ...(data.openUrl ? { openUrl: data.openUrl } : {}),
+    ...(data.webOpenUrl ? { webOpenUrl: data.webOpenUrl } : {}),
+  };
+}
+
+export async function createCloudBillingPortal(
+  serverUrl: string,
+  token: string,
+  returnUrl?: string,
+  fetchFn: FetchLike = fetch,
+): Promise<{ readonly url: string }> {
+  const base = wsToHttpBase(serverUrl);
+  const res = await fetchFn(`${base}/cloud/billing/portal`, {
+    method: "POST",
+    headers: {
+      ...bearer(token),
+      "content-type": "application/json",
+    },
+    body: JSON.stringify(returnUrl ? { returnUrl } : {}),
+  });
+  const data = await readJsonResponse<{ url?: string }>(res);
+  return { url: data.url ?? "" };
+}
+
 /**
  * Incrementally parse Server-Sent Events blocks separated by `\n\n` (CRLF normalized).
  * Comment lines starting with `:` (such as keepalives) are skipped.

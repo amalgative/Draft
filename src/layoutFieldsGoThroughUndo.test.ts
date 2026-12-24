@@ -72,6 +72,7 @@ const ALLOWED: { file: string; because: string }[] = [
    * plot dialog's answers of the moment. There is no document state to undo.
    */
   { file: "engine/export/modelPlot.ts", because: "builds a transient ModelSheet that never enters the drawing" },
+  { file: "bim/ui/BimSheetComposerModal.tsx", because: "writes BIM Sheet model records (not Draft Layouts) directly on the ElementModel" },
 ];
 
 function sources(): [string, string][] {

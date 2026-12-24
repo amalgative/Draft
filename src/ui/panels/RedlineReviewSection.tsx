@@ -9,13 +9,20 @@ import {
   setRedlineOverlayVisible,
   toggleRedlineMarkupResolved,
 } from "../../io/redlineOverlay";
+import { getBimState } from "../../bim/state/bimDocumentStore";
+import {
+  promoteAllOpenRedlineMarkups,
+  promoteRedlineMarkupToBimIssue,
+} from "../../bim/element/redlineToIssue";
 
 export function RedlineReviewSection({ drawing }: { drawing: Drawing }) {
   useLanguage();
   const [, bump] = useState(0);
+  const [notice, setNotice] = useState<string | null>(null);
   const items = collectRedlineMarkups(drawing);
   const stats = redlineOverlayStats(items);
   const visible = isRedlineOverlayVisible(drawing);
+  const hasBim = Boolean(getBimState(drawing));
 
   return (
     <div
@@ -34,18 +41,38 @@ export function RedlineReviewSection({ drawing }: { drawing: Drawing }) {
         <span style={{ fontWeight: 600, fontSize: 11, textTransform: "uppercase", color: "var(--accent)" }}>
           {t("redlineOverlay.heading")}
         </span>
-        <button
-          type="button"
-          data-testid="redline-overlay-toggle"
-          style={smallBtn}
-          onClick={() => {
-            setRedlineOverlayVisible(drawing, !visible);
-            bump((n) => n + 1);
-          }}
-        >
-          {visible ? t("redlineOverlay.hide") : t("redlineOverlay.show")}
-        </button>
+        <div style={{ display: "flex", gap: 4 }}>
+          {hasBim && stats.open > 0 && (
+            <button
+              type="button"
+              data-testid="redline-send-all-bim"
+              style={smallBtn}
+              onClick={() => {
+                const count = promoteAllOpenRedlineMarkups(drawing, items);
+                setNotice(t("redlineOverlay.promotedCount", { count: String(count) }));
+              }}
+            >
+              {t("redlineOverlay.sendAllBim")}
+            </button>
+          )}
+          <button
+            type="button"
+            data-testid="redline-overlay-toggle"
+            style={smallBtn}
+            onClick={() => {
+              setRedlineOverlayVisible(drawing, !visible);
+              bump((n) => n + 1);
+            }}
+          >
+            {visible ? t("redlineOverlay.hide") : t("redlineOverlay.show")}
+          </button>
+        </div>
       </div>
+      {notice && (
+        <div data-testid="redline-bim-notice" style={{ fontSize: 10.5, color: "var(--accent)" }}>
+          {notice}
+        </div>
+      )}
       <div style={{ fontSize: 10.5, color: "var(--text-dim)" }}>
         {t("redlineOverlay.summary", {
           open: String(stats.open),
@@ -66,7 +93,9 @@ export function RedlineReviewSection({ drawing }: { drawing: Drawing }) {
                 data-testid={`redline-markup-${item.entityId}`}
                 style={{
                   display: "grid",
-                  gridTemplateColumns: "minmax(0, 1fr) auto auto",
+                  gridTemplateColumns: hasBim && !item.resolved
+                    ? "minmax(0, 1fr) auto auto auto"
+                    : "minmax(0, 1fr) auto auto",
                   gap: 4,
                   alignItems: "center",
                   padding: "3px 5px",
@@ -107,6 +136,19 @@ export function RedlineReviewSection({ drawing }: { drawing: Drawing }) {
                 >
                   {item.resolved ? t("redlineOverlay.reopen") : t("redlineOverlay.resolve")}
                 </button>
+                {hasBim && !item.resolved && (
+                  <button
+                    type="button"
+                    data-testid={`redline-to-bim-${item.entityId}`}
+                    style={smallBtn}
+                    onClick={() => {
+                      const added = promoteRedlineMarkupToBimIssue(drawing, item);
+                      setNotice(t("redlineOverlay.promotedCount", { count: added ? "1" : "0" }));
+                    }}
+                  >
+                    {t("redlineOverlay.toBim")}
+                  </button>
+                )}
               </div>
             );
           })}

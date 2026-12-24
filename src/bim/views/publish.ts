@@ -387,11 +387,9 @@ export function composeSheetLayout(
       return;
     }
 
-    // A window sized to leave the titleblock strip clear. ⚠ Crude, and deliberately so: §12.1
-    // places views by dragging, which is a UI this slice does not build, so the geometry is a
-    // sensible default rather than a guess dressed up as a layout engine.
-    const width = size.width * 0.75;
-    const height = size.height * 0.7;
+    // A window sized to leave the titleblock strip clear unless the sheet composer set custom dims.
+    const width = vp.widthMm && vp.widthMm > 0 ? vp.widthMm : size.width * 0.75;
+    const height = vp.heightMm && vp.heightMm > 0 ? vp.heightMm : size.height * 0.7;
     layout.space.put({
       id: `${sheet.id}:vp.${vp.id}`,
       layerId: PAPER_LAYER,

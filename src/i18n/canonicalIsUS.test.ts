@@ -161,6 +161,8 @@ const ALLOWED = [
    * ⚠ QUOTED, so only that exact literal is exempt.
    */
   '"CENTRED"',
+  // Node graph text-format wire-key argument for existing `point("centre")` sockets in `nodeTypes.ts` (`circle`, `rotate`).
+  "centre:",
 ];
 
 const SKIP = ["common", "licensing", "generated", "overlays"];

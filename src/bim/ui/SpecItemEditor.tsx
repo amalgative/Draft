@@ -3,6 +3,7 @@ import { t } from "../../i18n/t";
 import { useLanguage } from "../../i18n/useLanguage";
 import { Select } from "../../ui/common/Select";
 import type { SpecAuthoringMode, SpecItem, SpecItemStatus } from "../io/amspec";
+import { findCsiTemplateForCode, STANDARD_SUBMITTAL_CHIPS } from "../io/csiClauseTemplates";
 
 export interface SpecItemEditorProps {
   readonly item: SpecItem;
@@ -37,6 +38,36 @@ export function SpecItemEditor({
       updateMeta({ submittals: [...submittals, val] });
     }
     setSubmittalDraft("");
+  };
+
+  const toggleSubmittalChip = (chip: string) => {
+    if (submittals.includes(chip)) {
+      updateMeta({ submittals: submittals.filter((s) => s !== chip) });
+    } else {
+      updateMeta({ submittals: [...submittals, chip] });
+    }
+  };
+
+  const handleFillTemplate = () => {
+    const tpl = findCsiTemplateForCode(item.code);
+    if (!tpl) return;
+    const mergedSubs = [...submittals];
+    for (const s of tpl.submittals) {
+      if (!mergedSubs.includes(s)) mergedSubs.push(s);
+    }
+    onChange({
+      ...item,
+      mode: "threePart",
+      parts: {
+        general: item.parts?.general?.trim() || tpl.general,
+        products: item.parts?.products?.trim() || tpl.products,
+        execution: item.parts?.execution?.trim() || tpl.execution,
+      },
+      metadata: {
+        ...item.metadata,
+        submittals: mergedSubs,
+      },
+    });
   };
 
   return (
@@ -114,6 +145,14 @@ export function SpecItemEditor({
             }
           />
         </div>
+        <button
+          type="button"
+          data-testid="spec-fill-template"
+          style={{ ...btnStyle, flexShrink: 0, whiteSpace: "nowrap" }}
+          onClick={handleFillTemplate}
+        >
+          {t("specEditor.fillTemplate")}
+        </button>
       </div>
 
       {item.mode === "outline" ? (
@@ -257,6 +296,30 @@ export function SpecItemEditor({
           <button type="button" style={btnStyle} onClick={addSubmittal}>
             {t("specEditor.addSubmittal")}
           </button>
+        </div>
+        <div style={{ display: "flex", flexWrap: "wrap", gap: 3 }} data-testid="spec-submittal-chips">
+          {STANDARD_SUBMITTAL_CHIPS.map((chip) => {
+            const active = submittals.includes(chip);
+            return (
+              <button
+                key={chip}
+                type="button"
+                aria-pressed={active}
+                onClick={() => toggleSubmittalChip(chip)}
+                style={{
+                  padding: "1px 5px",
+                  borderRadius: 8,
+                  border: active ? "1px solid var(--accent)" : "1px solid var(--border)",
+                  background: active ? "color-mix(in srgb, var(--accent) 16%, transparent)" : "var(--bg-panel)",
+                  color: active ? "var(--accent)" : "var(--text-dim)",
+                  fontSize: 9.5,
+                  cursor: "pointer",
+                }}
+              >
+                {active ? `✓ ${chip}` : `+ ${chip}`}
+              </button>
+            );
+          })}
         </div>
         {submittals.length > 0 && (
           <div style={{ display: "flex", flexWrap: "wrap", gap: 4 }}>

@@ -195,7 +195,7 @@ function elementPrisms(
   element: Element,
   solidsByElement: ReadonlyMap<string, SolidEntity[]>,
 ): PrismSpec[] {
-  if (element.category === "wall" && element.location?.kind === "line") {
+  if ((element.category === "wall" || element.category === "curtainWall") && element.location?.kind === "line") {
     const { start, end } = element.location;
     const dx = end.x - start.x;
     const dy = end.y - start.y;
