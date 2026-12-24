@@ -518,7 +518,7 @@ export function CamWorkspaceViewport({
                     y1={fdm.bedY - seg.y1}
                     x2={seg.x2}
                     y2={fdm.bedY - seg.y2}
-                    stroke={seg.role === "wallOuter" ? "#f97316" : seg.role === "support" ? "#38bdf8" : "#22c55e"}
+                    stroke={seg.role === "wallOuter" ? "#ea580c" : seg.role === "support" ? "#0284c7" : "#16a34a"}
                     strokeWidth={Math.max(1.2, fdm.bedX / 180)}
                   />
                 ))}
@@ -553,7 +553,7 @@ export function CamWorkspaceViewport({
                       y1={Math.max(10, setup.stock.height) - seg.from.y}
                       x2={seg.to.x}
                       y2={Math.max(10, setup.stock.height) - seg.to.y}
-                      stroke={seg.kind === "rapid" ? "#94a3b8" : done ? "#22c55e" : "#f97316"}
+                      stroke={seg.kind === "rapid" ? "#64748b" : done ? "#16a34a" : "#ea580c"}
                       strokeDasharray={seg.kind === "rapid" ? "3 3" : undefined}
                       strokeWidth={done ? 1.3 : 0.8}
                       opacity={done ? 1 : 0.45}

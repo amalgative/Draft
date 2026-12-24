@@ -28,6 +28,11 @@ import {
   type ClashStatus,
   type CoordinationClash,
 } from "../../engine/workspaces/coordination";
+import {
+  getCoordinationStudioState,
+  subscribeWorkspaceStudios,
+  updateCoordinationStudioState,
+} from "../../state/workspaceStudiosStore";
 import { Select } from "../common/Select";
 
 const View3D = lazy(() => import("../View3D").then((m) => ({ default: m.View3D })));
@@ -69,13 +74,30 @@ export function CoordinationWorkspaceViewport({
 }) {
   useLanguage();
   const [, bump] = useState(0);
-  const [clearanceRaw, setClearanceRaw] = useState("25");
-  const [includeSame, setIncludeSame] = useState(false);
-  const [statusFilter, setStatusFilter] = useState<ClashStatus | "all">("all");
-  const [clashes, setClashes] = useState<CoordinationClash[]>([]);
   const [notice, setNotice] = useState<string | null>(null);
 
-  useEffect(() => drawing.subscribe(() => bump((n) => n + 1)), [drawing]);
+  useEffect(() => {
+    const u1 = drawing.subscribe(() => bump((n) => n + 1));
+    const u2 = subscribeWorkspaceStudios(drawing, () => bump((n) => n + 1));
+    return () => {
+      u1();
+      u2();
+    };
+  }, [drawing]);
+
+  const { clearanceRaw, includeSame, statusFilter, clashes } = getCoordinationStudioState(drawing);
+  const setClearanceRaw = (v: string) => updateCoordinationStudioState(drawing, { clearanceRaw: v });
+  const setIncludeSame = (v: boolean) => updateCoordinationStudioState(drawing, { includeSame: v });
+  const setStatusFilter = (v: ClashStatus | "all") =>
+    updateCoordinationStudioState(drawing, { statusFilter: v });
+  const setClashes = (
+    next:
+      | readonly CoordinationClash[]
+      | ((prev: readonly CoordinationClash[]) => readonly CoordinationClash[]),
+  ) =>
+    updateCoordinationStudioState(drawing, (prev) => ({
+      clashes: typeof next === "function" ? next(prev.clashes) : next,
+    }));
 
   const groups = useMemo(() => groupClashesByDisciplinePair(clashes), [clashes]);
   const visibleClashes = useMemo(

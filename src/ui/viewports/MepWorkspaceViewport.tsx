@@ -7,7 +7,7 @@
  * direct handoff into **Coordination Studio** for structural clearance checks.
  */
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { t } from "../../i18n/t";
 import { useLanguage } from "../../i18n/useLanguage";
 import type { Drawing } from "../../engine/scene/drawing";
@@ -39,6 +39,11 @@ import {
   type MepSizingResult,
   type MepSystemKind,
 } from "../../engine/workspaces/mepSystems";
+import {
+  getMepStudioState,
+  subscribeWorkspaceStudios,
+  updateMepStudioState,
+} from "../../state/workspaceStudiosStore";
 import { Select } from "../common/Select";
 
 const SYSTEM_OPTIONS: readonly MepSystemKind[] = [
@@ -97,16 +102,22 @@ export function MepWorkspaceViewport({
   session: CommandSession;
 }) {
   useLanguage();
-  const [system, setSystem] = useState<MepSystemKind>("supplyAir");
-  const [sizeRaw, setSizeRaw] = useState("300");
-  const [elevRaw, setElevRaw] = useState("2750");
-  const [flowRaw, setFlowRaw] = useState("250");
-  const [slopeRaw, setSlopeRaw] = useState("0");
-  const [sizing, setSizing] = useState<MepSizingResult | null>(null);
-  const [runs, setRuns] = useState<MepRun[]>([]);
-  const [clashes, setClashes] = useState<readonly MepClearanceIssue[]>([]);
-  const [tab, setTab] = useState<"riser" | "runs" | "equipment">("riser");
+  const [, bump] = useState(0);
   const [notice, setNotice] = useState<string | null>(null);
+
+  useEffect(() => subscribeWorkspaceStudios(drawing, () => bump((n) => n + 1)), [drawing]);
+
+  const { system, sizeRaw, elevRaw, flowRaw, slopeRaw, sizing, runs, clashes, tab } =
+    getMepStudioState(drawing);
+  const setSystem = (v: MepSystemKind) => updateMepStudioState(drawing, { system: v });
+  const setSizeRaw = (v: string) => updateMepStudioState(drawing, { sizeRaw: v });
+  const setElevRaw = (v: string) => updateMepStudioState(drawing, { elevRaw: v });
+  const setFlowRaw = (v: string) => updateMepStudioState(drawing, { flowRaw: v });
+  const setSlopeRaw = (v: string) => updateMepStudioState(drawing, { slopeRaw: v });
+  const setSizing = (v: MepSizingResult | null) => updateMepStudioState(drawing, { sizing: v });
+  const setRuns = (v: readonly MepRun[]) => updateMepStudioState(drawing, { runs: v });
+  const setClashes = (v: readonly MepClearanceIssue[]) => updateMepStudioState(drawing, { clashes: v });
+  const setTab = (v: "riser" | "runs" | "equipment") => updateMepStudioState(drawing, { tab: v });
 
   const tees = useMemo(() => detectMepTees(runs), [runs]);
   const network = useMemo(() => analyzeMepNetwork(runs, tees), [runs, tees]);
@@ -457,7 +468,7 @@ export function MepWorkspaceViewport({
                   const info = analyzeMepRun(r);
                   const over = network.overVelocityRunIds.includes(r.id);
                   return (
-                    <tr key={r.id} style={{ borderBottom: "1px solid var(--border)", color: over ? "#f59e0b" : undefined }}>
+                    <tr key={r.id} style={{ borderBottom: "1px solid var(--border)", color: over ? "#d97706" : undefined }}>
                       <td style={cellStyle}>{r.name}</td>
                       <td style={cellStyle}>{r.sizeMm + UNIT_MM}</td>
                       <td style={cellStyle}>{info.totalLengthM.toFixed(2)}</td>
@@ -531,7 +542,7 @@ export function MepWorkspaceViewport({
           <div style={metricBox}>{network.peakVelocityMps.toFixed(2) + " m/s"}</div>
           <div style={metricBox}>{network.totalPressureDropPa + UNIT_PA}</div>
           {network.overVelocityRunIds.length > 0 && (
-            <div style={{ ...metricBox, borderColor: "#f59e0b", color: "#f59e0b" }}>
+            <div style={{ ...metricBox, borderColor: "#d97706", color: "#d97706" }}>
               {t("mepStudio.velocityWarning", { count: String(network.overVelocityRunIds.length) })}
             </div>
           )}

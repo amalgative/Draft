@@ -136,6 +136,41 @@ describe("Millwork, MEP, and cross-studio v3 polish", () => {
     view.unmount();
   });
 
+  it("persists studio state across unmount/remount and toggles 3D previews in Site and Millwork Studios", () => {
+    const { drawing, session } = makeSession("persist-3d", "Persist3D");
+
+    const mw1 = mount(<MillworkWorkspaceViewport drawing={drawing} session={session} />);
+    expect(mw1.host.querySelector('[data-testid="millwork-studio-3d-pane"]')).toBeNull();
+    click(mw1.host.querySelector('[data-testid="millwork-studio-3d-toggle"]'));
+    expect(mw1.host.querySelector('[data-testid="millwork-studio-3d-pane"]')).not.toBeNull();
+    click(mw1.host.querySelector('[data-testid="millwork-studio-tab-bom"]'));
+    mw1.unmount();
+
+    const mw2 = mount(<MillworkWorkspaceViewport drawing={drawing} session={session} />);
+    expect(mw2.host.querySelector('[data-testid="millwork-studio-3d-pane"]')).not.toBeNull();
+    mw2.unmount();
+
+    const site1 = mount(<SiteWorkspaceViewport drawing={drawing} session={session} />);
+    expect(site1.host.querySelector('[data-testid="site-studio-3d-pane"]')).toBeNull();
+    click(site1.host.querySelector('[data-testid="site-studio-3d-toggle"]'));
+    expect(site1.host.querySelector('[data-testid="site-studio-3d-pane"]')).not.toBeNull();
+    click(site1.host.querySelector('[data-testid="site-studio-heatmap-toggle"]'));
+    site1.unmount();
+
+    const site2 = mount(<SiteWorkspaceViewport drawing={drawing} session={session} />);
+    expect(site2.host.querySelector('[data-testid="site-studio-3d-pane"]')).not.toBeNull();
+    expect(site2.host.querySelector('[data-testid="site-studio-heatmap-layer"]')).not.toBeNull();
+    site2.unmount();
+
+    const mep1 = mount(<MepWorkspaceViewport drawing={drawing} session={session} />);
+    click(mep1.host.querySelector('[data-testid="mep-studio-add-sample"]'));
+    mep1.unmount();
+
+    const mep2 = mount(<MepWorkspaceViewport drawing={drawing} session={session} />);
+    expect(mep2.host.querySelector('[data-testid="mep-studio-riser-svg"]')).not.toBeNull();
+    mep2.unmount();
+  });
+
   it("shows synced G-code line preview in CAM Studio CNC mode", () => {
     const { drawing, session } = makeSession("cam-gc", "CamGC");
     drawing.add(

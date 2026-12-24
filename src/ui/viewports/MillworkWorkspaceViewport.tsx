@@ -10,7 +10,7 @@
  *  - Right: live yield, sheet count, and cost metrics
  */
 
-import { useMemo, useState } from "react";
+import { lazy, Suspense, useEffect, useMemo, useState } from "react";
 import { t } from "../../i18n/t";
 import { useLanguage } from "../../i18n/useLanguage";
 import type { Drawing } from "../../engine/scene/drawing";
@@ -34,7 +34,14 @@ import {
   millworkBomToCsv,
   type CabinetSpec,
 } from "../../engine/workspaces/millwork";
+import {
+  getMillworkStudioState,
+  subscribeWorkspaceStudios,
+  updateMillworkStudioState,
+} from "../../state/workspaceStudiosStore";
 import { Select } from "../common/Select";
+
+const View3D = lazy(() => import("../View3D").then((m) => ({ default: m.View3D })));
 
 const PART_COLORS = ["#3b82f6", "#22c55e", "#f59e0b", "#a855f7", "#06b6d4", "#ec4899", "#84cc16", "#f97316"] as const;
 
@@ -57,25 +64,48 @@ function downloadCsv(name: string, content: string): void {
 
 export function MillworkWorkspaceViewport({
   drawing,
+  session,
 }: {
   drawing: Drawing;
   session: CommandSession;
 }) {
   useLanguage();
-  const initialPreset = CABINET_PRESETS[0]!;
-  const [presetId, setPresetId] = useState(initialPreset.id);
-  const [widthRaw, setWidthRaw] = useState(String(initialPreset.width));
-  const [depthRaw, setDepthRaw] = useState(String(initialPreset.depth));
-  const [heightRaw, setHeightRaw] = useState(String(initialPreset.height));
-  const [shelvesRaw, setShelvesRaw] = useState(String(initialPreset.shelfCount));
-  const [doorsRaw, setDoorsRaw] = useState(String(initialPreset.doorCount));
-  const [drawersRaw, setDrawersRaw] = useState(String(initialPreset.drawerCount ?? 0));
-  const [sheetW, setSheetW] = useState("2440");
-  const [sheetH, setSheetH] = useState("1220");
-  const [overcut, setOvercut] = useState<"none" | "dogbone" | "tbone">("none");
-  const [tab, setTab] = useState<"nesting" | "elevation" | "bom">("nesting");
-  const [activeSheet, setActiveSheet] = useState(0);
+  const [, bump] = useState(0);
   const [notice, setNotice] = useState<string | null>(null);
+
+  useEffect(() => subscribeWorkspaceStudios(drawing, () => bump((n) => n + 1)), [drawing]);
+
+  const initialPreset = CABINET_PRESETS[0]!;
+  const {
+    presetId,
+    widthRaw,
+    depthRaw,
+    heightRaw,
+    shelvesRaw,
+    doorsRaw,
+    drawersRaw,
+    sheetW,
+    sheetH,
+    overcut,
+    tab,
+    activeSheet,
+    show3dPreview,
+  } = getMillworkStudioState(drawing);
+  const setPresetId = (v: string) => updateMillworkStudioState(drawing, { presetId: v });
+  const setWidthRaw = (v: string) => updateMillworkStudioState(drawing, { widthRaw: v });
+  const setDepthRaw = (v: string) => updateMillworkStudioState(drawing, { depthRaw: v });
+  const setHeightRaw = (v: string) => updateMillworkStudioState(drawing, { heightRaw: v });
+  const setShelvesRaw = (v: string) => updateMillworkStudioState(drawing, { shelvesRaw: v });
+  const setDoorsRaw = (v: string) => updateMillworkStudioState(drawing, { doorsRaw: v });
+  const setDrawersRaw = (v: string) => updateMillworkStudioState(drawing, { drawersRaw: v });
+  const setSheetW = (v: string) => updateMillworkStudioState(drawing, { sheetW: v });
+  const setSheetH = (v: string) => updateMillworkStudioState(drawing, { sheetH: v });
+  const setOvercut = (v: "none" | "dogbone" | "tbone") =>
+    updateMillworkStudioState(drawing, { overcut: v });
+  const setTab = (v: "nesting" | "elevation" | "bom") =>
+    updateMillworkStudioState(drawing, { tab: v });
+  const setActiveSheet = (v: number) => updateMillworkStudioState(drawing, { activeSheet: v });
+  const setShow3dPreview = (v: boolean) => updateMillworkStudioState(drawing, { show3dPreview: v });
 
   const basePreset = CABINET_PRESETS.find((p) => p.id === presetId) ?? initialPreset;
   const spec: CabinetSpec = useMemo(
@@ -261,6 +291,15 @@ export function MillworkWorkspaceViewport({
         >
           {t("millworkStudio.tabBom")}
         </button>
+        <button
+          type="button"
+          data-testid="millwork-studio-3d-toggle"
+          aria-pressed={show3dPreview}
+          style={toolBtn(show3dPreview)}
+          onClick={() => setShow3dPreview(!show3dPreview)}
+        >
+          {t("workspace.mode.modeling3d.short")}
+        </button>
         <div style={{ flex: 1, minWidth: 4 }} />
         <button type="button" data-testid="millwork-studio-send-cam" style={toolBtn(true)} onClick={handleSendToCam}>
           {t("millworkStudio.sendToCam")}
@@ -361,11 +400,12 @@ export function MillworkWorkspaceViewport({
             flex: 1,
             minWidth: 0,
             display: "flex",
-            flexDirection: "column",
+            flexDirection: show3dPreview ? "row" : "column",
             background: "var(--bg-elev)",
             overflow: "hidden",
           }}
         >
+          <div style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", overflow: "hidden" }}>
           {tab === "nesting" && (
             <div style={{ flex: 1, minHeight: 0, display: "flex", flexDirection: "column", padding: 14, gap: 10, overflow: "auto" }}>
               {nest.sheetCount > 1 && (
@@ -556,6 +596,23 @@ export function MillworkWorkspaceViewport({
                   {"$" + cost.totalCostUsd.toFixed(2)}
                 </div>
               </div>
+            </div>
+          )}
+          </div>
+          {show3dPreview && (
+            <div
+              data-testid="millwork-studio-3d-pane"
+              style={{
+                flex: "0 0 46%",
+                minWidth: 0,
+                position: "relative",
+                borderLeft: "1px solid var(--border)",
+                overflow: "hidden",
+              }}
+            >
+              <Suspense fallback={<div style={{ padding: 14, color: "var(--text-dim)" }}>{t("shell.loading3d")}</div>}>
+                <View3D drawing={drawing} session={session} paneId={"mw3d:" + drawing.id} />
+              </Suspense>
             </div>
           )}
         </div>

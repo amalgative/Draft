@@ -452,8 +452,8 @@ export function SpecWorkspaceViewport({
               padding: "2px 7px",
               borderRadius: 10,
               fontSize: 10.5,
-              border: missingTracked > 0 ? "1px solid #f59e0b" : "1px solid #22c55e",
-              color: missingTracked > 0 ? "#f59e0b" : "#22c55e",
+              border: missingTracked > 0 ? "1px solid #d97706" : "1px solid #16a34a",
+              color: missingTracked > 0 ? "#d97706" : "#16a34a",
               whiteSpace: "nowrap",
             }}
           >

@@ -5,7 +5,7 @@
  * driven directly by `src/engine/workspaces/siteCivil.ts`.
  */
 
-import { useMemo, useState } from "react";
+import { lazy, Suspense, useEffect, useMemo, useState } from "react";
 import { t } from "../../i18n/t";
 import { useLanguage } from "../../i18n/useLanguage";
 import type { Drawing } from "../../engine/scene/drawing";
@@ -30,14 +30,17 @@ import {
   extractContours,
   formatEarthworkCsv,
   parseSurveyCsv,
-  SAMPLE_TOPO_POINTS,
   SITE_OWNER,
   solveBalancedPadElevation,
 } from "../../engine/workspaces/siteCivil";
 
-const DEFAULT_CSV = SAMPLE_TOPO_POINTS.map((p) =>
-  p.label ? [p.x, p.y, p.z, p.label].join(",") : [p.x, p.y, p.z].join(","),
-).join("\n");
+import {
+  getSiteStudioState,
+  subscribeWorkspaceStudios,
+  updateSiteStudioState,
+} from "../../state/workspaceStudiosStore";
+
+const View3D = lazy(() => import("../View3D").then((m) => ({ default: m.View3D })));
 
 function downloadCsv(name: string, content: string): void {
   if (typeof URL === "undefined" || typeof URL.createObjectURL !== "function") return;
@@ -56,24 +59,45 @@ function downloadCsv(name: string, content: string): void {
 
 export function SiteWorkspaceViewport({
   drawing,
+  session,
 }: {
   drawing: Drawing;
   session: CommandSession;
 }) {
   useLanguage();
-  const [csvText, setCsvText] = useState(DEFAULT_CSV);
-  const [intervalRaw, setIntervalRaw] = useState("0.5");
-  const [padElevRaw, setPadElevRaw] = useState("101.8");
-  const [sbFront, setSbFront] = useState("6000");
-  const [sbBack, setSbBack] = useState("3000");
-  const [sbLeft, setSbLeft] = useState("2000");
-  const [sbRight, setSbRight] = useState("2000");
-  const [showContours, setShowContours] = useState(true);
-  const [showSetbacks, setShowSetbacks] = useState(true);
-  const [showDrainage, setShowDrainage] = useState(true);
-  const [showSlopeHeatmap, setShowSlopeHeatmap] = useState(false);
-  const [include3dMesh, setInclude3dMesh] = useState(true);
+  const [, bump] = useState(0);
   const [notice, setNotice] = useState<string | null>(null);
+
+  useEffect(() => subscribeWorkspaceStudios(drawing, () => bump((n) => n + 1)), [drawing]);
+
+  const {
+    csvText,
+    intervalRaw,
+    padElevRaw,
+    sbFront,
+    sbBack,
+    sbLeft,
+    sbRight,
+    showContours,
+    showSetbacks,
+    showDrainage,
+    showSlopeHeatmap,
+    include3dMesh,
+    show3dPreview,
+  } = getSiteStudioState(drawing);
+  const setCsvText = (v: string) => updateSiteStudioState(drawing, { csvText: v });
+  const setIntervalRaw = (v: string) => updateSiteStudioState(drawing, { intervalRaw: v });
+  const setPadElevRaw = (v: string) => updateSiteStudioState(drawing, { padElevRaw: v });
+  const setSbFront = (v: string) => updateSiteStudioState(drawing, { sbFront: v });
+  const setSbBack = (v: string) => updateSiteStudioState(drawing, { sbBack: v });
+  const setSbLeft = (v: string) => updateSiteStudioState(drawing, { sbLeft: v });
+  const setSbRight = (v: string) => updateSiteStudioState(drawing, { sbRight: v });
+  const setShowContours = (v: boolean) => updateSiteStudioState(drawing, { showContours: v });
+  const setShowSetbacks = (v: boolean) => updateSiteStudioState(drawing, { showSetbacks: v });
+  const setShowDrainage = (v: boolean) => updateSiteStudioState(drawing, { showDrainage: v });
+  const setShowSlopeHeatmap = (v: boolean) => updateSiteStudioState(drawing, { showSlopeHeatmap: v });
+  const setInclude3dMesh = (v: boolean) => updateSiteStudioState(drawing, { include3dMesh: v });
+  const setShow3dPreview = (v: boolean) => updateSiteStudioState(drawing, { show3dPreview: v });
 
   const computed = useMemo(() => {
     const pts = parseSurveyCsv(csvText);
@@ -220,6 +244,15 @@ export function SiteWorkspaceViewport({
         >
           {t("siteStudio.exportCsv")}
         </button>
+        <button
+          type="button"
+          data-testid="site-studio-3d-toggle"
+          aria-pressed={show3dPreview}
+          style={toolBtn(show3dPreview)}
+          onClick={() => setShow3dPreview(!show3dPreview)}
+        >
+          {t("workspace.mode.modeling3d.short")}
+        </button>
         <button type="button" data-testid="site-studio-back-model" style={toolBtn(false)} onClick={handleBackToModel}>
           {t("schedulesStudio.backToModel")}
         </button>
@@ -318,20 +351,20 @@ export function SiteWorkspaceViewport({
           </div>
         </div>
 
-        {/* Center: Interactive SVG Site & Grading Canvas */}
+        {/* Center: Interactive SVG Site & Grading Canvas (+ optional 3D Preview) */}
         <div
           data-testid="site-studio-canvas"
           style={{
             flex: 1,
             minWidth: 0,
             display: "flex",
-            alignItems: "center",
+            alignItems: "stretch",
             justifyContent: "center",
-            padding: 16,
             background: "var(--bg-elev)",
-            overflow: "auto",
+            overflow: "hidden",
           }}
         >
+          <div style={{ flex: 1, minWidth: 0, display: "flex", alignItems: "center", justifyContent: "center", padding: 14, overflow: "auto" }}>
           {computed ? (
             (() => {
               const g = computed.grid;
@@ -410,7 +443,7 @@ export function SiteWorkspaceViewport({
                       <polyline
                         key={idx}
                         fill="none"
-                        stroke={ctr.isMajor ? "#22c55e" : "#86efac"}
+                        stroke={ctr.isMajor ? "#15803d" : "#16a34a"}
                         strokeWidth={ctr.isMajor ? sw * 1.4 : sw * 0.7}
                         points={ctr.points.map((p) => p.x + "," + -p.y).join(" ")}
                       />
@@ -434,7 +467,7 @@ export function SiteWorkspaceViewport({
                         y1={-ar.y}
                         x2={ar.x + ar.dx}
                         y2={-(ar.y + ar.dy)}
-                        stroke="#38bdf8"
+                        stroke="#0284c7"
                         strokeWidth={sw * 0.9}
                       />
                     ))}
@@ -443,6 +476,23 @@ export function SiteWorkspaceViewport({
             })()
           ) : (
             <div style={{ color: "var(--text-dim)", fontSize: 12 }}>{t("site.needPoints")}</div>
+          )}
+          </div>
+          {show3dPreview && (
+            <div
+              data-testid="site-studio-3d-pane"
+              style={{
+                flex: "0 0 46%",
+                minWidth: 0,
+                position: "relative",
+                borderLeft: "1px solid var(--border)",
+                overflow: "hidden",
+              }}
+            >
+              <Suspense fallback={<div style={{ padding: 14, color: "var(--text-dim)" }}>{t("shell.loading3d")}</div>}>
+                <View3D drawing={drawing} session={session} paneId={"site3d:" + drawing.id} />
+              </Suspense>
+            </div>
           )}
         </div>
 

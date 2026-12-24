@@ -18,6 +18,22 @@ Versions are `X.Y.Z` with a channel suffix: **B**eta, **RC**, **R**elease.
 
 ---
 
+## 0.9.27 — 2026-12-24
+### Added
+
+- **Per-Drawing Studio State Persistence:** switching between **Model View** and **MEP**, **Coordination**, **Site & Civil**, or **Millwork** Studios now preserves each drawing's studio inputs, runs, clash triage statuses, survey CSV, pad elevation, setbacks, cabinet presets, sheet sizes, tabs, and overlay toggles via a reactive per-drawing store (`workspaceStudiosStore`) with safe JSON serialize/hydrate helpers.
+- **Split `3D` Previews in Site & Millwork Studios:** added optional lazy-loaded **`3D`** preview toggle buttons inside both **Site & Civil Studio** and **Millwork & Casework Studio** so terrain pads and cabinets can be inspected in 3D alongside their contour and sheet-nesting SVGs.
+
+### Changed
+
+- **Light Mode Contrast Across Studios:** improved stroke and badge contrast for Site minor contours and drainage arrows, CAM rapid/support toolpaths, Specifications coverage badges, and MEP velocity warnings in Light Mode, verified alongside `de-DE` and Arabic (`ar-SA`) RTL layouts.
+
+### Fixed
+
+### Removed
+
+---
+
 ## 0.9.26 — 2026-12-24
 ### Added
 
