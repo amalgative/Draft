@@ -361,6 +361,40 @@ export function BimFamilyEditBanner({ drawing }: { drawing: Drawing }) {
         </div>
       )}
 
+      <span
+        data-testid="bim-family-dims-pill"
+        style={{
+          padding: "2px 6px",
+          borderRadius: 4,
+          border: "1px solid var(--border)",
+          background: "var(--bg)",
+          color: "var(--text-dim)",
+          fontSize: 10.5,
+          fontVariantNumeric: "tabular-nums",
+          whiteSpace: "nowrap",
+        }}
+      >
+        {(() => {
+          const wNum = Number(stretchW) || link.meta.fallbackWidthMm || 1000;
+          const res = resolveFamilyFormulas(
+            { width: wNum, depth: Number(stretchD) || 600, height: Number(stretchH) || 800 },
+            link.meta.formulas ?? {},
+          );
+          const dVal = res.values.depth ?? (Number(stretchD) || 600);
+          const hVal = res.values.height ?? (Number(stretchH) || 800);
+          return Math.round(wNum) + "×" + Math.round(dVal) + "×" + Math.round(hVal) + " mm";
+        })()}
+      </span>
+
+      <button
+        type="button"
+        data-testid="bim-family-split-3d"
+        onClick={() => bus.emit("pane:split3d", { documentId: drawing.id, action: "toggle" })}
+        style={pillBtn(false)}
+      >
+        {t("bim.familyCanvas.split3d")}
+      </button>
+
       <button
         type="button"
         data-testid="bim-family-toggle-3d"

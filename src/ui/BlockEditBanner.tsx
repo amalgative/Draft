@@ -129,6 +129,15 @@ export function BlockEditBanner({
 
       <button
         type="button"
+        data-testid="block-edit-split-3d"
+        onClick={() => bus.emit("pane:split3d", { documentId: drawing.id, action: "toggle" })}
+        style={pillBtn}
+      >
+        {t("blockEdit.banner.split3d")}
+      </button>
+
+      <button
+        type="button"
         data-testid="block-edit-discard"
         onClick={() => discardBlockEdit(drawing.id)}
         style={{

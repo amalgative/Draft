@@ -9,6 +9,8 @@ import { PanelMenu, usePanelMenu } from "./panelMenu";
 import { panelLevelItems } from "./panelLevelMenu";
 import { WorkspaceHeader } from "./WorkspaceHeader";
 import { getBimState, subscribeBimState } from "../../bim/state/bimDocumentStore";
+import { getCadSpec, setCadSpec, subscribeCadSpec } from "../../state/cadSpecStore";
+import { bus } from "../../ipc/bus";
 import { BimSpecPanel } from "../../bim/ui/BimSpecPanel";
 import {
   AMSPEC_FORMAT,
@@ -31,16 +33,6 @@ import {
 import { historyFor } from "../../engine/commands/historyFor";
 import { ModifyEntitiesCommand } from "../../engine/commands/entityCommands";
 import { DEFAULT_APPEARANCE, type TextEntity } from "../../engine/scene/entity";
-
-const cadSpecsByDrawing = new WeakMap<Drawing, SpecDocument>();
-
-function getCadSpec(drawing: Drawing): SpecDocument | null {
-  return cadSpecsByDrawing.get(drawing) ?? null;
-}
-
-function setCadSpec(drawing: Drawing, doc: SpecDocument): void {
-  cadSpecsByDrawing.set(drawing, doc);
-}
 
 function downloadBlob(name: string, content: string, mime: string): void {
   try {
@@ -79,7 +71,14 @@ export function SpecsPanel({
   const [notice, setNotice] = useState<string | null>(null);
   const importRef = useRef<HTMLInputElement>(null);
 
-  useEffect(() => subscribeBimState(drawing, () => bump((n) => n + 1)), [drawing]);
+  useEffect(() => {
+    const u1 = subscribeBimState(drawing, () => bump((n) => n + 1));
+    const u2 = subscribeCadSpec(drawing, () => bump((n) => n + 1));
+    return () => {
+      u1();
+      u2();
+    };
+  }, [drawing]);
 
   const bimState = getBimState(drawing);
   if (bimState) {
@@ -99,6 +98,13 @@ export function SpecsPanel({
             { label: t("specsPanel.metric.sections"), value: String(items.length) },
             { label: t("specsPanel.metric.active"), value: String(activeCount), accent: activeCount > 0 },
             { label: t("specsPanel.metric.mode"), value: "BIM" },
+          ]}
+          actions={[
+            {
+              label: t("specStudio.openStudio"),
+              onClick: () => bus.emit("pane:mode", { documentId: drawing.id, mode: "specs" }),
+              testId: "specs-panel-open-studio",
+            },
           ]}
         />
         <div style={{ flex: 1, minHeight: 0, overflowY: "auto" }}>
@@ -324,6 +330,11 @@ export function SpecsPanel({
           { label: t("specsPanel.metric.excluded"), value: String(excludedCount) },
         ]}
         actions={[
+          {
+            label: t("specStudio.openStudio"),
+            onClick: () => bus.emit("pane:mode", { documentId: drawing.id, mode: "specs" }),
+            testId: "specs-panel-open-studio",
+          },
           { label: t("specsPanel.addSection"), onClick: () => setShowAdd((v) => !v), primary: true, testId: "specs-add-toggle" },
           { label: t("specsPanel.exportAmspec"), onClick: exportAmspec, disabled: !doc },
         ]}

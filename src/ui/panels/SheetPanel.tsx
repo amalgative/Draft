@@ -313,12 +313,23 @@ export function SheetPanel({ drawing, session }: { drawing: Drawing; session?: C
           session
             ? [
                 {
+                  label: t("sheetStudio.openStudio"),
+                  onClick: () => bus.emit("pane:mode", { documentId: drawing.id, mode: "sheets" }),
+                  testId: "sheet-panel-open-studio",
+                },
+                {
                   label: t("sheetPanel.action.printPreview"),
                   onClick: () => run("layout.plot", [], null),
                   primary: true,
                 },
               ]
-            : undefined
+            : [
+                {
+                  label: t("sheetStudio.openStudio"),
+                  onClick: () => bus.emit("pane:mode", { documentId: drawing.id, mode: "sheets" }),
+                  testId: "sheet-panel-open-studio",
+                },
+              ]
         }
       />
       {/* ── Viewports ─────────────────────────────────────────────────── */}

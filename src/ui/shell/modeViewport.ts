@@ -39,7 +39,6 @@ export function syncModeViewport({
 
   if (nextMode === "sheets") {
     closeSplitIfOpen();
-    bus.emit("pane:mode", { documentId: drawing.id, mode: "2d" });
     if (drawing.activeSpace === MODEL_SPACE) {
       let layouts = drawing.layouts();
       if (layouts.length === 0) {
@@ -48,6 +47,7 @@ export function syncModeViewport({
       }
       if (layouts[0]) drawing.setActiveSpace(layouts[0].id);
     }
+    bus.emit("pane:mode", { documentId: drawing.id, mode: "sheets" });
     return;
   }
 
@@ -55,7 +55,19 @@ export function syncModeViewport({
     drawing.setActiveSpace(MODEL_SPACE);
   }
 
-  if (nextMode === "drafting" || nextMode === "cam" || nextMode === "millwork" || nextMode === "site") {
+  if (nextMode === "specs") {
+    closeSplitIfOpen();
+    bus.emit("pane:mode", { documentId: drawing.id, mode: "specs" });
+    return;
+  }
+
+  if (nextMode === "cam") {
+    closeSplitIfOpen();
+    bus.emit("pane:mode", { documentId: drawing.id, mode: "cam" });
+    return;
+  }
+
+  if (nextMode === "drafting" || nextMode === "millwork" || nextMode === "site") {
     closeSplitIfOpen();
     bus.emit("pane:mode", { documentId: drawing.id, mode: "2d" });
     return;
@@ -77,7 +89,7 @@ export function syncModeViewport({
 
   if (nextMode === "render") {
     closeSplitIfOpen();
-    bus.emit("pane:mode", { documentId: drawing.id, mode: "3d" });
+    bus.emit("pane:mode", { documentId: drawing.id, mode: "render" });
     if (getLightingState().preset === "draft") {
       applyLightingPreset("studio");
       settings.setDrafting({ lightingPreset: "studio" });

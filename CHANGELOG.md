@@ -18,6 +18,27 @@ Versions are `X.Y.Z` with a channel suffix: **B**eta, **RC**, **R**elease.
 
 ---
 
+## 0.9.25 — 2026-12-24
+### Added
+
+- **Dedicated Sheets Studio & Specifications Studio:** replaced the default 2D drawing canvas, Corner 3D pip, and bottom tabs when switching to **Sheets** or **Specs** mode. **Sheets Studio** adds a **Grid View** of live SVG sheet thumbnails, an interactive **Sheet View** with 10 mm-snapped drag/resize & scale controls (BIM and CAD), left-rail **Duplicate** / **Move Up / Down** / **Delete**, a collapsible **BIM Titleblock Fields** editor, **`+ Section Cut`**, **`+ Elevation`**, **`+ Schedule`**, **`+ Detail Callout`** (with `1:10` / `1:20` scale picker), **Auto-Arrange**, single-sheet **Publish PDF**, **Publish Set PDF**, and **`2D Paper Space` / `Model View`** exits. **Specifications Studio** adds a 3-column MasterFormat view with collapsible CSI divisions, **`Editor` | `Audit`** tabs, **`Bulk Assign`**, **`.amspec` Import / Export**, **Record Handoff (.zip)**, and shared reactive CAD material-to-spec links (`cadSpecStore`). Added **Sheets Studio** / **Specs Studio** shortcut buttons inside the sidebar panels.
+- **Dedicated Schedules, CAM & 3D Print, and Render Studios:** added full-canvas **Schedules Studio** (sortable/searchable Door, Window, Room, Wall, Structure, Area Plan, and Quantity Takeoff spreadsheet with inline double-click model edits, **`Renumber Marks`**, **`Place on Sheet`**, CSV export, and CAD Layers/Blocks/Entities fallback), dual-mode **CAM & 3D Print Studio** (FDM printer/material/quality presets, infill, supports, SVG build plate with packed footprints, mid-slice layer-scrub slider, **`Auto-Pack Plate`**, **`Slice`**, G-code/`.3mf` export + CNC stock/operation stack, toolpath preview, validation summary, G-code & Setup Sheet PDF export), and **Render Studio** (live PBR `<View3D />` canvas flanked by collapsible **Camera Bookmarks / Sun & Environment** and **Materials** rails, Look preset pills, visual style/resolution selectors, and PNG capture).
+- **BIM Detail Callout Flow & Split 2D/3D Previews:** added a one-click **Callout → Detail View → Sheet** workflow (`createDetailCalloutAndPlaceOnSheet`) creating scaled detail views from selection or bounds, auto-arranging onto a detail sheet (`A501`), syncing live callout markers, and resolving parent sheet back-references. Added **`Split 2D + 3D`** preview buttons in the Family Canvas & Block Edit banners (plus a live evaluated `W×D×H` formula pill) and a **`List` / `Grid`** visual preview card toggle in BIM Families.
+
+### Changed
+
+- **21-Locale Parity:** updated the catalogue to `9,687` keys (`+104` since `0.9.24`: `+37` for Sheets & Specs Studios and `+67` for Wave 2 studios, detail callouts, and split previews) with `0` missing across all 21 locales.
+- **Auto-Full-Width Studio Switching:** entering any studio mode automatically closes the split 3D pane so the studio receives the full canvas width.
+
+### Fixed
+
+- **3D Orthographic Skybox Cube & Light Mode Badge:** eliminated Three.js's `1×1×1` orthographic skybox cube artifact and respected the theme backdrop in Daylight/Warm; switched the selected 3D BIM badge to theme-aware `--hud-bg` / `--hud-text` / `--hud-shadow` tokens.
+- **Studio Ergonomics & Mode Sync:** synced the top-right workspace selector back to `BIM` / `Drafting` when clicking **`Model View`** from any studio; fixed CNC `W`/`H` input overflow inside the left rail; landed FDM **`Slice`** on the mid-layer for immediate preview; widened the Render Studio resolution picker so `FullHD (1920×1080)` fits unclipped; and auto-arranged newly placed BIM viewports inside the sheet border with zero overlap.
+
+### Removed
+
+---
+
 ## 0.9.24 — 2026-12-24
 ### Added
 

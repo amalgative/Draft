@@ -368,6 +368,22 @@ export function createLightingController(opts: CreateLightingOptions): LightingC
 
   const hexCss = (hex: number): string => `#${(hex & 0xffffff).toString(16).padStart(6, "0")}`;
 
+  const skyBackdropColors = (rig: LightingRigState): { readonly zenith: number; readonly horizon: number; readonly ground: number } => {
+    const sol = rig.solar.enabled
+      ? solarPosition(rig.solar)
+      : solarPosition({
+          latitudeDeg: 40,
+          month: 6,
+          day: 21,
+          hour: 12,
+          northOffsetDeg: 0,
+        });
+    const pal = iblPaletteForPreset(rig.preset);
+    const zenith = rig.solar.enabled ? sol.skyZenithHex : rig.preset === "warm" ? 0x2b4570 : rig.preset === "night" ? 0x0b1020 : pal.ceiling;
+    const horizon = rig.solar.enabled ? sol.skyHorizonHex : rig.preset === "warm" ? 0xf6b97a : rig.preset === "night" ? 0x1e293b : pal.horizon;
+    return { zenith, horizon, ground: pal.floor };
+  };
+
   const ensurePhysicalSky = (rig: LightingRigState): void => {
     const key = [
       rig.skyMode,
@@ -390,19 +406,7 @@ export function createLightingController(opts: CreateLightingOptions): LightingC
       const ctx = canvas.getContext("2d");
       if (!ctx) return;
 
-      const sol = rig.solar.enabled
-        ? solarPosition(rig.solar)
-        : solarPosition({
-            latitudeDeg: 40,
-            month: 6,
-            day: 21,
-            hour: 12,
-            northOffsetDeg: 0,
-          });
-      const pal = iblPaletteForPreset(rig.preset);
-      const zenith = rig.solar.enabled ? sol.skyZenithHex : rig.preset === "warm" ? 0x2b4570 : rig.preset === "night" ? 0x0b1020 : pal.ceiling;
-      const horizon = rig.solar.enabled ? sol.skyHorizonHex : rig.preset === "warm" ? 0xf6b97a : rig.preset === "night" ? 0x1e293b : pal.horizon;
-      const ground = pal.floor;
+      const { zenith, horizon, ground } = skyBackdropColors(rig);
 
       const grad = ctx.createLinearGradient(0, 0, 0, canvas.height);
       grad.addColorStop(0.0, hexCss(zenith));
@@ -554,22 +558,30 @@ export function createLightingController(opts: CreateLightingOptions): LightingC
     if ("backgroundRotation" in scene && scene.backgroundRotation) {
       scene.backgroundRotation.y = envRad;
     }
+    const isPersp = rig.projection === "perspective";
     if (rig.backdropMode === "solid") {
       scene.background = new Color(rig.backdropColor);
     } else if (rig.backdropMode === "gradient") {
       scene.background = syncGradientBackdrop(rig.backdropTopColor, rig.backdropColor) ?? new Color(rig.backdropColor);
     } else if (rig.backdropMode === "sky") {
-      if (customEnvTex && rig.customEnvUrl) {
-        scene.background = customEnvTex as unknown as CanvasTexture;
+      if (isPersp) {
+        if (customEnvTex && rig.customEnvUrl) {
+          scene.background = customEnvTex as unknown as CanvasTexture;
+        } else {
+          ensurePhysicalSky(rig);
+          scene.background = skyTex ?? new Color(resolveBg());
+        }
       } else {
-        ensurePhysicalSky(rig);
-        scene.background = skyTex ?? new Color(resolveBg());
+        const { zenith, horizon } = skyBackdropColors(rig);
+        scene.background = syncGradientBackdrop(zenith, horizon) ?? new Color(horizon);
       }
-    } else if (rig.pbrEnabled && rig.skyMode === "physicalSky") {
-      ensurePhysicalSky(rig);
-      scene.background = skyTex ?? new Color(resolveBg());
     } else if (rig.pbrEnabled && rig.iblEnabled && rig.environmentBackground && (customEnvRt?.texture ?? envRt?.texture)) {
-      scene.background = (customEnvRt?.texture ?? envRt?.texture)!;
+      if (isPersp) {
+        scene.background = (customEnvRt?.texture ?? envRt?.texture)!;
+      } else {
+        const pal = iblPaletteForPreset(rig.preset);
+        scene.background = syncGradientBackdrop(pal.ceiling, pal.horizon) ?? new Color(resolveBg());
+      }
     } else {
       scene.background = new Color(resolveBg());
     }

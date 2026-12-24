@@ -51,11 +51,17 @@ describe("syncModeViewport", () => {
     syncModeViewport({ api, drawing, prevMode: "modeling3d", nextMode: "sheets" });
     expect(open.has(SPLIT_3D_PANEL_ID)).toBe(false);
     expect(drawing.activeSpace).not.toBe(MODEL_SPACE);
+    expect(events[events.length - 1]).toBe("sheets");
 
-    syncModeViewport({ api, drawing, prevMode: "sheets", nextMode: "render" });
+    syncModeViewport({ api, drawing, prevMode: "sheets", nextMode: "specs" });
     expect(drawing.activeSpace).toBe(MODEL_SPACE);
     expect(open.has(SPLIT_3D_PANEL_ID)).toBe(false);
-    expect(events[events.length - 1]).toBe("3d");
+    expect(events[events.length - 1]).toBe("specs");
+
+    syncModeViewport({ api, drawing, prevMode: "specs", nextMode: "render" });
+    expect(drawing.activeSpace).toBe(MODEL_SPACE);
+    expect(open.has(SPLIT_3D_PANEL_ID)).toBe(false);
+    expect(events[events.length - 1]).toBe("render");
     expect(getLightingState().preset).toBe("studio");
     expect(useSettingsStore.getState().drafting.lightingPreset).toBe("studio");
 
@@ -64,7 +70,7 @@ describe("syncModeViewport", () => {
 
     syncModeViewport({ api, drawing, prevMode: "bim", nextMode: "cam" });
     expect(open.has(SPLIT_3D_PANEL_ID)).toBe(false);
-    expect(events[events.length - 1]).toBe("2d");
+    expect(events[events.length - 1]).toBe("cam");
 
     off();
   });

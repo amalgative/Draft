@@ -56,6 +56,7 @@ import { openSheetInWorkspaceTab } from "../state/sheetTabSession";
 import { createGridChain, createWallOpeningChain, equalizeChain, tagAllInView } from "../views/dimTools";
 import { autoDimensionAllWallsInView, generateCdSheetSet } from "../views/cdAutomation";
 import { createCalloutView, createInteriorElevationSet } from "../views/cdMarkers";
+import { createDetailCalloutAndPlaceOnSheet } from "../views/detailCalloutFlow";
 import {
   emitDoorWindowLegend,
   emitWallAssemblyLegend,
@@ -2425,6 +2426,33 @@ export function BimViewsPanel({ drawing, session }: { drawing: Drawing; session?
             }}
           >
             {t("bim.cd.callout")}
+          </button>
+          <button
+            type="button"
+            data-testid="bim-cd-new-callout-sheet"
+            style={{ ...smallBtn, minWidth: 0, borderColor: "var(--accent)", color: "var(--accent)" }}
+            disabled={!active || (active.type !== "plan" && active.type !== "reflectedCeilingPlan")}
+            onClick={() => {
+              if (!active) return;
+              const res = createDetailCalloutAndPlaceOnSheet(drawing, state.model, {
+                parentViewId: active.id,
+                scale: 20,
+              });
+              if (res) {
+                state.model.setActiveView(res.view.id);
+                notifyBimState(drawing);
+              }
+            }}
+          >
+            {t("bim.views.createDetailCallout")}
+          </button>
+          <button
+            type="button"
+            data-testid="bim-cd-open-sheets-studio"
+            style={{ ...smallBtn, minWidth: 0 }}
+            onClick={() => bus.emit("pane:mode", { documentId: drawing.id, mode: "sheets" })}
+          >
+            {t("bim.views.openSheetsStudio")}
           </button>
           <button
             type="button"

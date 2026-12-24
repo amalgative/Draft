@@ -126,7 +126,7 @@ const LazyRenderPanel = lazy(() =>
 );
 import { showCurrentBarForMode, workspaceMode, type WorkspaceModeId } from "../engine/workspaceModes";
 import { syncModePanels } from "./shell/modePanels";
-import { syncModeViewport } from "./shell/modeViewport";
+import { SPLIT_3D_PANEL_ID, syncModeViewport } from "./shell/modeViewport";
 import { WorkspaceModeBar } from "./WorkspaceModeBar";
 import { CommandSession } from "../commands/session";
 import { registry } from "../commands/registry";
@@ -206,6 +206,25 @@ import { presetFor, themeChoice, useSystemPrefersDark } from "../theme/themeChoi
 import { Corner3D } from "./Corner3D";
 const GraphPane = lazy(() =>
   import("./GraphPane").then((m) => ({ default: m.GraphPane })),
+);
+const SheetWorkspaceViewport = lazy(() =>
+  import("./viewports/SheetWorkspaceViewport").then((m) => ({ default: m.SheetWorkspaceViewport })),
+);
+const SpecWorkspaceViewport = lazy(() =>
+  import("./viewports/SpecWorkspaceViewport").then((m) => ({ default: m.SpecWorkspaceViewport })),
+);
+const SchedulesWorkspaceViewport = lazy(() =>
+  import("./viewports/SchedulesWorkspaceViewport").then((m) => ({
+    default: m.SchedulesWorkspaceViewport,
+  })),
+);
+const CamWorkspaceViewport = lazy(() =>
+  import("./viewports/CamWorkspaceViewport").then((m) => ({ default: m.CamWorkspaceViewport })),
+);
+const RenderWorkspaceViewport = lazy(() =>
+  import("./viewports/RenderWorkspaceViewport").then((m) => ({
+    default: m.RenderWorkspaceViewport,
+  })),
 );
 import { StartScreen } from "./StartScreen";
 import { RecoveryOffer } from "./RecoveryOffer";
@@ -1324,7 +1343,12 @@ function Workspace({
        * showing the active document would draw the same drawing twice when two
        * are side by side.
        */
-      drawing: (props: { params?: { documentId?: string; mode?: "2d" | "3d" | "graph" } }) => {
+      drawing: (props: {
+        params?: {
+          documentId?: string;
+          mode?: "2d" | "3d" | "graph" | "sheets" | "specs" | "schedules" | "cam" | "render";
+        };
+      }) => {
         /**
          * ⚠ **Falls back to the ACTIVE document when the panel names none.** A
          * layout saved before documents had panels restores a `drawing` panel
@@ -1347,34 +1371,47 @@ function Workspace({
          * holds — §11.7's promise is that a stored arrangement keeps working.
          */
         const raw = props.params?.mode;
-        const mode = raw === "3d" ? "3d" : raw === "graph" ? "graph" : "2d";
+        const mode =
+          raw === "3d" ||
+          raw === "graph" ||
+          raw === "sheets" ||
+          raw === "specs" ||
+          raw === "schedules" ||
+          raw === "cam" ||
+          raw === "render"
+            ? raw
+            : "2d";
         const effectiveMode = mode === "3d" && activeSpace !== MODEL_SPACE ? "2d" : mode;
+        const showDrawingChrome =
+          effectiveMode === "2d" || effectiveMode === "3d" || effectiveMode === "graph";
         return (
         <div style={{ position: "absolute", inset: 0, display: "flex", flexDirection: "column" }}>
           <div style={{ position: "relative", flex: 1, minHeight: 0 }}>
-            {/*
-              ⚠⚠ ONE OR THE OTHER, never both, for THIS document. `DrawingView`
-              takes no `paneId`: its `view:*` listeners are filtered by DOCUMENT
-              (`paneViewGate.ts` — only the active drawing's pane acts), so two
-              2D panes of ONE drawing would both take every ZOOM. Swapping IN
-              PLACE keeps that to one per drawing. Putting this button on the
-              viewport quadrants instead would allow several at once; that is
-              §16.18 done a second time for the 2D canvas, costed and
-              deliberately not taken.
-
-              ⛔ This note used to say "at most one is ever mounted", which
-              stopped being true on 2026-08-12 when every open drawing got its
-              own panel — dockview keeps a background tab's pane MOUNTED. Every
-              hidden tab then applied every ZOOM into zero pixels (found driving,
-              2026-10-03; `hiddenTabViews.test.tsx`).
-            */}
             {effectiveMode === "2d" ? (
               <DrawingView drawing={drawing} session={session} />
             ) : effectiveMode === "graph" ? (
-              /* §17.7's node editor, swapped IN PLACE like 3D — see the note
-                 above: at most one view is ever mounted. */
               <Suspense fallback={null}>
                 <GraphPane drawing={drawing} session={session} />
+              </Suspense>
+            ) : effectiveMode === "sheets" ? (
+              <Suspense fallback={null}>
+                <SheetWorkspaceViewport drawing={drawing} session={session} />
+              </Suspense>
+            ) : effectiveMode === "specs" ? (
+              <Suspense fallback={null}>
+                <SpecWorkspaceViewport drawing={drawing} session={session} />
+              </Suspense>
+            ) : effectiveMode === "schedules" ? (
+              <Suspense fallback={null}>
+                <SchedulesWorkspaceViewport drawing={drawing} session={session} />
+              </Suspense>
+            ) : effectiveMode === "cam" ? (
+              <Suspense fallback={null}>
+                <CamWorkspaceViewport drawing={drawing} session={session} />
+              </Suspense>
+            ) : effectiveMode === "render" ? (
+              <Suspense fallback={null}>
+                <RenderWorkspaceViewport drawing={drawing} session={session} />
               </Suspense>
             ) : (
               <Suspense
@@ -1382,17 +1419,14 @@ function Workspace({
                   <div style={{ padding: 12, color: "var(--text-dim)" }}>{t("shell.loading3d")}</div>
                 }
               >
-                {/* ⚠ NOT a `view3d:` id. That prefix is what the retitle pass
-                    matches on, and this panel's tab carries the DOCUMENT's name —
-                    retitling it would rename a drafter's file on screen. */}
                 <View3D drawing={drawing} session={session} paneId={`drawing3d:${drawing.id}`} />
               </Suspense>
             )}
-            {/* §16.5's 3D view, floating in the corner of the drawing it belongs
-                to rather than taking a tab beside the documents. */}
-            <Corner3D drawing={drawing} session={session} mode={effectiveMode} />
+            {showDrawingChrome && (
+              <Corner3D drawing={drawing} session={session} mode={effectiveMode} />
+            )}
           </div>
-          <SpaceTabs drawing={drawing} session={session} />
+          {showDrawingChrome && <SpaceTabs drawing={drawing} session={session} />}
         </div>
         );
       },
@@ -1763,7 +1797,16 @@ function Workspace({
       // ⚠ `toggle` resolved HERE because the current mode is in the panel's
       // params, which only the shell can read — see the note on the event.
       const stored = (panel.params as { mode?: string } | undefined)?.mode;
-      const current = stored === "3d" ? "3d" : stored === "graph" ? "graph" : "2d";
+      const current =
+        stored === "3d" ||
+        stored === "graph" ||
+        stored === "sheets" ||
+        stored === "specs" ||
+        stored === "schedules" ||
+        stored === "cam" ||
+        stored === "render"
+          ? stored
+          : "2d";
       // ⚠ `3D` toggles between 2D and 3D and NEVER lands in graph mode — the
       // command is named for the pair it swaps. From graph mode it goes to 2D,
       // so the toggle a drafter already knows is always a way OUT rather than a
@@ -1779,8 +1822,42 @@ function Workspace({
         bus.emit("cli:output", { text: res.message, kind: res.changed ? "info" : "error" });
         return;
       }
+      if (
+        next === "sheets" ||
+        next === "specs" ||
+        next === "schedules" ||
+        next === "cam" ||
+        next === "render"
+      ) {
+        const split = dockApi.getPanel(SPLIT_3D_PANEL_ID);
+        if (split) split.api.close();
+      }
       panel.api.updateParameters({ ...(panel.params ?? {}), mode: next });
       bus.emit("layout:changed", undefined);
+    });
+  }, [dockApi]);
+  useEffect(() => {
+    if (!dockApi) return;
+    return bus.on("pane:split3d", ({ documentId, action }) => {
+      const existing = dockApi.getPanel(SPLIT_3D_PANEL_ID);
+      if (action === "close") {
+        if (existing) existing.api.close();
+        return;
+      }
+      if (action === "toggle" && existing) {
+        existing.api.close();
+        return;
+      }
+      if (existing) return;
+      const hostPanel = dockApi.getPanel(documentId);
+      if (!hostPanel) return;
+      dockApi.addPanel({
+        id: SPLIT_3D_PANEL_ID,
+        component: "view3d",
+        title: presetLabel("se"),
+        params: { paneId: SPLIT_3D_PANEL_ID, initialView: "se" },
+        position: { referencePanel: documentId, direction: "right" },
+      });
     });
   }, [dockApi]);
   /** §11.1's Settings modal. The SETTINGS command asks; the shell owns it. */

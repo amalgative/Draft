@@ -90,6 +90,7 @@ export function BimFamiliesPanel({ drawing }: { drawing: Drawing }) {
   const [showCreate, setShowCreate] = useState(false);
   const [showStarter, setShowStarter] = useState(false);
   const [selectedVariantByFam, setSelectedVariantByFam] = useState<Record<string, string>>({});
+  const [viewMode, setViewMode] = useState<"list" | "grid">("list");
   const [newName, setNewName] = useState("");
   const [newW, setNewW] = useState("900");
   const [newD, setNewD] = useState("600");
@@ -525,7 +526,51 @@ export function BimFamiliesPanel({ drawing }: { drawing: Drawing }) {
         )}
       </div>
 
-      <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+      <div style={{ display: "flex", justifyContent: "flex-end", gap: 4 }}>
+        <button
+          type="button"
+          data-testid="bim-families-view-list"
+          aria-pressed={viewMode === "list"}
+          onClick={() => setViewMode("list")}
+          style={{
+            padding: "2px 7px",
+            borderRadius: 3,
+            border: viewMode === "list" ? "1px solid var(--accent)" : "1px solid var(--border)",
+            background: viewMode === "list" ? "color-mix(in srgb, var(--accent) 16%, transparent)" : "var(--bg)",
+            color: viewMode === "list" ? "var(--accent)" : "var(--text)",
+            fontSize: 10.5,
+            cursor: "pointer",
+          }}
+        >
+          {t("bim.families.viewList")}
+        </button>
+        <button
+          type="button"
+          data-testid="bim-families-view-grid"
+          aria-pressed={viewMode === "grid"}
+          onClick={() => setViewMode("grid")}
+          style={{
+            padding: "2px 7px",
+            borderRadius: 3,
+            border: viewMode === "grid" ? "1px solid var(--accent)" : "1px solid var(--border)",
+            background: viewMode === "grid" ? "color-mix(in srgb, var(--accent) 16%, transparent)" : "var(--bg)",
+            color: viewMode === "grid" ? "var(--accent)" : "var(--text)",
+            fontSize: 10.5,
+            cursor: "pointer",
+          }}
+        >
+          {t("bim.families.viewGrid")}
+        </button>
+      </div>
+
+      <div
+        data-testid={viewMode === "grid" ? "bim-families-grid" : "bim-families-list"}
+        style={
+          viewMode === "grid"
+            ? { display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: 6 }
+            : { display: "flex", flexDirection: "column", gap: 6 }
+        }
+      >
         {catalog.map((fam) => {
           const isCustom = customIds.has(fam.id);
           const variants = "types" in fam ? fam.types : undefined;
@@ -540,10 +585,11 @@ export function BimFamiliesPanel({ drawing }: { drawing: Drawing }) {
               borderRadius: 3,
               border: "1px solid var(--border)",
               background: "var(--bg)",
-              display: "grid",
-              gridTemplateColumns: "auto minmax(0, 1fr) auto",
+              display: viewMode === "grid" ? "flex" : "grid",
+              flexDirection: viewMode === "grid" ? "column" : undefined,
+              gridTemplateColumns: viewMode === "grid" ? undefined : "auto minmax(0, 1fr) auto",
               gap: 6,
-              alignItems: "center",
+              alignItems: viewMode === "grid" ? "stretch" : "center",
               boxSizing: "border-box",
             }}
           >

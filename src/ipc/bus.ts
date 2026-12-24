@@ -252,7 +252,11 @@ export type AppEvents = {
    * need the shell's state in the command layer — so it asks for the FLIP and
    * the shell decides what that means.
    */
-  "pane:mode": { documentId: string; mode: "2d" | "3d" | "graph" | "toggle" };
+  "pane:mode": {
+    documentId: string;
+    mode: "2d" | "3d" | "graph" | "sheets" | "specs" | "schedules" | "cam" | "render" | "toggle";
+  };
+  "pane:split3d": { documentId: string; action: "toggle" | "open" | "close" };
   /**
    * §17.7's node graph WINDOW — show it, hide it, or flip it.
    *

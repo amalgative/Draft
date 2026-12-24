@@ -1,0 +1,1660 @@
+/**
+ * Dedicated full-canvas **Sheets Studio** viewport (multi-sheet layout style).
+ *
+ * Replaces the default 2D drawing canvas when the user switches to the `Sheets`
+ * workspace mode (`pane:mode: "sheets"`). Supports both:
+ *  - **Grid View**: responsive sheet cards with live SVG thumbnails (click to expand)
+ *  - **Sheet View**: interactive expanded sheet canvas with viewport drag/resize
+ *    (BIM & CAD), scale editing, left-rail Duplicate/Delete/Move Up/Move Down,
+ *    collapsible BIM Titleblock Fields editor, one-click Section Cut / Elevation /
+ *    Detail Callout / Schedule placement, batch Publish Set PDF, and one-click
+ *    return to 2D Paper Space or Model View (syncing workspace mode).
+ */
+
+import { useEffect, useMemo, useRef, useState } from "react";
+import { t } from "../../i18n/t";
+import { useLanguage } from "../../i18n/useLanguage";
+import type { Drawing } from "../../engine/scene/drawing";
+import type { CommandSession } from "../../commands/session";
+import {
+  DEFAULT_APPEARANCE,
+  entityBounds,
+  type Entity,
+  type ViewportEntity,
+} from "../../engine/scene/entity";
+import {
+  defaultSheetIn,
+  formatScale,
+  makeViewportFields,
+  MODEL_SPACE,
+  scaleOptions,
+  scaleSystemOf,
+  type Layout,
+} from "../../engine/scene/layout";
+import { sheetMargins } from "../../engine/scene/plotPresets";
+import { printableArea } from "../../engine/scene/viewportArrangement";
+import { viewportViewOf } from "../../engine/render/viewportProjection";
+import { PRESET_VIEWS } from "../../engine/render3d/views";
+import { AddEntitiesCommand, ModifyEntitiesCommand } from "../../engine/commands/entityCommands";
+import { DuplicateLayoutCommand, ReorderLayoutCommand } from "../../engine/commands/layoutCommands";
+import { historyFor } from "../../engine/commands/historyFor";
+import { plotLayoutsToPdf } from "../../engine/export/plotPdf";
+import { bus } from "../../ipc/bus";
+import { exportBaseName, setDocumentMode, unitsOf } from "../../state/documents";
+import { Select } from "../common/Select";
+import { getBimState, notifyBimState, subscribeBimState } from "../../bim/state/bimDocumentStore";
+import { openSheetInWorkspaceTab } from "../../bim/state/sheetTabSession";
+import { syncEmitted } from "../../bim/element/sync";
+import { makeView } from "../../bim/views/view";
+import { makeSchedule } from "../../bim/views/schedule";
+import { createDetailCalloutAndPlaceOnSheet } from "../../bim/views/detailCalloutFlow";
+import {
+  alreadyPlaced,
+  makeSheet,
+  SHEET_SIZES,
+  TITLEBLOCK_FIELDS,
+  type Sheet,
+  type SheetSize,
+} from "../../bim/views/sheet";
+import {
+  autoArrangeSheetViewports,
+  buildSheetPreview,
+  clampViewportToSheet,
+  nextViewportPlacement,
+  SHEET_GRID_SNAP_MM,
+  snapPaperMm,
+  type SheetPreviewModel,
+} from "../../bim/views/sheetComposer";
+import { publishSheet, publishSheetSet } from "../../bim/views/publish";
+
+const BIM_SCALES = [20, 50, 100, 200, 500] as const;
+const DETAIL_SCALES = [10, 20] as const;
+const SHEET_SIZE_LIST: readonly SheetSize[] = ["A0", "A1", "A2", "A3", "A4"];
+
+type BimDragState =
+  | {
+      readonly kind: "move";
+      readonly vpId: string;
+      readonly startClientX: number;
+      readonly startClientY: number;
+      readonly startCx: number;
+      readonly startCy: number;
+    }
+  | {
+      readonly kind: "resize";
+      readonly vpId: string;
+      readonly startClientX: number;
+      readonly startClientY: number;
+      readonly startLeft: number;
+      readonly startTop: number;
+      readonly startW: number;
+      readonly startH: number;
+    };
+
+type CadDragState =
+  | {
+      readonly kind: "move";
+      readonly vpId: string;
+      readonly startClientX: number;
+      readonly startClientY: number;
+      readonly orig: ViewportEntity;
+      readonly curX: number;
+      readonly curY: number;
+      readonly curW: number;
+      readonly curH: number;
+    }
+  | {
+      readonly kind: "resize";
+      readonly vpId: string;
+      readonly startClientX: number;
+      readonly startClientY: number;
+      readonly orig: ViewportEntity;
+      readonly startLeft: number;
+      readonly startTop: number;
+      readonly curX: number;
+      readonly curY: number;
+      readonly curW: number;
+      readonly curH: number;
+    };
+
+function downloadPdfBytes(bytes: Uint8Array, fileName: string): void {
+  if (typeof URL === "undefined" || typeof URL.createObjectURL !== "function") return;
+  try {
+    const copy = new Uint8Array(bytes.byteLength);
+    copy.set(bytes);
+    const blob = new Blob([copy], { type: "application/pdf" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = fileName;
+    a.click();
+    URL.revokeObjectURL(url);
+  } catch {
+    // headless/jsdom fallback
+  }
+}
+
+function BimSheetSvg({
+  preview,
+  selectedVpId,
+  interactive,
+  svgRef,
+  onSelectVp,
+  onStartMove,
+  onStartResize,
+}: {
+  preview: SheetPreviewModel;
+  selectedVpId?: string | null;
+  interactive?: boolean;
+  svgRef?: React.RefObject<SVGSVGElement | null>;
+  onSelectVp?: (vpId: string | null) => void;
+  onStartMove?: (vpId: string, cx: number, cy: number, e: React.PointerEvent) => void;
+  onStartResize?: (vpId: string, left: number, top: number, w: number, h: number, e: React.PointerEvent) => void;
+}) {
+  const { width, height } = preview.size;
+  const toSvgY = (yMm: number) => height - yMm;
+  const stripY = toSvgY(preview.titleblockStripH);
+  return (
+    <svg
+      ref={svgRef}
+      viewBox={"0 0 " + width + " " + height}
+      style={{
+        width: "100%",
+        height: "100%",
+        display: "block",
+        background: "#ffffff",
+        boxShadow: interactive ? "0 6px 24px rgba(0,0,0,0.22)" : "0 2px 8px rgba(0,0,0,0.14)",
+        borderRadius: 2,
+        userSelect: "none",
+      }}
+      onPointerDown={() => {
+        if (interactive) onSelectVp?.(null);
+      }}
+    >
+      <rect
+        x={preview.margin}
+        y={preview.margin}
+        width={Math.max(10, width - preview.margin * 2)}
+        height={Math.max(10, height - preview.margin * 2)}
+        fill="none"
+        stroke="#334155"
+        strokeWidth={interactive ? 1.2 : 2}
+      />
+      {preview.titleblockStripH > 0 && (
+        <g>
+          <rect
+            x={preview.margin}
+            y={stripY}
+            width={Math.max(10, width - preview.margin * 2)}
+            height={preview.titleblockStripH}
+            fill="#f8fafc"
+            stroke="#475569"
+            strokeWidth={interactive ? 0.9 : 1.5}
+          />
+          {interactive &&
+            preview.fields.slice(0, 4).map((f, idx) => (
+              <text
+                key={f.field}
+                x={preview.margin + 8 + idx * ((width - preview.margin * 2) / 4)}
+                y={stripY + Math.min(18, preview.titleblockStripH * 0.6)}
+                fontSize={10}
+                fill="#334155"
+                fontFamily="system-ui, sans-serif"
+              >
+                {f.value || f.field}
+              </text>
+            ))}
+        </g>
+      )}
+      {preview.viewports.map((vpItem) => {
+        const { vp, box, miniLines, titleText, scaleText } = vpItem;
+        const svgX = box.x;
+        const svgY = toSvgY(box.y + box.height);
+        const isSel = selectedVpId === vp.id;
+        return (
+          <g
+            key={vp.id}
+            style={{ cursor: interactive ? "move" : "pointer" }}
+            onPointerDown={(e) => {
+              if (!interactive) return;
+              e.stopPropagation();
+              onSelectVp?.(vp.id);
+              onStartMove?.(vp.id, box.cx, box.cy, e);
+            }}
+          >
+            <rect
+              x={svgX}
+              y={svgY}
+              width={box.width}
+              height={box.height}
+              fill={isSel ? "rgba(59,130,246,0.06)" : "rgba(241,245,249,0.5)"}
+              stroke={isSel ? "#2563eb" : "#64748b"}
+              strokeWidth={isSel ? (interactive ? 2.2 : 3) : interactive ? 1 : 1.6}
+              strokeDasharray={isSel ? undefined : "6 3"}
+            />
+            {miniLines.map((ln, i) => (
+              <line
+                key={i}
+                x1={ln.x1}
+                y1={toSvgY(ln.y1)}
+                x2={ln.x2}
+                y2={toSvgY(ln.y2)}
+                stroke={ln.accent ? "#0284c7" : "#1e293b"}
+                strokeWidth={ln.accent ? 1.2 : 0.8}
+              />
+            ))}
+            {interactive && (
+              <text
+                x={svgX + 6}
+                y={svgY + box.height + 10}
+                fontSize={9}
+                fill="#0f172a"
+                fontWeight={600}
+                fontFamily="system-ui, sans-serif"
+              >
+                {titleText + "  " + scaleText}
+              </text>
+            )}
+            {interactive && isSel && (
+              <rect
+                x={svgX + box.width - 10}
+                y={svgY + box.height - 10}
+                width={10}
+                height={10}
+                fill="#2563eb"
+                style={{ cursor: "nwse-resize" }}
+                onPointerDown={(e) => {
+                  e.stopPropagation();
+                  onStartResize?.(vp.id, svgX, svgY, box.width, box.height, e);
+                }}
+              />
+            )}
+          </g>
+        );
+      })}
+    </svg>
+  );
+}
+
+function CadLayoutSvg({
+  drawing,
+  layout,
+  selectedVpId,
+  interactive,
+  svgRef,
+  cadDrag,
+  onSelectVp,
+  onStartMove,
+  onStartResize,
+}: {
+  drawing: Drawing;
+  layout: Layout;
+  selectedVpId?: string | null;
+  interactive?: boolean;
+  svgRef?: React.RefObject<SVGSVGElement | null>;
+  cadDrag?: CadDragState | null;
+  onSelectVp?: (vpId: string | null) => void;
+  onStartMove?: (vp: ViewportEntity, e: React.PointerEvent) => void;
+  onStartResize?: (vp: ViewportEntity, left: number, top: number, e: React.PointerEvent) => void;
+}) {
+  const paper = layout.paper;
+  const w = Math.max(1, paper.width);
+  const h = Math.max(1, paper.height);
+  const vps = [...layout.space.all()].filter((e): e is ViewportEntity => e.type === "viewport");
+  const modelEnts = useMemo(() => {
+    const segs: { x1: number; y1: number; x2: number; y2: number }[] = [];
+    let minX = Infinity;
+    let minY = Infinity;
+    let maxX = -Infinity;
+    let maxY = -Infinity;
+    for (const e of drawing.modelSpace().all()) {
+      const b = entityBounds(e);
+      if (Number.isFinite(b.minX) && Number.isFinite(b.maxX)) {
+        minX = Math.min(minX, b.minX);
+        minY = Math.min(minY, b.minY);
+        maxX = Math.max(maxX, b.maxX);
+        maxY = Math.max(maxY, b.maxY);
+      }
+      if (segs.length < 80 && e.type === "line") {
+        segs.push({ x1: e.a.x, y1: e.a.y, x2: e.b.x, y2: e.b.y });
+      }
+    }
+    return { segs, minX, minY, maxX, maxY, valid: Number.isFinite(minX) && maxX > minX && maxY > minY };
+  }, [drawing, vps.length]);
+
+  const toSvgY = (y: number) => h - y;
+  const handleSz = Math.max(0.25, Math.min(w, h) * 0.025);
+  return (
+    <svg
+      ref={svgRef}
+      viewBox={"0 0 " + w + " " + h}
+      style={{
+        width: "100%",
+        height: "100%",
+        display: "block",
+        background: "#ffffff",
+        boxShadow: interactive ? "0 6px 24px rgba(0,0,0,0.22)" : "0 2px 8px rgba(0,0,0,0.14)",
+        borderRadius: 2,
+        userSelect: "none",
+      }}
+      onPointerDown={() => {
+        if (interactive) onSelectVp?.(null);
+      }}
+    >
+      <rect
+        x={w * 0.03}
+        y={h * 0.03}
+        width={w * 0.94}
+        height={h * 0.94}
+        fill="none"
+        stroke="#475569"
+        strokeWidth={w * 0.003}
+      />
+      {vps.map((vp) => {
+        const dragging = cadDrag && cadDrag.vpId === vp.id;
+        const cx = dragging ? cadDrag.curX : vp.center.x;
+        const cy = dragging ? cadDrag.curY : vp.center.y;
+        const vw = dragging ? cadDrag.curW : vp.width;
+        const vh = dragging ? cadDrag.curH : vp.height;
+        const vx = cx - vw / 2;
+        const vy = toSvgY(cy + vh / 2);
+        const isSel = selectedVpId === vp.id;
+        return (
+          <g
+            key={vp.id}
+            style={{ cursor: interactive ? "move" : "inherit" }}
+            onPointerDown={(e) => {
+              if (!interactive) return;
+              e.stopPropagation();
+              onSelectVp?.(vp.id);
+              onStartMove?.(vp, e);
+            }}
+          >
+            <rect
+              x={vx}
+              y={vy}
+              width={vw}
+              height={vh}
+              fill={isSel ? "rgba(59,130,246,0.08)" : "rgba(241,245,249,0.55)"}
+              stroke={isSel ? "#2563eb" : "#64748b"}
+              strokeWidth={w * (isSel ? 0.006 : 0.003)}
+            />
+            {modelEnts.valid &&
+              modelEnts.segs.map((s, i) => {
+                const mw = modelEnts.maxX - modelEnts.minX;
+                const mh = modelEnts.maxY - modelEnts.minY;
+                const sx = Math.min((vw * 0.8) / mw, (vh * 0.8) / mh);
+                const mcx = (modelEnts.minX + modelEnts.maxX) / 2;
+                const mcy = (modelEnts.minY + modelEnts.maxY) / 2;
+                const px = (x: number) => cx + (x - mcx) * sx;
+                const py = (y: number) => toSvgY(cy + (y - mcy) * sx);
+                return (
+                  <line
+                    key={i}
+                    x1={px(s.x1)}
+                    y1={py(s.y1)}
+                    x2={px(s.x2)}
+                    y2={py(s.y2)}
+                    stroke="#1e293b"
+                    strokeWidth={w * 0.002}
+                  />
+                );
+              })}
+            {interactive && (
+              <text
+                x={vx + w * 0.01}
+                y={vy + h * 0.03}
+                fontSize={Math.max(0.14, h * 0.025)}
+                fill="#0f172a"
+                fontFamily="system-ui, sans-serif"
+              >
+                {(vp.view ? "3D" : "2D") + "  " + formatScale(vp.scale)}
+              </text>
+            )}
+            {interactive && isSel && (
+              <rect
+                x={vx + vw - handleSz}
+                y={vy + vh - handleSz}
+                width={handleSz}
+                height={handleSz}
+                fill="#2563eb"
+                style={{ cursor: "nwse-resize" }}
+                onPointerDown={(e) => {
+                  e.stopPropagation();
+                  onStartResize?.(vp, vx, vy, e);
+                }}
+              />
+            )}
+          </g>
+        );
+      })}
+    </svg>
+  );
+}
+
+export function SheetWorkspaceViewport({
+  drawing,
+}: {
+  drawing: Drawing;
+  session: CommandSession;
+}) {
+  useLanguage();
+  const [, bump] = useState(0);
+  const [subView, setSubView] = useState<"grid" | "sheet">("grid");
+  const [activeId, setActiveId] = useState<string>("");
+  const [selectedVpId, setSelectedVpId] = useState<string | null>(null);
+  const [busyPdf, setBusyPdf] = useState(false);
+  const [tbOpen, setTbOpen] = useState(false);
+  const [detailScale, setDetailScale] = useState<number>(20);
+  const [bimDrag, setBimDrag] = useState<BimDragState | null>(null);
+  const [cadDrag, setCadDrag] = useState<CadDragState | null>(null);
+  const svgRef = useRef<SVGSVGElement>(null);
+
+  useEffect(() => {
+    const u1 = drawing.subscribe(() => bump((n) => n + 1));
+    const u2 = subscribeBimState(drawing, () => bump((n) => n + 1));
+    return () => {
+      u1();
+      u2();
+    };
+  }, [drawing]);
+
+  const bimState = getBimState(drawing);
+  const isBim = bimState !== null;
+
+  const bimSheets = bimState ? bimState.model.sheets() : [];
+  const cadLayouts = isBim ? [] : drawing.layouts();
+  const listIds = isBim ? bimSheets.map((s) => s.id) : cadLayouts.map((l) => l.id);
+
+  const resolvedActiveId =
+    activeId && listIds.includes(activeId) ? activeId : (listIds[0] ?? "");
+  const activeIdx = listIds.indexOf(resolvedActiveId);
+
+  const activeBimSheet: Sheet | undefined = isBim
+    ? bimSheets.find((s) => s.id === resolvedActiveId)
+    : undefined;
+  const activeCadLayout: Layout | undefined = !isBim
+    ? cadLayouts.find((l) => l.id === resolvedActiveId)
+    : undefined;
+
+  // BIM drag / resize effect
+  useEffect(() => {
+    if (!bimDrag || !isBim || !bimState || !activeBimSheet) return;
+    const tb = activeBimSheet.titleblockId
+      ? bimState.model.titleblock(activeBimSheet.titleblockId)
+      : undefined;
+    const size = SHEET_SIZES[tb?.size ?? "A1"];
+    const onMove = (e: PointerEvent) => {
+      const svg = svgRef.current;
+      if (!svg) return;
+      const rect = svg.getBoundingClientRect();
+      if (rect.width <= 0 || rect.height <= 0) return;
+      const dxMm = ((e.clientX - bimDrag.startClientX) / rect.width) * size.width;
+      const dyMm = -((e.clientY - bimDrag.startClientY) / rect.height) * size.height;
+      const vp = activeBimSheet.viewports.find((v) => v.id === bimDrag.vpId);
+      if (!vp) return;
+      if (bimDrag.kind === "move") {
+        vp.at = {
+          x: snapPaperMm(bimDrag.startCx + dxMm, SHEET_GRID_SNAP_MM),
+          y: snapPaperMm(bimDrag.startCy + dyMm, SHEET_GRID_SNAP_MM),
+        };
+      } else {
+        const w = Math.max(60, snapPaperMm(bimDrag.startW + dxMm, SHEET_GRID_SNAP_MM));
+        const h = Math.max(45, snapPaperMm(bimDrag.startH - dyMm, SHEET_GRID_SNAP_MM));
+        const bottomMm = size.height - (bimDrag.startTop + h);
+        vp.widthMm = w;
+        vp.heightMm = h;
+        vp.at = { x: bimDrag.startLeft + w / 2, y: bottomMm + h / 2 };
+      }
+      clampViewportToSheet(vp, size, tb);
+      notifyBimState(drawing);
+    };
+    const onUp = () => setBimDrag(null);
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp);
+    return () => {
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+    };
+  }, [bimDrag, isBim, bimState, activeBimSheet, drawing]);
+
+  // CAD drag / resize effect
+  useEffect(() => {
+    if (!cadDrag || isBim || !activeCadLayout) return;
+    const paper = activeCadLayout.paper;
+    const wPaper = Math.max(1, paper.width);
+    const hPaper = Math.max(1, paper.height);
+    const onMove = (e: PointerEvent) => {
+      const svg = svgRef.current;
+      if (!svg) return;
+      const rect = svg.getBoundingClientRect();
+      if (rect.width <= 0 || rect.height <= 0) return;
+      const dx = ((e.clientX - cadDrag.startClientX) / rect.width) * wPaper;
+      const dy = -((e.clientY - cadDrag.startClientY) / rect.height) * hPaper;
+      setCadDrag((prev) => {
+        if (!prev) return null;
+        if (prev.kind === "move") {
+          return {
+            ...prev,
+            curX: prev.orig.center.x + dx,
+            curY: prev.orig.center.y + dy,
+          };
+        }
+        const nw = Math.max(wPaper * 0.08, prev.orig.width + dx);
+        const nh = Math.max(hPaper * 0.08, prev.orig.height - dy);
+        const bottom = hPaper - (prev.startTop + nh);
+        return {
+          ...prev,
+          curW: nw,
+          curH: nh,
+          curX: prev.startLeft + nw / 2,
+          curY: bottom + nh / 2,
+        };
+      });
+    };
+    const onUp = () => {
+      setCadDrag((prev) => {
+        if (!prev) return null;
+        const next: ViewportEntity = {
+          ...prev.orig,
+          center: { x: prev.curX, y: prev.curY },
+          width: prev.curW,
+          height: prev.curH,
+        };
+        const prevSpace = drawing.activeSpace;
+        drawing.setActiveSpace(activeCadLayout.id);
+        historyFor(drawing).execute(
+          new ModifyEntitiesCommand(drawing, [prev.orig as Entity], [next as Entity], "EditViewport"),
+        );
+        drawing.setActiveSpace(prevSpace);
+        return null;
+      });
+    };
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp);
+    return () => {
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+    };
+  }, [cadDrag?.vpId, cadDrag?.kind, isBim, activeCadLayout, drawing]);
+
+  const handleBackToModel = () => {
+    drawing.setActiveSpace(MODEL_SPACE);
+    setDocumentMode(drawing, isBim ? "bim" : "drafting");
+    bus.emit("pane:mode", { documentId: drawing.id, mode: "2d" });
+  };
+
+  const handleNewSheet = () => {
+    if (isBim && bimState) {
+      const model = bimState.model;
+      let tb = model.titleblocks()[0];
+      if (!tb) {
+        tb = { id: model.mint(), name: "A1", size: "A1", fields: [...TITLEBLOCK_FIELDS] };
+        model.addTitleblock(tb);
+      }
+      const nextNum = "A" + String(101 + model.sheets().length);
+      const sh = makeSheet(model.mint(), nextNum, t("sheetStudio.viewSheet") + " " + (model.sheets().length + 1));
+      sh.titleblockId = tb.id;
+      model.addSheet(sh);
+      notifyBimState(drawing);
+      setActiveId(sh.id);
+      setSubView("sheet");
+      return;
+    }
+    const name = t("sheetStudio.viewSheet") + " " + (drawing.layouts().length + 1);
+    const created = drawing.addLayout(name, defaultSheetIn(unitsOf(drawing).baseUnit));
+    setActiveId(created.id);
+    setSubView("sheet");
+  };
+
+  const handleDuplicateSheet = (id: string) => {
+    if (isBim && bimState) {
+      const src = bimState.model.sheet(id);
+      if (!src) return;
+      const nextNum = "A" + String(101 + bimState.model.sheets().length);
+      const copy = makeSheet(bimState.model.mint(), nextNum, src.name + " (2)");
+      copy.titleblockId = src.titleblockId;
+      bimState.model.addSheet(copy);
+      notifyBimState(drawing);
+      setActiveId(copy.id);
+      return;
+    }
+    const src = drawing.layout(id);
+    if (!src) return;
+    const cmd = new DuplicateLayoutCommand(drawing, id, src.name + " (2)");
+    historyFor(drawing).execute(cmd);
+    if (cmd.made) setActiveId(cmd.made.id);
+  };
+
+  const handleDeleteSheet = (id: string) => {
+    if (listIds.length <= 1) return;
+    if (isBim && bimState) {
+      bimState.model.deleteSheet(id);
+      notifyBimState(drawing);
+      if (resolvedActiveId === id) {
+        const next = bimState.model.sheets()[0];
+        setActiveId(next?.id ?? "");
+      }
+      setSelectedVpId(null);
+      return;
+    }
+    drawing.deleteLayout(id);
+    if (resolvedActiveId === id) {
+      setActiveId(drawing.layouts()[0]?.id ?? "");
+    }
+    setSelectedVpId(null);
+  };
+
+  const handleMoveSheet = (id: string, delta: -1 | 1) => {
+    const idx = listIds.indexOf(id);
+    const targetIdx = idx + delta;
+    if (idx < 0 || targetIdx < 0 || targetIdx >= listIds.length) return;
+    if (isBim && bimState) {
+      const a = bimSheets[idx];
+      const b = bimSheets[targetIdx];
+      if (!a || !b) return;
+      const tmp = a.number;
+      a.number = b.number;
+      b.number = tmp;
+      notifyBimState(drawing);
+      return;
+    }
+    historyFor(drawing).execute(new ReorderLayoutCommand(drawing, id, targetIdx));
+  };
+
+  const handleStep = (delta: -1 | 1) => {
+    if (listIds.length === 0) return;
+    const nextIdx = (activeIdx + delta + listIds.length) % listIds.length;
+    setActiveId(listIds[nextIdx]!);
+    setSelectedVpId(null);
+  };
+
+  const handlePublishPdf = async () => {
+    if (!isBim || !bimState || !activeBimSheet) return;
+    setBusyPdf(true);
+    try {
+      const res = await publishSheet(drawing, bimState.model, activeBimSheet, bimState.issues);
+      if (res.pdf) downloadPdfBytes(res.pdf, activeBimSheet.number + ".pdf");
+    } finally {
+      setBusyPdf(false);
+    }
+  };
+
+  const handlePublishSetPdf = async () => {
+    setBusyPdf(true);
+    try {
+      if (isBim && bimState) {
+        const res = await publishSheetSet(drawing, bimState.model, bimSheets, bimState.issues);
+        if (res.pdf) downloadPdfBytes(res.pdf, exportBaseName(drawing) + "-set.pdf");
+      } else if (cadLayouts.length > 0) {
+        const res = await plotLayoutsToPdf(
+          drawing,
+          cadLayouts.map((layout) => ({ layout, bookmarkTitle: layout.name })),
+        );
+        if (res.bytes) downloadPdfBytes(res.bytes, exportBaseName(drawing) + "-set.pdf");
+      }
+    } finally {
+      setBusyPdf(false);
+    }
+  };
+
+  const placeBimView = (viewId: string) => {
+    if (!bimState || !activeBimSheet) return;
+    const model = bimState.model;
+    const slot = nextViewportPlacement(model, activeBimSheet);
+    const vp = {
+      id: model.mint(),
+      viewId,
+      at: slot.at,
+      widthMm: slot.widthMm,
+      heightMm: slot.heightMm,
+      showTitle: true,
+    };
+    activeBimSheet.viewports.push(vp);
+    autoArrangeSheetViewports(model, activeBimSheet);
+    setSelectedVpId(vp.id);
+    notifyBimState(drawing);
+  };
+
+  const createAndPlaceBimCut = (kind: "section" | "elevation") => {
+    if (!bimState || !activeBimSheet) return;
+    const model = bimState.model;
+    const count = model.views().filter((v) => v.type === kind).length + 1;
+    const v =
+      kind === "section"
+        ? makeView(model.mint(), "Section " + count, "section")
+        : {
+            ...makeView(model.mint(), "Elevation " + count, "elevation"),
+            elevationDirection: "south" as const,
+          };
+    model.addView(v);
+    placeBimView(v.id);
+    syncEmitted(drawing, model, kind === "section" ? "AddSection" : "AddElevation");
+  };
+
+  const createAndPlaceBimSchedule = () => {
+    if (!bimState || !activeBimSheet) return;
+    const model = bimState.model;
+    const count = model.views().filter((v) => v.type === "schedule").length + 1;
+    const v = makeView(model.mint(), "Door Schedule " + count, "schedule");
+    v.schedule = makeSchedule("door", ["mark", "type", "level", "width", "height"]);
+    model.addView(v);
+    placeBimView(v.id);
+  };
+
+  const createAndPlaceBimCallout = () => {
+    if (!bimState || !activeBimSheet) return;
+    const res = createDetailCalloutAndPlaceOnSheet(drawing, bimState.model, {
+      sheetId: activeBimSheet.id,
+      scale: detailScale,
+    });
+    if (res) {
+      setSelectedVpId(res.viewport.id);
+      notifyBimState(drawing);
+    }
+  };
+
+  const addCadViewport = (preset: "plan" | "front" | "right" | "iso") => {
+    if (!activeCadLayout) return;
+    const area = printableArea(
+      activeCadLayout,
+      sheetMargins(drawing, activeCadLayout),
+      unitsOf(drawing).baseUnit,
+    );
+    if (!area) return;
+    const existingCount = [...activeCadLayout.space.all()].filter((e) => e.type === "viewport").length;
+    const cols = 2;
+    const rows = 2;
+    const col = existingCount % cols;
+    const row = Math.floor(existingCount / cols) % rows;
+    const totalW = Math.max(1, area.maxX - area.minX);
+    const totalH = Math.max(1, area.maxY - area.minY);
+    const cellW = totalW / (existingCount === 0 ? 1 : cols) - (existingCount === 0 ? 0 : totalW * 0.02);
+    const cellH = totalH / (existingCount === 0 ? 1 : rows) - (existingCount === 0 ? 0 : totalH * 0.02);
+    const cx =
+      existingCount === 0
+        ? (area.minX + area.maxX) / 2
+        : area.minX + col * (totalW / cols) + cellW / 2;
+    const cy =
+      existingCount === 0
+        ? (area.minY + area.maxY) / 2
+        : area.maxY - row * (totalH / rows) - cellH / 2;
+
+    const ext = drawing.modelSpace().extents({
+      selectable: () => true,
+      visible: () => true,
+      hits: () => false,
+      touches: () => false,
+    });
+    const target = ext
+      ? { x: (ext.minX + ext.maxX) / 2, y: (ext.minY + ext.maxY) / 2 }
+      : { x: 0, y: 0 };
+    const mw = ext ? Math.max(1, ext.maxX - ext.minX) : cellW;
+    const mh = ext ? Math.max(1, ext.maxY - ext.minY) : cellH;
+    const fitScale = Math.min(cellW / mw, cellH / mh) * 0.85;
+
+    const viewSpec =
+      preset === "iso"
+        ? viewportViewOf(PRESET_VIEWS.se.azimuth, PRESET_VIEWS.se.elevation)
+        : preset === "front"
+          ? viewportViewOf(PRESET_VIEWS.front.azimuth, PRESET_VIEWS.front.elevation)
+          : preset === "right"
+            ? viewportViewOf(PRESET_VIEWS.right.azimuth, PRESET_VIEWS.right.elevation)
+            : undefined;
+
+    const vp: ViewportEntity = {
+      id: drawing.nextId(),
+      layerId: drawing.activeLayer,
+      ...DEFAULT_APPEARANCE,
+      ...makeViewportFields({ x: cx, y: cy }, Math.max(0.5, cellW), Math.max(0.5, cellH), {
+        target,
+        scale: fitScale,
+      }),
+      ...(viewSpec ? { view: { ...viewSpec } } : {}),
+    };
+    const prevSpace = drawing.activeSpace;
+    drawing.setActiveSpace(activeCadLayout.id);
+    historyFor(drawing).execute(new AddEntitiesCommand(drawing, [vp as Entity], "AddViewport"));
+    drawing.setActiveSpace(prevSpace);
+    setSelectedVpId(vp.id);
+  };
+
+  const removeSelectedVp = () => {
+    if (!selectedVpId) return;
+    if (isBim && bimState && activeBimSheet) {
+      activeBimSheet.viewports = activeBimSheet.viewports.filter((v) => v.id !== selectedVpId);
+      setSelectedVpId(null);
+      notifyBimState(drawing);
+      return;
+    }
+    if (activeCadLayout) {
+      const vp = activeCadLayout.space.get(selectedVpId);
+      if (vp) {
+        const prevSpace = drawing.activeSpace;
+        drawing.setActiveSpace(activeCadLayout.id);
+        historyFor(drawing).execute(new ModifyEntitiesCommand(drawing, [vp], [], "RemoveViewport"));
+        drawing.setActiveSpace(prevSpace);
+      }
+      setSelectedVpId(null);
+    }
+  };
+
+  const selectedBimVp =
+    isBim && activeBimSheet && selectedVpId
+      ? activeBimSheet.viewports.find((v) => v.id === selectedVpId) ?? null
+      : null;
+  const selectedBimView =
+    selectedBimVp && bimState ? bimState.model.view(selectedBimVp.viewId) ?? null : null;
+
+  const selectedCadVp =
+    !isBim && activeCadLayout && selectedVpId
+      ? (activeCadLayout.space.get(selectedVpId) as ViewportEntity | undefined) ?? null
+      : null;
+  const cadScaleChoices = scaleOptions(
+    selectedCadVp?.scale ?? 1,
+    scaleSystemOf(unitsOf(drawing).baseUnit),
+  );
+  const fmtRatio = (n: number) => [1, n].join(":");
+
+  const renderRailActions = (id: string, idx: number) => (
+    <div style={{ display: "inline-flex", gap: 2, marginTop: 3 }}>
+      <button
+        type="button"
+        data-testid={"sheet-studio-up-" + id}
+        aria-label={t("sheetStudio.moveUp")}
+        title={t("sheetStudio.moveUp")}
+        disabled={idx <= 0}
+        style={miniBtn}
+        onClick={(e) => {
+          e.stopPropagation();
+          handleMoveSheet(id, -1);
+        }}
+      >
+        ↑
+      </button>
+      <button
+        type="button"
+        data-testid={"sheet-studio-down-" + id}
+        aria-label={t("sheetStudio.moveDown")}
+        title={t("sheetStudio.moveDown")}
+        disabled={idx >= listIds.length - 1}
+        style={miniBtn}
+        onClick={(e) => {
+          e.stopPropagation();
+          handleMoveSheet(id, 1);
+        }}
+      >
+        ↓
+      </button>
+      <button
+        type="button"
+        data-testid={"sheet-studio-dup-" + id}
+        aria-label={t("sheetStudio.duplicate")}
+        title={t("sheetStudio.duplicate")}
+        style={miniBtn}
+        onClick={(e) => {
+          e.stopPropagation();
+          handleDuplicateSheet(id);
+        }}
+      >
+        ⧉
+      </button>
+      <button
+        type="button"
+        data-testid={"sheet-studio-del-" + id}
+        aria-label={t("sheetStudio.delete")}
+        title={t("sheetStudio.delete")}
+        disabled={listIds.length <= 1}
+        style={{ ...miniBtn, color: listIds.length <= 1 ? "var(--text-dim)" : "var(--danger, #e06c75)" }}
+        onClick={(e) => {
+          e.stopPropagation();
+          handleDeleteSheet(id);
+        }}
+      >
+        ×
+      </button>
+    </div>
+  );
+
+  return (
+    <div
+      data-testid="sheet-studio-viewport"
+      style={{
+        position: "absolute",
+        inset: 0,
+        display: "flex",
+        flexDirection: "column",
+        background: "var(--bg)",
+        color: "var(--text)",
+        overflow: "hidden",
+      }}
+    >
+      {/* Top Toolbar */}
+      <div
+        style={{
+          display: "flex",
+          alignItems: "center",
+          gap: 6,
+          padding: "6px 12px",
+          borderBottom: "1px solid var(--border)",
+          background: "var(--bg-panel)",
+          flexWrap: "wrap",
+        }}
+      >
+        <strong style={{ fontSize: 12.5, marginRight: 6 }}>{t("sheetStudio.title")}</strong>
+        <button
+          type="button"
+          data-testid="sheet-studio-view-grid"
+          aria-pressed={subView === "grid"}
+          style={toolBtn(subView === "grid")}
+          onClick={() => setSubView("grid")}
+        >
+          {t("sheetStudio.viewGrid")}
+        </button>
+        <button
+          type="button"
+          data-testid="sheet-studio-view-single"
+          aria-pressed={subView === "sheet"}
+          style={toolBtn(subView === "sheet")}
+          onClick={() => setSubView("sheet")}
+        >
+          {t("sheetStudio.viewSheet")}
+        </button>
+        <div style={{ display: "inline-flex", alignItems: "center", gap: 4, marginLeft: 4 }}>
+          <button
+            type="button"
+            data-testid="sheet-studio-prev"
+            aria-label={t("sheetStudio.prev")}
+            disabled={listIds.length <= 1}
+            style={toolBtn(false)}
+            onClick={() => handleStep(-1)}
+          >
+            ◀
+          </button>
+          <span style={{ fontSize: 11, fontVariantNumeric: "tabular-nums", color: "var(--text-dim)", minWidth: 36, textAlign: "center" }}>
+            {listIds.length > 0 ? activeIdx + 1 + " / " + listIds.length : "0 / 0"}
+          </span>
+          <button
+            type="button"
+            data-testid="sheet-studio-next"
+            aria-label={t("sheetStudio.next")}
+            disabled={listIds.length <= 1}
+            style={toolBtn(false)}
+            onClick={() => handleStep(1)}
+          >
+            ▶
+          </button>
+        </div>
+        <button
+          type="button"
+          data-testid="sheet-studio-new"
+          style={{ ...toolBtn(false), borderColor: "var(--accent)", color: "var(--accent)", fontWeight: 600 }}
+          onClick={handleNewSheet}
+        >
+          {t("sheetStudio.newSheet")}
+        </button>
+        <div style={{ flex: 1 }} />
+        <button
+          type="button"
+          data-testid="sheet-studio-open-paperspace"
+          style={toolBtn(false)}
+          onClick={() => {
+            if (isBim && activeBimSheet) {
+              openSheetInWorkspaceTab(drawing, activeBimSheet.id);
+              return;
+            }
+            if (activeCadLayout) drawing.setActiveSpace(activeCadLayout.id);
+            bus.emit("pane:mode", { documentId: drawing.id, mode: "2d" });
+          }}
+        >
+          {t("sheetStudio.openPaperSpace")}
+        </button>
+        {isBim && activeBimSheet && (
+          <button
+            type="button"
+            data-testid="sheet-studio-publish-pdf"
+            disabled={busyPdf}
+            style={toolBtn(false)}
+            onClick={() => void handlePublishPdf().catch(() => {})}
+          >
+            {t("sheetStudio.publishPdf")}
+          </button>
+        )}
+        <button
+          type="button"
+          data-testid="sheet-studio-publish-set"
+          disabled={busyPdf || listIds.length === 0}
+          style={toolBtn(false)}
+          onClick={() => void handlePublishSetPdf().catch(() => {})}
+        >
+          {t("sheetStudio.publishSet")}
+        </button>
+        <button
+          type="button"
+          data-testid="sheet-studio-back-model"
+          style={toolBtn(false)}
+          onClick={handleBackToModel}
+        >
+          {t("sheetStudio.backToModel")}
+        </button>
+      </div>
+
+      {/* Main 3-column Body */}
+      <div style={{ flex: 1, minHeight: 0, display: "flex", overflow: "hidden" }}>
+        {/* Left Sheet List Rail */}
+        <div
+          style={{
+            width: 215,
+            flexShrink: 0,
+            borderRight: "1px solid var(--border)",
+            background: "var(--bg-panel)",
+            overflowY: "auto",
+            padding: 8,
+            display: "flex",
+            flexDirection: "column",
+            gap: 4,
+          }}
+        >
+          {isBim
+            ? bimSheets.map((sh, idx) => {
+                const isSel = sh.id === resolvedActiveId;
+                return (
+                  <div
+                    key={sh.id}
+                    data-testid={"sheet-studio-nav-" + sh.id}
+                    onClick={() => {
+                      setActiveId(sh.id);
+                      setSelectedVpId(null);
+                    }}
+                    onDoubleClick={() => {
+                      setActiveId(sh.id);
+                      setSubView("sheet");
+                    }}
+                    style={navBtn(isSel)}
+                  >
+                    <div style={{ fontWeight: 600, fontSize: 11.5 }}>{sh.number}</div>
+                    <div style={{ fontSize: 11, color: "var(--text-dim)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                      {sh.name}
+                    </div>
+                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                      <span style={{ fontSize: 10, color: "var(--text-dim)" }}>
+                        {t("sheetStudio.viewportsCount", { count: String(sh.viewports.length) })}
+                      </span>
+                      {renderRailActions(sh.id, idx)}
+                    </div>
+                  </div>
+                );
+              })
+            : cadLayouts.map((ly, idx) => {
+                const isSel = ly.id === resolvedActiveId;
+                const vpCount = [...ly.space.all()].filter((e) => e.type === "viewport").length;
+                return (
+                  <div
+                    key={ly.id}
+                    data-testid={"sheet-studio-nav-" + ly.id}
+                    onClick={() => {
+                      setActiveId(ly.id);
+                      setSelectedVpId(null);
+                    }}
+                    onDoubleClick={() => {
+                      setActiveId(ly.id);
+                      setSubView("sheet");
+                    }}
+                    style={navBtn(isSel)}
+                  >
+                    <div style={{ fontWeight: 600, fontSize: 11.5 }}>{ly.name}</div>
+                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                      <span style={{ fontSize: 10, color: "var(--text-dim)" }}>
+                        {t("sheetStudio.viewportsCount", { count: String(vpCount) })}
+                      </span>
+                      {renderRailActions(ly.id, idx)}
+                    </div>
+                  </div>
+                );
+              })}
+        </div>
+
+        {/* Center Canvas / Grid */}
+        <div style={{ flex: 1, minWidth: 0, overflow: "auto", padding: 16, display: "flex", flexDirection: "column", gap: 12 }}>
+          {listIds.length === 0 ? (
+            <div style={{ margin: "auto", textAlign: "center", color: "var(--text-dim)", fontSize: 13 }}>
+              <p>{t("sheetStudio.emptySet")}</p>
+              <button type="button" style={{ ...toolBtn(true), padding: "6px 14px" }} onClick={handleNewSheet}>
+                {t("sheetStudio.newSheet")}
+              </button>
+            </div>
+          ) : subView === "grid" ? (
+            <>
+              <div style={{ fontSize: 11, color: "var(--text-dim)" }}>{t("sheetStudio.clickToExpand")}</div>
+              <div
+                data-testid="sheet-studio-grid"
+                style={{
+                  display: "grid",
+                  gridTemplateColumns: "repeat(auto-fill, minmax(260px, 1fr))",
+                  gap: 16,
+                }}
+              >
+                {isBim && bimState
+                  ? bimSheets.map((sh) => {
+                      const prev = buildSheetPreview(bimState.model, sh);
+                      const isSel = sh.id === resolvedActiveId;
+                      return (
+                        <button
+                          key={sh.id}
+                          type="button"
+                          data-testid={"sheet-studio-card-" + sh.id}
+                          onClick={() => {
+                            setActiveId(sh.id);
+                            setSubView("sheet");
+                          }}
+                          style={{
+                            display: "flex",
+                            flexDirection: "column",
+                            gap: 8,
+                            padding: 10,
+                            borderRadius: 6,
+                            border: isSel ? "2px solid var(--accent)" : "1px solid var(--border)",
+                            background: "var(--bg-panel)",
+                            color: "var(--text)",
+                            cursor: "pointer",
+                            textAlign: "left",
+                          }}
+                        >
+                          <div style={{ aspectRatio: prev.size.width + " / " + prev.size.height, width: "100%", overflow: "hidden" }}>
+                            <BimSheetSvg preview={prev} />
+                          </div>
+                          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 6 }}>
+                            <strong style={{ fontSize: 12 }}>{sh.number + " — " + sh.name}</strong>
+                            <span style={{ fontSize: 10.5, color: "var(--text-dim)", whiteSpace: "nowrap" }}>
+                              {t("sheetStudio.viewportsCount", { count: String(sh.viewports.length) })}
+                            </span>
+                          </div>
+                        </button>
+                      );
+                    })
+                  : cadLayouts.map((ly) => {
+                      const paper = ly.paper;
+                      const vpCount = [...ly.space.all()].filter((e) => e.type === "viewport").length;
+                      const isSel = ly.id === resolvedActiveId;
+                      return (
+                        <button
+                          key={ly.id}
+                          type="button"
+                          data-testid={"sheet-studio-card-" + ly.id}
+                          onClick={() => {
+                            setActiveId(ly.id);
+                            setSubView("sheet");
+                          }}
+                          style={{
+                            display: "flex",
+                            flexDirection: "column",
+                            gap: 8,
+                            padding: 10,
+                            borderRadius: 6,
+                            border: isSel ? "2px solid var(--accent)" : "1px solid var(--border)",
+                            background: "var(--bg-panel)",
+                            color: "var(--text)",
+                            cursor: "pointer",
+                            textAlign: "left",
+                          }}
+                        >
+                          <div style={{ aspectRatio: Math.max(1, paper.width) + " / " + Math.max(1, paper.height), width: "100%", overflow: "hidden" }}>
+                            <CadLayoutSvg drawing={drawing} layout={ly} />
+                          </div>
+                          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 6 }}>
+                            <strong style={{ fontSize: 12 }}>{ly.name}</strong>
+                            <span style={{ fontSize: 10.5, color: "var(--text-dim)", whiteSpace: "nowrap" }}>
+                              {t("sheetStudio.viewportsCount", { count: String(vpCount) })}
+                            </span>
+                          </div>
+                        </button>
+                      );
+                    })}
+              </div>
+            </>
+          ) : (
+            <div data-testid="sheet-studio-single" style={{ display: "flex", flexDirection: "column", gap: 10, flex: 1, minHeight: 0 }}>
+              {/* Sheet Meta Strip */}
+              <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                {isBim && bimState && activeBimSheet && (
+                  <>
+                    <input
+                      type="text"
+                      aria-label={t("bim.sheetComposer.sheetNumber")}
+                      value={activeBimSheet.number}
+                      onChange={(e) => {
+                        activeBimSheet.number = e.target.value;
+                        notifyBimState(drawing);
+                      }}
+                      style={{ ...inputStyle, width: 84 }}
+                    />
+                    <input
+                      type="text"
+                      aria-label={t("bim.sheetComposer.sheetName")}
+                      value={activeBimSheet.name}
+                      onChange={(e) => {
+                        activeBimSheet.name = e.target.value;
+                        notifyBimState(drawing);
+                      }}
+                      style={{ ...inputStyle, width: 180 }}
+                    />
+                    <div style={{ width: 76 }}>
+                      <Select
+                        ariaLabel={t("bim.sheetComposer.paperSize")}
+                        value={
+                          (activeBimSheet.titleblockId
+                            ? bimState.model.titleblock(activeBimSheet.titleblockId)?.size
+                            : undefined) ?? "A1"
+                        }
+                        options={SHEET_SIZE_LIST.map((sz) => ({ value: sz, label: sz }))}
+                        onChange={(sz) => {
+                          const tb = activeBimSheet.titleblockId
+                            ? bimState.model.titleblock(activeBimSheet.titleblockId)
+                            : undefined;
+                          if (tb) {
+                            tb.size = sz as SheetSize;
+                            notifyBimState(drawing);
+                          }
+                        }}
+                      />
+                    </div>
+                    <button
+                      type="button"
+                      data-testid="sheet-studio-auto-arrange"
+                      style={toolBtn(false)}
+                      onClick={() => {
+                        autoArrangeSheetViewports(bimState.model, activeBimSheet);
+                        notifyBimState(drawing);
+                      }}
+                    >
+                      {t("sheetStudio.autoArrange")}
+                    </button>
+                    <button
+                      type="button"
+                      data-testid="sheet-studio-tb-toggle"
+                      aria-pressed={tbOpen}
+                      style={toolBtn(tbOpen)}
+                      onClick={() => setTbOpen((v) => !v)}
+                    >
+                      {t("sheetStudio.titleblockHeading")}
+                    </button>
+                  </>
+                )}
+                {!isBim && activeCadLayout && (
+                  <strong style={{ fontSize: 13 }}>{activeCadLayout.name}</strong>
+                )}
+              </div>
+
+              {/* Collapsible BIM Titleblock Fields Editor */}
+              {isBim && bimState && tbOpen && (
+                <div
+                  data-testid="sheet-studio-tb-editor"
+                  style={{
+                    display: "grid",
+                    gridTemplateColumns: "repeat(auto-fill, minmax(160px, 1fr))",
+                    gap: 6,
+                    padding: 8,
+                    borderRadius: 5,
+                    border: "1px solid var(--border)",
+                    background: "var(--bg-panel)",
+                  }}
+                >
+                  {(
+                    [
+                      ["name", "sheetStudio.projectName"],
+                      ["number", "sheetStudio.projectNumber"],
+                      ["clientName", "sheetStudio.clientName"],
+                      ["drawnBy", "sheetStudio.drawnBy"],
+                      ["checkedBy", "sheetStudio.checkedBy"],
+                      ["issueDate", "sheetStudio.issueDate"],
+                    ] as const
+                  ).map(([field, labelKey]) => (
+                    <label key={field} style={{ display: "flex", flexDirection: "column", gap: 2, fontSize: 10 }}>
+                      <span style={{ color: "var(--text-dim)" }}>{t(labelKey)}</span>
+                      <input
+                        type="text"
+                        data-testid={"sheet-studio-tb-" + field}
+                        value={bimState.model.project[field]}
+                        onChange={(e) => {
+                          bimState.model.project[field] = e.target.value;
+                          notifyBimState(drawing);
+                        }}
+                        style={inputStyle}
+                      />
+                    </label>
+                  ))}
+                </div>
+              )}
+
+              {/* Expanded Sheet SVG Canvas */}
+              <div
+                data-testid="sheet-studio-canvas"
+                style={{
+                  flex: 1,
+                  minHeight: 300,
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  padding: 12,
+                  borderRadius: 6,
+                  background: "var(--bg-elev)",
+                  overflow: "auto",
+                }}
+              >
+                {isBim && bimState && activeBimSheet ? (
+                  (() => {
+                    const prev = buildSheetPreview(bimState.model, activeBimSheet);
+                    return (
+                      <div style={{ width: "100%", maxWidth: 960, aspectRatio: prev.size.width + " / " + prev.size.height }}>
+                        <BimSheetSvg
+                          preview={prev}
+                          selectedVpId={selectedVpId}
+                          interactive
+                          svgRef={svgRef}
+                          onSelectVp={setSelectedVpId}
+                          onStartMove={(vpId, cx, cy, e) => {
+                            setBimDrag({ kind: "move", vpId, startClientX: e.clientX, startClientY: e.clientY, startCx: cx, startCy: cy });
+                          }}
+                          onStartResize={(vpId, left, top, w, h, e) => {
+                            setBimDrag({ kind: "resize", vpId, startClientX: e.clientX, startClientY: e.clientY, startLeft: left, startTop: top, startW: w, startH: h });
+                          }}
+                        />
+                      </div>
+                    );
+                  })()
+                ) : activeCadLayout ? (
+                  (() => {
+                    const paper = activeCadLayout.paper;
+                    return (
+                      <div style={{ width: "100%", maxWidth: 960, aspectRatio: Math.max(1, paper.width) + " / " + Math.max(1, paper.height) }}>
+                        <CadLayoutSvg
+                          drawing={drawing}
+                          layout={activeCadLayout}
+                          selectedVpId={selectedVpId}
+                          interactive
+                          svgRef={svgRef}
+                          cadDrag={cadDrag}
+                          onSelectVp={setSelectedVpId}
+                          onStartMove={(vp, e) => {
+                            setCadDrag({
+                              kind: "move",
+                              vpId: vp.id,
+                              startClientX: e.clientX,
+                              startClientY: e.clientY,
+                              orig: vp,
+                              curX: vp.center.x,
+                              curY: vp.center.y,
+                              curW: vp.width,
+                              curH: vp.height,
+                            });
+                          }}
+                          onStartResize={(vp, left, top, e) => {
+                            setCadDrag({
+                              kind: "resize",
+                              vpId: vp.id,
+                              startClientX: e.clientX,
+                              startClientY: e.clientY,
+                              orig: vp,
+                              startLeft: left,
+                              startTop: top,
+                              curX: vp.center.x,
+                              curY: vp.center.y,
+                              curW: vp.width,
+                              curH: vp.height,
+                            });
+                          }}
+                        />
+                      </div>
+                    );
+                  })()
+                ) : null}
+              </div>
+            </div>
+          )}
+        </div>
+
+        {/* Right Palette (shown in Sheet View) */}
+        {subView === "sheet" && (
+          <div
+            data-testid="sheet-studio-palette"
+            style={{
+              width: 248,
+              flexShrink: 0,
+              borderLeft: "1px solid var(--border)",
+              background: "var(--bg-panel)",
+              overflowY: "auto",
+              padding: 10,
+              display: "flex",
+              flexDirection: "column",
+              gap: 10,
+            }}
+          >
+            {isBim && bimState && activeBimSheet ? (
+              <>
+                <div style={{ fontSize: 11, fontWeight: 700, textTransform: "uppercase", color: "var(--text-dim)" }}>
+                  {t("sheetStudio.addViewsHeading")}
+                </div>
+                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 4 }}>
+                  <button
+                    type="button"
+                    data-testid="sheet-studio-add-section"
+                    style={toolBtn(false)}
+                    onClick={() => createAndPlaceBimCut("section")}
+                  >
+                    {t("sheetStudio.newSectionCut")}
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="sheet-studio-add-elevation"
+                    style={toolBtn(false)}
+                    onClick={() => createAndPlaceBimCut("elevation")}
+                  >
+                    {t("sheetStudio.newElevation")}
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="sheet-studio-add-schedule"
+                    style={toolBtn(false)}
+                    onClick={createAndPlaceBimSchedule}
+                  >
+                    {t("sheetStudio.addSchedule")}
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="sheet-studio-add-callout"
+                    style={toolBtn(false)}
+                    onClick={createAndPlaceBimCallout}
+                  >
+                    {t("sheetStudio.addDetailCallout")}
+                  </button>
+                </div>
+                <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 6 }}>
+                  <span style={{ fontSize: 10.5, color: "var(--text-dim)" }}>{t("sheetStudio.detailScale")}</span>
+                  <div style={{ width: 84 }}>
+                    <Select
+                      ariaLabel={t("sheetStudio.detailScale")}
+                      value={String(detailScale)}
+                      options={DETAIL_SCALES.map((sc) => ({ value: String(sc), label: fmtRatio(sc) }))}
+                      onChange={(val) => setDetailScale(Number(val) || 20)}
+                    />
+                  </div>
+                </div>
+                <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+                  {bimState.model.views().map((v) => {
+                    const placed = alreadyPlaced(bimState.model.sheets(), v.id);
+                    return (
+                      <div
+                        key={v.id}
+                        style={{
+                          display: "flex",
+                          alignItems: "center",
+                          justifyContent: "space-between",
+                          gap: 6,
+                          padding: "4px 6px",
+                          borderRadius: 4,
+                          border: "1px solid var(--border)",
+                          background: "var(--bg)",
+                          fontSize: 11,
+                        }}
+                      >
+                        <div style={{ minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                          {v.name}
+                        </div>
+                        {placed ? (
+                          <span style={{ fontSize: 9.5, color: "var(--text-dim)", whiteSpace: "nowrap" }}>
+                            {t("sheetStudio.placedBadge")}
+                          </span>
+                        ) : (
+                          <button
+                            type="button"
+                            data-testid={"sheet-studio-place-view-" + v.id}
+                            style={{ ...toolBtn(false), padding: "2px 6px", fontSize: 10 }}
+                            onClick={() => placeBimView(v.id)}
+                          >
+                            {t("sheetStudio.placeOnSheet")}
+                          </button>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+                {selectedBimVp && selectedBimView && (
+                  <div style={{ borderTop: "1px solid var(--border)", paddingTop: 8, display: "flex", flexDirection: "column", gap: 6 }}>
+                    <div style={{ fontSize: 11, fontWeight: 700, textTransform: "uppercase", color: "var(--text-dim)" }}>
+                      {t("sheetStudio.selectedVpHeading")}
+                    </div>
+                    <div style={{ fontSize: 11.5, fontWeight: 600 }}>{selectedBimView.name}</div>
+                    <Select
+                      ariaLabel={t("sheetStudio.vpScale")}
+                      value={String(selectedBimView.scale)}
+                      options={[
+                        ...(BIM_SCALES.includes(selectedBimView.scale as (typeof BIM_SCALES)[number])
+                          ? []
+                          : [{ value: String(selectedBimView.scale), label: fmtRatio(selectedBimView.scale) }]),
+                        ...BIM_SCALES.map((sc) => ({ value: String(sc), label: fmtRatio(sc) })),
+                      ]}
+                      onChange={(val) => {
+                        const n = Number(val);
+                        if (!Number.isFinite(n) || n <= 0) return;
+                        selectedBimView.scale = n;
+                        notifyBimState(drawing);
+                      }}
+                    />
+                    <button
+                      type="button"
+                      data-testid="sheet-studio-remove-vp"
+                      style={{ ...toolBtn(false), color: "var(--danger, #e06c75)" }}
+                      onClick={removeSelectedVp}
+                    >
+                      {t("sheetStudio.removeVp")}
+                    </button>
+                  </div>
+                )}
+              </>
+            ) : (
+              <>
+                <div style={{ fontSize: 11, fontWeight: 700, textTransform: "uppercase", color: "var(--text-dim)" }}>
+                  {t("sheetStudio.addViewportHeading")}
+                </div>
+                <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+                  <button type="button" data-testid="sheet-studio-cad-add-plan" style={toolBtn(false)} onClick={() => addCadViewport("plan")}>
+                    {t("sheetStudio.addPlanVp")}
+                  </button>
+                  <button type="button" data-testid="sheet-studio-cad-add-front" style={toolBtn(false)} onClick={() => addCadViewport("front")}>
+                    {t("sheetStudio.addFrontVp")}
+                  </button>
+                  <button type="button" data-testid="sheet-studio-cad-add-right" style={toolBtn(false)} onClick={() => addCadViewport("right")}>
+                    {t("sheetStudio.addRightVp")}
+                  </button>
+                  <button type="button" data-testid="sheet-studio-cad-add-iso" style={toolBtn(false)} onClick={() => addCadViewport("iso")}>
+                    {t("sheetStudio.addIsoVp")}
+                  </button>
+                </div>
+                {selectedCadVp && activeCadLayout && (
+                  <div style={{ borderTop: "1px solid var(--border)", paddingTop: 8, display: "flex", flexDirection: "column", gap: 6 }}>
+                    <div style={{ fontSize: 11, fontWeight: 700, textTransform: "uppercase", color: "var(--text-dim)" }}>
+                      {t("sheetStudio.selectedVpHeading")}
+                    </div>
+                    <Select
+                      ariaLabel={t("sheetStudio.vpScale")}
+                      value={String(selectedCadVp.scale)}
+                      options={[
+                        ...(cadScaleChoices.some((o) => o === selectedCadVp.scale)
+                          ? []
+                          : [{ value: String(selectedCadVp.scale), label: formatScale(selectedCadVp.scale) }]),
+                        ...cadScaleChoices.map((o) => ({ value: String(o), label: formatScale(o) })),
+                      ]}
+                      onChange={(val) => {
+                        const n = Number(val);
+                        if (!Number.isFinite(n) || n <= 0) return;
+                        const next: ViewportEntity = { ...selectedCadVp, scale: n };
+                        const prevSpace = drawing.activeSpace;
+                        drawing.setActiveSpace(activeCadLayout.id);
+                        historyFor(drawing).execute(
+                          new ModifyEntitiesCommand(drawing, [selectedCadVp as Entity], [next as Entity], "ScaleViewport"),
+                        );
+                        drawing.setActiveSpace(prevSpace);
+                      }}
+                    />
+                    <button
+                      type="button"
+                      data-testid="sheet-studio-remove-vp"
+                      style={{ ...toolBtn(false), color: "var(--danger, #e06c75)" }}
+                      onClick={removeSelectedVp}
+                    >
+                      {t("sheetStudio.removeVp")}
+                    </button>
+                  </div>
+                )}
+              </>
+            )}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+const toolBtn = (active: boolean): React.CSSProperties => ({
+  padding: "4px 9px",
+  borderRadius: 4,
+  border: active ? "1px solid var(--accent)" : "1px solid var(--border)",
+  background: active ? "color-mix(in srgb, var(--accent) 16%, transparent)" : "var(--bg)",
+  color: active ? "var(--accent)" : "var(--text)",
+  fontSize: 11,
+  cursor: "pointer",
+  whiteSpace: "nowrap",
+});
+
+const miniBtn: React.CSSProperties = {
+  padding: "1px 4px",
+  borderRadius: 3,
+  border: "1px solid var(--border)",
+  background: "var(--bg-panel)",
+  color: "var(--text)",
+  fontSize: 10,
+  lineHeight: 1.2,
+  cursor: "pointer",
+};
+
+const navBtn = (active: boolean): React.CSSProperties => ({
+  display: "flex",
+  flexDirection: "column",
+  gap: 2,
+  padding: "6px 8px",
+  borderRadius: 4,
+  border: active ? "1px solid var(--accent)" : "1px solid var(--border)",
+  background: active ? "color-mix(in srgb, var(--accent) 14%, transparent)" : "var(--bg)",
+  color: "var(--text)",
+  cursor: "pointer",
+  textAlign: "left",
+});
+
+const inputStyle: React.CSSProperties = {
+  padding: "3px 6px",
+  borderRadius: 4,
+  border: "1px solid var(--border)",
+  background: "var(--bg)",
+  color: "var(--text)",
+  fontSize: 11.5,
+};

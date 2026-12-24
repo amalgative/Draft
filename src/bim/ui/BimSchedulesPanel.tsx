@@ -457,6 +457,14 @@ export function BimSchedulesPanel({ drawing }: { drawing: Drawing }) {
           />
         </div>
         <div style={{ display: "flex", flexWrap: "wrap", gap: 4 }}>
+          <button
+            type="button"
+            data-testid="bim-schedules-open-studio"
+            style={{ ...actionBtn, flex: "1 1 auto", whiteSpace: "nowrap", borderColor: "var(--accent)", color: "var(--accent)" }}
+            onClick={() => bus.emit("pane:mode", { documentId: drawing.id, mode: "schedules" })}
+          >
+            {t("schedulesStudio.openStudio")}
+          </button>
           {(preset.id === "doors" || preset.id === "windows") && (
             <>
               <button
