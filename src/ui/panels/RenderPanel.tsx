@@ -12,10 +12,12 @@ import {
   applyLightingPreset,
   ASPECT_FRAMES,
   BACKDROP_MODES,
+  clearMaterialUvOverride,
   COMPOSITION_GUIDES,
   DEFAULT_SECTION_BOX,
   getLightingState,
   removeSceneLight,
+  setMaterialUvOverride,
   SKY_MODES,
   subscribeLightingState,
   TONE_MAPPING_MODES,
@@ -154,6 +156,7 @@ export function RenderPanel({
   const lightingPreset = useSettingsStore((s) => s.drafting.lightingPreset);
   const savedPresets = useSettingsStore((s) => s.drafting.renderPresets) ?? [];
   const [rig, setRig] = useState<LightingRigState>(() => getLightingState());
+  const [uvMatKey, setUvMatKey] = useState("");
   const [bookmarkName, setBookmarkName] = useState("");
   const [, bumpBookmarks] = useState(0);
   const [resId, setResId] = useState("fhd");
@@ -1324,6 +1327,50 @@ export function RenderPanel({
               onChange={(uvRotationDeg) => updateLightingState({ uvRotationDeg })}
             />
           </div>
+          <div style={{ display: "flex", gap: 4, alignItems: "center", marginTop: 2 }}>
+            <input
+              type="text"
+              data-testid="render-uv-mat-key"
+              value={uvMatKey}
+              placeholder={t("renderPanel.uv.materialKey")}
+              onChange={(e) => setUvMatKey(e.target.value)}
+              style={{
+                flex: 1,
+                minWidth: 0,
+                fontSize: 10.5,
+                padding: "3px 6px",
+                borderRadius: 3,
+                border: "1px solid var(--border)",
+                background: "var(--bg)",
+                color: "var(--text)",
+              }}
+            />
+            <button
+              type="button"
+              data-testid="render-uv-mat-apply"
+              disabled={!uvMatKey.trim()}
+              onClick={() => setMaterialUvOverride(uvMatKey, rig.uvScale, rig.uvRotationDeg)}
+              style={{ fontSize: 10, padding: "3px 6px", cursor: "pointer" }}
+            >
+              {t("renderPanel.uv.applyOverride")}
+            </button>
+            <button
+              type="button"
+              data-testid="render-uv-mat-clear"
+              disabled={!uvMatKey.trim()}
+              onClick={() => clearMaterialUvOverride(uvMatKey)}
+              style={{ fontSize: 10, padding: "3px 6px", cursor: "pointer" }}
+            >
+              {t("renderPanel.uv.clearOverride")}
+            </button>
+          </div>
+          {Object.keys(rig.uvOverrides).length > 0 && (
+            <div style={{ fontSize: 10, color: "var(--text-dim)" }}>
+              {Object.entries(rig.uvOverrides)
+                .map(([k, v]) => [k, `${v.uvScale.toFixed(1)}x`, `${Math.round(v.uvRotationDeg)}deg`].join(":"))
+                .join(", ")}
+            </div>
+          )}
           <Select
             ariaLabel={t("renderPanel.env.backdrop")}
             value={rig.backdropMode}

@@ -680,17 +680,25 @@ const bimCanvasHooks: BimCanvasHooks = {
     }
     return collectBim3dHandles(state.model, elIds);
   },
-  applyBim3dHandle(drawing, handleId, nextWorld) {
+  applyBim3dHandle(drawing, handleId, nextWorld, opts) {
     const state = getBimState(drawing);
-    if (!state) return false;
+    if (!state) return { ok: false };
     const allIds = new Set(state.model.elements().map((e) => e.id));
     const handle = collectBim3dHandles(state.model, allIds).find((h) => h.id === handleId);
-    if (!handle) return false;
+    if (!handle) return { ok: false };
     const res = applyBim3dHandleDrag(state.model, handle, nextWorld);
-    if (!res.ok) return false;
-    syncEmitted(drawing, state.model, "Edit3DHandle");
-    notifyBimState(drawing);
-    return true;
+    if (!res.ok) return { ok: false };
+    if (!opts?.skipSync) {
+      syncEmitted(drawing, state.model, opts?.undoName ?? "Edit3DHandle");
+      notifyBimState(drawing);
+    }
+    const readout = [
+      `${res.param}:${res.valueMm}mm`,
+      res.snappedLevel,
+    ]
+      .filter(Boolean)
+      .join("@");
+    return { ok: true, readout };
   },
   isFamilyEditTab(drawingId) {
     return Boolean(familyEditFor(drawingId) || sheetTabFor(drawingId));

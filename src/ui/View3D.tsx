@@ -57,6 +57,7 @@ import {
   getLightingState,
   LIGHTING_PRESET_IDS,
   lightingPresetLabel,
+  resolveUvTransform,
   subscribeLightingState,
   sunDirectionFromAngles,
   updateLightingState,
@@ -557,8 +558,18 @@ export function View3D({
     let lastSceneBounds: { minX: number; minY: number; minZ: number; maxX: number; maxY: number; maxZ: number } | null = null;
     type RenderGizmoDrag =
       | { kind: "light"; id: string; startX: number; startY: number; startPos: { x: number; y: number; z: number } }
+      | { kind: "spotTarget"; id: string; startX: number; startY: number; startPos: { x: number; y: number; z: number } }
       | { kind: "section"; axis: SectionBoxAxis; sign: -1 | 1; startX: number; startY: number; startBox: ReturnType<typeof getLightingState>["sectionBox"] }
-      | { kind: "bim3d"; handleId: string; axis: "z" | "xy"; startX: number; startY: number; startAt: { x: number; y: number; z: number } };
+      | {
+          kind: "bim3d";
+          handleId: string;
+          axis: "z" | "xy";
+          startX: number;
+          startY: number;
+          startAt: { x: number; y: number; z: number };
+          lastWorld?: { x: number; y: number; z: number };
+          readout?: string;
+        };
     const renderGizmoDragRef: { current: RenderGizmoDrag | null } = { current: null };
     const lighting = createLightingController({
       scene,
@@ -1147,11 +1158,10 @@ export function View3D({
       tex: MaterialTexture | null,
       isColor: boolean,
       role: "diffuse" | "bump" | "roughness" | "scalar",
+      materialKey?: string,
     ): Texture | null => {
       if (!tex || !tex.enabled || !tex.path.trim()) return null;
-      const uvRig = getLightingState();
-      const uvScale = uvRig.uvScale ?? 1;
-      const uvRot = uvRig.uvRotationDeg ?? 0;
+      const { uvScale, uvRotationDeg: uvRot } = resolveUvTransform(getLightingState(), materialKey);
       const cacheKey = `${tex.path}|${role}|${tex.repeat.u},${tex.repeat.v}|${tex.offset.u},${tex.offset.v}|${tex.rotation}|${uvScale}|${uvRot}`;
       const cached = textureCache.get(cacheKey);
       if (cached) return cached;
@@ -1833,13 +1843,14 @@ export function View3D({
             unionBounds3(matFaces.solids.bounds ?? null, matFaces.surfaces.bounds ?? null),
           );
           const props = extractPbrProps(sceneMat, defaults);
-          const map = resolveThreeTexture(props.diffuseTex, true, "diffuse");
-          const roughnessMap = resolveThreeTexture(props.roughnessTex, false, "roughness");
-          const metalnessMap = resolveThreeTexture(props.metalnessTex, false, "scalar");
-          const bumpMap = resolveThreeTexture(props.bumpTex, false, "bump");
-          const alphaMap = resolveThreeTexture(props.opacityTex, false, "scalar");
-          const emissiveMap = resolveThreeTexture(props.emissiveTex, true, "diffuse");
-          const aoMap = resolveThreeTexture(props.aoTex, false, "scalar");
+          const matKey = sceneMat.name || sceneMat.id;
+          const map = resolveThreeTexture(props.diffuseTex, true, "diffuse", matKey);
+          const roughnessMap = resolveThreeTexture(props.roughnessTex, false, "roughness", matKey);
+          const metalnessMap = resolveThreeTexture(props.metalnessTex, false, "scalar", matKey);
+          const bumpMap = resolveThreeTexture(props.bumpTex, false, "bump", matKey);
+          const alphaMap = resolveThreeTexture(props.opacityTex, false, "scalar", matKey);
+          const emissiveMap = resolveThreeTexture(props.emissiveTex, true, "diffuse", matKey);
+          const aoMap = resolveThreeTexture(props.aoTex, false, "scalar", matKey);
 
           const diffBlend = props.diffuseTex?.blend ?? 1;
           const baseColor = map
@@ -2854,6 +2865,25 @@ export function View3D({
               }
               ctx.stroke();
               ctx.restore();
+              const tx = light.targetX ?? light.x;
+              const ty = light.targetY ?? light.y;
+              const tz = light.targetZ ?? light.z - Math.max(1000, light.distance * 0.25);
+              const st = proj({ x: tx, y: ty, z: tz });
+              if (st) {
+                ctx.save();
+                ctx.fillStyle = "#f59e0b";
+                ctx.strokeStyle = "#ffffff";
+                ctx.lineWidth = 1.5;
+                ctx.beginPath();
+                ctx.moveTo(st.x, st.y - 6);
+                ctx.lineTo(st.x + 6, st.y);
+                ctx.lineTo(st.x, st.y + 6);
+                ctx.lineTo(st.x - 6, st.y);
+                ctx.closePath();
+                ctx.fill();
+                ctx.stroke();
+                ctx.restore();
+              }
             }
             const sl = proj({ x: light.x, y: light.y, z: light.z });
             if (!sl) continue;
@@ -2893,6 +2923,16 @@ export function View3D({
             }
             ctx.fill();
             ctx.stroke();
+            const dragActive = renderGizmoDragRef.current;
+            if (dragActive?.kind === "bim3d" && dragActive.handleId === bh.id && dragActive.readout) {
+              ctx.font = "11px monospace";
+              const rw = ctx.measureText(dragActive.readout).width;
+              ctx.fillStyle = "rgba(15, 23, 42, 0.88)";
+              ctx.fillRect(sh.x + 10, sh.y - 10, rw + 10, 18);
+              ctx.fillStyle = "#e0f2fe";
+              ctx.fillText(dragActive.readout, sh.x + 15, sh.y + 3);
+              ctx.fillStyle = "#06b6d4";
+            }
           }
           ctx.restore();
         }
@@ -2981,6 +3021,33 @@ export function View3D({
         const rigNow = getLightingState();
         if (rigNow.showGizmos) {
           const proj = projector();
+          let hitSpot: { id: string; x: number; y: number; z: number } | null = null;
+          let bestSpotDist = 12;
+          for (const sl of rigNow.sceneLights) {
+            if (sl.kind !== "spot" || !sl.enabled) continue;
+            const tx = sl.targetX ?? sl.x;
+            const ty = sl.targetY ?? sl.y;
+            const tz = sl.targetZ ?? sl.z - Math.max(1000, sl.distance * 0.25);
+            const sp = proj({ x: tx, y: ty, z: tz });
+            if (!sp) continue;
+            const d = Math.hypot(sp.x - at.x, sp.y - at.y);
+            if (d <= bestSpotDist) {
+              bestSpotDist = d;
+              hitSpot = { id: sl.id, x: tx, y: ty, z: tz };
+            }
+          }
+          if (hitSpot) {
+            e.preventDefault();
+            renderGizmoDragRef.current = {
+              kind: "spotTarget",
+              id: hitSpot.id,
+              startX: e.clientX,
+              startY: e.clientY,
+              startPos: { x: hitSpot.x, y: hitSpot.y, z: hitSpot.z },
+            };
+            host.setPointerCapture?.(e.pointerId);
+            return;
+          }
           const lightHit = hitSceneLight(rigNow.sceneLights, proj, at, 14);
           if (lightHit) {
             e.preventDefault();
@@ -3304,12 +3371,23 @@ export function View3D({
               z: Number((sp.z + worldShift.z).toFixed(2)),
             });
           }
+        } else if (rgDrag.kind === "spotTarget") {
+          const sp = rgDrag.startPos;
+          updateSceneLight(rgDrag.id, {
+            targetX: Number((sp.x + worldShift.x).toFixed(2)),
+            targetY: Number((sp.y + worldShift.y).toFixed(2)),
+            targetZ: Number((sp.z + worldShift.z).toFixed(2)),
+          });
         } else if (rgDrag.kind === "bim3d") {
           const nextWorld =
             rgDrag.axis === "z"
               ? { x: rgDrag.startAt.x, y: rgDrag.startAt.y, z: rgDrag.startAt.z + worldShift.z }
               : { x: rgDrag.startAt.x + worldShift.x, y: rgDrag.startAt.y + worldShift.y, z: rgDrag.startAt.z };
-          getBimCanvasHooks()?.applyBim3dHandle?.(drawing, rgDrag.handleId, nextWorld);
+          rgDrag.lastWorld = nextWorld;
+          const res = getBimCanvasHooks()?.applyBim3dHandle?.(drawing, rgDrag.handleId, nextWorld, {
+            skipSync: true,
+          });
+          if (res?.readout) rgDrag.readout = res.readout;
         } else if (lastSceneBounds) {
           const axisDelta =
             rgDrag.axis === "x"
@@ -3874,6 +3952,31 @@ export function View3D({
         sync();
       }),
     );
+    const offFocusCamera = bus.on(
+      "view3d:focusCamera",
+      gated((cam) => {
+        const dx = cam.eye.x - cam.target.x;
+        const dy = cam.eye.y - cam.target.y;
+        const dz = cam.eye.z - cam.target.z;
+        const horiz = Math.hypot(dx, dy);
+        const dist = Math.max(100, Math.hypot(dx, dy, dz));
+        const azimuth = Math.atan2(dx, -dy);
+        const elevation = clamp(Math.atan2(dz, Math.max(1e-3, horiz)), -Math.PI / 2, Math.PI / 2);
+        const fovRad = ((cam.fov ?? 60) * Math.PI) / 180;
+        const halfHeight = Math.max(50, dist * Math.tan(fovRad / 2) * 0.6);
+        restore({
+          name: "",
+          azimuth,
+          elevation,
+          roll: 0,
+          halfHeight,
+          target: { x: cam.target.x, y: cam.target.y, z: cam.target.z },
+          visualStyle: initPaneStyle(paneId, useSettingsStore.getState().drafting.visualStyle),
+          ucs: drawing.ucs.current,
+          space: drawing.activeSpace,
+        });
+      }),
+    );
 
     /**
      * ⚠ **BOTH, and the gizmo commit REPLACED one with the other.**
@@ -3906,7 +4009,16 @@ export function View3D({
         if (Math.hypot(at.x - from.x, at.y - from.y) >= 4 && session.pickIsAnswer) answerPoint(at);
       }
       if (renderGizmoDragRef.current) {
+        const done = renderGizmoDragRef.current;
         renderGizmoDragRef.current = null;
+        if (done.kind === "bim3d" && done.lastWorld) {
+          getBimCanvasHooks()?.applyBim3dHandle?.(drawing, done.handleId, done.lastWorld, {
+            skipSync: false,
+            undoName: "Edit3DHandle",
+          });
+          draw();
+          drawOverlay();
+        }
         return;
       }
       endGizmoDrag(e);
@@ -4060,6 +4172,7 @@ export function View3D({
       aoHandle?.composer.dispose?.();
       aoHandle = null;
       offLighting();
+      offFocusCamera();
       offGhost();
       if (silhouetteTimer) clearTimeout(silhouetteTimer);
       clearSilhouettes();

@@ -478,7 +478,10 @@ export async function importIfcToBim(
               : info.ifcType === "IFCCABLECARRIERSEGMENT"
                 ? "conduit"
                 : "cold_water";
-        const shape = mepProps.get("Shape") === "round" ? "round" : "rect";
+        const shape =
+          mepProps.get("Shape") === "round" || mepProps.get("SectionProfile") === "CIRCLE"
+            ? "round"
+            : "rect";
         const diam = Number(mepProps.get("DiameterMm")) || geom.thickness || 150;
         const w = Number(mepProps.get("WidthMm")) || geom.thickness || 400;
         const h =
@@ -487,6 +490,7 @@ export async function importIfcToBim(
             ? firstSolid.primitive.height
             : 250);
         const elev = Number(mepProps.get("ElevationMm")) || (firstSolid.elevation ?? 2400) + h / 2;
+        const slopePct = Number(mepProps.get("SlopePct")) || 0;
         const createdMep = createBimMepRun(model, {
           start: geom.start,
           end: geom.end,
@@ -497,6 +501,7 @@ export async function importIfcToBim(
           widthMm: w,
           heightMm: h,
           elevationMm: elev,
+          slopePct,
         });
         if (createdMep) {
           importedElements++;

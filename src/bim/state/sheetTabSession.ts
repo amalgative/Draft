@@ -122,6 +122,7 @@ export function openSheetInWorkspaceTab(
     syncing = true;
     try {
       syncSheetTabViewportToHost(doc.drawing.id);
+      syncSheetTabAnnotationsToHost(doc.drawing.id);
     } finally {
       syncing = false;
     }
@@ -216,6 +217,88 @@ export function syncSheetTabViewportToHost(
   }
   if (changed) notifyBimState(link.hostDrawing);
   return changed;
+}
+
+/**
+ * Sync edits made to a titleblock's `text` / `mtext` label entities or newly drafted
+ * paper-space `line` / `text` detail notes inside a Live Sheet Tab back to the host model.
+ */
+export function syncSheetTabAnnotationsToHost(tabDrawingId: string): {
+  readonly updatedTitleblock: boolean;
+  readonly syncedNotes: number;
+} {
+  const link = links.get(tabDrawingId);
+  if (!link) return { updatedTitleblock: false, syncedNotes: 0 };
+  const targetSheet = link.hostModel.sheet(link.sheetId);
+  if (!targetSheet) return { updatedTitleblock: false, syncedNotes: 0 };
+  const layout = link.tabDrawing.layout(link.layoutId);
+  if (!layout) return { updatedTitleblock: false, syncedNotes: 0 };
+
+  let updatedTitleblock = false;
+  let syncedNotes = 0;
+  const hostViewId = targetSheet.viewports[0]?.viewId;
+
+  for (const ent of layout.space.all()) {
+    if (ent.type === "text" && ent.id === `${targetSheet.id}:tb.sheetNumber`) {
+      const nextNum = ent.content.replace(/^sheetNumber:\s*/i, "").trim();
+      if (nextNum && nextNum !== targetSheet.number) {
+        targetSheet.number = nextNum;
+        link.sheetNumber = nextNum;
+        updatedTitleblock = true;
+      }
+      continue;
+    }
+    if (ent.type === "text" && ent.id === `${targetSheet.id}:tb.sheetName`) {
+      const nextName = ent.content.replace(/^sheetName:\s*/i, "").trim();
+      if (nextName && nextName !== targetSheet.name) {
+        targetSheet.name = nextName;
+        link.sheetName = nextName;
+        updatedTitleblock = true;
+      }
+      continue;
+    }
+    if (
+      hostViewId &&
+      !ent.id.startsWith(`${targetSheet.id}:`) &&
+      (ent.type === "text" || ent.type === "line")
+    ) {
+      const annId = `ann:sheettab:${targetSheet.id}:${ent.id}`;
+      const existing = link.hostModel.annotations().find((a) => a.id === annId);
+      if (existing) continue;
+      if (ent.type === "text") {
+        link.hostModel.addAnnotation({
+          kind: "detail",
+          id: annId,
+          viewId: hostViewId,
+          detailKind: "calloutNote",
+          points: [
+            { x: ent.at.x, y: ent.at.y },
+            { x: ent.at.x + 20, y: ent.at.y + 10 },
+          ],
+          color: "#0284c7",
+          label: ent.content,
+        });
+        syncedNotes++;
+      } else {
+        link.hostModel.addAnnotation({
+          kind: "detail",
+          id: annId,
+          viewId: hostViewId,
+          detailKind: "detailLine",
+          points: [
+            { x: ent.a.x, y: ent.a.y },
+            { x: ent.b.x, y: ent.b.y },
+          ],
+          color: "#334155",
+        });
+        syncedNotes++;
+      }
+    }
+  }
+  if (updatedTitleblock || syncedNotes > 0) {
+    notifyBimState(link.hostDrawing);
+  }
+  return { updatedTitleblock, syncedNotes };
 }
 
 /** Close a live BIM sheet tab and return focus to its host `.ambd` model. */

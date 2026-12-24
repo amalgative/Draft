@@ -22,14 +22,21 @@ import {
   logoutServerAuth,
   onServerAuthChange,
   parseConnectUri,
+  parseOpenResourceUri,
   ServerHttpError,
   setStoredServerSession,
   startEmailAuth,
   verifyEmailAuth,
   wsToHttpBase,
+  type ParsedOpenResourceUri,
   type ServerAuthActiveSession,
   type ServerInfo,
 } from "../../net/serverAuth";
+import {
+  consumePendingDeepLink,
+  resolveDeepLinkCollabFill,
+  resolveDeepLinkSettingsPatch,
+} from "../../net/deepLinkRouter";
 import {
   createDraftSpace,
   createDraftSpaceDrawing,
@@ -185,13 +192,45 @@ export function CollabPanel({
   };
 
   useEffect(() => {
-    if (typeof window === "undefined") return;
-    const rawConnect = new URLSearchParams(window.location.search).get("connect");
-    if (!rawConnect) return;
-    const parsed = parseConnectUri(rawConnect);
-    if (parsed) {
-      applyServerUrl(parsed.serverUrl);
+    const applyDeepLink = (resource: ParsedOpenResourceUri) => {
+      const fill = resolveDeepLinkCollabFill(resource);
+      const patch = resolveDeepLinkSettingsPatch(resource);
+      if (Object.keys(patch).length > 0) {
+        useSettingsStore.getState().setDrafting(patch);
+      }
+      if (fill.serverUrl) setServerDraft(fill.serverUrl);
+      if (fill.draftSpaceJoinCode) setJoinCode(fill.draftSpaceJoinCode);
+      setStatusError(null);
+      session.echo(
+        t("launch.echo.openedResource", {
+          kind: fill.kind,
+          id: fill.label || fill.id,
+        }),
+        "info",
+      );
+    };
+
+    const queued = consumePendingDeepLink();
+    if (queued) applyDeepLink(queued);
+
+    if (typeof window !== "undefined") {
+      const params = new URLSearchParams(window.location.search);
+      const rawConnect = params.get("connect");
+      if (rawConnect) {
+        const parsed = parseConnectUri(rawConnect);
+        if (parsed) applyServerUrl(parsed.serverUrl);
+      }
+      const rawOpen = params.get("open");
+      if (rawOpen) {
+        const parsedOpen = parseOpenResourceUri(rawOpen);
+        if (parsedOpen) applyDeepLink(parsedOpen);
+      }
     }
+
+    return bus.on("deeplink:open", (resource) => {
+      consumePendingDeepLink();
+      applyDeepLink(resource);
+    });
   }, []);
 
   const saveServerUrl = () => {

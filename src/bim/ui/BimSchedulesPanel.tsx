@@ -30,7 +30,7 @@ import {
 import { columnHeading, formatCell } from "../views/scheduleTable";
 import { buildAreaPlanSchedule } from "../views/areaPlan";
 import { renumberMarksInSchedule } from "../views/cdAutomation";
-import { exportCobieSingleCsv } from "../io/cobieExport";
+import { exportCobieSingleCsv, exportCobieZipBundle } from "../io/cobieExport";
 import { buildOpeningElevationSpec } from "../views/openingElevationSvg";
 
 type SchedulePresetId = "doors" | "windows" | "rooms" | "walls" | "structure" | "areaPlan";
@@ -444,6 +444,32 @@ export function BimSchedulesPanel({ drawing }: { drawing: Drawing }) {
           }}
         >
           {t("bim.cobie.export")}
+        </button>
+        <button
+          type="button"
+          data-testid="bim-schedule-cobie-zip"
+          style={{ ...actionBtn, flex: "0 0 auto" }}
+          onClick={() => {
+            const res = exportCobieZipBundle(state.model);
+            try {
+              if (typeof URL !== "undefined" && typeof URL.createObjectURL === "function") {
+                const copy = new Uint8Array(res.zip.byteLength);
+                copy.set(res.zip);
+                const blob = new Blob([copy], { type: "application/zip" });
+                const url = URL.createObjectURL(blob);
+                const a = document.createElement("a");
+                a.href = url;
+                a.download = "cobie-handover-bundle.zip";
+                a.click();
+                URL.revokeObjectURL(url);
+              }
+            } catch {
+              // Headless/jsdom environments may omit createObjectURL
+            }
+            setNotice(t("bim.cobie.exportedZip", { warnings: String(res.warnings) }));
+          }}
+        >
+          {t("bim.cobie.exportZip")}
         </button>
       </div>
 

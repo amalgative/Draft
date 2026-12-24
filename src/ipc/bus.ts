@@ -444,6 +444,20 @@ export type AppEvents = {
   "view:restore": NamedView;
   /** Open the DesignCenter modal dialog to import content from another drawing. */
   "designcenter:open": { targetDrawingId: string };
+  /** Move the 3D viewport camera to an explicit eye/target viewpoint (e.g., BCF 3.0 topic focus). */
+  "view3d:focusCamera": {
+    eye: { x: number; y: number; z: number };
+    target: { x: number; y: number; z: number };
+    fov?: number;
+  };
+  /** Route an inbound `amalgative://open` / `amalgative-draft://open` deep link inside the app shell. */
+  "deeplink:open": {
+    kind: "planroom" | "huddle" | "draft_space" | "sequence_room";
+    id: string;
+    code?: string;
+    label?: string;
+    serverUrl?: string;
+  };
 };
 
 export const bus = new EventBus<AppEvents>();

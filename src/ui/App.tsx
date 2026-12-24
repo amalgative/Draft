@@ -131,6 +131,7 @@ import { UNDERLAY_EXTENSIONS } from "../io/imageUnderlay";
 import { preselectUnderlayAttach } from "../commands/xref/underlayCommands";
 import { clearPreselectedXrefAction, preselectXrefAction } from "../commands/xref/xrefCommands";
 import { queueLaunched } from "../commands/file/launchFiles";
+import { queueDeepLink, resolveDeepLinkSettingsPatch } from "../net/deepLinkRouter";
 import { submitLine } from "../commands/submitLine";
 import { abortReplay, start } from "../commands/macroReplay";
 import { startProposal } from "../assistant/proposalSession";
@@ -871,13 +872,12 @@ function Workspace({
               if (collabDef) await session.run(collabDef);
             },
             openResource: async (resource) => {
-              const patch: Record<string, string> = {};
-              if (resource.serverUrl) patch.collabServerUrl = resource.serverUrl;
-              if (resource.kind === "planroom" && resource.code) patch.linkedPlanroomCode = resource.code;
-              if (resource.kind === "sequence_room") patch.linkedSequenceRoomId = resource.id;
+              const patch = resolveDeepLinkSettingsPatch(resource);
               if (Object.keys(patch).length > 0) {
                 useSettingsStore.getState().setDrafting(patch);
               }
+              queueDeepLink(resource);
+              bus.emit("deeplink:open", resource);
               const collabDef = registry.get("panel.collab");
               if (collabDef) await session.run(collabDef);
             },

@@ -217,6 +217,7 @@ export interface LightingRigState {
   readonly showGizmos: boolean;
   readonly uvScale: number;
   readonly uvRotationDeg: number;
+  readonly uvOverrides: Readonly<Record<string, { readonly uvScale: number; readonly uvRotationDeg: number }>>;
 }
 
 const STUDIO_PHASE2_DEFAULTS = {
@@ -236,6 +237,7 @@ const STUDIO_PHASE2_DEFAULTS = {
   showGizmos: true,
   uvScale: 1,
   uvRotationDeg: 0,
+  uvOverrides: {} as Readonly<Record<string, { readonly uvScale: number; readonly uvRotationDeg: number }>>,
 };
 
 export const LIGHTING_PRESETS: Record<LightingPresetId, LightingRigState> = {
@@ -670,6 +672,7 @@ export function applyLightingPreset(preset: LightingPresetId): LightingRigState 
     showGizmos: currentState.showGizmos,
     uvScale: currentState.uvScale,
     uvRotationDeg: currentState.uvRotationDeg,
+    uvOverrides: currentState.uvOverrides,
   };
   emitLightingState();
   return currentState;
@@ -742,11 +745,51 @@ export function updateLightingState(
     exposure: Math.max(0.2, Math.min(3.0, patch.exposure ?? currentState.exposure)),
     uvScale: Math.max(0.1, Math.min(20, patch.uvScale ?? currentState.uvScale)),
     uvRotationDeg: Math.max(-180, Math.min(180, patch.uvRotationDeg ?? currentState.uvRotationDeg)),
+    uvOverrides: patch.uvOverrides ?? currentState.uvOverrides,
     solar: nextSolar,
     sectionBox: nextSectionBox,
   };
   emitLightingState();
   return currentState;
+}
+
+/** Resolve effective UV scale/rotation for a material key, falling back to scene defaults. */
+export function resolveUvTransform(
+  rig: LightingRigState,
+  materialKey?: string,
+): { readonly uvScale: number; readonly uvRotationDeg: number } {
+  const ov = materialKey ? rig.uvOverrides[materialKey] : undefined;
+  return {
+    uvScale: ov?.uvScale ?? rig.uvScale ?? 1,
+    uvRotationDeg: ov?.uvRotationDeg ?? rig.uvRotationDeg ?? 0,
+  };
+}
+
+/** Set or update a per-material UV scale/rotation override. */
+export function setMaterialUvOverride(
+  materialKey: string,
+  uvScale: number,
+  uvRotationDeg: number,
+): LightingRigState {
+  const key = materialKey.trim();
+  if (!key) return currentState;
+  return updateLightingState({
+    uvOverrides: {
+      ...currentState.uvOverrides,
+      [key]: {
+        uvScale: Math.max(0.1, Math.min(20, uvScale)),
+        uvRotationDeg: Math.max(-180, Math.min(180, uvRotationDeg)),
+      },
+    },
+  });
+}
+
+/** Clear a per-material UV override (reverts material back to global UV scale/rotation). */
+export function clearMaterialUvOverride(materialKey: string): LightingRigState {
+  if (!(materialKey in currentState.uvOverrides)) return currentState;
+  const next = { ...currentState.uvOverrides };
+  delete next[materialKey];
+  return updateLightingState({ uvOverrides: next });
 }
 
 let sceneLightSeq = 1;

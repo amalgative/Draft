@@ -138,7 +138,7 @@ describe("Wave 7 Track 2 — 3D BIM handles & section-box sync", () => {
     });
 
     const handles = collectBim3dHandles(model, new Set([wallId, cwId]));
-    expect(handles.length).toBe(3);
+    expect(handles.length).toBe(5);
 
     const wallH = handles.find((h) => h.kind === "wallHeight")!;
     // Within 150 mm of Level 2 (3200 mm) -> snaps exactly to 3200!

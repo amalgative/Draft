@@ -939,6 +939,11 @@ export function CamPanel({
             {backplotReport.passed
               ? t("camPanel.verifyGcode.pass", { count: String(backplotReport.segmentCount) })
               : t("camPanel.verifyGcode.warn", { count: String(backplotReport.issues.length) })}
+            {" · "}
+            {t("camPanel.verifyGcode.meta", {
+              arcs: String(backplotReport.arcCount),
+              sec: String(Math.round(backplotReport.estimatedSec)),
+            })}
           </div>
         )}
         <div style={{ display: "flex", gap: 4 }}>
@@ -1617,6 +1622,7 @@ export function CamPanel({
       <CamSimulatorModal
         open={simOpen}
         timeline={simTimeline}
+        backplotReport={backplotReport}
         onExportGcode={handleExportStack}
         onToggleCustomTab={handleToggleCustomTab}
         onSetStartFraction={handleSetStartFraction}

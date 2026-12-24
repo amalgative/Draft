@@ -164,3 +164,53 @@ export async function publishBcf3TopicsToServer(
     return { ok: false, error: failureText(err) };
   }
 }
+
+/** Pull BCF 3.0 topics from an Amalgative Server project endpoint. */
+export async function fetchBcf3TopicsFromServer(
+  serverUrl: string,
+  token: string,
+  projectId: string,
+  fetchImpl: typeof fetch = fetch,
+): Promise<{ ok: true; topics: Bcf3Topic[] } | { ok: false; error: string }> {
+  const base = serverUrl.replace(/\/+$/, "");
+  const endpoint = base + "/projects/" + encodeURIComponent(projectId) + "/bcf/topics";
+  try {
+    const res = await fetchImpl(endpoint, {
+      method: "GET",
+      headers: {
+        Authorization: "Bearer " + token,
+      },
+    });
+    if (!res.ok) {
+      return { ok: false, error: "http_" + String(res.status) };
+    }
+    const text = await res.text();
+    return parseBcf3Topics(text);
+  } catch (err) {
+    return { ok: false, error: failureText(err) };
+  }
+}
+
+/** Derive an eye/target camera pair from a BCF 3.0 viewpoint for `view3d:focusCamera`. */
+export function cameraTargetFromBcf3Viewpoint(
+  vp: Bcf3Viewpoint,
+  distanceMm = 4000,
+): {
+  readonly eye: Bcf3Vec3;
+  readonly target: Bcf3Vec3;
+  readonly fov: number;
+} {
+  const eye = vp.perspective_camera.camera_view_point;
+  const dir = vp.perspective_camera.camera_direction;
+  const len = Math.hypot(dir.x, dir.y, dir.z) || 1;
+  const d = Math.max(200, distanceMm);
+  return {
+    eye: { x: eye.x, y: eye.y, z: eye.z },
+    target: {
+      x: eye.x + (dir.x / len) * d,
+      y: eye.y + (dir.y / len) * d,
+      z: eye.z + (dir.z / len) * d,
+    },
+    fov: vp.perspective_camera.field_of_view || 60,
+  };
+}

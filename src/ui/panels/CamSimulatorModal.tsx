@@ -7,10 +7,12 @@ import { sampleCamSimulation, stockRectOf, type CamSimTimeline } from "../../eng
 import { setCamPreview } from "../../engine/cam/camPreviewStore";
 import { buildStockHeightmap, renderHeightmapIso2D } from "../../engine/cam/heightmapSim";
 import { analyzeCamStock } from "../../engine/cam/stockAnalysis";
+import type { GcodeBackplotReport } from "../../engine/cam/gcodeBackplot";
 
 export interface CamSimulatorModalProps {
   readonly open: boolean;
   readonly timeline: CamSimTimeline | null;
+  readonly backplotReport?: GcodeBackplotReport | null;
   readonly onExportGcode: () => void;
   readonly onClose: () => void;
   readonly onToggleCustomTab?: (opId: string, fraction: number) => void;
@@ -22,6 +24,7 @@ const SPEED_OPTIONS = ["1", "2", "5", "10", "25"] as const;
 export function CamSimulatorModal({
   open,
   timeline,
+  backplotReport,
   onExportGcode,
   onClose,
   onToggleCustomTab,
@@ -255,11 +258,37 @@ export function CamSimulatorModal({
     ctx.fillStyle = snap.z <= 0 ? "#a78bfa" : "#f59e0b";
     ctx.fillRect(barX - 3, curZy - 3, barW + 6, 6);
 
+    // Overlay G-code backplot issue segments (out-of-bounds / spoilboard / rapid gouge)
+    if (backplotReport && backplotReport.issues.length > 0 && backplotReport.segments.length > 0) {
+      const zBarW = 54;
+      const pad = 28;
+      const plotW = cssW - zBarW - pad * 2;
+      const plotH = cssH - pad * 2;
+      const bw = Math.max(1, timeline.bounds.maxX - timeline.bounds.minX);
+      const bh = Math.max(1, timeline.bounds.maxY - timeline.bounds.minY);
+      const scale = Math.min(plotW / bw, plotH / bh);
+      const offX = pad + (plotW - bw * scale) / 2;
+      const offY = pad + (plotH - bh * scale) / 2;
+      const badLines = new Set(backplotReport.issues.map((i) => i.line));
+      ctx.save();
+      ctx.strokeStyle = "#ef4444";
+      ctx.lineWidth = 2.4;
+      ctx.setLineDash([4, 3]);
+      ctx.beginPath();
+      for (const seg of backplotReport.segments) {
+        if (!badLines.has(seg.line)) continue;
+        ctx.moveTo(offX + (seg.x0 - timeline.bounds.minX) * scale, offY + (timeline.bounds.maxY - seg.y0) * scale);
+        ctx.lineTo(offX + (seg.x1 - timeline.bounds.minX) * scale, offY + (timeline.bounds.maxY - seg.y1) * scale);
+      }
+      ctx.stroke();
+      ctx.restore();
+    }
+
     ctx.fillStyle = "#cbd5e1";
     ctx.font = "10px monospace";
     ctx.fillText("Z0", barX + barW + 5, zy(0) + 3);
     ctx.fillText(String(zBot), barX + barW + 3, zy(zBot) + 3);
-  }, [open, timeline, snap, analysis, viewMode, progress, yawDeg, pitchDeg]);
+  }, [open, timeline, snap, analysis, backplotReport, viewMode, progress, yawDeg, pitchDeg]);
 
   const handleCanvasClick = (e: React.MouseEvent<HTMLCanvasElement>) => {
     if (viewMode !== "2d" || canvasTool === "inspect" || !timeline) return;

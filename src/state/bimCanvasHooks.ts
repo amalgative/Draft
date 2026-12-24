@@ -121,7 +121,8 @@ export interface BimCanvasHooks {
     drawing: Drawing,
     handleId: string,
     nextWorld: { readonly x: number; readonly y: number; readonly z: number },
-  ): boolean;
+    opts?: { readonly skipSync?: boolean; readonly undoName?: string },
+  ): { readonly ok: boolean; readonly readout?: string };
   isFamilyEditTab?(drawingId: string): boolean;
   onBeforeCloseTab?(drawingId: string): boolean | undefined;
 }

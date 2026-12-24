@@ -42,6 +42,7 @@ import {
   MEP_ELEVATION_PARAMETER,
   MEP_HEIGHT_PARAMETER,
   MEP_SHAPE_PARAMETER,
+  MEP_SLOPE_PARAMETER,
   MEP_SYSTEM_PARAMETER,
   MEP_WIDTH_PARAMETER,
 } from "../element/mepBim";
@@ -959,13 +960,19 @@ export function exportModelToIfc4(
         const w = Number(element.parameters[MEP_WIDTH_PARAMETER] ?? 400);
         const h = Number(element.parameters[MEP_HEIGHT_PARAMETER] ?? 250);
         const elev = Number(element.parameters[MEP_ELEVATION_PARAMETER] ?? 2400);
+        const slope = Number(element.parameters[MEP_SLOPE_PARAMETER] ?? 0);
+        const sectionProfile = shape === "round" ? "CIRCLE" : "RECTANGLE";
+        const nominalMm = shape === "round" ? diam : Math.max(w, h);
         const mepProps = [
           sb.add("IFCPROPERTYSINGLEVALUE", "'System'", "$", "IFCLABEL(" + stepStr(sys) + ")", "$"),
           sb.add("IFCPROPERTYSINGLEVALUE", "'Shape'", "$", "IFCLABEL(" + stepStr(shape) + ")", "$"),
+          sb.add("IFCPROPERTYSINGLEVALUE", "'SectionProfile'", "$", "IFCLABEL(" + stepStr(sectionProfile) + ")", "$"),
           sb.add("IFCPROPERTYSINGLEVALUE", "'DiameterMm'", "$", "IFCREAL(" + stepNum(diam) + ")", "$"),
           sb.add("IFCPROPERTYSINGLEVALUE", "'WidthMm'", "$", "IFCREAL(" + stepNum(w) + ")", "$"),
           sb.add("IFCPROPERTYSINGLEVALUE", "'HeightMm'", "$", "IFCREAL(" + stepNum(h) + ")", "$"),
           sb.add("IFCPROPERTYSINGLEVALUE", "'ElevationMm'", "$", "IFCREAL(" + stepNum(elev) + ")", "$"),
+          sb.add("IFCPROPERTYSINGLEVALUE", "'SlopePct'", "$", "IFCREAL(" + stepNum(slope) + ")", "$"),
+          sb.add("IFCPROPERTYSINGLEVALUE", "'NominalSizeMm'", "$", "IFCREAL(" + stepNum(nominalMm) + ")", "$"),
         ];
         const mepPset = sb.add(
           "IFCPROPERTYSET",
@@ -1318,6 +1325,78 @@ export function exportModelToIfc4(
       void hostedOpenings;
     }
     exportedCount++;
+  }
+
+  // Pass 3: IFC4 distribution ports + port-to-port connections for touching MEP runs
+  interface ExportedMepPort {
+    readonly portId: number;
+    readonly system: string;
+    readonly x: number;
+    readonly y: number;
+    readonly z: number;
+  }
+  const mepPorts: ExportedMepPort[] = [];
+  for (const element of model.elements()) {
+    if (!isBimMepRun(element) || element.location?.kind !== "line") continue;
+    const hostStep = elementStepById.get(element.id);
+    if (!hostStep) continue;
+    const sys = String(element.parameters[MEP_SYSTEM_PARAMETER] ?? "supply_air");
+    const elev = Number(element.parameters[MEP_ELEVATION_PARAMETER] ?? 2400);
+    const slopePct = Number(element.parameters[MEP_SLOPE_PARAMETER] ?? 0);
+    const { start, end } = element.location;
+    const runLen = Math.hypot(end.x - start.x, end.y - start.y);
+    const dz = runLen * (slopePct / 100);
+    const pts: readonly [string, number, number, number, string][] = [
+      ["src", start.x, start.y, hostStep.levelZ + elev, ".SOURCE."],
+      ["snk", end.x, end.y, hostStep.levelZ + elev + dz, ".SINK."],
+    ];
+    for (const [tag, px, py, pz, flow] of pts) {
+      const pPlace = sb.localPlacement(hostStep.placeId, px, py, pz - hostStep.levelZ);
+      const portId = sb.add(
+        "IFCDISTRIBUTIONPORT",
+        stepStr(ifcGlobalId(`port:${element.id}:${tag}`)),
+        `#${owner}`,
+        stepStr(`${element.id}:${tag}`),
+        "$",
+        "$",
+        `#${pPlace}`,
+        "$",
+        stepStr(`${element.id}:${tag}`),
+        flow,
+      );
+      sb.add(
+        "IFCRELCONNECTSPORTTOELEMENT",
+        stepStr(ifcGlobalId(`relportel:${element.id}:${tag}`)),
+        `#${owner}`,
+        "$",
+        "$",
+        `#${portId}`,
+        `#${hostStep.stepId}`,
+      );
+      mepPorts.push({ portId, system: sys, x: px, y: py, z: pz });
+    }
+  }
+  const connectedPairs = new Set<string>();
+  for (let i = 0; i < mepPorts.length; i++) {
+    for (let j = i + 1; j < mepPorts.length; j++) {
+      const a = mepPorts[i]!;
+      const b = mepPorts[j]!;
+      if (a.system !== b.system) continue;
+      if (Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z) > 25) continue;
+      const key = `${a.portId}:${b.portId}`;
+      if (connectedPairs.has(key)) continue;
+      connectedPairs.add(key);
+      sb.add(
+        "IFCRELCONNECTSPORTS",
+        stepStr(ifcGlobalId(`relports:${key}`)),
+        `#${owner}`,
+        "$",
+        "$",
+        `#${a.portId}`,
+        `#${b.portId}`,
+        "$",
+      );
+    }
   }
 
   for (const s of storeyByLevel.values()) {

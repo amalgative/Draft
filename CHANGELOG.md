@@ -18,6 +18,24 @@ Versions are `X.Y.Z` with a channel suffix: **B**eta, **RC**, **R**elease.
 
 ---
 
+## 0.9.23 — 2026-12-23
+### Added
+
+- **Open-BIM Round-Trip — BCF 3.0, COBie 7-Sheet ZIP & IFC4 MEP Ports (Wave 9):** added **Import BCF**, **Push BCF**, and **Focus 3D** camera viewpoints (`view3d:focusCamera`) inside the BIM Issues panel plus `fetchBcf3TopicsFromServer` and `cameraTargetFromBcf3Viewpoint`; added `auditCobieReadiness` and a deterministic 7-sheet **COBie ZIP** bundle (`Facility.csv`–`Attribute.csv` + `audit.json`) inside the BIM Schedules panel; and upgraded IFC4 MEP export/import with `SectionProfile` (`CIRCLE`/`RECTANGLE`), `SlopePct`, `NominalSizeMm`, `IFCDISTRIBUTIONPORT`, `IFCRELCONNECTSPORTTOELEMENT`, and `IFCRELCONNECTSPORTS` (25 mm tolerance).
+- **Expanded 3D BIM Handles & Live Sheet Tab Annotation Sync (Wave 9):** added `wallEnd`, `columnHeight`, `beamEnd`, and `slabElevation` 3D handles with level-snap metadata, single-undo-step coalescing during pointer drag, and live drag readout pills in `View3D`; and added `syncSheetTabAnnotationsToHost` to persist inline titleblock edits (`sheetNumber`/`sheetName`) and newly drafted paper-space notes/lines from Live Sheet Tabs back to the host `.ambd` sheet.
+- **CAM `G2`/`G3` Arc Backplot, Per-Material UV Overrides & Aimable Spotlights (Wave 9):** upgraded `gcodeBackplot.ts` with `G2`/`G3` CW/CCW arc and helical Z discretization (`I`/`J`/`R`), cycle-time estimates, arc counts in `CamPanel`, and red dashed issue-span overlays in `CamSimulatorModal`; added per-material UV scale/rotation overrides (`uvOverrides`, `setMaterialUvOverride`, `clearMaterialUvOverride`) in `RenderPanel` and `View3D`; and added draggable amber 3D spotlight target handles in `View3D`.
+- **Inbound `amalgative://open` Deep-Link Router (Wave 9):** added `src/net/deepLinkRouter.ts` buffering and resolving `draft_space`, `planroom`, `huddle`, and `sequence_room` deep links via `"deeplink:open"` and `?open=` query parameters across `App.tsx` and `CollabPanel.tsx`.
+
+### Changed
+
+- **Complete 21-Locale Parity & Command Register:** `506` registered commands (`970` aliases) and `9,530` catalogue keys (`+14` since `0.9.22`) with `0` missing across all 21 locales.
+
+### Fixed
+
+### Removed
+
+---
+
 ## 0.9.22 — 2026-12-23
 ### Added
 

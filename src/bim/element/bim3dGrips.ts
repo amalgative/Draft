@@ -15,7 +15,15 @@ import type { View } from "../views/view";
 
 export interface Bim3dHandle {
   readonly id: string;
-  readonly kind: "wallHeight" | "openingHead" | "openingSill" | "linearEnd";
+  readonly kind:
+    | "wallHeight"
+    | "wallEnd"
+    | "openingHead"
+    | "openingSill"
+    | "linearEnd"
+    | "columnHeight"
+    | "beamEnd"
+    | "slabElevation";
   readonly elementId: string;
   readonly at: { readonly x: number; readonly y: number; readonly z: number };
   readonly axis: "z" | "xy";
@@ -70,17 +78,87 @@ export function collectBim3dHandles(
 
     if (el.category === "wall" && el.location?.kind === "line") {
       const h = readNum(el.parameters.height ?? ty?.values.height, 3000);
-      out.push({
-        id: `3d:${id}:height`,
-        kind: "wallHeight",
-        elementId: id,
-        at: {
-          x: (el.location.start.x + el.location.end.x) / 2,
-          y: (el.location.start.y + el.location.end.y) / 2,
-          z: baseElev + h,
+      out.push(
+        {
+          id: `3d:${id}:height`,
+          kind: "wallHeight",
+          elementId: id,
+          at: {
+            x: (el.location.start.x + el.location.end.x) / 2,
+            y: (el.location.start.y + el.location.end.y) / 2,
+            z: baseElev + h,
+          },
+          axis: "z",
         },
+        {
+          id: `3d:${id}:start`,
+          kind: "wallEnd",
+          elementId: id,
+          at: { x: el.location.start.x, y: el.location.start.y, z: baseElev + h },
+          axis: "xy",
+          end: "start",
+        },
+        {
+          id: `3d:${id}:end`,
+          kind: "wallEnd",
+          elementId: id,
+          at: { x: el.location.end.x, y: el.location.end.y, z: baseElev + h },
+          axis: "xy",
+          end: "end",
+        },
+      );
+      continue;
+    }
+
+    if (el.category === "column" && el.location?.kind === "line") {
+      const h = readNum(el.parameters.height ?? ty?.values.height, 3000);
+      out.push({
+        id: `3d:${id}:colHeight`,
+        kind: "columnHeight",
+        elementId: id,
+        at: { x: el.location.start.x, y: el.location.start.y, z: baseElev + h },
         axis: "z",
       });
+      continue;
+    }
+
+    if (el.category === "beam" && el.location?.kind === "line") {
+      const zOff = readNum(el.parameters.elevation ?? ty?.values.elevation, 3000);
+      out.push(
+        {
+          id: `3d:${id}:beamStart`,
+          kind: "beamEnd",
+          elementId: id,
+          at: { x: el.location.start.x, y: el.location.start.y, z: baseElev + zOff },
+          axis: "xy",
+          end: "start",
+        },
+        {
+          id: `3d:${id}:beamEnd`,
+          kind: "beamEnd",
+          elementId: id,
+          at: { x: el.location.end.x, y: el.location.end.y, z: baseElev + zOff },
+          axis: "xy",
+          end: "end",
+        },
+      );
+      continue;
+    }
+
+    if ((el.category === "floor" || el.category === "roof") && el.location?.kind === "boundary") {
+      const pts = el.location.points;
+      if (pts.length > 0) {
+        const cx = pts.reduce((s, p) => s + p.x, 0) / pts.length;
+        const cy = pts.reduce((s, p) => s + p.y, 0) / pts.length;
+        const offset = readNum(el.parameters.heightOffset ?? el.parameters.elevationOffset, 0);
+        out.push({
+          id: `3d:${id}:slabElev`,
+          kind: "slabElevation",
+          elementId: id,
+          at: { x: cx, y: cy, z: baseElev + offset },
+          axis: "z",
+        });
+      }
       continue;
     }
 
@@ -137,18 +215,24 @@ export function collectBim3dHandles(
   return out;
 }
 
-function snapZWithLevels(model: ElementModel, rawZ: number, snapMm: number): number {
+function snapZWithLevels(
+  model: ElementModel,
+  rawZ: number,
+  snapMm: number,
+): { z: number; levelName?: string } {
   let bestLevelZ: number | null = null;
+  let bestLevelName: string | undefined;
   let bestDist = 150;
   for (const lvl of model.levels()) {
     const d = Math.abs(rawZ - lvl.elevation);
     if (d <= bestDist) {
       bestDist = d;
       bestLevelZ = lvl.elevation;
+      bestLevelName = lvl.name;
     }
   }
-  if (bestLevelZ !== null) return bestLevelZ;
-  return snapMm > 0 ? Math.round(rawZ / snapMm) * snapMm : Math.round(rawZ);
+  if (bestLevelZ !== null) return { z: bestLevelZ, levelName: bestLevelName };
+  return { z: snapMm > 0 ? Math.round(rawZ / snapMm) * snapMm : Math.round(rawZ) };
 }
 
 /** Apply a snapped 3D handle drag directly back onto the BIM element's parameters or location. */
@@ -157,40 +241,52 @@ export function applyBim3dHandleDrag(
   handle: Bim3dHandle,
   nextWorld: { readonly x: number; readonly y: number; readonly z: number },
   snapMm = 50,
-): { ok: true; param: string; valueMm: number } | { ok: false; refused: string } {
+):
+  | { ok: true; param: string; valueMm: number; snappedLevel?: string }
+  | { ok: false; refused: string } {
   const el = model.element(handle.elementId);
   if (!el) return { ok: false, refused: "missing_element" };
   const baseElev = model.level(el.level)?.elevation ?? 0;
   const ty = model.type(el.typeId);
 
-  if (handle.kind === "wallHeight") {
-    const snappedZ = snapZWithLevels(model, nextWorld.z, snapMm);
-    const nextH = Math.max(300, Math.round(snappedZ - baseElev));
+  if (handle.kind === "wallHeight" || handle.kind === "columnHeight") {
+    const snap = snapZWithLevels(model, nextWorld.z, snapMm);
+    const nextH = Math.max(300, Math.round(snap.z - baseElev));
     el.parameters.height = nextH;
-    return { ok: true, param: "height", valueMm: nextH };
+    return { ok: true, param: "height", valueMm: nextH, snappedLevel: snap.levelName };
+  }
+
+  if (handle.kind === "slabElevation") {
+    const snap = snapZWithLevels(model, nextWorld.z, snapMm);
+    const nextOff = Math.round(snap.z - baseElev);
+    el.parameters.heightOffset = nextOff;
+    return { ok: true, param: "offset", valueMm: nextOff, snappedLevel: snap.levelName };
   }
 
   if (handle.kind === "openingHead") {
-    const snappedZ = snapZWithLevels(model, nextWorld.z, snapMm);
+    const snap = snapZWithLevels(model, nextWorld.z, snapMm);
     const sillDefault = el.category === "window" ? 900 : 0;
     const sill = readNum(el.parameters[SILL_PARAMETER] ?? ty?.values[SILL_PARAMETER], sillDefault);
-    const nextH = Math.max(300, Math.round(snappedZ - baseElev - sill));
+    const nextH = Math.max(300, Math.round(snap.z - baseElev - sill));
     el.parameters[HEIGHT_PARAMETER] = nextH;
-    return { ok: true, param: "head", valueMm: nextH };
+    return { ok: true, param: "head", valueMm: nextH, snappedLevel: snap.levelName };
   }
 
   if (handle.kind === "openingSill") {
-    const snappedZ = snapZWithLevels(model, nextWorld.z, snapMm);
+    const snap = snapZWithLevels(model, nextWorld.z, snapMm);
     const prevSill = readNum(el.parameters[SILL_PARAMETER] ?? ty?.values[SILL_PARAMETER], 900);
     const prevH = readNum(el.parameters[HEIGHT_PARAMETER] ?? ty?.values[HEIGHT_PARAMETER], 1200);
     const fixedHead = prevSill + prevH;
-    const nextSill = Math.max(0, Math.min(fixedHead - 200, Math.round(snappedZ - baseElev)));
+    const nextSill = Math.max(0, Math.min(fixedHead - 200, Math.round(snap.z - baseElev)));
     el.parameters[SILL_PARAMETER] = nextSill;
     el.parameters[HEIGHT_PARAMETER] = Math.max(200, fixedHead - nextSill);
-    return { ok: true, param: "sill", valueMm: nextSill };
+    return { ok: true, param: "sill", valueMm: nextSill, snappedLevel: snap.levelName };
   }
 
-  if (handle.kind === "linearEnd" && el.location?.kind === "line") {
+  if (
+    (handle.kind === "linearEnd" || handle.kind === "wallEnd" || handle.kind === "beamEnd") &&
+    el.location?.kind === "line"
+  ) {
     const sx = snapMm > 0 ? Math.round(nextWorld.x / snapMm) * snapMm : Math.round(nextWorld.x);
     const sy = snapMm > 0 ? Math.round(nextWorld.y / snapMm) * snapMm : Math.round(nextWorld.y);
     const other = handle.end === "start" ? el.location.end : el.location.start;

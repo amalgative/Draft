@@ -2,8 +2,17 @@ import { useEffect, useState } from "react";
 import { t } from "../../i18n/t";
 import { useLanguage } from "../../i18n/useLanguage";
 import type { Drawing } from "../../engine/scene/drawing";
+import { bus } from "../../ipc/bus";
+import { failureText } from "../../failureText";
 import { detectBimClashes } from "../element/clash";
-import { exportBimClashesToBcf3 } from "../io/bcf3";
+import {
+  cameraTargetFromBcf3Viewpoint,
+  exportBimClashesToBcf3,
+  parseBcf3Topics,
+  publishBcf3TopicsToServer,
+  type Bcf3Topic,
+} from "../io/bcf3";
+import { currentDraftSpace } from "../../commands/version/draftSpaceCommand";
 import { auditModelSpecs } from "../element/specLink";
 import { isMuted, severityOf } from "../element/issue";
 import { sortedIssues } from "../element/issues";
@@ -24,6 +33,10 @@ export function BimIssuesPanel({ drawing }: { drawing: Drawing }) {
   const [, bump] = useState(0);
   const [checking, setChecking] = useState(false);
   const [bcfNotice, setBcfNotice] = useState<string | null>(null);
+  const [bcfOpen, setBcfOpen] = useState(false);
+  const [bcfText, setBcfText] = useState("");
+  const [bcfTopics, setBcfTopics] = useState<Bcf3Topic[]>([]);
+  const [bcfPushing, setBcfPushing] = useState(false);
   useEffect(() => subscribeBimState(drawing, () => bump((n) => n + 1)), [drawing]);
 
   const state = getBimState(drawing);
@@ -99,6 +112,14 @@ export function BimIssuesPanel({ drawing }: { drawing: Drawing }) {
         >
           {t("bim.bcf3.export")}
         </button>
+        <button
+          type="button"
+          data-testid="bim-issues-bcf3-import-toggle"
+          style={clashBtnStyle}
+          onClick={() => setBcfOpen((v) => !v)}
+        >
+          {t("bim.bcf3.import")}
+        </button>
         {(clashes.length > 0 || specFindings.length > 0) && (
           <button
             type="button"
@@ -115,6 +136,151 @@ export function BimIssuesPanel({ drawing }: { drawing: Drawing }) {
 
       {bcfNotice && (
         <div style={{ fontSize: 11, color: "var(--text-dim)" }}>{bcfNotice}</div>
+      )}
+
+      {bcfOpen && (
+        <div
+          style={{
+            display: "flex",
+            flexDirection: "column",
+            gap: 4,
+            padding: 6,
+            borderRadius: 4,
+            border: "1px solid var(--border)",
+            background: "var(--bg-panel)",
+          }}
+        >
+          <textarea
+            data-testid="bim-issues-bcf3-input"
+            rows={3}
+            value={bcfText}
+            placeholder={t("bim.bcf3.importPlaceholder")}
+            onChange={(e) => setBcfText(e.target.value)}
+            style={{
+              width: "100%",
+              boxSizing: "border-box",
+              fontSize: 11,
+              fontFamily: "monospace",
+              borderRadius: 3,
+              border: "1px solid var(--border)",
+              background: "var(--bg)",
+              color: "var(--text)",
+              padding: 4,
+            }}
+          />
+          <div style={{ display: "flex", gap: 6 }}>
+            <button
+              type="button"
+              data-testid="bim-issues-bcf3-apply-import"
+              style={clashBtnStyle}
+              onClick={() => {
+                const parsed = parseBcf3Topics(bcfText);
+                if (!parsed.ok) {
+                  setBcfNotice(t("bim.bcf3.importFailed", { error: parsed.error }));
+                  return;
+                }
+                setBcfTopics(parsed.topics);
+                setBcfNotice(t("bim.bcf3.imported", { count: parsed.topics.length }));
+              }}
+            >
+              {t("bim.bcf3.import")}
+            </button>
+            <button
+              type="button"
+              data-testid="bim-issues-bcf3-push"
+              disabled={bcfPushing}
+              style={clashBtnStyle}
+              onClick={() => {
+                const ctx = currentDraftSpace();
+                if (!ctx) {
+                  setBcfNotice(t("bim.bcf3.importFailed", { error: "disconnected" }));
+                  return;
+                }
+                const payload =
+                  bcfTopics.length > 0
+                    ? bcfTopics
+                    : (() => {
+                        const raw = exportBimClashesToBcf3(
+                          clashes,
+                          list,
+                          state.model.project.name || "Amalgative",
+                        );
+                        const p = parseBcf3Topics(raw);
+                        return p.ok ? p.topics : [];
+                      })();
+                setBcfPushing(true);
+                void publishBcf3TopicsToServer(
+                  ctx.baseUrl,
+                  ctx.ticket,
+                  ctx.spaceId,
+                  payload,
+                )
+                  .then((res) => {
+                    if (res.ok) {
+                      setBcfNotice(t("bim.bcf3.pushed", { count: res.synced }));
+                    } else {
+                      setBcfNotice(t("bim.bcf3.importFailed", { error: res.error }));
+                    }
+                  })
+                  .catch((err) => {
+                    setBcfNotice(t("bim.bcf3.importFailed", { error: failureText(err) }));
+                  })
+                  .finally(() => setBcfPushing(false));
+              }}
+            >
+              {t("bim.bcf3.pushServer")}
+            </button>
+          </div>
+        </div>
+      )}
+
+      {bcfTopics.length > 0 && (
+        <div style={{ marginTop: 4, display: "flex", flexDirection: "column", gap: 4 }}>
+          <div style={{ fontSize: 10.5, textTransform: "uppercase", color: "var(--text-dim)" }}>
+            {t("bim.bcf3.topicsHeading")} ({bcfTopics.length})
+          </div>
+          {bcfTopics.map((topic) => {
+            const vp = topic.viewpoints[0];
+            const guids = vp?.components.selection.map((s) => s.ifc_guid) ?? [];
+            const topicText = topic.title;
+            return (
+              <div
+                key={topic.guid}
+                style={{
+                  padding: "6px 8px",
+                  borderRadius: 4,
+                  border: "1px solid var(--border)",
+                  background: "var(--bg-panel)",
+                  fontSize: 11.5,
+                  display: "flex",
+                  justifyContent: "space-between",
+                  alignItems: "center",
+                  gap: 6,
+                }}
+              >
+                <div style={{ minWidth: 0 }}>
+                  <div style={{ fontWeight: 600, fontSize: 10, color: "var(--accent)", textTransform: "uppercase" }}>
+                    {topic.topic_type} · {topic.topic_status}
+                  </div>
+                  <div style={{ marginTop: 2 }}>{topicText}</div>
+                </div>
+                <button
+                  type="button"
+                  data-testid={`bim-bcf3-focus-${topic.guid}`}
+                  style={{ ...clashBtnStyle, flex: "0 0 auto" }}
+                  onClick={() => {
+                    if (guids.length > 0) selectElements(guids);
+                    if (vp?.perspective_camera) {
+                      bus.emit("view3d:focusCamera", cameraTargetFromBcf3Viewpoint(vp));
+                    }
+                  }}
+                >
+                  {t("bim.bcf3.focusCamera")}
+                </button>
+              </div>
+            );
+          })}
+        </div>
       )}
 
       {list.length === 0 ? (

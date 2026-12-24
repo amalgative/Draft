@@ -3,6 +3,7 @@
  * Zero external dependencies; keeps literals concise identifiers/headers.
  */
 
+import { zipStore } from "../../io/zipStore";
 import { levelAbove } from "../element/datum/level";
 import type { ElementModel } from "../element/model";
 import { resolveProjectParamValue } from "../element/projectParam";
@@ -198,4 +199,68 @@ export function exportCobieCsvBundle(model: ElementModel): Record<CobieSheetName
 export function exportCobieSingleCsv(model: ElementModel): string {
   const bundle = exportCobieCsvBundle(model);
   return COBIE_SHEET_NAMES.map((name) => "[" + name + "]\n" + bundle[name]).join("\n\n");
+}
+
+export interface CobieAuditFinding {
+  readonly sheet: CobieSheetName;
+  readonly rowName: string;
+  readonly code: "missing_space_name" | "missing_space_number" | "missing_type_spec" | "missing_component_mark";
+}
+
+/** Validate COBie handover completeness before exporting a 7-sheet bundle. */
+export function auditCobieReadiness(model: ElementModel): CobieAuditFinding[] {
+  const findings: CobieAuditFinding[] = [];
+  for (const room of model.elementsOfCategory("room")) {
+    const name = String(room.parameters["name"] ?? "").trim();
+    const num = String(room.parameters["number"] ?? "").trim();
+    if (!name) findings.push({ sheet: "Space", rowName: room.id, code: "missing_space_name" });
+    if (!num) findings.push({ sheet: "Space", rowName: room.id, code: "missing_space_number" });
+  }
+  for (const typ of model.types()) {
+    const spec = String(typ.values["specItemId"] ?? "").trim();
+    if (!spec) findings.push({ sheet: "Type", rowName: typ.name || typ.id, code: "missing_type_spec" });
+  }
+  for (const el of model.elements()) {
+    if (el.category === "door" || el.category === "window") {
+      const mark = String(el.parameters["mark"] ?? "").trim();
+      if (!mark) findings.push({ sheet: "Component", rowName: el.id, code: "missing_component_mark" });
+    }
+  }
+  return findings;
+}
+
+/** Pack all 7 COBie CSV sheets and `audit.json` into a deterministic store-only `.zip`. */
+export function exportCobieZipBundle(model: ElementModel): {
+  readonly zip: Uint8Array;
+  readonly warnings: number;
+  readonly summary: CobieWorkbook["summary"];
+} {
+  const wb = buildCobieWorkbook(model);
+  const findings = auditCobieReadiness(model);
+  const enc = new TextEncoder();
+  const entries = COBIE_SHEET_NAMES.map((name) => ({
+    name: `${name}.csv`,
+    bytes: enc.encode(sheetToCsv(wb.sheets[name]) + "\n"),
+  }));
+  entries.push({
+    name: "audit.json",
+    bytes: enc.encode(
+      JSON.stringify(
+        {
+          format: "cobie-audit",
+          version: "2.4",
+          summary: wb.summary,
+          warningCount: findings.length,
+          findings,
+        },
+        null,
+        2,
+      ) + "\n",
+    ),
+  });
+  return {
+    zip: zipStore(entries),
+    warnings: findings.length,
+    summary: wb.summary,
+  };
 }
