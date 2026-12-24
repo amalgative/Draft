@@ -254,7 +254,20 @@ export type AppEvents = {
    */
   "pane:mode": {
     documentId: string;
-    mode: "2d" | "3d" | "graph" | "sheets" | "specs" | "schedules" | "cam" | "render" | "toggle";
+    mode:
+      | "2d"
+      | "3d"
+      | "graph"
+      | "sheets"
+      | "specs"
+      | "schedules"
+      | "cam"
+      | "render"
+      | "coordination"
+      | "site"
+      | "millwork"
+      | "mep"
+      | "toggle";
   };
   "pane:split3d": { documentId: string; action: "toggle" | "open" | "close" };
   /**

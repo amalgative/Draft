@@ -3,6 +3,7 @@ import type { Drawing } from "../../engine/scene/drawing";
 import type { CommandSession } from "../../commands/session";
 import { t } from "../../i18n/t";
 import { useLanguage } from "../../i18n/useLanguage";
+import { bus } from "../../ipc/bus";
 import { PanelMenu, usePanelMenu } from "./panelMenu";
 import { panelLevelItems } from "./panelLevelMenu";
 import { WorkspaceHeader } from "./WorkspaceHeader";
@@ -262,6 +263,11 @@ export function SitePanel({
           { label: t("site.metric.maxSlope"), value: slope ? slope.maxSlopePct.toFixed(1) + "%" : "—" },
         ]}
         actions={[
+          {
+            label: t("siteStudio.openStudio"),
+            onClick: () => bus.emit("pane:mode", { documentId: drawing.id, mode: "site" }),
+            testId: "site-panel-open-studio",
+          },
           { label: t("site.metric.generate"), onClick: () => generateTopo(), primary: true },
         ]}
       />

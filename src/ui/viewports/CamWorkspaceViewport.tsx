@@ -33,7 +33,7 @@ import {
 } from "../../state/camSetupStore";
 import { CAM_MATERIALS, type CamMaterialId } from "../../engine/cam/feedsAndSpeeds";
 import { validateCamSetup } from "../../engine/cam/camValidate";
-import { buildCamSimulation, exportStackGcode } from "../../engine/cam/camSimulation";
+import { buildCamSimulation, exportStackGcode, sampleCamSimulation } from "../../engine/cam/camSimulation";
 import { buildShopSetupSheetPdf } from "../../engine/cam/setupSheet";
 import { FDM_QUALITY_PRESETS, estimateFdmFilamentMetrics } from "../../engine/cam/camQuickPresets";
 import {
@@ -95,6 +95,8 @@ export function CamWorkspaceViewport({
   const [slice, setSlice] = useState<FdmSliceResult | null>(null);
   const [activeLayerIdx, setActiveLayerIdx] = useState(0);
   const [plateLayout, setPlateLayout] = useState<FdmPlateLayoutResult | null>(null);
+  const [cncProgress, setCncProgress] = useState(1);
+  const [partOverrides, setPartOverrides] = useState<Record<string, { infillPct?: number; layerHeightMm?: number }>>({});
   const [notice, setNotice] = useState<string | null>(null);
 
   useEffect(() => {
@@ -125,6 +127,14 @@ export function CamWorkspaceViewport({
       return buildCamSimulation(drawing, setup, camTools);
     } catch {
       return null;
+    }
+  }, [mode, drawing, setup, camTools, drawRev]);
+  const cncGcodeLines = useMemo(() => {
+    if (mode !== "cnc" || setup.operations.length === 0) return [] as string[];
+    try {
+      return exportStackGcode(drawing, setup, camTools, "grbl", unitsOf(drawing).baseUnit).gcode.split("\n");
+    } catch {
+      return [] as string[];
     }
   }, [mode, drawing, setup, camTools, drawRev]);
 
@@ -194,6 +204,10 @@ export function CamWorkspaceViewport({
     setNotice(t("camStudio.setupSheetPdf"));
   };
 
+  const cncSnap = useMemo(
+    () => (cncSim ? sampleCamSimulation(cncSim, cncProgress) : null),
+    [cncSim, cncProgress],
+  );
   const activeLayer = slice?.layers[Math.min(activeLayerIdx, Math.max(0, (slice?.layers.length ?? 1) - 1))] ?? null;
 
   return (
@@ -530,21 +544,93 @@ export function CamWorkspaceViewport({
                   stroke="var(--accent)"
                   strokeWidth={1.5}
                 />
-                {cncSim?.segments.slice(0, 600).map((seg, i) => (
-                  <line
-                    key={i}
-                    x1={seg.from.x}
-                    y1={Math.max(10, setup.stock.height) - seg.from.y}
-                    x2={seg.to.x}
-                    y2={Math.max(10, setup.stock.height) - seg.to.y}
-                    stroke={seg.kind === "rapid" ? "#94a3b8" : "#f97316"}
-                    strokeDasharray={seg.kind === "rapid" ? "3 3" : undefined}
-                    strokeWidth={1}
+                {cncSim?.segments.slice(0, 600).map((seg, i) => {
+                  const done = cncSnap ? i <= cncSnap.completedIndex : true;
+                  return (
+                    <line
+                      key={i}
+                      x1={seg.from.x}
+                      y1={Math.max(10, setup.stock.height) - seg.from.y}
+                      x2={seg.to.x}
+                      y2={Math.max(10, setup.stock.height) - seg.to.y}
+                      stroke={seg.kind === "rapid" ? "#94a3b8" : done ? "#22c55e" : "#f97316"}
+                      strokeDasharray={seg.kind === "rapid" ? "3 3" : undefined}
+                      strokeWidth={done ? 1.3 : 0.8}
+                      opacity={done ? 1 : 0.45}
+                    />
+                  );
+                })}
+                {cncSnap && (
+                  <circle
+                    cx={cncSnap.x}
+                    cy={Math.max(10, setup.stock.height) - cncSnap.y}
+                    r={Math.max(2.5, setup.stock.width * 0.015)}
+                    fill="none"
+                    stroke="#38bdf8"
+                    strokeWidth={1.6}
                   />
-                ))}
+                )}
               </svg>
             )}
           </div>
+          {mode === "cnc" && cncSim && cncSim.segments.length > 0 && (
+            <div
+              style={{
+                display: "flex",
+                flexDirection: "column",
+                gap: 4,
+                padding: "8px 14px",
+                borderTop: "1px solid var(--border)",
+                background: "var(--bg-panel)",
+              }}
+            >
+              <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                <span style={{ fontSize: 11, fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" }}>
+                  {t("camStudio.toolpathPlayback", { pct: String(Math.round(cncProgress * 100)) })}
+                </span>
+                <input
+                  type="range"
+                  data-testid="cam-studio-cnc-scrub"
+                  min={0}
+                  max={100}
+                  value={Math.round(cncProgress * 100)}
+                  onChange={(e) => setCncProgress(Number(e.target.value) / 100)}
+                  style={{ flex: 1 }}
+                />
+              </div>
+              {cncGcodeLines.length > 0 &&
+                (() => {
+                  const activeLine = Math.min(
+                    cncGcodeLines.length - 1,
+                    Math.max(0, Math.floor(cncProgress * (cncGcodeLines.length - 1))),
+                  );
+                  return (
+                    <div
+                      data-testid="cam-studio-gcode-line"
+                      style={{
+                        fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace",
+                        fontSize: 10.5,
+                        color: "var(--accent)",
+                        background: "var(--bg)",
+                        border: "1px solid var(--border)",
+                        borderRadius: 4,
+                        padding: "3px 7px",
+                        overflow: "hidden",
+                        textOverflow: "ellipsis",
+                        whiteSpace: "nowrap",
+                      }}
+                    >
+                      {t("camStudio.gcodePreview", {
+                        line: String(activeLine + 1),
+                        total: String(cncGcodeLines.length),
+                      }) +
+                        "  " +
+                        (cncGcodeLines[activeLine] ?? "")}
+                    </div>
+                  );
+                })()}
+            </div>
+          )}
           {mode === "fdm" && slice && slice.layers.length > 0 && (
             <div
               style={{
@@ -598,6 +684,48 @@ export function CamWorkspaceViewport({
               <div style={metricBox}>{t("camPanel.fdm.material") + ": " + (slice?.filamentGrams ?? fdmAnalysis.filamentGrams).toFixed(1) + " g"}</div>
               <div style={metricBox}>{"$" + filamentMetrics.estimatedCost.toFixed(2)}</div>
               <div style={metricBox}>{"~" + (slice?.estimatedMinutes ?? fdmAnalysis.estimatedMinutes).toFixed(0) + "m"}</div>
+              {fdmAnalysis.warnings.length > 0 && (
+                <div data-testid="cam-studio-warnings" style={{ display: "flex", flexDirection: "column", gap: 4, borderTop: "1px solid var(--border)", paddingTop: 6 }}>
+                  <span style={{ fontSize: 10, fontWeight: 700, textTransform: "uppercase", color: "#f59e0b" }}>
+                    {t("camStudio.warningsHeading")}
+                  </span>
+                  {fdmAnalysis.warnings.map((w) => (
+                    <div key={w} style={{ ...metricBox, borderColor: "#f59e0b", color: "#f59e0b", fontSize: 10.5 }}>
+                      {w}
+                    </div>
+                  ))}
+                </div>
+              )}
+              {plateLayout && plateLayout.items.length > 0 && (
+                <div style={{ display: "flex", flexDirection: "column", gap: 4, borderTop: "1px solid var(--border)", paddingTop: 6 }}>
+                  <span style={{ fontSize: 10, fontWeight: 700, textTransform: "uppercase", color: "var(--text-dim)" }}>
+                    {t("camStudio.partOverrides")}
+                  </span>
+                  {plateLayout.items.slice(0, 4).map((item) => {
+                    const ov = partOverrides[item.id];
+                    return (
+                      <div key={item.id} style={{ ...metricBox, display: "flex", flexDirection: "column", gap: 3 }}>
+                        <span style={{ fontSize: 10, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{item.id}</span>
+                        <input
+                          type="number"
+                          aria-label={t("camPanel.fdm.infill")}
+                          value={ov?.infillPct ?? fdm.infillPct}
+                          min={0}
+                          max={100}
+                          step={5}
+                          onChange={(e) =>
+                            setPartOverrides((prev) => ({
+                              ...prev,
+                              [item.id]: { ...prev[item.id], infillPct: Number(e.target.value) || 0 },
+                            }))
+                          }
+                          style={{ ...inputStyle, width: "100%", boxSizing: "border-box" }}
+                        />
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
             </>
           ) : (
             <>

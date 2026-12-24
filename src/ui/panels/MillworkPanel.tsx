@@ -9,6 +9,7 @@ import { panelLevelItems } from "./panelLevelMenu";
 import { WorkspaceHeader } from "./WorkspaceHeader";
 import { historyFor } from "../../engine/commands/historyFor";
 import { ModifyEntitiesCommand } from "../../engine/commands/entityCommands";
+import { bus } from "../../ipc/bus";
 import { setDocumentMode } from "../../state/documents";
 import { DEFAULT_CAM_STOCK, getCamSetup, setCamSetup } from "../../state/camSetupStore";
 import {
@@ -252,6 +253,10 @@ export function MillworkPanel({
           { label: t("millwork.metric.hardware"), value: String(hardwareTotal) },
         ]}
         actions={[
+          {
+            label: t("millworkStudio.openStudio"),
+            onClick: () => bus.emit("pane:mode", { documentId: drawing.id, mode: "millwork" }),
+          },
           { label: t("millwork.placeCanvasBtn"), onClick: togglePlaceCanvas, primary: true },
         ]}
       />

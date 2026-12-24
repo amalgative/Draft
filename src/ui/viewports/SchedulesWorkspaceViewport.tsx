@@ -34,6 +34,7 @@ import { autoArrangeSheetViewports, nextViewportPlacement } from "../../bim/view
 import { buildAreaPlanSchedule } from "../../bim/views/areaPlan";
 import { renumberMarksInSchedule } from "../../bim/views/cdAutomation";
 import { buildQuantityTakeoff, DEFAULT_TAKEOFF_RATES, exportTakeoffCsv } from "../../bim/views/quantityTakeoff";
+import { exportCobieSingleCsv } from "../../bim/io/cobieExport";
 import { resolveRoom } from "../../bim/element/room";
 
 type BimPresetId = "doors" | "windows" | "rooms" | "walls" | "structure" | "areaPlan" | "takeoff";
@@ -115,6 +116,9 @@ export function SchedulesWorkspaceViewport({
   const [search, setSearch] = useState("");
   const [sortCol, setSortCol] = useState<string | null>(null);
   const [sortAsc, setSortAsc] = useState(true);
+  const [itemize, setItemize] = useState(true);
+  const [colsOpen, setColsOpen] = useState(false);
+  const [hiddenCols, setHiddenCols] = useState<Set<string>>(() => new Set());
   const [editing, setEditing] = useState<{ rowKey: string; field: string; draft: string } | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
@@ -184,14 +188,16 @@ export function SchedulesWorkspaceViewport({
       return { columns: cols, rows, csvText: exportTakeoffCsv(report) };
     }
 
-    const fieldKeys = preset.withRoomArea ? [...preset.fields, "areaM2"] : [...preset.fields];
+    const baseFields = preset.withRoomArea ? [...preset.fields, "areaM2"] : [...preset.fields];
+    const queryFields = itemize ? [...preset.fields] : [...preset.fields, "count"];
+    const fieldKeys = itemize ? baseFields : [...baseFields, "count"];
     const allRows: ScheduleRow[] = [];
-    const sampleDef = makeSchedule(preset.categories[0]!, [...preset.fields]);
-    sampleDef.itemize = true;
+    const sampleDef = makeSchedule(preset.categories[0]!, queryFields);
+    sampleDef.itemize = itemize;
     const elements = model.elements();
     for (const cat of preset.categories) {
-      const def = makeSchedule(cat, [...preset.fields]);
-      def.itemize = true;
+      const def = makeSchedule(cat, queryFields);
+      def.itemize = itemize;
       const result = scheduleRows(model, def, elements);
       for (const g of result.groups) allRows.push(...g.rows);
     }
@@ -226,7 +232,7 @@ export function SchedulesWorkspaceViewport({
       ...rows.map((r) => cols.map((c) => csvEscape(r.values[c.key] ?? "")).join(",")),
     ].join("\n");
     return { columns: cols, rows, csvText: csv };
-  }, [bimState, bimPresetId, bimState?.model.elements().length, drawRev]);
+  }, [bimState, bimPresetId, itemize, bimState?.model.elements().length, drawRev]);
 
   const cadTable = useMemo<TableModel>(() => {
     if (cadPresetId === "layers") {
@@ -421,7 +427,50 @@ export function SchedulesWorkspaceViewport({
           style={{ ...inputStyle, width: 170 }}
         />
         <span style={{ fontSize: 11, color: "var(--text-dim)" }}>{rowCountLabel}</span>
+        {isBim && bimPresetId !== "areaPlan" && bimPresetId !== "takeoff" && (
+          <button
+            type="button"
+            data-testid="schedules-studio-itemize"
+            aria-pressed={!itemize}
+            style={toolBtn(!itemize)}
+            onClick={() => setItemize((v) => !v)}
+          >
+            {itemize ? t("schedulesStudio.itemized") : t("schedulesStudio.grouped")}
+          </button>
+        )}
+        <button
+          type="button"
+          data-testid="schedules-studio-columns-toggle"
+          aria-pressed={colsOpen}
+          style={toolBtn(colsOpen)}
+          onClick={() => setColsOpen((v) => !v)}
+        >
+          {t("schedulesStudio.columns")}
+        </button>
         <div style={{ flex: 1 }} />
+        {isBim && (
+          <button
+            type="button"
+            data-testid="schedules-studio-open-sheets"
+            style={toolBtn(false)}
+            onClick={() => bus.emit("pane:mode", { documentId: drawing.id, mode: "sheets" })}
+          >
+            {t("sheetStudio.openStudio")}
+          </button>
+        )}
+        {isBim && (
+          <button
+            type="button"
+            data-testid="schedules-studio-cobie"
+            style={toolBtn(false)}
+            onClick={() => {
+              if (!bimState) return;
+              downloadCsv("cobie.csv", exportCobieSingleCsv(bimState.model));
+            }}
+          >
+            {t("schedulesStudio.cobieCsv")}
+          </button>
+        )}
         {isBim && (bimPresetId === "doors" || bimPresetId === "windows") && (
           <button type="button" data-testid="schedules-studio-renumber" style={toolBtn(false)} onClick={handleRenumber}>
             {t("schedulesStudio.renumberMarks")}
@@ -444,6 +493,42 @@ export function SchedulesWorkspaceViewport({
           {t("schedulesStudio.backToModel")}
         </button>
       </div>
+
+      {colsOpen && (
+        <div
+          data-testid="schedules-studio-columns-strip"
+          style={{
+            display: "flex",
+            flexWrap: "wrap",
+            gap: 8,
+            padding: "5px 12px",
+            borderBottom: "1px solid var(--border)",
+            background: "var(--bg-elev)",
+            fontSize: 11,
+          }}
+        >
+          {table.columns.map((col) => {
+            const visible = !hiddenCols.has(col.key);
+            return (
+              <label key={col.key} style={{ display: "inline-flex", alignItems: "center", gap: 4, cursor: "pointer" }}>
+                <input
+                  type="checkbox"
+                  checked={visible}
+                  onChange={() => {
+                    setHiddenCols((prev) => {
+                      const next = new Set(prev);
+                      if (next.has(col.key)) next.delete(col.key);
+                      else next.add(col.key);
+                      return next;
+                    });
+                  }}
+                />
+                <span>{col.heading}</span>
+              </label>
+            );
+          })}
+        </div>
+      )}
 
       {notice && (
         <div style={{ padding: "4px 12px", fontSize: 11, borderBottom: "1px solid var(--border)", background: "var(--bg-elev)" }}>
@@ -506,6 +591,9 @@ export function SchedulesWorkspaceViewport({
         </div>
 
         {/* Center Spreadsheet */}
+        {(() => {
+          const visibleCols = table.columns.filter((c) => !hiddenCols.has(c.key));
+          return (
         <div style={{ flex: 1, minWidth: 0, overflow: "auto", padding: 12 }}>
           <table
             data-testid="schedules-studio-table"
@@ -513,7 +601,7 @@ export function SchedulesWorkspaceViewport({
           >
             <thead>
               <tr>
-                {table.columns.map((col) => (
+                {visibleCols.map((col) => (
                   <th
                     key={col.key}
                     onClick={() => {
@@ -548,7 +636,7 @@ export function SchedulesWorkspaceViewport({
                   onClick={() => handleSelectRow(row.elementIds)}
                   style={{ borderBottom: "1px solid var(--border)", cursor: isBim ? "pointer" : "default" }}
                 >
-                  {table.columns.map((col) => {
+                  {visibleCols.map((col) => {
                     const isEditing = editing && editing.rowKey === row.key && editing.field === col.key;
                     return (
                       <td
@@ -584,8 +672,32 @@ export function SchedulesWorkspaceViewport({
                 </tr>
               ))}
             </tbody>
+            <tfoot>
+              <tr data-testid="schedules-studio-totals" style={{ background: "var(--bg-panel)", fontWeight: 700, borderTop: "2px solid var(--border)" }}>
+                {visibleCols.map((col, idx) => {
+                  if (idx === 0) {
+                    return <td key={col.key} style={totalCellStyle}>{t("schedulesStudio.totals") + " (" + sortedRows.length + ")"}</td>;
+                  }
+                  const sum = sortedRows.reduce((acc, r) => {
+                    const n = Number(r.values[col.key]);
+                    return Number.isFinite(n) ? acc + n : acc;
+                  }, 0);
+                  const allNumeric = sortedRows.length > 0 && sortedRows.every((r) => {
+                    const raw = (r.values[col.key] ?? "").trim();
+                    return raw !== "" && Number.isFinite(Number(raw));
+                  });
+                  return (
+                    <td key={col.key} style={{ padding: "6px 8px", fontVariantNumeric: "tabular-nums" }}>
+                      {allNumeric ? (Number.isInteger(sum) ? String(sum) : sum.toFixed(2)) : ""}
+                    </td>
+                  );
+                })}
+              </tr>
+            </tfoot>
           </table>
         </div>
+          );
+        })()}
       </div>
     </div>
   );
@@ -613,6 +725,10 @@ const navBtn = (active: boolean): React.CSSProperties => ({
   cursor: "pointer",
   textAlign: "left",
 });
+
+const totalCellStyle: React.CSSProperties = {
+  padding: "6px 8px",
+};
 
 const inputStyle: React.CSSProperties = {
   padding: "3px 6px",

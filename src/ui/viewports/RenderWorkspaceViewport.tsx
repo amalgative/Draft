@@ -44,12 +44,19 @@ import {
   MATERIAL_PRESET_NAMES,
   type MaterialPresetName,
 } from "../../engine/render3d/pbrMaterials";
+import { SOLAR_DATE_PRESETS } from "../../engine/render3d/solarCalc";
 import { bus } from "../../ipc/bus";
 import { exportBaseName, setDocumentMode } from "../../state/documents";
 import { getBimState } from "../../bim/state/bimDocumentStore";
 import { Select } from "../common/Select";
 
 const View3D = lazy(() => import("../View3D").then((m) => ({ default: m.View3D })));
+
+const SOLAR_DATE_KEY: Record<"summer" | "equinox" | "winter", StringKey> = {
+  summer: "renderPanel.solar.summer",
+  equinox: "renderPanel.solar.equinox",
+  winter: "renderPanel.solar.winter",
+};
 
 const LOOK_PRESETS: readonly { readonly id: LightingPresetId; readonly key: StringKey }[] = [
   { id: "studio", key: "renderPanel.preset.studio" },
@@ -83,6 +90,8 @@ export function RenderWorkspaceViewport({
   const [capturing, setCapturing] = useState(false);
   const [leftOpen, setLeftOpen] = useState(true);
   const [rightOpen, setRightOpen] = useState(true);
+  const [turntableDeg, setTurntableDeg] = useState(45);
+  const [clickAssign, setClickAssign] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
 
   useEffect(() => {
@@ -350,6 +359,42 @@ export function RenderWorkspaceViewport({
             <div style={{ display: "flex", flexDirection: "column", gap: 8, borderTop: "1px solid var(--border)", paddingTop: 10 }}>
               <span style={sectionHeading}>{t("renderStudio.environmentHeading")}</span>
               <label style={{ display: "flex", flexDirection: "column", gap: 3 }}>
+                <span style={{ color: "var(--text-dim)" }}>{t("renderStudio.solarDates")}</span>
+                <div style={{ display: "grid", gridTemplateColumns: "repeat(3, minmax(0, 1fr))", gap: 3 }}>
+                  {SOLAR_DATE_PRESETS.map((dp) => (
+                    <button
+                      key={dp.id}
+                      type="button"
+                      data-testid={"render-studio-solar-" + dp.id}
+                      style={{ ...toolBtn(rig.solar.month === dp.month && rig.solar.day === dp.day), padding: "3px 4px", fontSize: 10 }}
+                      onClick={() => updateLightingState({ solar: { month: dp.month, day: dp.day } })}
+                    >
+                      {t(SOLAR_DATE_KEY[dp.id])}
+                    </button>
+                  ))}
+                </div>
+              </label>
+              <label style={{ display: "flex", flexDirection: "column", gap: 3 }}>
+                <span style={{ color: "var(--text-dim)" }}>{t("renderStudio.turntable") + ": " + turntableDeg + "°"}</span>
+                <input
+                  type="range"
+                  data-testid="render-studio-turntable"
+                  min={0}
+                  max={360}
+                  step={5}
+                  value={turntableDeg}
+                  onChange={(e) => {
+                    const deg = Number(e.target.value);
+                    setTurntableDeg(deg);
+                    bus.emit("view3d:glide", {
+                      azimuth: (deg * Math.PI) / 180,
+                      elevation: 0.45,
+                      paneId,
+                    });
+                  }}
+                />
+              </label>
+              <label style={{ display: "flex", flexDirection: "column", gap: 3 }}>
                 <span style={{ color: "var(--text-dim)" }}>{t("renderPanel.solar.time") + ": " + rig.solar.hour.toFixed(1)}</span>
                 <input
                   type="range"
@@ -425,7 +470,21 @@ export function RenderWorkspaceViewport({
               fontSize: 11,
             }}
           >
-            <span style={sectionHeading}>{t("renderStudio.materialsHeading")}</span>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 4 }}>
+              <span style={sectionHeading}>{t("renderStudio.materialsHeading")}</span>
+              <span style={{ fontSize: 10, color: "var(--text-dim)" }}>
+                {t("renderStudio.selectedCount", { count: String(drawing.selected.size) })}
+              </span>
+            </div>
+            <button
+              type="button"
+              data-testid="render-studio-click-assign"
+              aria-pressed={clickAssign}
+              style={{ ...toolBtn(clickAssign), fontSize: 10.5, padding: "3px 7px" }}
+              onClick={() => setClickAssign((v) => !v)}
+            >
+              {t("renderStudio.clickToAssign")}
+            </button>
             <div style={{ display: "flex", gap: 4 }}>
               <div style={{ flex: 1, minWidth: 0 }}>
                 <Select
@@ -452,6 +511,9 @@ export function RenderWorkspaceViewport({
               materials.map((m) => (
                 <div
                   key={m.id}
+                  onClick={() => {
+                    if (clickAssign && drawing.selected.size > 0) handleAssignMaterial(m.id);
+                  }}
                   style={{
                     display: "flex",
                     alignItems: "center",
@@ -460,6 +522,7 @@ export function RenderWorkspaceViewport({
                     borderRadius: 4,
                     border: "1px solid var(--border)",
                     background: "var(--bg)",
+                    cursor: clickAssign ? "pointer" : "default",
                   }}
                 >
                   <span

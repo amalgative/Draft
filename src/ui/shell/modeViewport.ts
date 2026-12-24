@@ -67,13 +67,37 @@ export function syncModeViewport({
     return;
   }
 
-  if (nextMode === "drafting" || nextMode === "millwork" || nextMode === "site") {
+  if (nextMode === "drafting") {
     closeSplitIfOpen();
     bus.emit("pane:mode", { documentId: drawing.id, mode: "2d" });
     return;
   }
 
-  if (nextMode === "modeling3d" || nextMode === "bim" || nextMode === "coordination" || nextMode === "mep") {
+  if (nextMode === "millwork") {
+    closeSplitIfOpen();
+    bus.emit("pane:mode", { documentId: drawing.id, mode: "millwork" });
+    return;
+  }
+
+  if (nextMode === "mep") {
+    closeSplitIfOpen();
+    bus.emit("pane:mode", { documentId: drawing.id, mode: "mep" });
+    return;
+  }
+
+  if (nextMode === "coordination") {
+    closeSplitIfOpen();
+    bus.emit("pane:mode", { documentId: drawing.id, mode: "coordination" });
+    return;
+  }
+
+  if (nextMode === "site") {
+    closeSplitIfOpen();
+    bus.emit("pane:mode", { documentId: drawing.id, mode: "site" });
+    return;
+  }
+
+  if (nextMode === "modeling3d" || nextMode === "bim") {
     bus.emit("pane:mode", { documentId: drawing.id, mode: "2d" });
     if (!hasAny3dPane() && api.getPanel(drawing.id)) {
       api.addPanel({

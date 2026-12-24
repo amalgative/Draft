@@ -135,6 +135,11 @@ export function SpecWorkspaceViewport({
   const bimTypes = bimState ? bimState.model.types() : [];
   const bimAudit = bimState ? auditModelSpecs(bimState.model) : null;
   const unassignedCadMats = materials.filter((m) => !matLinks[m.id]);
+  const totalTracked = bimState ? bimTypes.length + materials.length : materials.length;
+  const missingTracked =
+    unassignedCadMats.length +
+    (bimAudit ? bimAudit.findings.filter((f) => f.kind === "unassignedType").length : 0);
+  const assignedTracked = Math.max(0, totalTracked - missingTracked);
 
   const writeDoc = (next: SpecDocument) => {
     if (bimState) {
@@ -439,6 +444,33 @@ export function SpecWorkspaceViewport({
         </button>
         <button type="button" style={toolBtn(false)} disabled={!specDoc} onClick={() => void handleExportPdf().catch(() => {})}>
           {t("bim.spec.ui.pdfBtn")}
+        </button>
+        {totalTracked > 0 && (
+          <span
+            data-testid="spec-studio-coverage-badge"
+            style={{
+              padding: "2px 7px",
+              borderRadius: 10,
+              fontSize: 10.5,
+              border: missingTracked > 0 ? "1px solid #f59e0b" : "1px solid #22c55e",
+              color: missingTracked > 0 ? "#f59e0b" : "#22c55e",
+              whiteSpace: "nowrap",
+            }}
+          >
+            {missingTracked > 0
+              ? t("specStudio.coverageSummary", { assigned: String(assignedTracked), total: String(totalTracked) }) +
+                " · " +
+                t("specStudio.missingBadge", { count: String(missingTracked) })
+              : t("specStudio.coverageSummary", { assigned: String(assignedTracked), total: String(totalTracked) })}
+          </span>
+        )}
+        <button
+          type="button"
+          data-testid="spec-studio-open-schedules"
+          style={toolBtn(false)}
+          onClick={() => bus.emit("pane:mode", { documentId: drawing.id, mode: "schedules" })}
+        >
+          {t("specStudio.openSchedules")}
         </button>
         <button
           type="button"

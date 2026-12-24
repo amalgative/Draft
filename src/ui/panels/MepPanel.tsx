@@ -294,6 +294,10 @@ export function MepPanel({
           { label: t("mep.metric.runs"), value: String(runs.length), accent: runs.length > 0 },
         ]}
         actions={[
+          {
+            label: t("mepStudio.openStudio"),
+            onClick: () => bus.emit("pane:mode", { documentId: drawing.id, mode: "mep" }),
+          },
           { label: t("mep.metric.autoSize"), onClick: autoSize, primary: true },
         ]}
       />

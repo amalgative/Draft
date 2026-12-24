@@ -42,11 +42,14 @@ import { plotLayoutsToPdf } from "../../engine/export/plotPdf";
 import { bus } from "../../ipc/bus";
 import { exportBaseName, setDocumentMode, unitsOf } from "../../state/documents";
 import { Select } from "../common/Select";
+import { TitleblockEditorModal } from "../panels/TitleblockEditorModal";
+import { buildTitleblockEntities, TITLEBLOCK_GENERATED_BY } from "../../engine/scene/titleblockBuilder";
 import { getBimState, notifyBimState, subscribeBimState } from "../../bim/state/bimDocumentStore";
 import { openSheetInWorkspaceTab } from "../../bim/state/sheetTabSession";
 import { syncEmitted } from "../../bim/element/sync";
 import { makeView } from "../../bim/views/view";
 import { makeSchedule } from "../../bim/views/schedule";
+import { revisionSchedule, revisionsOnSheet } from "../../bim/views/revision";
 import { createDetailCalloutAndPlaceOnSheet } from "../../bim/views/detailCalloutFlow";
 import {
   alreadyPlaced,
@@ -445,6 +448,7 @@ export function SheetWorkspaceViewport({
   const [selectedVpId, setSelectedVpId] = useState<string | null>(null);
   const [busyPdf, setBusyPdf] = useState(false);
   const [tbOpen, setTbOpen] = useState(false);
+  const [cadTbOpen, setCadTbOpen] = useState(false);
   const [detailScale, setDetailScale] = useState<number>(20);
   const [bimDrag, setBimDrag] = useState<BimDragState | null>(null);
   const [cadDrag, setCadDrag] = useState<CadDragState | null>(null);
@@ -1009,6 +1013,26 @@ export function SheetWorkspaceViewport({
         >
           {t("sheetStudio.openPaperSpace")}
         </button>
+        {isBim && (
+          <button
+            type="button"
+            data-testid="sheet-studio-open-schedules"
+            style={toolBtn(false)}
+            onClick={() => bus.emit("pane:mode", { documentId: drawing.id, mode: "schedules" })}
+          >
+            {t("sheetStudio.openSchedules")}
+          </button>
+        )}
+        {!isBim && activeCadLayout && (
+          <button
+            type="button"
+            data-testid="sheet-studio-cad-tb"
+            style={toolBtn(false)}
+            onClick={() => setCadTbOpen(true)}
+          >
+            {t("sheetStudio.cadTitleblock")}
+          </button>
+        )}
         {isBim && activeBimSheet && (
           <button
             type="button"
@@ -1409,6 +1433,28 @@ export function SheetWorkspaceViewport({
                   })()
                 ) : null}
               </div>
+              {isBim && bimState && activeBimSheet && (() => {
+                const revs = revisionsOnSheet(activeBimSheet, bimState.model.clouds(), bimState.model.revisions());
+                const summary = revs.length > 0 ? revisionSchedule(revs) : "—";
+                return (
+                  <div
+                    data-testid="sheet-studio-revisions"
+                    style={{
+                      display: "flex",
+                      alignItems: "center",
+                      gap: 8,
+                      padding: "4px 10px",
+                      borderRadius: 4,
+                      border: "1px solid var(--border)",
+                      background: "var(--bg-panel)",
+                      fontSize: 11,
+                    }}
+                  >
+                    <strong style={{ color: "var(--text-dim)" }}>{t("sheetStudio.revisionsHeading")}</strong>
+                    <span>{summary}</span>
+                  </div>
+                );
+              })()}
             </div>
           )}
         </div>
@@ -1611,6 +1657,37 @@ export function SheetWorkspaceViewport({
           </div>
         )}
       </div>
+      {!isBim && activeCadLayout && (
+        <TitleblockEditorModal
+          open={cadTbOpen}
+          initial={{
+            paperWidth: activeCadLayout.paper.width,
+            paperHeight: activeCadLayout.paper.height,
+            margin: Math.min(activeCadLayout.paper.width, activeCadLayout.paper.height) * 0.03,
+            layout: "right",
+            projectName: exportBaseName(drawing),
+            projectNumber: "",
+            sheetNumber: String(cadLayouts.indexOf(activeCadLayout) + 1),
+            sheetTitle: activeCadLayout.name,
+            clientName: "",
+            scale: "1:1",
+            drawnBy: "",
+            issueDate: new Date().toISOString().slice(0, 10),
+          }}
+          onCancel={() => setCadTbOpen(false)}
+          onApply={(cfg) => {
+            const prevSpace = drawing.activeSpace;
+            drawing.setActiveSpace(activeCadLayout.id);
+            const prev = [...activeCadLayout.space.all()].filter((e) => e.generatedBy === TITLEBLOCK_GENERATED_BY);
+            const next = buildTitleblockEntities(cfg, drawing.activeLayer);
+            historyFor(drawing).execute(
+              new ModifyEntitiesCommand(drawing, prev, next, t("sheetStudio.cadTitleblock")),
+            );
+            drawing.setActiveSpace(prevSpace);
+            setCadTbOpen(false);
+          }}
+        />
+      )}
     </div>
   );
 }

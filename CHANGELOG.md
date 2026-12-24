@@ -18,6 +18,26 @@ Versions are `X.Y.Z` with a channel suffix: **B**eta, **RC**, **R**elease.
 
 ---
 
+## 0.9.26 — 2026-12-24
+### Added
+
+- **Dedicated Coordination & Clash Studio, Site & Civil Studio, Millwork & Casework Studio, and MEP Systems Studio:** completed dedicated full-canvas studio viewports for all remaining specialty workspaces (9 total alongside Sheets, Specs, Schedules, CAM & 3D Print, and Render). **Coordination Studio** pairs a live 3D PBR canvas with discipline-pair summaries, interactive clash triage, status cycling, viewport markers, and BCF/CSV exports. **Site & Civil Studio** adds Survey CSV import, `F`/`B`/`L`/`R` setbacks, interactive SVG contour/pad/drainage previews, a **Slope Heatmap** overlay toggle, **`Auto-Balance`**, **`Apply to Model`**, and Earthwork CSV export. **Millwork & Casework Studio** adds interactive multi-sheet SVG **Sheet Nesting** with live yield %, parametric **Elevation & Parts**, **Hardware & Cost** BOM breakdowns, **Shop Drawing** insertion, and one-click **`Send to CAM Studio`**. **MEP Systems Studio** adds an interactive **Riser Schematic** SVG, **Runs & Sizing** table with velocity warnings, **Equipment** schedule CSV export, **`Auto-Size`**, structural clearance checks, and one-click **`Coordination Studio`** handoff.
+- **Wave 12 Studio Deepening & Cross-Studio Links:** added **Solar Date Presets** (`Summer`/`Equinox`/`Winter`), `0–360°` **Turntable**, and **Click to Assign** material mode in Render Studio; inline **CNC toolpath playback scrubber** with synced **G-code line preview**, **FDM warnings**, and per-object `infillPct` overrides in CAM Studio; **Grouped/Itemized** toggle, **Columns** toggles, **Totals** row, **COBie CSV**, and **Sheets Studio** jump in Schedules Studio; **BIM Revisions** strip, **CAD Titleblock** modal button, and **Schedules Studio** jump in Sheets Studio; and a live **spec coverage badge** (`Coverage: X/Y · Missing spec: N`) plus **Schedules Studio** jump in Specifications Studio.
+
+### Changed
+
+- **21-Locale Parity:** updated the catalogue to `9,747` keys (`+60` since `0.9.25`: `+34` Wave 12/Coordination/Site and `+26` Millwork/MEP/cross-studio polish) with `0` missing across all 21 locales.
+- **Single-Row Studio Toolbars at `1280×800`:** tightened Coordination and Millwork studio toolbars to stay on a single row with unclipped selectors and right-aligned unit labels (`25 mm`).
+
+### Fixed
+
+- **Millwork Sheet Nesting Yield %:** fixed percentage scaling in Millwork Studio (`nest.utilization` is already `0–100`, eliminating the `100×` readout inflation).
+- **Coordination Studio Horizontal Fit:** added `minWidth: 0, overflow: "hidden"` on split containers so the right `Properties | Coordination` sidebar remains completely unclipped at `1280×800`.
+
+### Removed
+
+---
+
 ## 0.9.25 — 2026-12-24
 ### Added
 

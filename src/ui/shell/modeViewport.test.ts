@@ -72,6 +72,22 @@ describe("syncModeViewport", () => {
     expect(open.has(SPLIT_3D_PANEL_ID)).toBe(false);
     expect(events[events.length - 1]).toBe("cam");
 
+    syncModeViewport({ api, drawing, prevMode: "cam", nextMode: "coordination" });
+    expect(open.has(SPLIT_3D_PANEL_ID)).toBe(false);
+    expect(events[events.length - 1]).toBe("coordination");
+
+    syncModeViewport({ api, drawing, prevMode: "coordination", nextMode: "site" });
+    expect(open.has(SPLIT_3D_PANEL_ID)).toBe(false);
+    expect(events[events.length - 1]).toBe("site");
+
+    syncModeViewport({ api, drawing, prevMode: "site", nextMode: "millwork" });
+    expect(open.has(SPLIT_3D_PANEL_ID)).toBe(false);
+    expect(events[events.length - 1]).toBe("millwork");
+
+    syncModeViewport({ api, drawing, prevMode: "millwork", nextMode: "mep" });
+    expect(open.has(SPLIT_3D_PANEL_ID)).toBe(false);
+    expect(events[events.length - 1]).toBe("mep");
+
     off();
   });
 

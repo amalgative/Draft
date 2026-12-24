@@ -161,7 +161,15 @@ export function CoordinationPanel({
         <span>{t("coordination.includeSame")}</span>
       </label>
 
-      <div style={{ display: "flex", gap: 6 }}>
+      <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+        <button
+          type="button"
+          data-testid="coord-panel-open-studio"
+          style={{ ...btnStyle, borderColor: "var(--accent)", color: "var(--accent)" }}
+          onClick={() => bus.emit("pane:mode", { documentId: drawing.id, mode: "coordination" })}
+        >
+          {t("coordStudio.openStudio")}
+        </button>
         <button type="button" style={btnPrimary} onClick={runCheck}>
           {t("coordination.runCheck")}
         </button>

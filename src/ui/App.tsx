@@ -226,6 +226,26 @@ const RenderWorkspaceViewport = lazy(() =>
     default: m.RenderWorkspaceViewport,
   })),
 );
+const CoordinationWorkspaceViewport = lazy(() =>
+  import("./viewports/CoordinationWorkspaceViewport").then((m) => ({
+    default: m.CoordinationWorkspaceViewport,
+  })),
+);
+const SiteWorkspaceViewport = lazy(() =>
+  import("./viewports/SiteWorkspaceViewport").then((m) => ({
+    default: m.SiteWorkspaceViewport,
+  })),
+);
+const MillworkWorkspaceViewport = lazy(() =>
+  import("./viewports/MillworkWorkspaceViewport").then((m) => ({
+    default: m.MillworkWorkspaceViewport,
+  })),
+);
+const MepWorkspaceViewport = lazy(() =>
+  import("./viewports/MepWorkspaceViewport").then((m) => ({
+    default: m.MepWorkspaceViewport,
+  })),
+);
 import { StartScreen } from "./StartScreen";
 import { RecoveryOffer } from "./RecoveryOffer";
 import { startAutosave } from "../recovery/autosaveRuntime";
@@ -1346,7 +1366,19 @@ function Workspace({
       drawing: (props: {
         params?: {
           documentId?: string;
-          mode?: "2d" | "3d" | "graph" | "sheets" | "specs" | "schedules" | "cam" | "render";
+          mode?:
+            | "2d"
+            | "3d"
+            | "graph"
+            | "sheets"
+            | "specs"
+            | "schedules"
+            | "cam"
+            | "render"
+            | "coordination"
+            | "site"
+            | "millwork"
+            | "mep";
         };
       }) => {
         /**
@@ -1378,7 +1410,11 @@ function Workspace({
           raw === "specs" ||
           raw === "schedules" ||
           raw === "cam" ||
-          raw === "render"
+          raw === "render" ||
+          raw === "coordination" ||
+          raw === "site" ||
+          raw === "millwork" ||
+          raw === "mep"
             ? raw
             : "2d";
         const effectiveMode = mode === "3d" && activeSpace !== MODEL_SPACE ? "2d" : mode;
@@ -1412,6 +1448,22 @@ function Workspace({
             ) : effectiveMode === "render" ? (
               <Suspense fallback={null}>
                 <RenderWorkspaceViewport drawing={drawing} session={session} />
+              </Suspense>
+            ) : effectiveMode === "coordination" ? (
+              <Suspense fallback={null}>
+                <CoordinationWorkspaceViewport drawing={drawing} session={session} />
+              </Suspense>
+            ) : effectiveMode === "site" ? (
+              <Suspense fallback={null}>
+                <SiteWorkspaceViewport drawing={drawing} session={session} />
+              </Suspense>
+            ) : effectiveMode === "millwork" ? (
+              <Suspense fallback={null}>
+                <MillworkWorkspaceViewport drawing={drawing} session={session} />
+              </Suspense>
+            ) : effectiveMode === "mep" ? (
+              <Suspense fallback={null}>
+                <MepWorkspaceViewport drawing={drawing} session={session} />
               </Suspense>
             ) : (
               <Suspense
@@ -1804,7 +1856,11 @@ function Workspace({
         stored === "specs" ||
         stored === "schedules" ||
         stored === "cam" ||
-        stored === "render"
+        stored === "render" ||
+        stored === "coordination" ||
+        stored === "site" ||
+        stored === "millwork" ||
+        stored === "mep"
           ? stored
           : "2d";
       // ⚠ `3D` toggles between 2D and 3D and NEVER lands in graph mode — the
@@ -1827,7 +1883,11 @@ function Workspace({
         next === "specs" ||
         next === "schedules" ||
         next === "cam" ||
-        next === "render"
+        next === "render" ||
+        next === "coordination" ||
+        next === "site" ||
+        next === "millwork" ||
+        next === "mep"
       ) {
         const split = dockApi.getPanel(SPLIT_3D_PANEL_ID);
         if (split) split.api.close();
