@@ -1051,31 +1051,6 @@ export function Ribbon({ session }: { session: CommandSession }) {
         double-click to fit every panel of this tab. Not on a minimised ribbon:
         there are no buttons to stack.
       */}
-      {tab === "BIM" && !collapsed && (
-        <div
-          className="ribbon-subtabs"
-          data-testid="ribbon-bim-subcategories"
-          role="tablist"
-          aria-label={t("ribbon.bimSub.aria")}
-        >
-          {BIM_RIBBON_SUBCATEGORIES.map((sub) => (
-            <button
-              key={sub.id}
-              type="button"
-              role="tab"
-              aria-selected={bimSub === sub.id}
-              className={`ribbon-subtab${bimSub === sub.id ? " active" : ""}`}
-              onClick={() => {
-                setBimSub(sub.id);
-                setFlyout(false);
-              }}
-            >
-              {t(sub.labelKey)}
-            </button>
-          ))}
-        </div>
-      )}
-
       {!collapsed && (
         <div
           className={"ribbon-grip" + (dragging ? " dragging" : "")}

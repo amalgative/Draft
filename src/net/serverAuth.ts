@@ -50,6 +50,18 @@ export interface ParsedOpenResourceUri {
   readonly serverUrl?: string;
 }
 
+export type ServerServiceKey =
+  | "redline"
+  | "draft"
+  | "sequence"
+  | "mailDav"
+  | "mailShares"
+  | "mailAutoReply"
+  | "mcp"
+  | "pkiRelay";
+
+export type ServerServicesSnapshot = Readonly<Partial<Record<ServerServiceKey, boolean>>>;
+
 export interface ServerInfo {
   readonly version: string;
   readonly product?: string;
@@ -57,6 +69,7 @@ export interface ServerInfo {
   readonly resumableUploads?: ServerResumableUploadInfo;
   readonly deepLinks?: ServerDeepLinkInfo;
   readonly cloud?: ServerCloudCapabilities;
+  readonly services?: ServerServicesSnapshot;
 }
 
 export interface ParsedConnectUri {
@@ -93,6 +106,7 @@ export class ServerHttpError extends Error {
     readonly status: number,
     readonly reason: string,
     message = `HTTP ${status}: ${reason}`,
+    readonly service?: string,
   ) {
     super(message);
     this.name = "ServerHttpError";
@@ -195,6 +209,24 @@ export function isStorageQuotaError(err: unknown): err is ServerHttpError {
   return err instanceof ServerHttpError && err.status === 413;
 }
 
+/** True when an error is an HTTP 503 live-service-disabled rejection (Server v0.2.17+). */
+export function isServiceDisabledError(err: unknown): err is ServerHttpError {
+  return (
+    err instanceof ServerHttpError &&
+    err.status === 503 &&
+    (err.reason.toLowerCase().includes("service disabled") || typeof err.service === "string")
+  );
+}
+
+/** Check whether a server service is enabled (defaults `true` on servers older than v0.2.17). */
+export function isServiceEnabled(
+  info: ServerInfo | null | undefined,
+  service: ServerServiceKey,
+): boolean {
+  const val = info?.services?.[service];
+  return val !== false;
+}
+
 /** Normalize a WebSocket or HTTP server URL to an HTTP origin/base with no trailing slash. */
 export function wsToHttpBase(raw: string): string {
   const trimmed = raw.trim().replace(/\/+$/, "");
@@ -256,7 +288,8 @@ export async function readJsonResponse<T>(res: Response): Promise<T> {
         : typeof obj.error === "string"
           ? obj.error
           : `http_${res.status}`;
-    throw new ServerHttpError(res.status, reason);
+    const service = typeof obj.service === "string" ? obj.service : undefined;
+    throw new ServerHttpError(res.status, reason, `HTTP ${res.status}: ${reason}`, service);
   }
   return parsed as T;
 }
@@ -518,6 +551,25 @@ export async function fetchServerInfo(
         };
       }
     }
+    let services: ServerServicesSnapshot | undefined;
+    if (raw.services && typeof raw.services === "object") {
+      const sv = raw.services as Record<string, unknown>;
+      const next: Partial<Record<ServerServiceKey, boolean>> = {};
+      const keys: readonly ServerServiceKey[] = [
+        "redline",
+        "draft",
+        "sequence",
+        "mailDav",
+        "mailShares",
+        "mailAutoReply",
+        "mcp",
+        "pkiRelay",
+      ];
+      for (const k of keys) {
+        if (typeof sv[k] === "boolean") next[k] = sv[k];
+      }
+      if (Object.keys(next).length > 0) services = next;
+    }
     return {
       version,
       ...(product ? { product } : {}),
@@ -525,6 +577,7 @@ export async function fetchServerInfo(
       ...(resumableUploads ? { resumableUploads } : {}),
       ...(deepLinks ? { deepLinks } : {}),
       ...(cloud ? { cloud } : {}),
+      ...(services ? { services } : {}),
     };
   } catch {
     return null;

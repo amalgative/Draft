@@ -46,7 +46,9 @@ import { isImeComposing } from "./ime";
 import { draftHost } from "../licensing/draftHost";
 import { NewFileDialog } from "./NewFileDialog";
 import { FirstBootDialog } from "./FirstBootDialog";
-import { DesignCenterDialog } from "./DesignCenterDialog";
+const DesignCenterDialog = lazy(() =>
+  import("./DesignCenterDialog").then((m) => ({ default: m.DesignCenterDialog })),
+);
 import { usePlotPreview } from "./plotPreviewState";
 import { useModelPlot } from "./modelPlotState";
 import { SpaceTabs } from "./SpaceTabs";
@@ -116,11 +118,15 @@ const LazyMepPanel = lazy(() =>
 const LazySpecsPanel = lazy(() =>
   import("./panels/SpecsPanel").then((m) => ({ default: m.SpecsPanel })),
 );
+const LazyCamPanel = lazy(() =>
+  import("./panels/CamPanel").then((m) => ({ default: m.CamPanel })),
+);
+const LazyRenderPanel = lazy(() =>
+  import("./panels/RenderPanel").then((m) => ({ default: m.RenderPanel })),
+);
 import { showCurrentBarForMode, workspaceMode, type WorkspaceModeId } from "../engine/workspaceModes";
 import { syncModePanels } from "./shell/modePanels";
 import { syncModeViewport } from "./shell/modeViewport";
-import { CamPanel } from "./panels/CamPanel";
-import { RenderPanel } from "./panels/RenderPanel";
 import { WorkspaceModeBar } from "./WorkspaceModeBar";
 import { CommandSession } from "../commands/session";
 import { registry } from "../commands/registry";
@@ -174,8 +180,12 @@ import { ParametersPanel } from "./panels/ParametersPanel";
 import { SheetPanel } from "./panels/SheetPanel";
 import { BlockLibraryPanel } from "./panels/BlockLibraryPanel";
 import { FilterPanel } from "./panels/FilterPanel";
-import { AssistantPanel } from "./panels/AssistantPanel";
-import { CollabPanel } from "./panels/CollabPanel";
+const AssistantPanel = lazy(() =>
+  import("./panels/AssistantPanel").then((m) => ({ default: m.AssistantPanel })),
+);
+const CollabPanel = lazy(() =>
+  import("./panels/CollabPanel").then((m) => ({ default: m.CollabPanel })),
+);
 import { flipToggle } from "../commands/settings/toggleCommands";
 import { chordOf, lookupBinding } from "../commands/keybindings";
 import { activeBindings } from "../commands/settings/keybindCommand";
@@ -194,7 +204,9 @@ import { RailSlot } from "./panels/RailSlot";
 import { railHost } from "./panels/railPlacement";
 import { presetFor, themeChoice, useSystemPrefersDark } from "../theme/themeChoice";
 import { Corner3D } from "./Corner3D";
-import { GraphPane } from "./GraphPane";
+const GraphPane = lazy(() =>
+  import("./GraphPane").then((m) => ({ default: m.GraphPane })),
+);
 import { StartScreen } from "./StartScreen";
 import { RecoveryOffer } from "./RecoveryOffer";
 import { startAutosave } from "../recovery/autosaveRuntime";
@@ -1361,7 +1373,9 @@ function Workspace({
             ) : effectiveMode === "graph" ? (
               /* §17.7's node editor, swapped IN PLACE like 3D — see the note
                  above: at most one view is ever mounted. */
-              <GraphPane drawing={drawing} session={session} />
+              <Suspense fallback={null}>
+                <GraphPane drawing={drawing} session={session} />
+              </Suspense>
             ) : (
               <Suspense
                 fallback={
@@ -1428,7 +1442,11 @@ function Workspace({
        */
       nodegraph: () => {
         const { drawing, session } = useActiveDocument();
-        return <GraphPane drawing={drawing} session={session} />;
+        return (
+          <Suspense fallback={null}>
+            <GraphPane drawing={drawing} session={session} />
+          </Suspense>
+        );
       },
       blocks: () => {
         const { drawing, session } = useActiveDocument();
@@ -1479,11 +1497,17 @@ function Workspace({
       // ⚠ SESSION only: the panel drives §7.3 by typing into it, exactly as a
       // drafter does, and reads no drawing state of its own.
       assistant: () => (
-        <AssistantPanel session={useActiveDocument().session} promptSeq={promptSeq} />
+        <Suspense fallback={null}>
+          <AssistantPanel session={useActiveDocument().session} promptSeq={promptSeq} />
+        </Suspense>
       ),
       collab: () => {
         const { drawing, session } = useActiveDocument();
-        return <CollabPanel drawing={drawing} session={session} />;
+        return (
+          <Suspense fallback={null}>
+            <CollabPanel drawing={drawing} session={session} />
+          </Suspense>
+        );
       },
       bim: () => {
         const { drawing, session } = useActiveDocument();
@@ -1495,11 +1519,19 @@ function Workspace({
       },
       cam: () => {
         const doc = useActiveDocument();
-        return <CamPanel drawing={doc.drawing} session={doc.session} />;
+        return (
+          <Suspense fallback={null}>
+            <LazyCamPanel drawing={doc.drawing} session={doc.session} />
+          </Suspense>
+        );
       },
       render: () => {
         const doc = useActiveDocument();
-        return <RenderPanel drawing={doc.drawing} session={doc.session} />;
+        return (
+          <Suspense fallback={null}>
+            <LazyRenderPanel drawing={doc.drawing} session={doc.session} />
+          </Suspense>
+        );
       },
       coordination: () => {
         const doc = useActiveDocument();
@@ -2993,7 +3025,9 @@ export default function App() {
           (`serveFileDialog` keeps ONE) and unmount it with the app. */}
       <NewFileDialog />
       <FirstBootDialog />
-      <DesignCenterDialog />
+      <Suspense fallback={null}>
+        <DesignCenterDialog />
+      </Suspense>
       {/* §11.1's settings notices -- outside Workspace, so no dock layout can
           unmount the only thing that can say a recovery happened. */}
       <SettingsNotices />

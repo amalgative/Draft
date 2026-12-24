@@ -17,6 +17,8 @@ import {
   buildBrowserLoginUrl,
   clearStoredServerSession,
   getStoredServerSession,
+  isServiceDisabledError,
+  isServiceEnabled,
   listServerAuthSessions,
   logoutOtherServerSessions,
   logoutServerAuth,
@@ -41,6 +43,7 @@ import {
   createDraftSpace,
   createDraftSpaceDrawing,
   fetchDraftSpaceAsset,
+  fetchMySpaces,
   inviteToDraftSpace,
   joinDraftSpace,
   listDraftSpaceInvites,
@@ -50,6 +53,7 @@ import {
   type DraftSpaceInvite,
   type DraftSpaceInviteRole,
   type DraftSpaceMode,
+  type MySpacesResponse,
   type ResumableUploadProgress,
 } from "../../net/draftSpacesClient";
 import { currentPeers, currentShare, onPresenceChange, onShareChange } from "../../commands/version/shareCommands";
@@ -173,6 +177,8 @@ export function CollabPanel({
   const [codeCopied, setCodeCopied] = useState(false);
   const [uploadProgress, setUploadProgress] = useState<ResumableUploadProgress | null>(null);
   const [uploadError, setUploadError] = useState<string | null>(null);
+  const [mySpaces, setMySpaces] = useState<MySpacesResponse | null>(null);
+  const [loadingSpaces, setLoadingSpaces] = useState(false);
   const uploadAbortRef = useRef<AbortController | null>(null);
   const assetInputRef = useRef<HTMLInputElement>(null);
 
@@ -907,6 +913,97 @@ export function CollabPanel({
       )}
 
       <SectionBox title={t("collabPanel.section.spaces")}>
+        {!isServiceEnabled(serverInfo, "draft") && (
+          <div
+            data-testid="collab-service-disabled-draft"
+            style={{
+              fontSize: 11,
+              color: "var(--danger, #ef4444)",
+              padding: "4px 6px",
+              borderRadius: 4,
+              border: "1px solid var(--danger, #ef4444)",
+              marginBottom: 4,
+            }}
+          >
+            {t("collabPanel.serviceDisabled", { service: t("start.title") })}
+          </div>
+        )}
+        {storedSession && isServiceEnabled(serverInfo, "mailDav") && (
+          <div style={{ display: "flex", flexDirection: "column", gap: 4, marginBottom: 6 }} data-testid="collab-my-spaces">
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 6 }}>
+              <span style={{ fontSize: 10.5, fontWeight: 600, color: "var(--text-dim)" }}>
+                {t("collabPanel.space.mySpaces")}
+              </span>
+              <button
+                type="button"
+                className="collab-btn collab-btn--inline"
+                data-testid="collab-load-my-spaces"
+                disabled={loadingSpaces}
+                onClick={() => {
+                  setLoadingSpaces(true);
+                  setStatusError(null);
+                  void fetchMySpaces(activeServer, storedSession.token)
+                    .then((res) => setMySpaces(res))
+                    .catch((err) => {
+                      if (isServiceDisabledError(err)) {
+                        setStatusError(t("collabPanel.serviceDisabled", { service: err.service ?? "mailDav" }));
+                      } else {
+                        setStatusError(t("collabPanel.error", { detail: errorText(err) }));
+                      }
+                    })
+                    .finally(() => setLoadingSpaces(false));
+                }}
+              >
+                {t("collabPanel.space.loadMySpaces")}
+              </button>
+            </div>
+            {mySpaces && mySpaces.spaces.length === 0 && (
+              <div style={{ fontSize: 10.5, color: "var(--text-dim)" }}>
+                {t("collabPanel.space.noMySpaces")}
+              </div>
+            )}
+            {mySpaces && mySpaces.spaces.length > 0 && (
+              <div style={{ display: "flex", flexDirection: "column", gap: 3 }}>
+                {mySpaces.spaces.map((entry) => {
+                  const spaceTitle = entry.label;
+                  return (
+                  <div
+                    key={`${entry.kind}:${entry.id}`}
+                    style={{
+                      display: "flex",
+                      justifyContent: "space-between",
+                      alignItems: "center",
+                      gap: 4,
+                      fontSize: 10.5,
+                      padding: "2px 4px",
+                      borderRadius: 3,
+                      border: "1px solid var(--border)",
+                      background: "var(--bg)",
+                    }}
+                  >
+                    <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                      {spaceTitle} ({entry.role})
+                    </span>
+                    <button
+                      type="button"
+                      className="collab-btn collab-btn--inline"
+                      onClick={() => {
+                        if (entry.kind === "draft_space") {
+                          setJoinCode(entry.id);
+                        } else {
+                          useSettingsStore.getState().setDrafting({ linkedPlanroomCode: entry.id });
+                        }
+                      }}
+                    >
+                      {t("collabPanel.space.useSpace")}
+                    </button>
+                  </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        )}
         {!space ? (
           <>
             <div style={{ fontSize: 11, color: "var(--text-dim)" }}>

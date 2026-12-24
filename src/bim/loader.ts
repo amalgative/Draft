@@ -23,7 +23,7 @@ import type { Entity } from "../engine/scene/entity";
 import { registry } from "../commands/registryCore";
 import { registerGeneratedEraseHook } from "../commands/modify/erase";
 import { registerExtraBindings } from "../commands/settings/keybindCommand";
-import { registerDocumentKindDetector } from "../state/documents";
+import { registerDocumentKindDetector, setUnitsOf, unitsOf } from "../state/documents";
 import { registerBimCanvasHooks, type BimCanvasHooks, type BimGestureHandle } from "../state/bimCanvasHooks";
 import type { CommandContext, CommandDef } from "../commands/types";
 import { dropReport, fromDocument, toDocument, type ModelDocumentDto } from "./io/ambd";
@@ -751,6 +751,11 @@ export async function runBimCommand(id: string, ctx: CommandContext): Promise<vo
 /** Initialize a brand-new `.ambd` BIM document onto an empty Draft `Drawing`. */
 export async function initNewBimDocument(drawing: Drawing): Promise<void> {
   await loadBimWorkspace();
+  setUnitsOf(drawing, {
+    ...unitsOf(drawing),
+    baseUnit: "millimeters",
+    lengthType: "decimal",
+  });
   const model = newBimModel();
   const ground = model.levels()[0];
   if (ground) {
@@ -775,7 +780,7 @@ export async function initSampleBimDocument(drawing: Drawing): Promise<void> {
   setBimState(drawing, model);
   syncEmitted(drawing, model, "Sample BIM");
   const { entities } = emitKeynoteLegendEntities(model, { x: 68500, y: 44000 }, 100);
-  for (const ent of entities) drawing.add(ent);
+  if (entities.length > 0) drawing.addMany(entities);
   historyFor(drawing).clear();
   drawing.markSaved();
 }

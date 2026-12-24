@@ -539,3 +539,75 @@ export async function deleteDraftSpace(
   });
   return readJsonResponse(res);
 }
+
+export interface MySpaceEntry {
+  readonly id: string;
+  readonly kind: "planroom" | "draft_space";
+  readonly label: string;
+  readonly role: string;
+}
+
+export interface MySpacesResponse {
+  readonly identity: string;
+  readonly planrooms: readonly { readonly id: string; readonly name: string; readonly role: string }[];
+  readonly draftSpaces: readonly { readonly id: string; readonly name: string; readonly role: string }[];
+  readonly spaces: readonly MySpaceEntry[];
+}
+
+/**
+ * Fetch spaces accessible to the signed-in user via `GET /me/spaces` (Server v0.2.14–v0.2.15+).
+ * Falls back cleanly to synthesizing `spaces` from `planrooms`/`draftSpaces` on older v0.2.14 servers.
+ */
+export async function fetchMySpaces(
+  serverUrl: string,
+  token: string,
+  opts: ClientCallOpts = {},
+): Promise<MySpacesResponse> {
+  const fetchFn = opts.fetchFn ?? fetch;
+  const base = wsToHttpBase(serverUrl);
+  const res = await fetchFn(`${base}/me/spaces`, {
+    method: "GET",
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  const data = await readJsonResponse<Record<string, unknown>>(res);
+  const identity = typeof data.identity === "string" ? data.identity : "";
+  const mapLegacy = (raw: unknown): { id: string; name: string; role: string }[] => {
+    if (!Array.isArray(raw)) return [];
+    const out: { id: string; name: string; role: string }[] = [];
+    for (const item of raw) {
+      if (!item || typeof item !== "object") continue;
+      const o = item as Record<string, unknown>;
+      if (typeof o.id !== "string") continue;
+      out.push({
+        id: o.id,
+        name: typeof o.name === "string" ? o.name : o.id,
+        role: typeof o.role === "string" ? o.role : "view",
+      });
+    }
+    return out;
+  };
+  const planrooms = mapLegacy(data.planrooms);
+  const draftSpaces = mapLegacy(data.draftSpaces);
+  let spaces: MySpaceEntry[] = [];
+  if (Array.isArray(data.spaces)) {
+    for (const item of data.spaces) {
+      if (!item || typeof item !== "object") continue;
+      const o = item as Record<string, unknown>;
+      if (typeof o.id !== "string") continue;
+      const kind = o.kind === "planroom" ? "planroom" : o.kind === "draft_space" ? "draft_space" : null;
+      if (!kind) continue;
+      spaces.push({
+        id: o.id,
+        kind,
+        label: typeof o.label === "string" ? o.label : o.id,
+        role: typeof o.role === "string" ? o.role : "view",
+      });
+    }
+  } else {
+    spaces = [
+      ...planrooms.map((p) => ({ id: p.id, kind: "planroom" as const, label: p.name, role: p.role })),
+      ...draftSpaces.map((d) => ({ id: d.id, kind: "draft_space" as const, label: d.name, role: d.role })),
+    ];
+  }
+  return { identity, planrooms, draftSpaces, spaces };
+}

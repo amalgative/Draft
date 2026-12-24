@@ -1600,6 +1600,17 @@ export function View3D({
     };
 
     /** Rebuild the geometry from the drawing, for the current visual style. */
+    let syncRafId = 0;
+    const scheduleSync = () => {
+      if (syncRafId || typeof requestAnimationFrame !== "function") {
+        if (!syncRafId) sync();
+        return;
+      }
+      syncRafId = requestAnimationFrame(() => {
+        syncRafId = 0;
+        if (!disposed) sync();
+      });
+    };
     const sync = () => {
       // §16.13's sub-selection cannot outlive its body's selection — see
       // `keepSubobjectOn`. Checked here because this runs on every change to
@@ -3949,7 +3960,7 @@ export function View3D({
       "view3d:lighting",
       gated(() => {
         applyLightingRig();
-        sync();
+        scheduleSync();
       }),
     );
     const offFocusCamera = bus.on(
@@ -4092,7 +4103,7 @@ export function View3D({
     const observer = new ResizeObserver(resize);
     observer.observe(host);
     const unsubscribe = drawing.subscribe(() => {
-      sync();
+      scheduleSync();
       if (currentPeers().length > 0 || drawing.selected.size > 0) {
         publishLocalPresence(undefined, [...drawing.selected]);
       }
@@ -4127,6 +4138,10 @@ export function View3D({
     // until it was clicked, because this was read once at mount).
 
     return () => {
+      if (syncRafId) {
+        cancelAnimationFrame(syncRafId);
+        syncRafId = 0;
+      }
       unsubscribe();
       offActiveRefPlane();
       offRenderGizmoLight();

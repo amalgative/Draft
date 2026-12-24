@@ -62,6 +62,8 @@ import {
   OPENING_LEGEND_OWNER,
   WALL_LEGEND_OWNER,
 } from "../views/legends";
+import { generateStructuralFramingPlan } from "../views/framingPlan";
+import { buildSubmittalPackageZip } from "../io/submittalPackage";
 import { elementOfEmitted } from "../element/solve";
 import {
   ARCHITECTURAL_ASSEMBLY_PRESETS,
@@ -266,10 +268,10 @@ export function BimViewsPanel({ drawing, session }: { drawing: Drawing; session?
           {t("bim.views.new3d")}
         </button>
       </div>
-      <div style={{ display: "flex", gap: 6 }}>
+      <div style={{ display: "flex", flexWrap: "wrap", gap: 4 }}>
         <button
           type="button"
-          style={actionBtn}
+          style={{ ...actionBtn, flex: "1 1 auto", whiteSpace: "nowrap" }}
           onClick={() => {
             const n = views.filter((v) => v.type === "section").length + 1;
             const v = makeView(state.model.mint(), `Section ${n}`, "section");
@@ -282,7 +284,7 @@ export function BimViewsPanel({ drawing, session }: { drawing: Drawing; session?
         </button>
         <button
           type="button"
-          style={actionBtn}
+          style={{ ...actionBtn, flex: "1 1 auto", whiteSpace: "nowrap" }}
           onClick={() => {
             const n = views.filter((v) => v.type === "elevation").length + 1;
             const v = {
@@ -298,7 +300,7 @@ export function BimViewsPanel({ drawing, session }: { drawing: Drawing; session?
         </button>
         <button
           type="button"
-          style={actionBtn}
+          style={{ ...actionBtn, flex: "1 1 auto", whiteSpace: "nowrap" }}
           onClick={() => {
             const level = state.model.activeLevel() ?? state.model.levels()[0];
             const baseTitle = t("bim.views.newRcp").replace(/^\+\s*/, "");
@@ -315,8 +317,24 @@ export function BimViewsPanel({ drawing, session }: { drawing: Drawing; session?
         </button>
         <button
           type="button"
+          data-testid="bim-views-framing-plan"
+          style={{ ...actionBtn, flex: "1 1 auto", whiteSpace: "nowrap" }}
+          onClick={() => {
+            const level = state.model.activeLevel() ?? state.model.levels()[0];
+            if (!level) return;
+            const res = generateStructuralFramingPlan(state.model, level.id);
+            if (!res) return;
+            state.model.setActiveView(res.view.id);
+            notifyBimState(drawing);
+            syncEmitted(drawing, state.model, "FramingPlan");
+          }}
+        >
+          {t("bim.views.newFramingPlan")}
+        </button>
+        <button
+          type="button"
           data-testid="bim-views-project-setup-btn"
-          style={actionBtn}
+          style={{ ...actionBtn, flex: "1 1 auto", whiteSpace: "nowrap" }}
           onClick={() => bus.emit("dialog:bimProjectSetup", undefined)}
         >
           {t("bim.wizard.openBtn")}
@@ -324,7 +342,7 @@ export function BimViewsPanel({ drawing, session }: { drawing: Drawing; session?
         <button
           type="button"
           data-testid="bim-views-edit-types-btn"
-          style={actionBtn}
+          style={{ ...actionBtn, flex: "1 1 auto", whiteSpace: "nowrap" }}
           onClick={() => bus.emit("dialog:bimAssembly", undefined)}
         >
           {t("bim.placement.editTypes")}
@@ -647,6 +665,109 @@ export function BimViewsPanel({ drawing, session }: { drawing: Drawing; session?
               }}
             />
           </div>
+        </div>
+      )}
+
+      {/* Section Cut-Line Nudge / Flip */}
+      {active && active.type === "section" && (
+        <div
+          data-testid="bim-views-section-controls"
+          style={{ display: "flex", alignItems: "center", gap: 4, flexWrap: "wrap" }}
+        >
+          <span style={{ fontSize: 11, color: "var(--text-dim)", marginRight: "auto" }}>
+            {t("bim.views.sectionNudge")}
+          </span>
+          <button
+            type="button"
+            data-testid="bim-views-section-nudge-minus"
+            style={{ ...actionBtn, flex: "0 0 auto" }}
+            onClick={() => {
+              const cut = active.sectionCut ?? { start: { x: 0, y: 0 }, end: { x: 6000, y: 0 }, flip: false };
+              const dx = cut.end.x - cut.start.x;
+              const dy = cut.end.y - cut.start.y;
+              const len = Math.hypot(dx, dy) || 1;
+              const nx = -dy / len;
+              const ny = dx / len;
+              active.sectionCut = {
+                start: { x: cut.start.x - nx * 250, y: cut.start.y - ny * 250 },
+                end: { x: cut.end.x - nx * 250, y: cut.end.y - ny * 250 },
+                flip: cut.flip,
+              };
+              notifyBimState(drawing);
+              syncEmitted(drawing, state.model, "SectionNudge");
+            }}
+          >
+            -250
+          </button>
+          <button
+            type="button"
+            data-testid="bim-views-section-nudge-plus"
+            style={{ ...actionBtn, flex: "0 0 auto" }}
+            onClick={() => {
+              const cut = active.sectionCut ?? { start: { x: 0, y: 0 }, end: { x: 6000, y: 0 }, flip: false };
+              const dx = cut.end.x - cut.start.x;
+              const dy = cut.end.y - cut.start.y;
+              const len = Math.hypot(dx, dy) || 1;
+              const nx = -dy / len;
+              const ny = dx / len;
+              active.sectionCut = {
+                start: { x: cut.start.x + nx * 250, y: cut.start.y + ny * 250 },
+                end: { x: cut.end.x + nx * 250, y: cut.end.y + ny * 250 },
+                flip: cut.flip,
+              };
+              notifyBimState(drawing);
+              syncEmitted(drawing, state.model, "SectionNudge");
+            }}
+          >
+            +250
+          </button>
+          <button
+            type="button"
+            data-testid="bim-views-section-flip"
+            style={{ ...actionBtn, flex: "0 0 auto" }}
+            onClick={() => {
+              const cut = active.sectionCut ?? { start: { x: 0, y: 0 }, end: { x: 6000, y: 0 }, flip: false };
+              active.sectionCut = { ...cut, flip: !cut.flip };
+              notifyBimState(drawing);
+              syncEmitted(drawing, state.model, "SectionFlip");
+            }}
+          >
+            {t("bim.views.sectionFlip")}
+          </button>
+        </div>
+      )}
+
+      {/* Elevation Facing Switcher */}
+      {active && active.type === "elevation" && (
+        <div
+          data-testid="bim-views-elev-controls"
+          style={{ display: "flex", alignItems: "center", gap: 4 }}
+        >
+          <span style={{ fontSize: 11, color: "var(--text-dim)", marginRight: "auto" }}>
+            {t("bim.views.elevDirection")}
+          </span>
+          {(["north", "south", "east", "west"] as const).map((dir) => (
+            <button
+              key={dir}
+              type="button"
+              data-testid={`bim-views-elev-dir-${dir}`}
+              aria-pressed={active.elevationDirection === dir}
+              style={{
+                ...actionBtn,
+                flex: "0 0 auto",
+                minWidth: 26,
+                borderColor: active.elevationDirection === dir ? "var(--accent)" : undefined,
+                color: active.elevationDirection === dir ? "var(--accent)" : undefined,
+              }}
+              onClick={() => {
+                active.elevationDirection = dir;
+                notifyBimState(drawing);
+                syncEmitted(drawing, state.model, "ElevationDir");
+              }}
+            >
+              {dir[0]!.toUpperCase()}
+            </button>
+          ))}
         </div>
       )}
 
@@ -1939,11 +2060,11 @@ export function BimViewsPanel({ drawing, session }: { drawing: Drawing; session?
         )}
       </div>
 
-      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginTop: 4 }}>
+      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 4, marginTop: 4 }}>
         <span style={{ fontSize: 10.5, textTransform: "uppercase", color: "var(--text-dim)" }}>
           {t("bim.sheets.heading")} ({sheets.length})
         </span>
-        <div style={{ display: "flex", gap: 4 }}>
+        <div style={{ display: "flex", flexWrap: "wrap", gap: 4 }}>
           <button
             type="button"
             style={smallBtn}
@@ -2053,6 +2174,38 @@ export function BimViewsPanel({ drawing, session }: { drawing: Drawing; session?
             }}
           >
             {t("bim.sheets.exportDwgSet")}
+          </button>
+          <button
+            type="button"
+            data-testid="bim-views-submittal-zip"
+            style={actionBtn}
+            onClick={() => {
+              const res = buildSubmittalPackageZip(state.model);
+              try {
+                if (typeof URL !== "undefined" && typeof URL.createObjectURL === "function") {
+                  const copy = new Uint8Array(res.zip.byteLength);
+                  copy.set(res.zip);
+                  const blob = new Blob([copy], { type: "application/zip" });
+                  const url = URL.createObjectURL(blob);
+                  const a = document.createElement("a");
+                  a.href = url;
+                  a.download = res.fileName;
+                  a.click();
+                  URL.revokeObjectURL(url);
+                }
+              } catch {
+                // Headless/jsdom environments may omit createObjectURL
+              }
+              setRedlineNotice({
+                kind: "ok",
+                message: t("bim.views.submittalZipDone", {
+                  fileName: res.fileName,
+                  files: String(res.fileCount),
+                }),
+              });
+            }}
+          >
+            {t("bim.views.submittalZip")}
           </button>
         </div>
       )}

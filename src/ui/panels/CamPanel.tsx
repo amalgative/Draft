@@ -69,6 +69,12 @@ import {
   type FdmPrinterPresetId,
   type FdmSliceResult,
 } from "../../engine/cam/fdmPrint";
+import { entityBounds } from "../../engine/scene/entity";
+import {
+  packFdmBuildPlate,
+  type FdmPlateLayoutResult,
+  type FdmPlateObjectSpec,
+} from "../../engine/cam/fdmPlateLayout";
 
 const CAM_ACTIONS: readonly { readonly id: string; readonly labelKey: "camPanel.act.check" | "camPanel.act.preview" | "camPanel.act.dxf" | "camPanel.act.svg" | "camPanel.act.gcode" | "camPanel.act.pocket" | "camPanel.act.drill" | "camPanel.act.nest" }[] = [
   { id: "cam.profilecheck", labelKey: "camPanel.act.check" },
@@ -122,6 +128,8 @@ export function CamPanel({
   const [fdmLayer, setFdmLayer] = useState(1);
   const [fdmShow3d, setFdmShow3d] = useState(true);
   const [fdmPlaying, setFdmPlaying] = useState(false);
+  const [fdmPlateLayout, setFdmPlateLayout] = useState<FdmPlateLayoutResult | null>(null);
+  const [fdmPartOverrides, setFdmPartOverrides] = useState<Record<string, { layerHeightMm?: number; infillPct?: number }>>({});
   const toolImportRef = useRef<HTMLInputElement>(null);
 
   const setup = useSyncExternalStore(
@@ -240,11 +248,6 @@ export function CamPanel({
       toolDiam,
     );
     setBackplotReport(report);
-    setNotice(
-      report.passed
-        ? t("camPanel.verifyGcode.pass", { count: String(report.segmentCount) })
-        : t("camPanel.verifyGcode.warn", { count: String(report.issues.length) }),
-    );
   };
 
   const handleApplyFeeds = () => {
@@ -450,6 +453,45 @@ export function CamPanel({
       }),
     );
   };
+  const runPackFdmPlate = (overrideMap: Record<string, { layerHeightMm?: number; infillPct?: number }> = fdmPartOverrides) => {
+    const parts: FdmPlateObjectSpec[] = [];
+    if (drawing) {
+      for (const e of drawing.modelSpace().all()) {
+        const b = entityBounds(e);
+        if (!b || !Number.isFinite(b.minX) || !Number.isFinite(b.maxX) || !Number.isFinite(b.minY) || !Number.isFinite(b.maxY)) {
+          continue;
+        }
+        const w = Math.max(1, Math.round((b.maxX - b.minX) * 10) / 10);
+        const d = Math.max(1, Math.round((b.maxY - b.minY) * 10) / 10);
+        const ov = overrideMap[e.id];
+        parts.push({
+          id: e.id,
+          widthMm: w,
+          depthMm: d,
+          heightMm: Math.max(1, fdmAnalysis.heightMm || 20),
+          ...(ov?.layerHeightMm !== undefined ? { layerHeightMm: ov.layerHeightMm } : {}),
+          ...(ov?.infillPct !== undefined ? { infillPct: ov.infillPct } : {}),
+        });
+      }
+    }
+    if (parts.length === 0 && fdmAnalysis.widthMm > 0 && fdmAnalysis.depthMm > 0) {
+      const ov = overrideMap["part-1"];
+      parts.push({
+        id: "part-1",
+        widthMm: fdmAnalysis.widthMm,
+        depthMm: fdmAnalysis.depthMm,
+        heightMm: Math.max(1, fdmAnalysis.heightMm || 20),
+        ...(ov?.layerHeightMm !== undefined ? { layerHeightMm: ov.layerHeightMm } : {}),
+        ...(ov?.infillPct !== undefined ? { infillPct: ov.infillPct } : {}),
+      });
+    }
+    const layout = packFdmBuildPlate(parts, {
+      bedX: fdm.bedX,
+      bedY: fdm.bedY,
+      bedZ: fdm.bedZ,
+    });
+    setFdmPlateLayout(layout);
+  };
   const exportFdmGcode = () => {
     const slice = fdmSlice ?? sliceDrawingForFdm(drawing, fdm);
     const res = slice.layers.length > 0 ? sliceToGcode(slice, fdm) : generateFdmGcode(drawing, fdm);
@@ -602,9 +644,18 @@ export function CamPanel({
               />
             </label>
             <div style={{ display: "grid", gridTemplateColumns: "repeat(3, minmax(0, 1fr))", gap: 4 }}>
-              <input type="number" style={numInput} aria-label={`${t("camPanel.fdm.metric.bed")} X`} value={fdm.bedX} onChange={(e) => setFdm((p) => ({ ...p, printerId: "custom", bedX: Math.max(10, Number(e.target.value) || 220) }))} />
-              <input type="number" style={numInput} aria-label={`${t("camPanel.fdm.metric.bed")} Y`} value={fdm.bedY} onChange={(e) => setFdm((p) => ({ ...p, printerId: "custom", bedY: Math.max(10, Number(e.target.value) || 220) }))} />
-              <input type="number" style={numInput} aria-label={`${t("camPanel.fdm.metric.bed")} Z`} value={fdm.bedZ} onChange={(e) => setFdm((p) => ({ ...p, printerId: "custom", bedZ: Math.max(10, Number(e.target.value) || 250) }))} />
+              <label style={{ display: "flex", flexDirection: "column", gap: 1, fontSize: 10, color: "var(--text-dim)" }}>
+                <span>X</span>
+                <input type="number" style={numInput} aria-label={`${t("camPanel.fdm.metric.bed")} X`} value={fdm.bedX} onChange={(e) => setFdm((p) => ({ ...p, printerId: "custom", bedX: Math.max(10, Number(e.target.value) || 220) }))} />
+              </label>
+              <label style={{ display: "flex", flexDirection: "column", gap: 1, fontSize: 10, color: "var(--text-dim)" }}>
+                <span>Y</span>
+                <input type="number" style={numInput} aria-label={`${t("camPanel.fdm.metric.bed")} Y`} value={fdm.bedY} onChange={(e) => setFdm((p) => ({ ...p, printerId: "custom", bedY: Math.max(10, Number(e.target.value) || 220) }))} />
+              </label>
+              <label style={{ display: "flex", flexDirection: "column", gap: 1, fontSize: 10, color: "var(--text-dim)" }}>
+                <span>Z</span>
+                <input type="number" style={numInput} aria-label={`${t("camPanel.fdm.metric.bed")} Z`} value={fdm.bedZ} onChange={(e) => setFdm((p) => ({ ...p, printerId: "custom", bedZ: Math.max(10, Number(e.target.value) || 250) }))} />
+              </label>
             </div>
             <label style={{ display: "flex", flexDirection: "column", gap: 3, fontSize: 11 }}>
               <span style={{ color: "var(--text-dim)" }}>{t("camPanel.fdm.material")}</span>
@@ -828,6 +879,107 @@ export function CamPanel({
           )}
 
           <div style={cardStyle}>
+            <button
+              type="button"
+              data-testid="cam-fdm-pack-plate"
+              onClick={() => runPackFdmPlate()}
+              style={{
+                padding: "6px 10px",
+                borderRadius: 4,
+                border: "1px solid var(--border)",
+                background: "var(--bg-panel)",
+                color: "var(--text)",
+                fontWeight: 600,
+                cursor: "pointer",
+                fontSize: 11.5,
+              }}
+            >
+              {t("camPanel.fdm.packPlate")}
+            </button>
+            {fdmPlateLayout && (
+              <>
+                <div
+                  data-testid="cam-fdm-pack-summary"
+                  style={{
+                    fontSize: 10.5,
+                    color: fdmPlateLayout.allFit ? "var(--text-dim)" : "var(--danger, #e06c75)",
+                    fontVariantNumeric: "tabular-nums",
+                  }}
+                >
+                  {t(
+                    fdmPlateLayout.allFit
+                      ? "camPanel.fdm.packSummaryFit"
+                      : "camPanel.fdm.packSummaryOverflow",
+                    {
+                      count: String(fdmPlateLayout.items.length),
+                      w: String(fdmPlateLayout.usedWidthMm),
+                      d: String(fdmPlateLayout.usedDepthMm),
+                    },
+                  )}
+                </div>
+                {fdmPlateLayout.items.length > 0 && (
+                  <div
+                    data-testid="cam-fdm-part-overrides"
+                    style={{ display: "flex", flexDirection: "column", gap: 3, fontSize: 10 }}
+                  >
+                    <span style={{ fontWeight: 600, color: "var(--text-dim)" }}>
+                      {t("camPanel.fdm.partOverrides")}
+                    </span>
+                    {fdmPlateLayout.items.slice(0, 6).map((item) => (
+                      <div
+                        key={item.id}
+                        style={{ display: "flex", alignItems: "center", gap: 4, flexWrap: "wrap" }}
+                      >
+                        <span style={{ flex: 1, minWidth: 42, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                          {item.id}
+                        </span>
+                        <input
+                          type="number"
+                          data-testid={`cam-fdm-part-infill-${item.id}`}
+                          aria-label={`${item.id} %`}
+                          placeholder="%"
+                          min={0}
+                          max={100}
+                          value={fdmPartOverrides[item.id]?.infillPct ?? ""}
+                          onChange={(e) => {
+                            const val = e.target.value === "" ? undefined : Number(e.target.value);
+                            if (val !== undefined && !Number.isFinite(val)) return;
+                            const next = {
+                              ...fdmPartOverrides,
+                              [item.id]: { ...fdmPartOverrides[item.id], infillPct: val },
+                            };
+                            setFdmPartOverrides(next);
+                            runPackFdmPlate(next);
+                          }}
+                          style={{ width: 46, padding: "1px 3px", borderRadius: 2, border: "1px solid var(--border)", background: "var(--bg)", color: "var(--text)", fontSize: 10 }}
+                        />
+                        <input
+                          type="number"
+                          data-testid={`cam-fdm-part-layer-${item.id}`}
+                          aria-label={`${item.id} mm`}
+                          placeholder="0.2"
+                          step={0.04}
+                          min={0.08}
+                          max={0.6}
+                          value={fdmPartOverrides[item.id]?.layerHeightMm ?? ""}
+                          onChange={(e) => {
+                            const val = e.target.value === "" ? undefined : Number(e.target.value);
+                            if (val !== undefined && !Number.isFinite(val)) return;
+                            const next = {
+                              ...fdmPartOverrides,
+                              [item.id]: { ...fdmPartOverrides[item.id], layerHeightMm: val },
+                            };
+                            setFdmPartOverrides(next);
+                            runPackFdmPlate(next);
+                          }}
+                          style={{ width: 48, padding: "1px 3px", borderRadius: 2, border: "1px solid var(--border)", background: "var(--bg)", color: "var(--text)", fontSize: 10 }}
+                        />
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </>
+            )}
             <button
               type="button"
               data-testid="cam-fdm-slice-btn"

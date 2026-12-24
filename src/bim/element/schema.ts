@@ -649,6 +649,7 @@ export const CustomFamilyDefSchema = z.object({
   solids3D: z.array(FamilySolidPrimitiveSchema),
   connectors: z.array(FamilyConnectorDefSchema).optional(),
   types: z.array(CustomFamilyTypeVariantSchema).optional(),
+  formulas: z.record(z.string(), z.string()).optional(),
 });
 
 export const CustomViewTemplateSchema = z.object({

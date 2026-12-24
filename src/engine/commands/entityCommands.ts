@@ -143,13 +143,15 @@ export class ModifyEntitiesCommand implements Command {
     // §3.4's Last, decided HERE because only this level can see the batch: the
     // loop below adds one at a time, and a drafter who types `L` after EXTRUDE
     // over six profiles means the six solids, not the last of them.
-    this.drawing.markCreated(to.filter((e) => !this.drawing.get(e.id)).map((e) => e.id));
+    const toReplace: Entity[] = [];
+    const toAdd: Entity[] = [];
     for (const e of to) {
-      // `replace` upserts, so a brand-new id lands correctly and the spatial
-      // index is updated either way.
-      if (this.drawing.get(e.id)) this.drawing.replace(e);
-      else this.drawing.add(e);
+      if (this.drawing.get(e.id)) toReplace.push(e);
+      else toAdd.push(e);
     }
+    this.drawing.markCreated(toAdd.map((e) => e.id));
+    if (toReplace.length) this.drawing.replaceMany(toReplace);
+    if (toAdd.length) this.drawing.addMany(toAdd);
   }
 
   do(): void {

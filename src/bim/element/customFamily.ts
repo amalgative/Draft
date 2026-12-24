@@ -108,6 +108,7 @@ export interface CustomFamilyDef {
   readonly solids3D: readonly FamilySolidPrimitive[];
   readonly connectors?: readonly FamilyConnectorDef[];
   readonly types?: readonly CustomFamilyTypeVariant[];
+  readonly formulas?: Readonly<Record<string, string>>;
 }
 
 /** Scale a custom family definition's 2D symbols, 3D solids, and connectors to a named type variant. */
@@ -326,6 +327,14 @@ function parseOneFamily(raw: unknown): CustomFamilyDef | null {
       }
     }
   }
+  const formulas: Record<string, string> = {};
+  if (o.formulas && typeof o.formulas === "object" && !Array.isArray(o.formulas)) {
+    for (const [k, v] of Object.entries(o.formulas as Record<string, unknown>)) {
+      if (k.trim() && typeof v === "string" && v.trim()) {
+        formulas[k.trim()] = v.trim();
+      }
+    }
+  }
   return {
     id: o.id.trim(),
     name: o.name.trim(),
@@ -340,6 +349,7 @@ function parseOneFamily(raw: unknown): CustomFamilyDef | null {
     solids3D,
     ...(connectors.length > 0 ? { connectors } : {}),
     ...(types.length > 0 ? { types } : {}),
+    ...(Object.keys(formulas).length > 0 ? { formulas } : {}),
   };
 }
 

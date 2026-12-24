@@ -318,11 +318,12 @@ export function BimAnalysisPanel({ drawing }: { drawing: Drawing }) {
                 {t("bim.mep.cutSleeves")}
               </button>
             </div>
-            {mepRuns.length >= 2 && (
+            {mepRuns.length >= 1 && (
               <button
                 type="button"
                 data-testid="bim-mep-resolve-clashes"
-                style={btnStyle}
+                disabled={mepRuns.length < 2}
+                style={{ ...btnStyle, opacity: mepRuns.length < 2 ? 0.55 : 1 }}
                 onClick={() => {
                   const res = resolveBimMepClashes(state.model);
                   notifyBimState(drawing);

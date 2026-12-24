@@ -18,6 +18,27 @@ Versions are `X.Y.Z` with a channel suffix: **B**eta, **RC**, **R**elease.
 
 ---
 
+## 0.9.24 — 2026-12-24
+### Added
+
+- **BIM Quantity Takeoff, Cost Tiers & Submittal Package (Waves 10–11):** added a **Quantity Takeoff & Cost** schedule preset with editable per-category unit rates, **Standard (1.0×)** / **Economy (0.8×)** / **Commercial (1.35×)** cost-tier presets, live grand total, and **Takeoff CSV** export; added **Submittal Package (.zip)** bundling `manifest.json`, `quantity-takeoff.csv`, `sheets-index.csv`, `elements-summary.csv`, and (when present) `spec-book.amspec.json` + `submittal-log.csv`.
+- **Structural Framing Plans, Parametric `.amfam` Formulas & Live Elevation/Section Editing (Waves 10–11):** added **+ Framing Plan** in BIM Views with beam/column/grid tags; added **Formulas** (`D=` / `H=` safe recursive-descent expressions with **Eval** and error readouts) in the Family Canvas Editor, persisted in both `.amfam` and `.ambd` files; added **Lateral Shift (mm)** (`-50`, `+50`, custom delta) in the BIM Inspector for section/elevation views while preserving selection across projected regenerations; added **Section cut** nudge/flip controls and **Facing** (`N`/`S`/`E`/`W`) pills in BIM Views; added **Isolate in View** in BIM Specs; and added **Viewport scale** on Live Sheet Tabs.
+- **FDM Multi-Part Build-Plate Packer, Render Quick Looks & Plugin Diagnostics (Waves 10–11):** added **Pack Plate** with fit/overflow footprint readouts and **Per-part overrides** (infill `%` and layer height `mm`) on the CAM 3D Print (FDM) tab; added **Quick looks** (**Clay + AO**, **Studio PBR**, **Ink Line**) and **Quick cameras** (**Iso**, **Front**, **Top**, **Eye-Level**) in Render Studio; and added **Scan Plugins** diagnostics plus inline approved-plugin **Revoke** controls in Settings → AI & Plugins → Plugins.
+- **Amalgative Server v0.2.17 Service Toggles & My Spaces Picker:** handled live `GET /info` `services` flags and HTTP `503` service-disabled errors with clear notices, and added a **My Spaces** picker (`GET /me/spaces`) inside the Collaboration panel.
+
+### Changed
+
+- **Faster Startup & Complete 21-Locale Parity:** lazy-loaded `CamPanel`, `RenderPanel`, `GraphPane`, `CollabPanel`, `AssistantPanel`, and `DesignCenterDialog` to keep startup lean; updated the catalogue to `9,583` keys (`+53` since `0.9.23`) with `0` missing across all 21 locales.
+
+### Fixed
+
+- **Canal Library Freeze, Ribbon Duplication, Units & Banner Ergonomics (Phase 10A):** batched entity swaps and sample BIM loads (`1,170 → <15` notifications) and coalesced `View3D` sync via `requestAnimationFrame`; defaulted `NEWBIM` to decimal millimeters with unique level names; removed the duplicate BIM ribbon bar; docked floating banners cleanly above the bottom strip; improved light-mode contrast on Live Sheet Tabs; and deduplicated the duplicate inspector and G-code status lines.
+- **Live QA Sidebar & Toolbar Polish:** wrapped BIM Schedules, Views, and Specs toolbars so buttons never occlude dropdowns at `1280×800`; constrained `.uisel` dropdowns (`max-width: 100%`, `min-width: 0`) to eliminate overlap with adjacent **Add Preset** / **+ Preset** buttons; and kept **Scan Plugins** on a single line.
+
+### Removed
+
+---
+
 ## 0.9.23 — 2026-12-23
 ### Added
 

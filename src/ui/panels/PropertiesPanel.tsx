@@ -425,7 +425,7 @@ export function PropertiesPanel({
       {selected.length > 1 && (
         <div style={note}>{t("propPanel.multiNote", { count: selected.length })}</div>
       )}
-      {documentKindOf(drawing) === "ambd" && (
+      {documentKindOf(drawing) === "ambd" && modeId !== "bim" && (
         <Suspense fallback={null}>
           <LazyBimInspector drawing={drawing} session={session} />
         </Suspense>

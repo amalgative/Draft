@@ -32,8 +32,14 @@ import { buildAreaPlanSchedule } from "../views/areaPlan";
 import { renumberMarksInSchedule } from "../views/cdAutomation";
 import { exportCobieSingleCsv, exportCobieZipBundle } from "../io/cobieExport";
 import { buildOpeningElevationSpec } from "../views/openingElevationSvg";
+import {
+  buildQuantityTakeoff,
+  DEFAULT_TAKEOFF_RATES,
+  exportTakeoffCsv,
+  type TakeoffRate,
+} from "../views/quantityTakeoff";
 
-type SchedulePresetId = "doors" | "windows" | "rooms" | "walls" | "structure" | "areaPlan";
+type SchedulePresetId = "doors" | "windows" | "rooms" | "walls" | "structure" | "areaPlan" | "takeoff";
 
 interface SchedulePreset {
   readonly id: SchedulePresetId;
@@ -81,6 +87,12 @@ const SCHEDULE_PRESETS: readonly SchedulePreset[] = [
     categories: ["room"],
     fields: ["number", "name", "level"],
   },
+  {
+    id: "takeoff",
+    labelKey: "bim.takeoff.preset",
+    categories: ["wall", "door", "window", "column", "beam"],
+    fields: ["category"],
+  },
 ];
 
 const COMPUTED_SET = new Set<string>(COMPUTED_FIELDS);
@@ -115,7 +127,7 @@ interface BuiltTableData {
 
 export function BimSchedulesPanel({ drawing }: { drawing: Drawing }) {
   useLanguage();
-  const [, bump] = useState(0);
+  const [rev, bump] = useState(0);
   const [presetId, setPresetId] = useState<SchedulePresetId>("doors");
   const [itemize, setItemize] = useState(true);
   const [editing, setEditing] = useState<{ rowKey: string; colKey: string; value: string } | null>(
@@ -130,14 +142,69 @@ export function BimSchedulesPanel({ drawing }: { drawing: Drawing }) {
   const paramImportRef = useRef<HTMLInputElement>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [showElevations, setShowElevations] = useState(false);
+  const [rateOverrides, setRateOverrides] = useState<Record<string, Partial<TakeoffRate>>>({});
+  const [rateTier, setRateTier] = useState<"standard" | "economy" | "commercial">("standard");
 
   useEffect(() => subscribeBimState(drawing, () => bump((n) => n + 1)), [drawing]);
 
   const state = getBimState(drawing);
   const preset = SCHEDULE_PRESETS.find((p) => p.id === presetId) ?? SCHEDULE_PRESETS[0]!;
 
+  const takeoffReport = useMemo(() => {
+    if (!state || preset.id !== "takeoff") return null;
+    const mult = rateTier === "economy" ? 0.8 : rateTier === "commercial" ? 1.35 : 1;
+    const merged: Record<string, Partial<TakeoffRate>> = {};
+    for (const [cat, base] of Object.entries(DEFAULT_TAKEOFF_RATES)) {
+      merged[cat] = { unitRate: Math.round(base.unitRate * mult * 100) / 100 };
+    }
+    for (const [cat, ov] of Object.entries(rateOverrides)) {
+      merged[cat] = { ...(merged[cat] ?? {}), ...ov };
+    }
+    return buildQuantityTakeoff(state.model, merged);
+  }, [state, preset.id, rateOverrides, rateTier, rev]);
+
   const tableData: BuiltTableData | null = useMemo(() => {
     if (!state) return null;
+    if (preset.id === "takeoff" && takeoffReport) {
+      const headings = [
+        t("bim.takeoff.category"),
+        t("bim.takeoff.count"),
+        t("bim.takeoff.unit"),
+        t("bim.takeoff.quantity"),
+        t("bim.takeoff.unitRate"),
+        t("bim.takeoff.totalCost"),
+      ];
+      const keys = ["__cat", "__count", "__unit", "__qty", "__rate", "__total"];
+      const entries = takeoffReport.rows.map((tr) => ({
+        row: {
+          key: tr.category,
+          count: tr.count,
+          elementIds: [],
+          cells: {
+            __cat: tr.category,
+            __count: String(tr.count),
+            __unit: tr.unit,
+            __qty: tr.quantity.toFixed(2),
+            __rate: tr.unitRate.toFixed(2),
+            __total: tr.totalCost.toFixed(2),
+          },
+        } as ScheduleRow,
+        cells: [
+          tr.category,
+          String(tr.count),
+          tr.unit,
+          tr.quantity.toFixed(2),
+          tr.unitRate.toFixed(2),
+          tr.totalCost.toFixed(2),
+        ],
+      }));
+      return {
+        title: t(preset.labelKey),
+        keys,
+        headings,
+        rows: entries,
+      };
+    }
     if (preset.id === "areaPlan") {
       const areaRows = buildAreaPlanSchedule(state.model);
       const areaDef = makeSchedule("room", ["number", "name", "level"]);
@@ -253,7 +320,7 @@ export function BimSchedulesPanel({ drawing }: { drawing: Drawing }) {
       headings,
       rows: filteredRows,
     };
-  }, [state, preset, itemize, filterText, sortCol]);
+  }, [state, preset, itemize, filterText, sortCol, takeoffReport]);
 
   if (!state || !tableData) return null;
 
@@ -376,8 +443,8 @@ export function BimSchedulesPanel({ drawing }: { drawing: Drawing }) {
       data-testid="bim-schedules-panel"
       style={{ display: "flex", flexDirection: "column", gap: 8, padding: 8, fontSize: 12 }}
     >
-      <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-        <div style={{ flex: 1, minWidth: 0 }}>
+      <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+        <div style={{ width: "100%", minWidth: 0 }}>
           <Select
             ariaLabel={tableData.title}
             value={preset.id}
@@ -389,88 +456,91 @@ export function BimSchedulesPanel({ drawing }: { drawing: Drawing }) {
             }}
           />
         </div>
-        {(preset.id === "doors" || preset.id === "windows") && (
-          <>
-            <button
-              type="button"
-              data-testid="bim-schedule-elevations-toggle"
-              aria-pressed={showElevations}
-              style={{
-                ...actionBtn,
-                flex: "0 0 auto",
-                borderColor: showElevations ? "var(--accent)" : undefined,
-                color: showElevations ? "var(--accent)" : undefined,
-              }}
-              onClick={() => setShowElevations((v) => !v)}
-            >
-              {t("bim.schedule.elevationsToggle")}
-            </button>
-            <button
-              type="button"
-              data-testid="bim-schedule-renumber"
-              style={{ ...actionBtn, flex: "0 0 auto" }}
-              onClick={() => {
-                const cat = preset.id === "doors" ? "door" : "window";
-                const res = renumberMarksInSchedule(state.model, cat);
-                notifyBimState(drawing);
-                syncEmitted(drawing, state.model, "Auto-Number Marks");
-                setNotice(t("bim.schedule.marksRenumbered", { count: String(res.updated) }));
-              }}
-            >
-              {t("bim.schedule.renumberMarks")}
-            </button>
-          </>
-        )}
-        <button
-          type="button"
-          data-testid="bim-schedule-cobie-export"
-          style={{ ...actionBtn, flex: "0 0 auto" }}
-          onClick={() => {
-            const csv = exportCobieSingleCsv(state.model);
-            try {
-              if (typeof URL !== "undefined" && typeof URL.createObjectURL === "function") {
-                const blob = new Blob([csv], { type: "text/csv" });
-                const url = URL.createObjectURL(blob);
-                const a = document.createElement("a");
-                a.href = url;
-                a.download = "cobie-handover.csv";
-                a.click();
-                URL.revokeObjectURL(url);
+        <div style={{ display: "flex", flexWrap: "wrap", gap: 4 }}>
+          {(preset.id === "doors" || preset.id === "windows") && (
+            <>
+              <button
+                type="button"
+                data-testid="bim-schedule-elevations-toggle"
+                aria-pressed={showElevations}
+                style={{
+                  ...actionBtn,
+                  flex: "1 1 auto",
+                  whiteSpace: "nowrap",
+                  borderColor: showElevations ? "var(--accent)" : undefined,
+                  color: showElevations ? "var(--accent)" : undefined,
+                }}
+                onClick={() => setShowElevations((v) => !v)}
+              >
+                {t("bim.schedule.elevationsToggle")}
+              </button>
+              <button
+                type="button"
+                data-testid="bim-schedule-renumber"
+                style={{ ...actionBtn, flex: "1 1 auto", whiteSpace: "nowrap" }}
+                onClick={() => {
+                  const cat = preset.id === "doors" ? "door" : "window";
+                  const res = renumberMarksInSchedule(state.model, cat);
+                  notifyBimState(drawing);
+                  syncEmitted(drawing, state.model, "Auto-Number Marks");
+                  setNotice(t("bim.schedule.marksRenumbered", { count: String(res.updated) }));
+                }}
+              >
+                {t("bim.schedule.renumberMarks")}
+              </button>
+            </>
+          )}
+          <button
+            type="button"
+            data-testid="bim-schedule-cobie-export"
+            style={{ ...actionBtn, flex: "1 1 auto", whiteSpace: "nowrap" }}
+            onClick={() => {
+              const csv = exportCobieSingleCsv(state.model);
+              try {
+                if (typeof URL !== "undefined" && typeof URL.createObjectURL === "function") {
+                  const blob = new Blob([csv], { type: "text/csv" });
+                  const url = URL.createObjectURL(blob);
+                  const a = document.createElement("a");
+                  a.href = url;
+                  a.download = "cobie-handover.csv";
+                  a.click();
+                  URL.revokeObjectURL(url);
+                }
+              } catch {
+                // Headless/jsdom environments may omit createObjectURL
               }
-            } catch {
-              // Headless/jsdom environments may omit createObjectURL
-            }
-            setNotice(t("bim.cobie.exported"));
-          }}
-        >
-          {t("bim.cobie.export")}
-        </button>
-        <button
-          type="button"
-          data-testid="bim-schedule-cobie-zip"
-          style={{ ...actionBtn, flex: "0 0 auto" }}
-          onClick={() => {
-            const res = exportCobieZipBundle(state.model);
-            try {
-              if (typeof URL !== "undefined" && typeof URL.createObjectURL === "function") {
-                const copy = new Uint8Array(res.zip.byteLength);
-                copy.set(res.zip);
-                const blob = new Blob([copy], { type: "application/zip" });
-                const url = URL.createObjectURL(blob);
-                const a = document.createElement("a");
-                a.href = url;
-                a.download = "cobie-handover-bundle.zip";
-                a.click();
-                URL.revokeObjectURL(url);
+              setNotice(t("bim.cobie.exported"));
+            }}
+          >
+            {t("bim.cobie.export")}
+          </button>
+          <button
+            type="button"
+            data-testid="bim-schedule-cobie-zip"
+            style={{ ...actionBtn, flex: "1 1 auto", whiteSpace: "nowrap" }}
+            onClick={() => {
+              const res = exportCobieZipBundle(state.model);
+              try {
+                if (typeof URL !== "undefined" && typeof URL.createObjectURL === "function") {
+                  const copy = new Uint8Array(res.zip.byteLength);
+                  copy.set(res.zip);
+                  const blob = new Blob([copy], { type: "application/zip" });
+                  const url = URL.createObjectURL(blob);
+                  const a = document.createElement("a");
+                  a.href = url;
+                  a.download = "cobie-handover-bundle.zip";
+                  a.click();
+                  URL.revokeObjectURL(url);
+                }
+              } catch {
+                // Headless/jsdom environments may omit createObjectURL
               }
-            } catch {
-              // Headless/jsdom environments may omit createObjectURL
-            }
-            setNotice(t("bim.cobie.exportedZip", { warnings: String(res.warnings) }));
-          }}
-        >
-          {t("bim.cobie.exportZip")}
-        </button>
+              setNotice(t("bim.cobie.exportedZip", { warnings: String(res.warnings) }));
+            }}
+          >
+            {t("bim.cobie.exportZip")}
+          </button>
+        </div>
       </div>
 
       <label style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 11, color: "var(--text-dim)" }}>
@@ -654,6 +724,109 @@ export function BimSchedulesPanel({ drawing }: { drawing: Drawing }) {
           }}
         >
           {notice}
+        </div>
+      )}
+
+      {preset.id === "takeoff" && takeoffReport && (
+        <div
+          data-testid="bim-takeoff-summary"
+          style={{
+            display: "flex",
+            flexDirection: "column",
+            gap: 6,
+            padding: 6,
+            borderRadius: 3,
+            border: "1px solid var(--border)",
+            background: "var(--bg)",
+            fontSize: 11,
+          }}
+        >
+          <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "space-between", alignItems: "center", gap: 6 }}>
+            <strong data-testid="bim-takeoff-grand-total" style={{ fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" }}>
+              {t("bim.takeoff.grandTotal", { total: takeoffReport.grandTotal.toFixed(2) })}
+            </strong>
+            <div style={{ display: "flex", alignItems: "center", gap: 4, flex: "1 1 100%", minWidth: 0 }}>
+              <div data-testid="bim-takeoff-tier-select" style={{ flex: 1, minWidth: 0 }}>
+                <Select
+                  ariaLabel={t("bim.takeoff.ratePreset")}
+                  value={rateTier}
+                  options={[
+                    { value: "standard", label: t("bim.takeoff.tier.standard") },
+                    { value: "economy", label: t("bim.takeoff.tier.economy") },
+                    { value: "commercial", label: t("bim.takeoff.tier.commercial") },
+                  ]}
+                  onChange={(next) => {
+                    setRateTier(next as "standard" | "economy" | "commercial");
+                    setRateOverrides({});
+                  }}
+                />
+              </div>
+              <button
+                type="button"
+                data-testid="bim-schedule-takeoff-csv"
+                style={{ ...actionBtn, flex: "0 0 auto", whiteSpace: "nowrap" }}
+              onClick={() => {
+                const csv = exportTakeoffCsv(takeoffReport);
+                try {
+                  if (typeof URL !== "undefined" && typeof URL.createObjectURL === "function") {
+                    const blob = new Blob([csv], { type: "text/csv;charset=utf-8" });
+                    const url = URL.createObjectURL(blob);
+                    const a = document.createElement("a");
+                    a.href = url;
+                    a.download = "quantity-takeoff.csv";
+                    a.click();
+                    URL.revokeObjectURL(url);
+                  }
+                } catch {
+                  // Headless/jsdom environments may omit createObjectURL
+                }
+                setNotice(t("bim.takeoff.exported"));
+              }}
+            >
+                {t("bim.takeoff.exportCsv")}
+              </button>
+            </div>
+          </div>
+          {takeoffReport.rows.length > 0 && (
+            <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+              {takeoffReport.rows.map((tr) => (
+                <div
+                  key={tr.category}
+                  style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 6 }}
+                >
+                  <span style={{ color: "var(--text-dim)" }}>
+                    {tr.category} ({tr.quantity.toFixed(2)} {tr.unit})
+                  </span>
+                  <input
+                    type="number"
+                    data-testid={`bim-takeoff-rate-${tr.category}`}
+                    aria-label={`${tr.category} ${t("bim.takeoff.unitRate")}`}
+                    value={tr.unitRate}
+                    step="1"
+                    min="0"
+                    onChange={(e) => {
+                      const n = Number(e.target.value);
+                      if (!Number.isFinite(n) || n < 0) return;
+                      setRateOverrides((prev) => ({
+                        ...prev,
+                        [tr.category]: { unitRate: n },
+                      }));
+                    }}
+                    style={{
+                      width: 78,
+                      padding: "2px 4px",
+                      borderRadius: 2,
+                      border: "1px solid var(--border)",
+                      background: "var(--bg-panel)",
+                      color: "var(--text)",
+                      fontSize: 11,
+                      fontVariantNumeric: "tabular-nums",
+                    }}
+                  />
+                </div>
+              ))}
+            </div>
+          )}
         </div>
       )}
 

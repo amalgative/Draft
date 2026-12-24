@@ -21,6 +21,7 @@ import {
   FAMILY_LAYER_3D,
   captureFamilyFromDrawing,
 } from "../element/familyCanvas";
+import { resolveFamilyFormulas } from "../element/familyFormula";
 import {
   addConnectorEntityToFamilyEdit,
   addFamilyTypeVariant,
@@ -39,6 +40,10 @@ export function BimFamilyEditBanner({ drawing }: { drawing: Drawing }) {
   const [stretchW, setStretchW] = useState("1000");
   const [stretchD, setStretchD] = useState("600");
   const [stretchH, setStretchH] = useState("800");
+  const [formulasOpen, setFormulasOpen] = useState(false);
+  const [formulaD, setFormulaD] = useState("width * 0.6");
+  const [formulaH, setFormulaH] = useState("width * 0.8");
+  const [formulaErr, setFormulaErr] = useState<string | null>(null);
 
   useEffect(() => {
     const link0 = familyEditFor(drawing.id);
@@ -46,6 +51,8 @@ export function BimFamilyEditBanner({ drawing }: { drawing: Drawing }) {
       setStretchW(String(Math.round(link0.meta.fallbackWidthMm ?? 1000)));
       setStretchD(String(Math.round(link0.meta.fallbackDepthMm ?? 600)));
       setStretchH(String(Math.round(link0.meta.fallbackHeightMm ?? 800)));
+      if (link0.meta.formulas?.depth) setFormulaD(link0.meta.formulas.depth);
+      if (link0.meta.formulas?.height) setFormulaH(link0.meta.formulas.height);
     }
     const u1 = subscribeFamilyEdits(() => bump((n) => n + 1));
     const u2 = drawing.subscribe(() => bump((n) => n + 1));
@@ -92,7 +99,7 @@ export function BimFamilyEditBanner({ drawing }: { drawing: Drawing }) {
       data-testid="bim-family-edit-banner"
       style={{
         position: "fixed",
-        top: 78,
+        bottom: 108,
         left: "50%",
         transform: "translateX(-50%)",
         zIndex: 860,
@@ -196,31 +203,40 @@ export function BimFamilyEditBanner({ drawing }: { drawing: Drawing }) {
         </button>
       </div>
 
-      <div style={{ display: "inline-flex", alignItems: "center", gap: 2 }}>
-        <input
-          type="number"
-          data-testid="bim-family-stretch-w"
-          aria-label="W"
-          value={stretchW}
-          onChange={(e) => setStretchW(e.target.value)}
-          style={{ width: 52, padding: "2px 4px", borderRadius: 3, border: "1px solid var(--border)", background: "var(--bg)", color: "var(--text)", fontSize: 10.5 }}
-        />
-        <input
-          type="number"
-          data-testid="bim-family-stretch-d"
-          aria-label="D"
-          value={stretchD}
-          onChange={(e) => setStretchD(e.target.value)}
-          style={{ width: 52, padding: "2px 4px", borderRadius: 3, border: "1px solid var(--border)", background: "var(--bg)", color: "var(--text)", fontSize: 10.5 }}
-        />
-        <input
-          type="number"
-          data-testid="bim-family-stretch-h"
-          aria-label="H"
-          value={stretchH}
-          onChange={(e) => setStretchH(e.target.value)}
-          style={{ width: 52, padding: "2px 4px", borderRadius: 3, border: "1px solid var(--border)", background: "var(--bg)", color: "var(--text)", fontSize: 10.5 }}
-        />
+      <div style={{ display: "inline-flex", alignItems: "center", gap: 3 }}>
+        <label style={{ display: "inline-flex", alignItems: "center", gap: 2, fontSize: 10, color: "var(--text-dim)" }}>
+          <span>W</span>
+          <input
+            type="number"
+            data-testid="bim-family-stretch-w"
+            aria-label="W"
+            value={stretchW}
+            onChange={(e) => setStretchW(e.target.value)}
+            style={{ width: 52, padding: "2px 4px", borderRadius: 3, border: "1px solid var(--border)", background: "var(--bg)", color: "var(--text)", fontSize: 10.5 }}
+          />
+        </label>
+        <label style={{ display: "inline-flex", alignItems: "center", gap: 2, fontSize: 10, color: "var(--text-dim)" }}>
+          <span>D</span>
+          <input
+            type="number"
+            data-testid="bim-family-stretch-d"
+            aria-label="D"
+            value={stretchD}
+            onChange={(e) => setStretchD(e.target.value)}
+            style={{ width: 52, padding: "2px 4px", borderRadius: 3, border: "1px solid var(--border)", background: "var(--bg)", color: "var(--text)", fontSize: 10.5 }}
+          />
+        </label>
+        <label style={{ display: "inline-flex", alignItems: "center", gap: 2, fontSize: 10, color: "var(--text-dim)" }}>
+          <span>H</span>
+          <input
+            type="number"
+            data-testid="bim-family-stretch-h"
+            aria-label="H"
+            value={stretchH}
+            onChange={(e) => setStretchH(e.target.value)}
+            style={{ width: 52, padding: "2px 4px", borderRadius: 3, border: "1px solid var(--border)", background: "var(--bg)", color: "var(--text)", fontSize: 10.5 }}
+          />
+        </label>
         <button
           type="button"
           data-testid="bim-family-apply-stretch"
@@ -251,6 +267,15 @@ export function BimFamilyEditBanner({ drawing }: { drawing: Drawing }) {
         >
           {t("bim.familyCanvas.addType")}
         </button>
+        <button
+          type="button"
+          data-testid="bim-family-formulas-toggle"
+          aria-pressed={formulasOpen}
+          onClick={() => setFormulasOpen((v) => !v)}
+          style={pillBtn(formulasOpen)}
+        >
+          {t("bim.familyCanvas.formulas")}
+        </button>
         {(link.meta.types?.length ?? 0) > 0 && (
           <span
             data-testid="bim-family-type-count"
@@ -268,6 +293,73 @@ export function BimFamilyEditBanner({ drawing }: { drawing: Drawing }) {
           </span>
         )}
       </div>
+
+      {formulasOpen && (
+        <div
+          data-testid="bim-family-formulas-row"
+          style={{ display: "inline-flex", alignItems: "center", gap: 4, flexWrap: "wrap" }}
+        >
+          <label style={{ display: "inline-flex", alignItems: "center", gap: 2, fontSize: 10, color: "var(--text-dim)" }}>
+            <span>D=</span>
+            <input
+              type="text"
+              data-testid="bim-family-formula-d"
+              aria-label="D="
+              value={formulaD}
+              onChange={(e) => setFormulaD(e.target.value)}
+              style={{ width: 92, padding: "2px 4px", borderRadius: 3, border: "1px solid var(--border)", background: "var(--bg)", color: "var(--text)", fontSize: 10.5 }}
+            />
+          </label>
+          <label style={{ display: "inline-flex", alignItems: "center", gap: 2, fontSize: 10, color: "var(--text-dim)" }}>
+            <span>H=</span>
+            <input
+              type="text"
+              data-testid="bim-family-formula-h"
+              aria-label="H="
+              value={formulaH}
+              onChange={(e) => setFormulaH(e.target.value)}
+              style={{ width: 92, padding: "2px 4px", borderRadius: 3, border: "1px solid var(--border)", background: "var(--bg)", color: "var(--text)", fontSize: 10.5 }}
+            />
+          </label>
+          <button
+            type="button"
+            data-testid="bim-family-apply-formulas"
+            onClick={() => {
+              const baseW = Number(stretchW) || 1000;
+              const baseD = Number(stretchD) || 600;
+              const baseH = Number(stretchH) || 800;
+              const seed = { width: baseW, depth: baseD, height: baseH, W: baseW, D: baseD, H: baseH };
+              const exprs: Record<string, string> = {};
+              if (formulaD.trim()) exprs.depth = formulaD.trim();
+              if (formulaH.trim()) exprs.height = formulaH.trim();
+              const solved = resolveFamilyFormulas(seed, exprs);
+              const errList = Object.values(solved.errors);
+              if (errList.length > 0) {
+                setFormulaErr(errList[0]!);
+                return;
+              }
+              setFormulaErr(null);
+              const nextD = Math.max(50, Math.round(solved.values.depth ?? baseD));
+              const nextH = Math.max(50, Math.round(solved.values.height ?? baseH));
+              setStretchD(String(nextD));
+              setStretchH(String(nextH));
+              updateFamilyEditMeta(drawing.id, { formulas: exprs });
+              stretchFamilyEditDimensions(drawing, baseW, nextD, nextH);
+            }}
+            style={pillBtn(false)}
+          >
+            {t("bim.familyCanvas.applyFormulas")}
+          </button>
+          {formulaErr && (
+            <span
+              data-testid="bim-family-formula-error"
+              style={{ fontSize: 10, color: "var(--danger, #e06c75)" }}
+            >
+              {t("bim.familyCanvas.formulaError", { error: formulaErr })}
+            </span>
+          )}
+        </div>
+      )}
 
       <button
         type="button"

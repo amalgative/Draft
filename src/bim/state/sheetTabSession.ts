@@ -60,6 +60,17 @@ function populateSheetTabDrawing(link: SheetTabLink): boolean {
   const { layout } = composeSheetLayout(link.hostModel, sheet, { viewLayerMap });
 
   link.tabDrawing.adoptFrom(plotDrawing);
+  const isLightTheme =
+    typeof document !== "undefined" &&
+    (document.documentElement.dataset.theme === "light" ||
+      document.documentElement.classList.contains("light"));
+  const contrastColor = isLightTheme ? "#1e293b" : "#e2e8f0";
+  const nextLayers = link.tabDrawing.layers().map((l) =>
+    l.id.startsWith("vp-view:") && l.color.toLowerCase() === "#000000"
+      ? { ...l, color: contrastColor }
+      : l,
+  );
+  link.tabDrawing.setLayers(nextLayers);
   const targetLayout = link.tabDrawing.addLayout(layout.name, layout.paper, layout.id);
   const existing = [...targetLayout.space.all()];
   if (existing.length) targetLayout.space.remove(existing.map((e) => e.id));
@@ -313,6 +324,7 @@ export function closeSheetTab(
   links.delete(tabDrawingId);
   notify();
   if (!opts?.skipTabClose) {
+    link.tabDrawing.markSaved();
     returnTo(tabDrawingId, link.hostDrawing.id);
     closeDocument(tabDrawingId);
   }

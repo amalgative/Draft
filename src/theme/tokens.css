@@ -973,6 +973,9 @@ body {
 
 /* Reusable custom Select (square, portaled popup) */
 .uisel {
+  max-width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
   height: calc(26px * var(--ui-scale));
   display: inline-flex;
   align-items: center;
@@ -1000,8 +1003,10 @@ body {
 }
 
 .uisel-label {
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
+  white-space: nowrap;
   display: inline-flex;
   align-items: center;
 }
@@ -7720,7 +7725,7 @@ legend > .menu-chord {
 
 .start-workflows {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
   gap: 8px;
 }
 
@@ -7799,10 +7804,19 @@ legend > .menu-chord {
 }
 
 .collab-field-row {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 52px;
+  display: flex;
+  flex-wrap: wrap;
   gap: 4px;
-  align-items: stretch;
+  align-items: center;
+}
+
+.collab-field-row > .collab-input {
+  flex: 1 1 108px;
+  min-width: 0;
+}
+
+.collab-field-row > .collab-btn {
+  flex: 0 0 auto;
 }
 
 .collab-kv-grid {

@@ -53,7 +53,7 @@ export function BlockEditBanner({
       data-testid="block-edit-banner"
       style={{
         position: "fixed",
-        top: 78,
+        bottom: 108,
         left: "50%",
         transform: "translateX(-50%)",
         zIndex: 855,

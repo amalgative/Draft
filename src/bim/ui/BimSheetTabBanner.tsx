@@ -59,7 +59,7 @@ export function BimSheetTabBanner({ drawing }: { drawing: Drawing }) {
       data-testid="bim-sheet-tab-banner"
       style={{
         position: "fixed",
-        top: 78,
+        bottom: 108,
         left: "50%",
         transform: "translateX(-50%)",
         zIndex: 858,
@@ -74,7 +74,7 @@ export function BimSheetTabBanner({ drawing }: { drawing: Drawing }) {
         fontSize: 11,
       }}
     >
-      <span style={{ fontWeight: 700, color: "var(--accent)" }}>
+      <span style={{ fontWeight: 700, color: "var(--accent)", whiteSpace: "nowrap" }}>
         {t("bim.sheetTab.badge")}
       </span>
       <input
@@ -97,23 +97,49 @@ export function BimSheetTabBanner({ drawing }: { drawing: Drawing }) {
         const sheetObj = link.hostModel.sheet(link.sheetId);
         const vps = sheetObj?.viewports ?? [];
         if (vps.length === 0) return null;
+        const firstView = link.hostModel.view(vps[0]!.viewId);
         return (
-          <div data-testid="bim-sheet-tab-jump-view" style={{ width: 135 }}>
-            <Select
-              ariaLabel={t("bim.sheetTab.jumpView")}
-              value=""
-              options={[
-                { value: "", label: t("bim.sheetTab.jumpView") },
-                ...vps.map((vp) => ({
-                  value: vp.id,
-                  label: link.hostModel.view(vp.viewId)?.name ?? vp.viewId,
-                })),
-              ]}
-              onChange={(vpId) => {
-                if (vpId) activateSheetTabViewport(drawing.id, vpId);
-              }}
-            />
-          </div>
+          <>
+            <div data-testid="bim-sheet-tab-jump-view" style={{ width: 135 }}>
+              <Select
+                ariaLabel={t("bim.sheetTab.jumpView")}
+                value=""
+                options={[
+                  { value: "", label: t("bim.sheetTab.jumpView") },
+                  ...vps.map((vp) => ({
+                    value: vp.id,
+                    label: link.hostModel.view(vp.viewId)?.name ?? vp.viewId,
+                  })),
+                ]}
+                onChange={(vpId) => {
+                  if (vpId) activateSheetTabViewport(drawing.id, vpId);
+                }}
+              />
+            </div>
+            {firstView && (
+              <div data-testid="bim-sheet-tab-vp-scale" style={{ width: 82 }}>
+                <Select
+                  ariaLabel={t("bim.sheetTab.vpScale")}
+                  value={String(firstView.scale)}
+                  options={[
+                    ...([20, 50, 100, 200].includes(firstView.scale)
+                      ? []
+                      : [{ value: String(firstView.scale), label: `1:${firstView.scale}` }]),
+                    ...([20, 50, 100, 200] as const).map((sc) => ({
+                      value: String(sc),
+                      label: `1:${sc}`,
+                    })),
+                  ]}
+                  onChange={(next) => {
+                    const parsed = Number(next);
+                    if (!Number.isFinite(parsed) || parsed <= 0) return;
+                    firstView.scale = parsed;
+                    refreshSheetTab(drawing.id);
+                  }}
+                />
+              </div>
+            )}
+          </>
         );
       })()}
       <button

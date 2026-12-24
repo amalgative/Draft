@@ -233,6 +233,41 @@ export function BimSpecPanel({
     if (ents.length > 0) drawing.setSelection(ents);
   };
 
+  const isolateLinkedElements = () => {
+    if (!activeItem) return;
+    const matched = state.model
+      .elements()
+      .filter((el) => resolveElementSpecItem(state.model, el)?.id === activeItem.id);
+    const ids = new Set(matched.map((el) => el.id));
+    const cats = [...new Set(matched.map((el) => el.category))];
+    const ents = [...drawing.all()]
+      .filter((ent) => {
+        const own = elementOfEmitted(ent);
+        return own ? ids.has(own) : false;
+      })
+      .map((ent) => ent.id);
+    if (ents.length > 0) drawing.setSelection(ents);
+    const av = state.model.activeView();
+    if (av && cats.length > 0) {
+      state.model.addFilter({
+        id: "filter:isolate",
+        name: "Isolate",
+        categories: cats,
+        typeIds: [],
+        hide: false,
+      });
+      if (!av.filterIds.includes("filter:isolate")) {
+        av.filterIds = [...av.filterIds, "filter:isolate"];
+      }
+      notifyBimState(drawing);
+      syncEmitted(drawing, state.model, "SpecIsolate");
+    }
+    setHandoffNotice({
+      kind: "ok",
+      message: t("bim.spec.ui.isolatedCount", { count: String(matched.length) }),
+    });
+  };
+
   const handleAutoAssign = () => {
     const res = autoAssignSpecsToUnassignedTypes(state.model);
     setBimSpecAudit(drawing, auditModelSpecs(state.model).findings);
@@ -388,6 +423,7 @@ export function BimSpecPanel({
         <button
           type="button"
           className="collab-btn collab-btn--primary"
+          style={{ flex: "1 1 auto" }}
           title={t("bim.spec.ui.placeLegend")}
           onClick={handlePlaceLegend}
         >
@@ -396,6 +432,7 @@ export function BimSpecPanel({
         <button
           type="button"
           className="collab-btn"
+          style={{ flex: "1 1 auto" }}
           title={t("bim.spec.ui.handoffZip")}
           onClick={handleDownloadHandoff}
         >
@@ -404,6 +441,7 @@ export function BimSpecPanel({
         <button
           type="button"
           className="collab-btn"
+          style={{ flex: "1 1 auto" }}
           title={t("bim.spec.ui.reconcileBtn")}
           onClick={() => reconcileInputRef.current?.click()}
         >
@@ -413,6 +451,7 @@ export function BimSpecPanel({
           type="button"
           data-testid="spec-export-submittals"
           className="collab-btn"
+          style={{ flex: "1 1 auto" }}
           disabled={!spec}
           onClick={handleExportSubmittalsCsv}
         >
@@ -572,13 +611,15 @@ export function BimSpecPanel({
           )}
 
           <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr) auto", gap: 4, alignItems: "center" }} data-testid="bim-spec-quick-add">
-            <Select
-              ariaLabel={t("specEditor.csiPickerLabel")}
-              value={quickAddCode}
-              options={CSI_CATALOG_PRESETS.map((p) => ({ value: p.code, label: `${p.code} — ${p.title}` }))}
-              onChange={setQuickAddCode}
-            />
-            <button type="button" className="collab-btn collab-btn--primary" onClick={handleAddSection}>
+            <div style={{ minWidth: 0, overflow: "hidden" }}>
+              <Select
+                ariaLabel={t("specEditor.csiPickerLabel")}
+                value={quickAddCode}
+                options={CSI_CATALOG_PRESETS.map((p) => ({ value: p.code, label: `${p.code} — ${p.title}` }))}
+                onChange={setQuickAddCode}
+              />
+            </div>
+            <button type="button" className="collab-btn collab-btn--primary" style={{ whiteSpace: "nowrap" }} onClick={handleAddSection}>
               {t("specEditor.addPreset")}
             </button>
           </div>
@@ -700,11 +741,11 @@ export function BimSpecPanel({
               onDuplicate={() => duplicateItem(activeItem)}
               onDelete={() => deleteItem(activeItem.id)}
               extraActions={
-                <div style={{ display: "flex", gap: 4 }}>
+                <div style={{ display: "flex", flexWrap: "wrap", gap: 4 }}>
                   <button
                     type="button"
                     className="collab-btn collab-btn--primary"
-                    style={{ flex: 1 }}
+                    style={{ flex: "1 1 100%" }}
                     title={t("bim.spec.ui.assignSelected")}
                     onClick={assignToSelection}
                   >
@@ -713,10 +754,19 @@ export function BimSpecPanel({
                   <button
                     type="button"
                     className="collab-btn"
-                    style={{ flex: 1 }}
+                    style={{ flex: "1 1 auto", whiteSpace: "nowrap" }}
                     onClick={selectLinkedElements}
                   >
                     {t("bim.spec.ui.selectLinked")}
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="bim-spec-isolate-elements"
+                    className="collab-btn"
+                    style={{ flex: "1 1 auto", whiteSpace: "nowrap" }}
+                    onClick={isolateLinkedElements}
+                  >
+                    {t("bim.spec.ui.isolateMatches")}
                   </button>
                 </div>
               }

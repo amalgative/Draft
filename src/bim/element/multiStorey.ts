@@ -62,14 +62,39 @@ export function applyBimProjectSetup(
   const gy = Math.max(0, Math.min(12, Math.round(spec.gridYCount)));
   const spacing = Math.max(1500, Math.min(20000, Math.round(spec.gridSpacingMm)));
 
-  // 1. Seed Levels
+  // 1. Seed Levels (avoid renaming starter "Level 0" -> "Level 1" when another "Level 1" exists)
   const levelIds: string[] = [];
+  if (model.elements().length === 0) {
+    const existingLvls = model.levels();
+    if (
+      existingLvls.length === 2 &&
+      existingLvls[0]!.name === "Level 0" &&
+      Math.abs(existingLvls[0]!.elevation) < 1 &&
+      existingLvls[1]!.name === "Level 1" &&
+      Math.abs(existingLvls[1]!.elevation - 3000) < 1
+    ) {
+      model.addLevel({ ...existingLvls[0]!, name: "Level 1", elevation: 0 });
+      if (stories >= 2) {
+        model.addLevel({ ...existingLvls[1]!, name: "Level 2", elevation: f2f });
+      } else {
+        model.addLevel({ ...existingLvls[1]!, name: "Roof", elevation: f2f });
+      }
+    }
+  }
   const ensureLevel = (name: string, elevation: number): string => {
-    const existing = model.levels().find((l) => l.name === name || Math.abs(l.elevation - elevation) < 1);
-    if (existing) {
-      model.addLevel({ ...existing, name, elevation });
-      levelIds.push(existing.id);
-      return existing.id;
+    const byElev = model.levels().find((l) => Math.abs(l.elevation - elevation) < 1);
+    if (byElev) {
+      // Only rename if no other level already owns `name`
+      const nameClash = model.levels().some((l) => l.id !== byElev.id && l.name === name);
+      model.addLevel({ ...byElev, name: nameClash ? byElev.name : name, elevation });
+      levelIds.push(byElev.id);
+      return byElev.id;
+    }
+    const byName = model.levels().find((l) => l.name === name);
+    if (byName) {
+      model.addLevel({ ...byName, name, elevation });
+      levelIds.push(byName.id);
+      return byName.id;
     }
     const id = model.mint();
     model.addLevel({ id, name, elevation, story: true, generatesPlan: true });

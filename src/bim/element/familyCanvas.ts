@@ -54,6 +54,7 @@ export interface CustomFamilyMeta {
   readonly fallbackDepthMm?: number;
   readonly fallbackHeightMm?: number;
   readonly types?: readonly CustomFamilyTypeVariant[];
+  readonly formulas?: Readonly<Record<string, string>>;
 }
 
 function ensureLayer(
@@ -539,6 +540,7 @@ export function captureFamilyFromDrawing(
     solids3D: finalSolids,
     ...(finalConns.length > 0 ? { connectors: finalConns } : {}),
     ...(meta.types && meta.types.length > 0 ? { types: meta.types } : {}),
+    ...(meta.formulas && Object.keys(meta.formulas).length > 0 ? { formulas: { ...meta.formulas } } : {}),
   };
 }
 

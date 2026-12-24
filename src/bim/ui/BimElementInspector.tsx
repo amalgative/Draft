@@ -17,6 +17,7 @@ import { detach, isGenerated } from "../../engine/scene/generated";
 import { ModifyEntitiesCommand } from "../../engine/commands/entityCommands";
 import { historyFor } from "../../engine/commands/historyFor";
 import { elementOfEmitted } from "../element/solve";
+import { applySectionLateralEdit } from "../element/sectionLateralEdit";
 import { applyListeningDim, computeListeningDims } from "../element/listeningDims";
 import {
   FLIP_FACING_PARAMETER,
@@ -241,6 +242,8 @@ export function BimElementInspector({
   const [, bump] = useState(0);
   const [profilePreset, setProfilePreset] = useState<WallProfilePreset>("baseboard");
   const [searchQuery, setSearchQuery] = useState("");
+  const [lateralDelta, setLateralDelta] = useState("100");
+  const [lateralNotice, setLateralNotice] = useState<string | null>(null);
   useEffect(() => {
     const u1 = drawing.subscribe(() => bump((n) => n + 1));
     const u2 = subscribeBimState(drawing, () => bump((n) => n + 1));
@@ -511,6 +514,37 @@ export function BimElementInspector({
   const currentUser = storedSession?.identity || collabDisplayName.trim() || "local";
   const worksetLock = guardBimWorksetEdit(drawing, first.id, currentUser);
 
+  const activeViewForEdit = state.model.activeView();
+  const inSectionOrElev =
+    activeViewForEdit?.type === "section" || activeViewForEdit?.type === "elevation";
+  const canLateralShift =
+    inSectionOrElev &&
+    (first.category === "door" ||
+      first.category === "window" ||
+      first.category === "opening" ||
+      first.location?.kind === "line");
+  const runLateralShift = (delta: number) => {
+    const res = applySectionLateralEdit(state.model, first.id, delta, 10);
+    if (res.ok) {
+      notifyBimState(drawing);
+      syncEmitted(drawing, state.model, "LateralShift");
+      const reselected = [...drawing.modelSpace().all()]
+        .filter((e) => elementOfEmitted(e) === first.id)
+        .map((e) => e.id);
+      if (reselected.length > 0) {
+        drawing.setSelection([reselected[0]!]);
+      }
+      setLateralNotice(
+        t("bim.sectionEdit.shifted", {
+          delta: String(res.appliedDeltaMm),
+          pos: String(res.newPositionMm),
+        }),
+      );
+    } else {
+      setLateralNotice(t("bim.sectionEdit.refused", { reason: res.refused }));
+    }
+  };
+
   return (
     <div style={{ borderTop: "1px solid var(--border)", padding: "8px 10px", fontSize: 11.5 }}>
       {!worksetLock.allowed && (
@@ -628,6 +662,99 @@ export function BimElementInspector({
               </button>
             );
           })()}
+        </div>
+      )}
+      {canLateralShift && (
+        <div
+          data-testid="bim-section-lateral-bar"
+          style={{
+            display: "flex",
+            flexDirection: "column",
+            gap: 4,
+            marginBottom: 6,
+            padding: "5px 6px",
+            borderRadius: 3,
+            border: "1px solid var(--border)",
+            background: "var(--bg)",
+          }}
+        >
+          <span style={{ fontSize: 10.5, fontWeight: 600, color: "var(--text-dim)" }}>
+            {t("bim.sectionEdit.lateralTitle")}
+          </span>
+          <div style={{ display: "flex", alignItems: "center", gap: 4, flexWrap: "wrap" }}>
+            <button
+              type="button"
+              data-testid="bim-section-lateral-minus"
+              onClick={() => runLateralShift(-50)}
+              style={{
+                padding: "2px 6px",
+                borderRadius: 3,
+                border: "1px solid var(--border)",
+                background: "var(--bg-panel)",
+                color: "var(--text)",
+                fontSize: 10.5,
+                cursor: "pointer",
+              }}
+            >
+              -50
+            </button>
+            <button
+              type="button"
+              data-testid="bim-section-lateral-plus"
+              onClick={() => runLateralShift(50)}
+              style={{
+                padding: "2px 6px",
+                borderRadius: 3,
+                border: "1px solid var(--border)",
+                background: "var(--bg-panel)",
+                color: "var(--text)",
+                fontSize: 10.5,
+                cursor: "pointer",
+              }}
+            >
+              +50
+            </button>
+            <input
+              type="number"
+              data-testid="bim-section-lateral-input"
+              aria-label="mm"
+              value={lateralDelta}
+              onChange={(e) => setLateralDelta(e.target.value)}
+              style={{
+                width: 60,
+                padding: "2px 4px",
+                borderRadius: 3,
+                border: "1px solid var(--border)",
+                background: "var(--bg-panel)",
+                color: "var(--text)",
+                fontSize: 10.5,
+              }}
+            />
+            <button
+              type="button"
+              data-testid="bim-section-lateral-shift"
+              onClick={() => runLateralShift(Number(lateralDelta) || 0)}
+              style={{
+                padding: "2px 8px",
+                borderRadius: 3,
+                border: "1px solid var(--accent)",
+                background: "var(--bg-panel)",
+                color: "var(--accent)",
+                fontSize: 10.5,
+                cursor: "pointer",
+              }}
+            >
+              {t("bim.sectionEdit.shift")}
+            </button>
+          </div>
+          {lateralNotice && (
+            <div
+              data-testid="bim-section-lateral-notice"
+              style={{ fontSize: 10, color: "var(--text-dim)" }}
+            >
+              {lateralNotice}
+            </div>
+          )}
         </div>
       )}
       <div

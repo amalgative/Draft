@@ -671,16 +671,28 @@ export function BimSheetComposerModal({
                       );
                     })}
                     {preview.missingFieldCount > 0 && (
-                      <text
-                        x={preview.margin + 120}
-                        y={preview.size.height - preview.margin - 4}
-                        fontSize={3.8}
-                        fill="#dc2626"
-                        fontWeight={600}
-                        fontFamily="ui-sans-serif, system-ui, sans-serif"
-                      >
-                        {t("bim.sheetComposer.missingFields", { count: String(preview.missingFieldCount) })}
-                      </text>
+                      <g>
+                        <rect
+                          x={preview.margin + 116}
+                          y={preview.size.height - preview.margin - 11}
+                          width={64}
+                          height={9}
+                          rx={1.5}
+                          fill="#fef2f2"
+                          stroke="#dc2626"
+                          strokeWidth="0.4"
+                        />
+                        <text
+                          x={preview.margin + 119}
+                          y={preview.size.height - preview.margin - 4.2}
+                          fontSize={6.5}
+                          fill="#dc2626"
+                          fontWeight={700}
+                          fontFamily="ui-sans-serif, system-ui, sans-serif"
+                        >
+                          {t("bim.sheetComposer.missingFields", { count: String(preview.missingFieldCount) })}
+                        </text>
+                      </g>
                     )}
                   </g>
                 )}

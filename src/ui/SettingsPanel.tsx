@@ -29,6 +29,9 @@ import { hasTauri } from "../ipc/commands";
 import { syncDefaultDrawingUnits } from "../state/documents";
 import { effectiveLanguage, ensureLanguageLoaded } from "../i18n/localeMeta";
 import type { CommandSession } from "../commands/session";
+import { readPluginFolder } from "../plugins/pluginHost";
+import { summarizePluginScan, type PluginDiagnosticsSummary } from "../plugins/pluginDiagnostics";
+import { pluginApprovals, revokePlugin, type PluginApproval } from "../plugins/pluginConsent";
 
 function SubSurface({ surface }: { surface: string | undefined }) {
   if (surface === "license") return <LicensePanel host={draftHost} />;
@@ -112,6 +115,11 @@ function Row({ row }: { row: SettingRow }) {
   const setUnits = useSettingsStore((s) => s.setUnits);
   const inUnits = row.slice === "units";
   const value = read(inUnits ? units : drafting, row.key);
+  const [pluginDiag, setPluginDiag] = useState<PluginDiagnosticsSummary | null>(null);
+  const [scanningPlugins, setScanningPlugins] = useState(false);
+  const [approvedPlugins, setApprovedPlugins] = useState<readonly PluginApproval[]>(() =>
+    row.key === "pluginFolder" ? pluginApprovals() : [],
+  );
   /** The reason this build refuses the row, or null — see `webRefusalKey`. */
   const refusedHere = row.webRefusalKey && !hasTauri() ? row.webRefusalKey : null;
   /**
@@ -220,18 +228,90 @@ function Row({ row }: { row: SettingRow }) {
       )}
 
       {row.control.kind === "text" && (
-        <input
-          type="text"
-          value={String(value)}
-          disabled={refusedHere !== null}
-          spellCheck={false}
-          // Written through on every keystroke like every other control here,
-          // which is what makes the "No Cancel" rule honest: the command line
-          // behind the modal restyles as it is typed, so the drafter is judging
-          // the thing rather than a description of it.
-          onChange={(e) => set(e.target.value)}
-          style={{ minWidth: 200 }}
-        />
+        <span style={{ display: "flex", flexDirection: "column", alignItems: "flex-end", gap: 4 }}>
+          <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+            <input
+              type="text"
+              value={String(value)}
+              disabled={refusedHere !== null}
+              spellCheck={false}
+              // Written through on every keystroke like every other control here,
+              // which is what makes the "No Cancel" rule honest: the command line
+              // behind the modal restyles as it is typed, so the drafter is judging
+              // the thing rather than a description of it.
+              onChange={(e) => set(e.target.value)}
+              style={{ minWidth: 200 }}
+            />
+            {row.key === "pluginFolder" && (
+              <button
+                type="button"
+                className="btn"
+                data-testid="settings-plugins-scan"
+                disabled={scanningPlugins}
+                style={{ whiteSpace: "nowrap", flexShrink: 0 }}
+                onClick={() => {
+                  setScanningPlugins(true);
+                  const folder = String(value);
+                  void readPluginFolder(folder)
+                    .then((reading) => {
+                      setPluginDiag(summarizePluginScan(folder, reading.found, reading.problem));
+                      setApprovedPlugins(pluginApprovals());
+                    })
+                    .finally(() => setScanningPlugins(false));
+                }}
+              >
+                {t("settings.plugins.scan")}
+              </button>
+            )}
+          </span>
+          {row.key === "pluginFolder" && pluginDiag && (
+            <span
+              data-testid="settings-plugins-diagnostics"
+              className="hint"
+              style={{ fontVariantNumeric: "tabular-nums" }}
+            >
+              {pluginDiag.problem
+                ? t("settings.plugins.scanProblem", { problem: pluginDiag.problem })
+                : t("settings.plugins.scanSummary", {
+                    total: String(pluginDiag.totalFound),
+                    accepted: String(pluginDiag.acceptedCount),
+                    pending: String(pluginDiag.pendingCount),
+                    rejected: String(pluginDiag.rejectedCount),
+                  })}
+            </span>
+          )}
+          {row.key === "pluginFolder" && approvedPlugins.length > 0 && (
+            <div
+              data-testid="settings-plugins-approved-list"
+              style={{ display: "flex", flexDirection: "column", gap: 3, width: "100%", maxWidth: 320 }}
+            >
+              <span className="hint">
+                {t("settings.plugins.approvedHeading", { count: String(approvedPlugins.length) })}
+              </span>
+              {approvedPlugins.map((ap) => (
+                <div
+                  key={ap.pluginId}
+                  style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 6, fontSize: 11 }}
+                >
+                  <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                    {ap.pluginId}
+                  </span>
+                  <button
+                    type="button"
+                    className="btn"
+                    data-testid={`settings-plugins-revoke-${ap.pluginId}`}
+                    onClick={() => {
+                      revokePlugin(ap.pluginId);
+                      setApprovedPlugins(pluginApprovals());
+                    }}
+                  >
+                    {t("settings.plugins.revoke")}
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+        </span>
       )}
 
       {row.control.kind === "color" && (

@@ -129,6 +129,7 @@ export function openFamilyInCanvasTab(
     fallbackDepthMm: def.depthMm,
     fallbackHeightMm: def.heightMm,
     ...(def.types && def.types.length > 0 ? { types: [...def.types] } : {}),
+    ...(def.formulas && Object.keys(def.formulas).length > 0 ? { formulas: { ...def.formulas } } : {}),
   };
 
   links.set(editDoc.drawing.id, {
@@ -168,6 +169,7 @@ export function commitFamilyEdit(
   notify();
 
   if (!opts?.skipTabClose) {
+    link.editDrawing.markSaved();
     returnTo(editDrawingId, link.hostDrawing.id);
     closeDocument(editDrawingId);
   }

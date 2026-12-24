@@ -493,6 +493,125 @@ export function RenderPanel({
       {/* Quick Studio Render */}
       <div style={cardStyle}>
         <div style={headingStyle}>{t("renderPanel.section.studioRender")}</div>
+        <div
+          data-testid="render-quick-looks"
+          role="group"
+          aria-label={t("renderPanel.quickLooks")}
+          style={{ display: "grid", gridTemplateColumns: "repeat(3, minmax(0, 1fr))", gap: 4 }}
+        >
+          <button
+            type="button"
+            data-testid="render-look-clay-ao"
+            onClick={() => {
+              setStyleMode("clay");
+              applyLightingPreset("studio");
+              useSettingsStore.getState().setDrafting({ lightingPreset: "studio" });
+              updateLightingState({ aoEnabled: true, aoIntensity: 1.15 });
+            }}
+            style={{
+              padding: "4px 6px",
+              borderRadius: 4,
+              border: styleMode === "clay" && rig.aoEnabled ? "1px solid var(--accent)" : "1px solid var(--border)",
+              background: "var(--bg)",
+              color: styleMode === "clay" && rig.aoEnabled ? "var(--accent)" : "var(--text)",
+              fontSize: 10.5,
+              cursor: "pointer",
+            }}
+          >
+            {t("renderPanel.look.clayAo")}
+          </button>
+          <button
+            type="button"
+            data-testid="render-look-studio-pbr"
+            onClick={() => {
+              setStyleMode("pbr");
+              applyLightingPreset("studio");
+              useSettingsStore.getState().setDrafting({ lightingPreset: "studio" });
+              updateLightingState({ aoEnabled: true, aoIntensity: 0.75 });
+            }}
+            style={{
+              padding: "4px 6px",
+              borderRadius: 4,
+              border: styleMode === "pbr" && rig.aoEnabled ? "1px solid var(--accent)" : "1px solid var(--border)",
+              background: "var(--bg)",
+              color: styleMode === "pbr" && rig.aoEnabled ? "var(--accent)" : "var(--text)",
+              fontSize: 10.5,
+              cursor: "pointer",
+            }}
+          >
+            {t("renderPanel.look.studioPbr")}
+          </button>
+          <button
+            type="button"
+            data-testid="render-look-ink"
+            onClick={() => {
+              setStyleMode("clayInk");
+              updateLightingState({ aoEnabled: false });
+            }}
+            style={{
+              padding: "4px 6px",
+              borderRadius: 4,
+              border: styleMode === "clayInk" ? "1px solid var(--accent)" : "1px solid var(--border)",
+              background: "var(--bg)",
+              color: styleMode === "clayInk" ? "var(--accent)" : "var(--text)",
+              fontSize: 10.5,
+              cursor: "pointer",
+            }}
+          >
+            {t("renderPanel.look.ink")}
+          </button>
+        </div>
+        {drawing && (
+          <div
+            data-testid="render-quick-cameras"
+            role="group"
+            aria-label={t("renderPanel.quickCameras")}
+            style={{ display: "grid", gridTemplateColumns: "repeat(4, minmax(0, 1fr))", gap: 4 }}
+          >
+            {(
+              [
+                { id: "iso", key: "renderPanel.cam.iso", azimuth: Math.PI / 4, elevation: 0.58, halfHeight: 5000 },
+                { id: "front", key: "renderPanel.cam.front", azimuth: -Math.PI / 2, elevation: 0.02, halfHeight: 5000 },
+                { id: "top", key: "renderPanel.cam.top", azimuth: 0, elevation: Math.PI / 2 - 0.01, halfHeight: 6000 },
+                { id: "eye", key: "renderPanel.cam.eye", azimuth: Math.PI / 3, elevation: 0.08, halfHeight: 2800 },
+              ] as const
+            ).map((cam) => (
+              <button
+                key={cam.id}
+                type="button"
+                data-testid={`render-cam-${cam.id}`}
+                onClick={() => {
+                  const ext = drawing.extents();
+                  const target = ext
+                    ? { x: (ext.minX + ext.maxX) / 2, y: (ext.minY + ext.maxY) / 2, z: 0 }
+                    : { x: 0, y: 0, z: 0 };
+                  bus.emit("view:restore", {
+                    name: cam.id,
+                    azimuth: cam.azimuth,
+                    elevation: cam.elevation,
+                    roll: 0,
+                    halfHeight: cam.halfHeight,
+                    target,
+                    visualStyle: "shaded",
+                    ucs: drawing.ucs.current,
+                    space: drawing.activeSpace,
+                  });
+                }}
+                style={{
+                  padding: "3px 4px",
+                  borderRadius: 4,
+                  border: "1px solid var(--border)",
+                  background: "var(--bg)",
+                  color: "var(--text)",
+                  fontSize: 10.5,
+                  cursor: "pointer",
+                }}
+              >
+                {t(cam.key)}
+              </button>
+            ))}
+          </div>
+        )}
         <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 6 }}>
           <Select
             ariaLabel={t("renderPanel.render.resolution")}
@@ -626,6 +745,8 @@ export function RenderPanel({
             <input
               type="text"
               inputMode="decimal"
+              title={t("renderPanel.light.intensity")}
+              placeholder="I"
               aria-label={`${light.name} ${t("renderPanel.light.intensity")}`}
               value={String(light.intensity)}
               onChange={(e) => {
@@ -637,6 +758,8 @@ export function RenderPanel({
             <input
               type="text"
               inputMode="decimal"
+              title="Z"
+              placeholder="Z"
               aria-label={`${light.name} Z`}
               value={String(light.z)}
               onChange={(e) => {
