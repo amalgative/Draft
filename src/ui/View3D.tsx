@@ -70,6 +70,7 @@ import {
   sceneLightMarkerSegments,
   sectionBoxHandles,
   sectionBoxWireframeEdges,
+  spotLightConeSegments,
   type SectionBoxAxis,
 } from "../engine/render3d/renderGizmos";
 import { createLightingController } from "./view3d/setupLighting";
@@ -556,7 +557,8 @@ export function View3D({
     let lastSceneBounds: { minX: number; minY: number; minZ: number; maxX: number; maxY: number; maxZ: number } | null = null;
     type RenderGizmoDrag =
       | { kind: "light"; id: string; startX: number; startY: number; startPos: { x: number; y: number; z: number } }
-      | { kind: "section"; axis: SectionBoxAxis; sign: -1 | 1; startX: number; startY: number; startBox: ReturnType<typeof getLightingState>["sectionBox"] };
+      | { kind: "section"; axis: SectionBoxAxis; sign: -1 | 1; startX: number; startY: number; startBox: ReturnType<typeof getLightingState>["sectionBox"] }
+      | { kind: "bim3d"; handleId: string; axis: "z" | "xy"; startX: number; startY: number; startAt: { x: number; y: number; z: number } };
     const renderGizmoDragRef: { current: RenderGizmoDrag | null } = { current: null };
     const lighting = createLightingController({
       scene,
@@ -1147,16 +1149,19 @@ export function View3D({
       role: "diffuse" | "bump" | "roughness" | "scalar",
     ): Texture | null => {
       if (!tex || !tex.enabled || !tex.path.trim()) return null;
-      const cacheKey = `${tex.path}|${role}|${tex.repeat.u},${tex.repeat.v}|${tex.offset.u},${tex.offset.v}|${tex.rotation}`;
+      const uvRig = getLightingState();
+      const uvScale = uvRig.uvScale ?? 1;
+      const uvRot = uvRig.uvRotationDeg ?? 0;
+      const cacheKey = `${tex.path}|${role}|${tex.repeat.u},${tex.repeat.v}|${tex.offset.u},${tex.offset.v}|${tex.rotation}|${uvScale}|${uvRot}`;
       const cached = textureCache.get(cacheKey);
       if (cached) return cached;
 
       const configure = (tObj: Texture): Texture => {
         tObj.wrapS = RepeatWrapping;
         tObj.wrapT = RepeatWrapping;
-        tObj.repeat.set(tex.repeat.u || 1, tex.repeat.v || 1);
+        tObj.repeat.set((tex.repeat.u || 1) * uvScale, (tex.repeat.v || 1) * uvScale);
         tObj.offset.set(tex.offset.u || 0, tex.offset.v || 0);
-        tObj.rotation = ((tex.rotation || 0) * Math.PI) / 180;
+        tObj.rotation = (((tex.rotation || 0) + uvRot) * Math.PI) / 180;
         tObj.colorSpace = isColor ? SRGBColorSpace : NoColorSpace;
         tObj.needsUpdate = true;
         return tObj;
@@ -2834,6 +2839,22 @@ export function View3D({
               ctx.lineTo(sb.x, sb.y);
             }
             ctx.stroke();
+            if (light.kind === "spot" && light.enabled) {
+              ctx.save();
+              ctx.strokeStyle = "rgba(245, 158, 11, 0.45)";
+              ctx.setLineDash([4, 4]);
+              ctx.lineWidth = 1;
+              ctx.beginPath();
+              for (const seg of spotLightConeSegments(light)) {
+                const sa = proj(seg.a);
+                const sb = proj(seg.b);
+                if (!sa || !sb) continue;
+                ctx.moveTo(sa.x, sa.y);
+                ctx.lineTo(sb.x, sb.y);
+              }
+              ctx.stroke();
+              ctx.restore();
+            }
             const sl = proj({ x: light.x, y: light.y, z: light.z });
             if (!sl) continue;
             ctx.fillStyle = col;
@@ -2848,6 +2869,30 @@ export function View3D({
             ctx.fillRect(sl.x + 8, sl.y - 8, tw + 8, 16);
             ctx.fillStyle = "#f8fafc";
             ctx.fillText(light.name, sl.x + 12, sl.y);
+          }
+          ctx.restore();
+        }
+        const bimHandles = getBimCanvasHooks()?.getBim3dHandles?.(drawing, drawing.selected) ?? [];
+        if (bimHandles.length > 0) {
+          ctx.save();
+          ctx.fillStyle = "#06b6d4";
+          ctx.strokeStyle = "#ffffff";
+          ctx.lineWidth = 1.5;
+          for (const bh of bimHandles) {
+            const sh = proj(bh.at);
+            if (!sh) continue;
+            ctx.beginPath();
+            if (bh.axis === "z") {
+              ctx.moveTo(sh.x, sh.y - 6);
+              ctx.lineTo(sh.x + 6, sh.y);
+              ctx.lineTo(sh.x, sh.y + 6);
+              ctx.lineTo(sh.x - 6, sh.y);
+              ctx.closePath();
+            } else {
+              ctx.rect(sh.x - 5, sh.y - 5, 10, 10);
+            }
+            ctx.fill();
+            ctx.stroke();
           }
           ctx.restore();
         }
@@ -2969,6 +3014,34 @@ export function View3D({
               host.setPointerCapture?.(e.pointerId);
               return;
             }
+          }
+        }
+        const bimHandlesDown = getBimCanvasHooks()?.getBim3dHandles?.(drawing, drawing.selected) ?? [];
+        if (bimHandlesDown.length > 0) {
+          const projNow = projector();
+          let bestBim: (typeof bimHandlesDown)[number] | null = null;
+          let bestDist = 12;
+          for (const bh of bimHandlesDown) {
+            const sp = projNow(bh.at);
+            if (!sp) continue;
+            const d = Math.hypot(sp.x - at.x, sp.y - at.y);
+            if (d <= bestDist) {
+              bestDist = d;
+              bestBim = bh;
+            }
+          }
+          if (bestBim) {
+            e.preventDefault();
+            renderGizmoDragRef.current = {
+              kind: "bim3d",
+              handleId: bestBim.id,
+              axis: bestBim.axis,
+              startX: e.clientX,
+              startY: e.clientY,
+              startAt: { ...bestBim.at },
+            };
+            host.setPointerCapture?.(e.pointerId);
+            return;
           }
         }
         // A SOLID's grip (§6.11) before the gizmo: it RUNS its edit as a command,
@@ -3231,6 +3304,12 @@ export function View3D({
               z: Number((sp.z + worldShift.z).toFixed(2)),
             });
           }
+        } else if (rgDrag.kind === "bim3d") {
+          const nextWorld =
+            rgDrag.axis === "z"
+              ? { x: rgDrag.startAt.x, y: rgDrag.startAt.y, z: rgDrag.startAt.z + worldShift.z }
+              : { x: rgDrag.startAt.x + worldShift.x, y: rgDrag.startAt.y + worldShift.y, z: rgDrag.startAt.z };
+          getBimCanvasHooks()?.applyBim3dHandle?.(drawing, rgDrag.handleId, nextWorld);
         } else if (lastSceneBounds) {
           const axisDelta =
             rgDrag.axis === "x"

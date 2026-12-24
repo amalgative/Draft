@@ -1,0 +1,316 @@
+{
+  "format": "amalgative-family",
+  "version": 1,
+  "families": [
+    {
+      "id": "starter-double-vanity",
+      "name": "Double Vanity Sink",
+      "discipline": "plumbing",
+      "widthMm": 1500,
+      "depthMm": 550,
+      "heightMm": 860,
+      "elevationOffsetMm": 0,
+      "ifcClass": "IfcSanitaryTerminal",
+      "specCode": "22 40 00",
+      "symbolic2D": [
+        { "kind": "rect", "x": -750, "y": -275, "width": 1500, "depth": 550 },
+        { "kind": "rect", "x": -620, "y": -180, "width": 480, "depth": 360 },
+        { "kind": "rect", "x": 140, "y": -180, "width": 480, "depth": 360 },
+        { "kind": "circle", "cx": -380, "cy": 0, "radius": 25 },
+        { "kind": "circle", "cx": 380, "cy": 0, "radius": 25 }
+      ],
+      "solids3D": [
+        { "kind": "box", "x": -750, "y": -275, "z": 0, "width": 1500, "depth": 550, "height": 820 },
+        { "kind": "box", "x": -760, "y": -285, "z": 820, "width": 1520, "depth": 570, "height": 40 }
+      ],
+      "connectors": [
+        { "id": "cw", "kind": "plumbing", "x": -380, "y": 240, "z": 520, "diameterMm": 20 },
+        { "id": "hw", "kind": "plumbing", "x": 380, "y": 240, "z": 520, "diameterMm": 20 }
+      ],
+      "types": [
+        { "id": "1200", "name": "1200 mm", "widthMm": 1200, "depthMm": 520, "heightMm": 860 },
+        { "id": "1500", "name": "1500 mm", "widthMm": 1500, "depthMm": 550, "heightMm": 860 },
+        { "id": "1800", "name": "1800 mm", "widthMm": 1800, "depthMm": 560, "heightMm": 860 }
+      ]
+    },
+    {
+      "id": "starter-freestanding-tub",
+      "name": "Freestanding Bathtub",
+      "discipline": "plumbing",
+      "widthMm": 1700,
+      "depthMm": 800,
+      "heightMm": 580,
+      "elevationOffsetMm": 0,
+      "ifcClass": "IfcSanitaryTerminal",
+      "specCode": "22 40 00",
+      "symbolic2D": [
+        { "kind": "rect", "x": -850, "y": -400, "width": 1700, "depth": 800 },
+        { "kind": "rect", "x": -760, "y": -310, "width": 1520, "depth": 620 },
+        { "kind": "circle", "cx": -560, "cy": 0, "radius": 30 }
+      ],
+      "solids3D": [
+        { "kind": "box", "x": -850, "y": -400, "z": 0, "width": 1700, "depth": 800, "height": 580 }
+      ],
+      "connectors": [
+        { "id": "drain", "kind": "plumbing", "x": -560, "y": 0, "z": 40, "diameterMm": 50 }
+      ],
+      "types": [
+        { "id": "1500", "name": "1500 mm Compact", "widthMm": 1500, "depthMm": 750, "heightMm": 560 },
+        { "id": "1700", "name": "1700 mm Standard", "widthMm": 1700, "depthMm": 800, "heightMm": 580 }
+      ]
+    },
+    {
+      "id": "starter-urinal-wall",
+      "name": "Wall-Hung Urinal",
+      "discipline": "plumbing",
+      "widthMm": 360,
+      "depthMm": 380,
+      "heightMm": 680,
+      "elevationOffsetMm": 600,
+      "ifcClass": "IfcSanitaryTerminal",
+      "specCode": "22 40 00",
+      "symbolic2D": [
+        { "kind": "rect", "x": -180, "y": -190, "width": 360, "depth": 380 },
+        { "kind": "circle", "cx": 0, "cy": -40, "radius": 110 }
+      ],
+      "solids3D": [
+        { "kind": "box", "x": -180, "y": -190, "z": 0, "width": 360, "depth": 380, "height": 680 }
+      ],
+      "connectors": [
+        { "id": "supply", "kind": "plumbing", "x": 0, "y": 170, "z": 580, "diameterMm": 20 }
+      ],
+      "types": [
+        { "id": "std", "name": "Standard", "widthMm": 360, "depthMm": 380, "heightMm": 680, "elevationOffsetMm": 600 },
+        { "id": "ada", "name": "Accessible Low", "widthMm": 360, "depthMm": 380, "heightMm": 680, "elevationOffsetMm": 430 }
+      ]
+    },
+    {
+      "id": "starter-kitchen-island",
+      "name": "Kitchen Island Counter",
+      "discipline": "casework",
+      "widthMm": 2400,
+      "depthMm": 1000,
+      "heightMm": 910,
+      "elevationOffsetMm": 0,
+      "ifcClass": "IfcFurniture",
+      "specCode": "12 32 00",
+      "symbolic2D": [
+        { "kind": "rect", "x": -1200, "y": -500, "width": 2400, "depth": 1000 },
+        { "kind": "line", "x1": -1200, "y1": 220, "x2": 1200, "y2": 220 }
+      ],
+      "solids3D": [
+        { "kind": "box", "x": -1150, "y": -450, "z": 0, "width": 2300, "depth": 650, "height": 870 },
+        { "kind": "box", "x": -1200, "y": -500, "z": 870, "width": 2400, "depth": 1000, "height": 40 }
+      ],
+      "types": [
+        { "id": "1800", "name": "1800 mm", "widthMm": 1800, "depthMm": 900, "heightMm": 910 },
+        { "id": "2400", "name": "2400 mm", "widthMm": 2400, "depthMm": 1000, "heightMm": 910 },
+        { "id": "3000", "name": "3000 mm", "widthMm": 3000, "depthMm": 1100, "heightMm": 910 }
+      ]
+    },
+    {
+      "id": "starter-reception-desk",
+      "name": "Reception Desk",
+      "discipline": "casework",
+      "widthMm": 2200,
+      "depthMm": 850,
+      "heightMm": 1100,
+      "elevationOffsetMm": 0,
+      "ifcClass": "IfcFurniture",
+      "specCode": "12 32 00",
+      "symbolic2D": [
+        { "kind": "rect", "x": -1100, "y": -425, "width": 2200, "depth": 850 },
+        { "kind": "rect", "x": -1100, "y": 150, "width": 2200, "depth": 275 }
+      ],
+      "solids3D": [
+        { "kind": "box", "x": -1100, "y": -425, "z": 0, "width": 2200, "depth": 580, "height": 740 },
+        { "kind": "box", "x": -1100, "y": 155, "z": 0, "width": 2200, "depth": 270, "height": 1100 }
+      ],
+      "connectors": [
+        { "id": "pwr", "kind": "electrical", "x": 0, "y": -320, "z": 680, "diameterMm": 32 }
+      ],
+      "types": [
+        { "id": "1800", "name": "1800 mm Single", "widthMm": 1800, "depthMm": 800, "heightMm": 1100 },
+        { "id": "2800", "name": "2800 mm Double", "widthMm": 2800, "depthMm": 900, "heightMm": 1100 }
+      ]
+    },
+    {
+      "id": "starter-conference-table",
+      "name": "Conference Table",
+      "discipline": "furniture",
+      "widthMm": 3000,
+      "depthMm": 1200,
+      "heightMm": 750,
+      "elevationOffsetMm": 0,
+      "ifcClass": "IfcFurniture",
+      "specCode": "12 51 00",
+      "symbolic2D": [
+        { "kind": "rect", "x": -1500, "y": -600, "width": 3000, "depth": 1200 },
+        { "kind": "rect", "x": -220, "y": -100, "width": 440, "depth": 200 }
+      ],
+      "solids3D": [
+        { "kind": "box", "x": -1500, "y": -600, "z": 700, "width": 3000, "depth": 1200, "height": 50 },
+        { "kind": "cylinder", "cx": -900, "cy": 0, "z": 0, "radius": 180, "height": 700 },
+        { "kind": "cylinder", "cx": 900, "cy": 0, "z": 0, "radius": 180, "height": 700 }
+      ],
+      "connectors": [
+        { "id": "grommet", "kind": "electrical", "x": 0, "y": 0, "z": 720, "diameterMm": 60 }
+      ],
+      "types": [
+        { "id": "8seat", "name": "8-Seat (2400)", "widthMm": 2400, "depthMm": 1100, "heightMm": 750 },
+        { "id": "10seat", "name": "10-Seat (3000)", "widthMm": 3000, "depthMm": 1200, "heightMm": 750 },
+        { "id": "14seat", "name": "14-Seat (4200)", "widthMm": 4200, "depthMm": 1350, "heightMm": 750 }
+      ]
+    },
+    {
+      "id": "starter-lounge-armchair",
+      "name": "Lounge Armchair",
+      "discipline": "furniture",
+      "widthMm": 820,
+      "depthMm": 860,
+      "heightMm": 790,
+      "elevationOffsetMm": 0,
+      "ifcClass": "IfcFurniture",
+      "specCode": "12 50 00",
+      "symbolic2D": [
+        { "kind": "rect", "x": -410, "y": -430, "width": 820, "depth": 860 },
+        { "kind": "rect", "x": -410, "y": 230, "width": 820, "depth": 200 }
+      ],
+      "solids3D": [
+        { "kind": "box", "x": -410, "y": -430, "z": 0, "width": 820, "depth": 860, "height": 420 },
+        { "kind": "box", "x": -410, "y": 230, "z": 420, "width": 820, "depth": 200, "height": 370 }
+      ],
+      "types": [
+        { "id": "compact", "name": "Compact 720", "widthMm": 720, "depthMm": 780, "heightMm": 760 },
+        { "id": "club", "name": "Club 880", "widthMm": 880, "depthMm": 920, "heightMm": 820 }
+      ]
+    },
+    {
+      "id": "starter-bookshelf-unit",
+      "name": "Modular Bookshelf",
+      "discipline": "furniture",
+      "widthMm": 1200,
+      "depthMm": 380,
+      "heightMm": 2000,
+      "elevationOffsetMm": 0,
+      "ifcClass": "IfcFurniture",
+      "specCode": "12 50 00",
+      "symbolic2D": [
+        { "kind": "rect", "x": -600, "y": -190, "width": 1200, "depth": 380 },
+        { "kind": "line", "x1": -600, "y1": -190, "x2": 600, "y2": 190 }
+      ],
+      "solids3D": [
+        { "kind": "box", "x": -600, "y": -190, "z": 0, "width": 1200, "depth": 380, "height": 2000 }
+      ],
+      "types": [
+        { "id": "low", "name": "Low Credenza 900", "widthMm": 1200, "depthMm": 400, "heightMm": 900 },
+        { "id": "tall", "name": "Full Height 2100", "widthMm": 1200, "depthMm": 380, "heightMm": 2100 }
+      ]
+    },
+    {
+      "id": "starter-troffer-2x4",
+      "name": "LED Troffer Luminaire",
+      "discipline": "lighting",
+      "widthMm": 1200,
+      "depthMm": 600,
+      "heightMm": 110,
+      "elevationOffsetMm": 2700,
+      "ifcClass": "IfcLightFixture",
+      "specCode": "26 51 00",
+      "symbolic2D": [
+        { "kind": "rect", "x": -600, "y": -300, "width": 1200, "depth": 600 },
+        { "kind": "line", "x1": -600, "y1": -300, "x2": 600, "y2": 300 },
+        { "kind": "line", "x1": -600, "y1": 300, "x2": 600, "y2": -300 }
+      ],
+      "solids3D": [
+        { "kind": "box", "x": -600, "y": -300, "z": 0, "width": 1200, "depth": 600, "height": 110 }
+      ],
+      "connectors": [
+        { "id": "whip", "kind": "electrical", "x": 0, "y": 0, "z": 110, "diameterMm": 20 }
+      ],
+      "types": [
+        { "id": "2x2", "name": "600×600 (2×2)", "widthMm": 600, "depthMm": 600, "heightMm": 110, "elevationOffsetMm": 2700 },
+        { "id": "2x4", "name": "1200×600 (2×4)", "widthMm": 1200, "depthMm": 600, "heightMm": 110, "elevationOffsetMm": 2700 }
+      ]
+    },
+    {
+      "id": "starter-ring-pendant",
+      "name": "Acoustic Ring Pendant",
+      "discipline": "lighting",
+      "widthMm": 1200,
+      "depthMm": 1200,
+      "heightMm": 90,
+      "elevationOffsetMm": 2350,
+      "ifcClass": "IfcLightFixture",
+      "specCode": "26 51 00",
+      "symbolic2D": [
+        { "kind": "circle", "cx": 0, "cy": 0, "radius": 600 },
+        { "kind": "circle", "cx": 0, "cy": 0, "radius": 480 }
+      ],
+      "solids3D": [
+        { "kind": "cylinder", "cx": 0, "cy": 0, "z": 0, "radius": 600, "height": 90 }
+      ],
+      "connectors": [
+        { "id": "feed", "kind": "electrical", "x": 0, "y": 0, "z": 90, "diameterMm": 20 }
+      ],
+      "types": [
+        { "id": "900", "name": "Ø900 mm", "widthMm": 900, "depthMm": 900, "heightMm": 80, "elevationOffsetMm": 2350 },
+        { "id": "1200", "name": "Ø1200 mm", "widthMm": 1200, "depthMm": 1200, "heightMm": 90, "elevationOffsetMm": 2350 },
+        { "id": "1800", "name": "Ø1800 mm", "widthMm": 1800, "depthMm": 1800, "heightMm": 110, "elevationOffsetMm": 2400 }
+      ]
+    },
+    {
+      "id": "starter-ahu-unit",
+      "name": "Air Handling Unit",
+      "discipline": "equipment",
+      "widthMm": 1800,
+      "depthMm": 1100,
+      "heightMm": 1400,
+      "elevationOffsetMm": 0,
+      "ifcClass": "IfcAirHandlingUnit",
+      "specCode": "23 73 00",
+      "symbolic2D": [
+        { "kind": "rect", "x": -900, "y": -550, "width": 1800, "depth": 1100 },
+        { "kind": "line", "x1": -900, "y1": -550, "x2": 900, "y2": 550 }
+      ],
+      "solids3D": [
+        { "kind": "box", "x": -900, "y": -550, "z": 0, "width": 1800, "depth": 1100, "height": 1400 }
+      ],
+      "connectors": [
+        { "id": "sa", "kind": "duct", "x": 900, "y": 0, "z": 950, "diameterMm": 400 },
+        { "id": "ra", "kind": "duct", "x": -900, "y": 0, "z": 950, "diameterMm": 400 },
+        { "id": "pwr", "kind": "electrical", "x": 0, "y": -550, "z": 600, "diameterMm": 40 }
+      ],
+      "types": [
+        { "id": "small", "name": "AHU-1200 (2000 CFM)", "widthMm": 1400, "depthMm": 900, "heightMm": 1200 },
+        { "id": "large", "name": "AHU-2400 (6000 CFM)", "widthMm": 2400, "depthMm": 1400, "heightMm": 1650 }
+      ]
+    },
+    {
+      "id": "starter-elec-panel",
+      "name": "Electrical Switchboard",
+      "discipline": "equipment",
+      "widthMm": 900,
+      "depthMm": 450,
+      "heightMm": 2100,
+      "elevationOffsetMm": 0,
+      "ifcClass": "IfcElectricDistributionBoard",
+      "specCode": "26 24 00",
+      "symbolic2D": [
+        { "kind": "rect", "x": -450, "y": -225, "width": 900, "depth": 450 },
+        { "kind": "line", "x1": -450, "y1": -225, "x2": 450, "y2": 225 },
+        { "kind": "line", "x1": -450, "y1": 225, "x2": 450, "y2": -225 }
+      ],
+      "solids3D": [
+        { "kind": "box", "x": -450, "y": -225, "z": 0, "width": 900, "depth": 450, "height": 2100 }
+      ],
+      "connectors": [
+        { "id": "feed", "kind": "electrical", "x": 0, "y": 0, "z": 2100, "diameterMm": 75 }
+      ],
+      "types": [
+        { "id": "200a", "name": "200A Panel", "widthMm": 600, "depthMm": 250, "heightMm": 1800 },
+        { "id": "800a", "name": "800A Switchboard", "widthMm": 1200, "depthMm": 600, "heightMm": 2200 }
+      ]
+    }
+  ]
+}

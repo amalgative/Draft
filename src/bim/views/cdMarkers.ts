@@ -46,6 +46,34 @@ export function resolveSheetRef(
   return null;
 }
 
+/**
+ * Resolve the automatic back-reference for a detail callout, section, or elevation view
+ * back to the parent plan view's sheet and viewport number (e.g. `{ sheetNumber: "A-101", viewportIndex: 1 }`).
+ * Returns `null` when the view has no parent plan or its parent plan is not yet placed on a sheet.
+ */
+export function resolveBackReference(
+  model: ElementModel,
+  view: View,
+): SheetViewportRef | null {
+  if (view.type !== "callout" && view.type !== "section" && view.type !== "elevation") {
+    return null;
+  }
+  let parent = view.parentViewId ? model.view(view.parentViewId) : undefined;
+  if (!parent && view.level) {
+    parent = model
+      .views()
+      .find(
+        (v) =>
+          v.id !== view.id &&
+          (v.type === "plan" || v.type === "reflectedCeilingPlan") &&
+          v.level === view.level &&
+          resolveSheetRef(model, v.id) !== null,
+      );
+  }
+  if (!parent || parent.id === view.id) return null;
+  return resolveSheetRef(model, parent.id);
+}
+
 function normalizeCrop(box: ViewCropBox): ViewCropBox {
   const minX = Math.min(box.minX, box.maxX);
   const maxX = Math.max(box.minX, box.maxX);

@@ -16,6 +16,10 @@ import {
   parseAmfam,
   serializeAmfam,
 } from "../element/customFamily";
+import {
+  importStarterFamilyIntoModel,
+  STARTER_BIM_FAMILIES,
+} from "../element/starterFamilyLibrary";
 import { syncEmitted } from "../element/sync";
 import { openFamilyInCanvasTab } from "../state/familyEditSession";
 import { getBimState, notifyBimState, subscribeBimState } from "../state/bimDocumentStore";
@@ -84,6 +88,8 @@ export function BimFamiliesPanel({ drawing }: { drawing: Drawing }) {
   const [search, setSearch] = useState("");
   const [notice, setNotice] = useState<string | null>(null);
   const [showCreate, setShowCreate] = useState(false);
+  const [showStarter, setShowStarter] = useState(false);
+  const [selectedVariantByFam, setSelectedVariantByFam] = useState<Record<string, string>>({});
   const [newName, setNewName] = useState("");
   const [newW, setNewW] = useState("900");
   const [newD, setNewD] = useState("600");
@@ -248,6 +254,24 @@ export function BimFamiliesPanel({ drawing }: { drawing: Drawing }) {
           </button>
           <button
             type="button"
+            data-testid="bim-starter-library-toggle"
+            aria-pressed={showStarter}
+            style={{
+              padding: "3px 6px",
+              borderRadius: 3,
+              border: showStarter ? "1px solid var(--accent)" : "1px solid var(--border)",
+              background: showStarter ? "color-mix(in srgb, var(--accent) 14%, transparent)" : "var(--bg-panel)",
+              color: showStarter ? "var(--accent)" : "var(--text)",
+              cursor: "pointer",
+              fontSize: 10.5,
+              fontWeight: showStarter ? 600 : 400,
+            }}
+            onClick={() => setShowStarter((s) => !s)}
+          >
+            {t("bim.starter.toggle")}
+          </button>
+          <button
+            type="button"
             style={{
               padding: "3px 6px",
               borderRadius: 3,
@@ -330,6 +354,103 @@ export function BimFamiliesPanel({ drawing }: { drawing: Drawing }) {
             }}
           />
         </div>
+        {showStarter && (
+          <div
+            data-testid="bim-starter-library-drawer"
+            style={{
+              display: "flex",
+              flexDirection: "column",
+              gap: 4,
+              marginTop: 4,
+              padding: 6,
+              borderRadius: 3,
+              border: "1px solid var(--border)",
+              background: "var(--bg-panel)",
+              maxHeight: 240,
+              overflowY: "auto",
+            }}
+          >
+            <div style={{ fontSize: 10, fontWeight: 600, color: "var(--accent)" }}>
+              {t("bim.starter.heading")}
+            </div>
+            {STARTER_BIM_FAMILIES.filter(
+              (f) =>
+                (discipline === "all" || f.discipline === discipline) &&
+                (!q || f.name.toLowerCase().includes(q) || f.discipline.toLowerCase().includes(q)),
+            ).map((fam) => (
+              <div
+                key={fam.id}
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "space-between",
+                  gap: 6,
+                  padding: "4px 6px",
+                  borderRadius: 3,
+                  border: "1px solid var(--border)",
+                  background: "var(--bg)",
+                }}
+              >
+                <div style={{ minWidth: 0, flex: 1 }}>
+                  <div style={{ fontSize: 11, fontWeight: 600, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                    {fam.name}
+                  </div>
+                  <div style={{ fontSize: 9.5, color: "var(--text-dim)" }}>
+                    {[fam.discipline, `${fam.widthMm}×${fam.depthMm}×${fam.heightMm}`].join(" · ")}
+                  </div>
+                </div>
+                <div style={{ display: "flex", gap: 3 }}>
+                  <button
+                    type="button"
+                    data-testid={`bim-starter-import-${fam.id}`}
+                    style={{
+                      padding: "2px 6px",
+                      borderRadius: 3,
+                      border: "1px solid var(--border)",
+                      background: "var(--bg-panel)",
+                      color: "var(--text)",
+                      fontSize: 10,
+                      cursor: "pointer",
+                      whiteSpace: "nowrap",
+                    }}
+                    onClick={() => {
+                      const imported = importStarterFamilyIntoModel(state.model, fam.id);
+                      if (imported) {
+                        notifyBimState(drawing);
+                        setNotice(t("bim.starter.imported", { name: imported.name }));
+                      }
+                    }}
+                  >
+                    {t("bim.starter.importBtn")}
+                  </button>
+                  <button
+                    type="button"
+                    data-testid={`bim-starter-edit-${fam.id}`}
+                    style={{
+                      padding: "2px 6px",
+                      borderRadius: 3,
+                      border: "1px solid var(--accent)",
+                      background: "var(--bg-panel)",
+                      color: "var(--accent)",
+                      fontSize: 10,
+                      cursor: "pointer",
+                      whiteSpace: "nowrap",
+                    }}
+                    onClick={() => {
+                      const imported = importStarterFamilyIntoModel(state.model, fam.id);
+                      if (imported) {
+                        notifyBimState(drawing);
+                        openFamilyInCanvasTab(drawing, imported.id);
+                      }
+                    }}
+                  >
+                    {t("bim.starter.importCanvasBtn")}
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
         {showCreate && (
           <div style={{ display: "flex", flexDirection: "column", gap: 4, marginTop: 2 }}>
             <input
@@ -407,6 +528,9 @@ export function BimFamiliesPanel({ drawing }: { drawing: Drawing }) {
       <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
         {catalog.map((fam) => {
           const isCustom = customIds.has(fam.id);
+          const variants = "types" in fam ? fam.types : undefined;
+          const activeVariantId = selectedVariantByFam[fam.id] ?? variants?.[0]?.id ?? "";
+          const activeVariant = variants?.find((v) => v.id === activeVariantId);
           return (
           <div
             key={fam.id}
@@ -436,8 +560,25 @@ export function BimFamiliesPanel({ drawing }: { drawing: Drawing }) {
                 {fam.name}
               </div>
               <div style={{ fontSize: 10.5, color: "var(--text-dim)" }}>
-                {fam.widthMm + "×" + fam.depthMm + "×" + fam.heightMm + " mm"}
+                {(activeVariant?.widthMm ?? fam.widthMm) +
+                  "×" +
+                  (activeVariant?.depthMm ?? fam.depthMm) +
+                  "×" +
+                  (activeVariant?.heightMm ?? fam.heightMm) +
+                  " mm"}
               </div>
+              {variants && variants.length > 0 && (
+                <div style={{ marginTop: 3, maxWidth: 160 }}>
+                  <Select
+                    ariaLabel={t("bim.families.typeVariant")}
+                    value={activeVariantId}
+                    options={variants.map((tv) => ({ value: tv.id, label: tv.name }))}
+                    onChange={(val) =>
+                      setSelectedVariantByFam((prev) => ({ ...prev, [fam.id]: val }))
+                    }
+                  />
+                </div>
+              )}
             </div>
             <div style={{ display: "flex", gap: 4 }}>
               <button
@@ -454,8 +595,13 @@ export function BimFamiliesPanel({ drawing }: { drawing: Drawing }) {
                   whiteSpace: "nowrap",
                 }}
                 onClick={() => {
-                  const offset = (totalPlaced % 5) * Math.max(fam.widthMm + 250, 900);
-                  const res = placeFamilyComponent(state.model, fam.id, { x: offset, y: 0 });
+                  const offset = (totalPlaced % 5) * Math.max((activeVariant?.widthMm ?? fam.widthMm) + 250, 900);
+                  const res = placeFamilyComponent(
+                    state.model,
+                    fam.id,
+                    { x: offset, y: 0 },
+                    activeVariant ? { familyTypeId: activeVariant.id } : undefined,
+                  );
                   if ("refused" in res) {
                     setNotice(res.refused);
                     return;

@@ -20,6 +20,7 @@ import type { Element } from "../element/element";
 import type { ElementModel } from "../element/model";
 import { STRUCTURAL_PARAMETER } from "../element/structural";
 import { LAYERS_PARAMETER, writeLayers } from "../element/wallType";
+import { BIM_MEP_SYSTEMS, createBimMepRun, type BimMepSystem } from "../element/mepBim";
 
 export interface IfcToBimResult {
   readonly schema: string;
@@ -449,6 +450,62 @@ export async function importIfcToBim(
     const isLoadBearing =
       loadBearingProp?.value.toLowerCase() === "true" || loadBearingProp?.value === "T";
     const commonPsets = extractCommonPsetParams(info);
+
+    if (
+      (info.ifcType === "IFCDUCTSEGMENT" ||
+        info.ifcType === "IFCPIPESEGMENT" ||
+        info.ifcType === "IFCCABLECARRIERSEGMENT") &&
+      solids.length > 0
+    ) {
+      const levelId =
+        (info.parentSpatialId ? storeyToLevelId.get(info.parentSpatialId) : undefined) ?? fallbackLevelId;
+      const firstSolid = solids[0]!;
+      const loop = footprintFromSolid(firstSolid);
+      const geom = centerAndSpanOfLoop(loop);
+      if (levelId && geom) {
+        const mepProps = new Map<string, string>();
+        for (const ps of info.propertySets) {
+          if (ps.name === "Pset_AmalgativeMep") {
+            for (const p of ps.properties) mepProps.set(p.name, p.value);
+          }
+        }
+        const rawSys = mepProps.get("System");
+        const system: BimMepSystem =
+          rawSys && (BIM_MEP_SYSTEMS as readonly string[]).includes(rawSys)
+            ? (rawSys as BimMepSystem)
+            : info.ifcType === "IFCDUCTSEGMENT"
+              ? "supply_air"
+              : info.ifcType === "IFCCABLECARRIERSEGMENT"
+                ? "conduit"
+                : "cold_water";
+        const shape = mepProps.get("Shape") === "round" ? "round" : "rect";
+        const diam = Number(mepProps.get("DiameterMm")) || geom.thickness || 150;
+        const w = Number(mepProps.get("WidthMm")) || geom.thickness || 400;
+        const h =
+          Number(mepProps.get("HeightMm")) ||
+          (firstSolid.primitive.kind === "extrusion" || firstSolid.primitive.kind === "box"
+            ? firstSolid.primitive.height
+            : 250);
+        const elev = Number(mepProps.get("ElevationMm")) || (firstSolid.elevation ?? 2400) + h / 2;
+        const createdMep = createBimMepRun(model, {
+          start: geom.start,
+          end: geom.end,
+          levelId,
+          system,
+          shape,
+          diameterMm: diam,
+          widthMm: w,
+          heightMm: h,
+          elevationMm: elev,
+        });
+        if (createdMep) {
+          importedElements++;
+          for (const eid of mappedEntIds) consumedEntityIds.add(eid);
+          stepToElementId.set(info.id, createdMep.id);
+        }
+      }
+      continue;
+    }
 
     if (!category || solids.length === 0) {
       if (category && solids.length === 0) {

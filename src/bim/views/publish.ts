@@ -31,10 +31,20 @@
  * other is a fact about the project, and they want different people to do different things.
  */
 
-import { tPlural } from "../../i18n/t";
+import { t, tPlural } from "../../i18n/t";
 import { failureText } from "../../failureText";
 import { Layout, makeViewportFields } from "../../engine/scene/layout";
-import { DEFAULT_APPEARANCE, makeLine, makeText, type Entity } from "../../engine/scene/entity";
+import { makeLayer } from "../../engine/scene/layer";
+import type { LayerOverrideMap } from "../../engine/scene/vpOverride";
+import { titleblockGeometry, TITLEBLOCK_GENERATED_BY } from "../../engine/scene/titleblockBuilder";
+import type { TitleblockPreset } from "../../engine/scene/titleblockPreset";
+import {
+  DEFAULT_APPEARANCE,
+  entityBounds,
+  makeLine,
+  makeText,
+  type Entity,
+} from "../../engine/scene/entity";
 import { plotLayoutsToPdf, plotLayoutToPdf } from "../../engine/export/plotPdf";
 import { Drawing } from "../../engine/scene/drawing";
 import type { ElementModel } from "../element/model";
@@ -69,6 +79,8 @@ import { regenerate } from "../element/solve";
 import { applyViewGraphics, resolveView } from "./query";
 import { viewRefusal } from "./view";
 import { annotateView } from "./annotate";
+import { emitCdPlanMarkers, resolveBackReference } from "./cdMarkers";
+import { projectBimSectionOrElevation } from "./sectionView";
 
 /** Millimetres to PDF points — the sheet is in mm, the page is in points. */
 const POINTS_PER_MM = 72 / 25.4;
@@ -98,6 +110,12 @@ export interface PublishResult {
   readonly refusal: string | null;
 }
 
+/** Per-view isolated layer and model-space target produced by `buildMultiViewPlotDrawing`. */
+export interface PublishViewLayerInfo {
+  readonly layerId: string;
+  readonly target: { x: number; y: number };
+}
+
 /**
  * Compose a Build sheet into a Draft layout and plot it (§12.5).
  *
@@ -108,6 +126,124 @@ export interface PublishResult {
 export interface PublishOptions {
   /** Optional print/publish-time cut pochè override (does not mutate the model). */
   readonly pocheOverride?: PocheStyle;
+  /** Optional per-view isolated layer map from `buildMultiViewPlotDrawing`. */
+  readonly viewLayerMap?: ReadonlyMap<string, PublishViewLayerInfo>;
+  /** Optional titleblock preset to draw paper-space border & title block lines. */
+  readonly titleblockPreset?: TitleblockPreset | null;
+}
+
+function centerOfEntities(entities: readonly Entity[]): { x: number; y: number } {
+  let minX = Infinity;
+  let minY = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+  for (const e of entities) {
+    const b = entityBounds(e);
+    if (!b) continue;
+    if (b.minX < minX) minX = b.minX;
+    if (b.minY < minY) minY = b.minY;
+    if (b.maxX > maxX) maxX = b.maxX;
+    if (b.maxY > maxY) maxY = b.maxY;
+  }
+  if (!Number.isFinite(minX)) return { x: 0, y: 0 };
+  return { x: (minX + maxX) / 2, y: (minY + maxY) / 2 };
+}
+
+/**
+ * Build a shallow cloned `Drawing` where every unique non-schedule view across `sheets`
+ * is emitted onto its own dedicated `vp-view:<viewId>` layer so multi-view sheets can
+ * isolate each viewport via Draft's `layerOverrides` (`frozen: true`) during PDF/CAD export.
+ */
+export function buildMultiViewPlotDrawing(
+  baseDrawing: Drawing,
+  model: ElementModel,
+  sheets: readonly Sheet[],
+  opts?: { readonly pocheOverride?: PocheStyle },
+): { plotDrawing: Drawing; viewLayerMap: Map<string, PublishViewLayerInfo> } {
+  const viewLayerMap = new Map<string, PublishViewLayerInfo>();
+  const uniqueViews: View[] = [];
+  const seen = new Set<string>();
+  for (const sheet of sheets) {
+    for (const vp of sheet.viewports) {
+      if (seen.has(vp.viewId)) continue;
+      const view = model.view(vp.viewId);
+      if (!view || view.type === "schedule") continue;
+      seen.add(view.id);
+      uniqueViews.push(view);
+    }
+  }
+
+  if (uniqueViews.length === 0) {
+    return { plotDrawing: baseDrawing, viewLayerMap };
+  }
+
+  const clone = new Drawing(baseDrawing.id, baseDrawing.name);
+  clone.adoptFrom(baseDrawing);
+  const space = clone.modelSpace();
+  const stale = [...space.all()].filter(
+    (e) =>
+      e.generatedBy?.startsWith("element:") ||
+      e.generatedBy?.startsWith("grid:") ||
+      e.generatedBy?.startsWith("cd:"),
+  );
+  if (stale.length) space.remove(stale.map((e) => e.id));
+
+  for (const view of uniqueViews) {
+    const layerId = `vp-view:${view.id}`;
+    if (!clone.layers().some((l) => l.id === layerId)) {
+      const layer = makeLayer(layerId, "#000000");
+      clone.addLayer({ ...layer, id: layerId, name: layerId });
+    }
+
+    let entities: Entity[] = [];
+    if (view.type === "section" || view.type === "elevation") {
+      entities = projectBimSectionOrElevation(model, view);
+    } else if (
+      view.type === "plan" ||
+      view.type === "reflectedCeilingPlan" ||
+      view.type === "callout"
+    ) {
+      const contents = resolveView(model, view, model.filters(), viewRefusal(view));
+      if (!contents.refusal) {
+        const effectivePoche = resolveViewPocheStyle(
+          view,
+          model.project.cutPocheDefault,
+          opts?.pocheOverride,
+        );
+        const regen = regenerate(model, {
+          detailLevel: view.detailLevel,
+          scale: view.scale,
+          visible: new Set(contents.elements.map((e) => e.id)),
+          cutRoles: contents.cutRoles,
+          pocheStyle: effectivePoche,
+        });
+        const styled = applyViewGraphics(regen.entities, contents.graphics);
+        const annotated = annotateView(model, view);
+        const markers = emitCdPlanMarkers(model, view);
+        entities = [...styled, ...annotated.entities, ...markers];
+      }
+    } else {
+      entities = regenerate(model, {
+        detailLevel: view.detailLevel,
+        scale: view.scale,
+        visible: new Set(model.elements().map((e) => e.id)),
+      }).entities;
+    }
+
+    const target = view.cropBox
+      ? {
+          x: (view.cropBox.minX + view.cropBox.maxX) / 2,
+          y: (view.cropBox.minY + view.cropBox.maxY) / 2,
+        }
+      : centerOfEntities(entities);
+
+    viewLayerMap.set(view.id, { layerId, target });
+    for (const ent of entities) {
+      space.put({ ...ent, id: `${view.id}:${ent.id}`, layerId } as Entity);
+    }
+  }
+
+  return { plotDrawing: clone, viewLayerMap };
 }
 
 export async function publishSheet(
@@ -117,40 +253,11 @@ export async function publishSheet(
   issues: readonly Issue[],
   opts?: PublishOptions,
 ): Promise<PublishResult> {
-  const { layout, losses, issues: raised } = composeSheetLayout(model, sheet, opts);
-
-  // If a print-time pochè override was requested, temporarily regenerate against the
-  // sheet's first model view on a shallow cloned drawing entity snapshot for plotting.
-  let plotDrawing = drawing;
-  const firstView = sheet.viewports
-    .map((vp) => model.view(vp.viewId))
-    .find((v): v is View => !!v && v.type !== "schedule");
-  if (opts?.pocheOverride && firstView && (firstView.type === "plan" || firstView.type === "reflectedCeilingPlan")) {
-    const contents = resolveView(model, firstView, model.filters(), viewRefusal(firstView));
-    if (!contents.refusal) {
-      const effectivePoche = resolveViewPocheStyle(
-        firstView,
-        model.project.cutPocheDefault,
-        opts.pocheOverride,
-      );
-      const regen = regenerate(model, {
-        detailLevel: firstView.detailLevel,
-        scale: firstView.scale,
-        visible: new Set(contents.elements.map((e) => e.id)),
-        cutRoles: contents.cutRoles,
-        pocheStyle: effectivePoche,
-      });
-      const styled = applyViewGraphics(regen.entities, contents.graphics);
-      const annotated = annotateView(model, firstView);
-      const clone = new Drawing(drawing.id, drawing.name);
-      clone.adoptFrom(drawing);
-      const space = clone.modelSpace();
-      const existing = [...space.all()].filter((e) => e.generatedBy?.startsWith("element:") || e.generatedBy?.startsWith("grid:"));
-      if (existing.length) space.remove(existing.map((e) => e.id));
-      for (const e of [...styled, ...annotated.entities]) space.put(e);
-      plotDrawing = clone;
-    }
-  }
+  const { plotDrawing, viewLayerMap } = buildMultiViewPlotDrawing(drawing, model, [sheet], opts);
+  const { layout, losses, issues: raised } = composeSheetLayout(model, sheet, {
+    ...opts,
+    viewLayerMap: opts?.viewLayerMap ?? viewLayerMap,
+  });
 
   // §12.5's error report — computed over the model's open issues **plus the ones publishing
   // itself raised**, reported, not refused. ⚠ Excluding the latter would let a sheet with a
@@ -199,10 +306,16 @@ export async function publishSheetSet(
     };
   }
 
+  const { plotDrawing, viewLayerMap } = buildMultiViewPlotDrawing(drawing, model, ordered, opts);
+  const effectiveOpts: PublishOptions = {
+    ...opts,
+    viewLayerMap: opts?.viewLayerMap ?? viewLayerMap,
+  };
+
   const allLosses: string[] = [];
   const allRaised: Issue[] = [];
   const entries = ordered.map((sheet) => {
-    const composed = composeSheetLayout(model, sheet, opts);
+    const composed = composeSheetLayout(model, sheet, effectiveOpts);
     allLosses.push(...composed.losses);
     allRaised.push(...composed.issues);
     return {
@@ -211,39 +324,6 @@ export async function publishSheetSet(
       bookmarkTitle: [sheet.number, sheet.name].join(" — "),
     };
   });
-
-  // Apply print-time poche override against a shallow cloned drawing if requested.
-  let plotDrawing = drawing;
-  const firstPlanView = ordered
-    .flatMap((s) => s.viewports)
-    .map((vp) => model.view(vp.viewId))
-    .find((v): v is View => !!v && (v.type === "plan" || v.type === "reflectedCeilingPlan"));
-  if (opts?.pocheOverride && firstPlanView) {
-    const contents = resolveView(model, firstPlanView, model.filters(), viewRefusal(firstPlanView));
-    if (!contents.refusal) {
-      const effectivePoche = resolveViewPocheStyle(
-        firstPlanView,
-        model.project.cutPocheDefault,
-        opts.pocheOverride,
-      );
-      const regen = regenerate(model, {
-        detailLevel: firstPlanView.detailLevel,
-        scale: firstPlanView.scale,
-        visible: new Set(contents.elements.map((e) => e.id)),
-        cutRoles: contents.cutRoles,
-        pocheStyle: effectivePoche,
-      });
-      const styled = applyViewGraphics(regen.entities, contents.graphics);
-      const annotated = annotateView(model, firstPlanView);
-      const clone = new Drawing(drawing.id, drawing.name);
-      clone.adoptFrom(drawing);
-      const space = clone.modelSpace();
-      const existing = [...space.all()].filter((e) => e.generatedBy?.startsWith("element:") || e.generatedBy?.startsWith("grid:"));
-      if (existing.length) space.remove(existing.map((e) => e.id));
-      for (const e of [...styled, ...annotated.entities]) space.put(e);
-      plotDrawing = clone;
-    }
-  }
 
   const report = publishReport([...issues, ...allRaised], model.allMutes());
   let pdf: Uint8Array | null = null;
@@ -287,7 +367,7 @@ export interface ComposedSheet {
 export function composeSheetLayout(
   model: ElementModel,
   sheet: Sheet,
-  _opts?: PublishOptions,
+  opts?: PublishOptions,
 ): ComposedSheet {
   const losses: string[] = [];
   const raised: Issue[] = [];
@@ -305,6 +385,42 @@ export function composeSheetLayout(
     width: size.width,
     height: size.height,
   });
+
+  if (opts?.titleblockPreset) {
+    const firstView = sheet.viewports[0] ? model.view(sheet.viewports[0].viewId) : undefined;
+    const sheetRevs = revisionsOnSheet(sheet, model.clouds(), model.revisions());
+    const tbGeom = titleblockGeometry({
+      layout: opts.titleblockPreset.layout,
+      paperWidth: size.width,
+      paperHeight: size.height,
+      ...(opts.titleblockPreset.margin !== undefined ? { margin: opts.titleblockPreset.margin } : {}),
+      projectName: model.project.name || opts.titleblockPreset.defaultProjectName || "",
+      projectNumber: model.project.number || "",
+      sheetNumber: sheet.number,
+      sheetTitle: sheet.name,
+      clientName: model.project.clientName || opts.titleblockPreset.defaultClientName || "",
+      scale: firstView ? scaleLabel(firstView) : "As noted",
+      drawnBy: model.project.drawnBy || opts.titleblockPreset.defaultDrawnBy || "",
+      issueDate: model.project.issueDate || "",
+      showRevisionSchedule: opts.titleblockPreset.showRevisionSchedule,
+      revisions: sheetRevs.map((r) => ({ number: r.number, date: r.date, description: r.description })),
+      showZoneGrid: opts.titleblockPreset.showZoneGrid,
+      showNorthArrow: opts.titleblockPreset.showNorthArrow,
+      showScaleBar: opts.titleblockPreset.showScaleBar,
+    });
+    tbGeom.segments.forEach((seg, i) => {
+      layout.space.put({
+        ...makeLine(`${sheet.id}:tbp.s.${i}`, seg.a, seg.b, PAPER_LAYER),
+        generatedBy: TITLEBLOCK_GENERATED_BY,
+      } as Entity);
+    });
+    tbGeom.texts.forEach((tx, i) => {
+      layout.space.put({
+        ...makeText(`${sheet.id}:tbp.t.${i}`, tx.at, tx.content, tx.height, PAPER_LAYER),
+        generatedBy: TITLEBLOCK_GENERATED_BY,
+      } as Entity);
+    });
+  }
 
   // §12.2's fields, resolved and drawn as paper-space text. ⚠ Read at plot time, never stored.
   if (titleblock) {
@@ -390,6 +506,15 @@ export function composeSheetLayout(
     // A window sized to leave the titleblock strip clear unless the sheet composer set custom dims.
     const width = vp.widthMm && vp.widthMm > 0 ? vp.widthMm : size.width * 0.75;
     const height = vp.heightMm && vp.heightMm > 0 ? vp.heightMm : size.height * 0.7;
+    const viewLayerInfo = opts?.viewLayerMap?.get(view.id);
+    const layerOverrides: LayerOverrideMap = {};
+    if (opts?.viewLayerMap && viewLayerInfo) {
+      for (const info of opts.viewLayerMap.values()) {
+        if (info.layerId !== viewLayerInfo.layerId) {
+          layerOverrides[info.layerId] = { frozen: true };
+        }
+      }
+    }
     layout.space.put({
       id: `${sheet.id}:vp.${vp.id}`,
       layerId: PAPER_LAYER,
@@ -400,6 +525,8 @@ export function composeSheetLayout(
       ...makeViewportFields({ x: vp.at.x, y: vp.at.y }, width, height, {
         // ⚠ paper-per-model, the inverse of §12.1's denominator. See the note above.
         scale: 1 / view.scale,
+        ...(viewLayerInfo ? { target: viewLayerInfo.target } : {}),
+        ...(Object.keys(layerOverrides).length > 0 ? { layerOverrides } : {}),
         // §9's lock: an accidental scroll cannot destroy an established scale, and a published
         // sheet is exactly where that matters.
         locked: true,
@@ -417,6 +544,21 @@ export function composeSheetLayout(
           PAPER_LAYER,
         ) as Entity,
       );
+      const backRef = resolveBackReference(model, view);
+      if (backRef) {
+        layout.space.put(
+          makeText(
+            `${sheet.id}:vr.${vp.id}`,
+            { x: vp.at.x - width / 2, y: vp.at.y - height / 2 - 12.5 },
+            t("bim.cd.backRef", {
+              index: String(backRef.viewportIndex),
+              sheet: backRef.sheetNumber,
+            }),
+            2.4,
+            PAPER_LAYER,
+          ) as Entity,
+        );
+      }
     }
   });
 

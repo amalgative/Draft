@@ -1,16 +1,25 @@
 import { useEffect, useState } from "react";
 import { t } from "../../i18n/t";
+import { failureText } from "../../failureText";
 import { useLanguage } from "../../i18n/useLanguage";
 import type { Drawing } from "../../engine/scene/drawing";
+import { bus } from "../../ipc/bus";
+import { currentDraftSpace, onDraftSpaceChange } from "../../commands/version/draftSpaceCommand";
 import { syncEmitted } from "../element/sync";
 import { buildSpecTakeoff } from "../element/specLink";
 import { exportLinks } from "../io/quantityLink";
 import { NOT_IN_DOCUMENT, readScheduleStatusDocument } from "../io/scheduleStatus";
+import {
+  build4DSequencePackage,
+  link4DPhasingToSheet,
+  push4DPackageToDraftSpace,
+} from "../views/schedule4dSheet";
 import { SCHEDULE_COLOURS, summarize4DStatus } from "../views/scheduleColour";
 import { elementOfEmitted } from "../element/solve";
 import { Select } from "../../ui/common/Select";
 import {
   getBimState,
+  notifyBimState,
   scheduleDateRangeForDoc,
   setScheduleColourUnknown,
   setScheduleScrubDate,
@@ -36,7 +45,15 @@ export function BimSchedule4DPanel({ drawing }: { drawing: Drawing }) {
   const [notice, setNotice] = useState<string | null>(null);
   const [playing, setPlaying] = useState(false);
   const [speed, setSpeed] = useState<number>(1);
-  useEffect(() => subscribeBimState(drawing, () => bump((n) => n + 1)), [drawing]);
+  const [pushingSpace, setPushingSpace] = useState(false);
+  useEffect(() => {
+    const u1 = subscribeBimState(drawing, () => bump((n) => n + 1));
+    const u2 = onDraftSpaceChange(() => bump((n) => n + 1));
+    return () => {
+      u1();
+      u2();
+    };
+  }, [drawing]);
 
   const state = getBimState(drawing);
   const doc = state?.scheduleStatus ?? null;
@@ -262,6 +279,102 @@ export function BimSchedule4DPanel({ drawing }: { drawing: Drawing }) {
           )}
           {range && (
             <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+              <button
+                type="button"
+                data-testid="bim-4d-link-sheet"
+                style={{
+                  padding: "4px 8px",
+                  borderRadius: 3,
+                  border: "1px solid var(--accent)",
+                  background: "var(--bg-panel)",
+                  color: "var(--accent)",
+                  fontWeight: 600,
+                  cursor: "pointer",
+                  fontSize: 11,
+                }}
+                onClick={() => {
+                  const res = link4DPhasingToSheet(state.model, doc, activeDate ?? doc.dataDate ?? range.first);
+                  notifyBimState(drawing);
+                  syncEmitted(drawing, state.model, "Link4DSheet");
+                  setNotice(t("bim.schedule4d.linkedSheet", { sheet: res.sheet.number }));
+                  bus.emit("dialog:bimSheetComposer", { sheetId: res.sheet.id });
+                }}
+              >
+                {t("bim.schedule4d.linkSheet")}
+              </button>
+              <button
+                type="button"
+                data-testid="bim-4d-export-package"
+                style={{
+                  padding: "4px 8px",
+                  borderRadius: 3,
+                  border: "1px solid var(--border)",
+                  background: "var(--bg-panel)",
+                  color: "var(--text)",
+                  cursor: "pointer",
+                  fontSize: 11,
+                }}
+                onClick={() => {
+                  const pkg = build4DSequencePackage(state.model, doc, activeDate ?? doc.dataDate ?? range.first);
+                  const slug = (state.model.project.name || "project")
+                    .toLowerCase()
+                    .replace(/[^a-z0-9]+/g, "-")
+                    .replace(/(^-|-$)/g, "") || "project";
+                  const fileName = `${slug}-4d-package.json`;
+                  if (typeof URL !== "undefined" && typeof URL.createObjectURL === "function") {
+                    try {
+                      const blob = new Blob([JSON.stringify(pkg, null, 2) + "\n"], { type: "application/json" });
+                      const url = URL.createObjectURL(blob);
+                      const a = document.createElement("a");
+                      a.href = url;
+                      a.download = fileName;
+                      a.click();
+                      URL.revokeObjectURL(url);
+                    } catch {
+                      // Headless/jsdom environments may omit createObjectURL
+                    }
+                  }
+                  setNotice(t("bim.schedule4d.packageExported", { fileName }));
+                }}
+              >
+                {t("bim.schedule4d.exportPackage")}
+              </button>
+              {currentDraftSpace() && (
+                <button
+                  type="button"
+                  data-testid="bim-4d-push-space"
+                  disabled={pushingSpace}
+                  style={{
+                    padding: "4px 8px",
+                    borderRadius: 3,
+                    border: "1px solid var(--accent)",
+                    background: "var(--bg-panel)",
+                    color: "var(--accent)",
+                    cursor: "pointer",
+                    fontSize: 11,
+                  }}
+                  onClick={() => {
+                    const space = currentDraftSpace();
+                    if (!space) return;
+                    setPushingSpace(true);
+                    void push4DPackageToDraftSpace(
+                      state.model,
+                      doc,
+                      space,
+                      activeDate ?? doc.dataDate ?? range.first,
+                    )
+                      .then((asset) => {
+                        setNotice(t("bim.schedule4d.pushedSpace", { name: asset.name }));
+                      })
+                      .catch((err) => {
+                        setError(failureText(err));
+                      })
+                      .finally(() => setPushingSpace(false));
+                  }}
+                >
+                  {t("bim.schedule4d.pushSpace")}
+                </button>
+              )}
               <span style={{ color: "var(--text-dim)", fontSize: 11 }}>
                 {state.scrubDate ?? doc.dataDate ?? range.first} ({range.first} .. {range.last})
               </span>

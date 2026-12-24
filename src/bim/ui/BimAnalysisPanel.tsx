@@ -20,6 +20,7 @@ import {
   createWallPenetrationSleeves,
   detectMepWallPenetrations,
   isBimMepRun,
+  resolveBimMepClashes,
 } from "../element/mepBim";
 import { syncEmitted } from "../element/sync";
 
@@ -317,6 +318,26 @@ export function BimAnalysisPanel({ drawing }: { drawing: Drawing }) {
                 {t("bim.mep.cutSleeves")}
               </button>
             </div>
+            {mepRuns.length >= 2 && (
+              <button
+                type="button"
+                data-testid="bim-mep-resolve-clashes"
+                style={btnStyle}
+                onClick={() => {
+                  const res = resolveBimMepClashes(state.model);
+                  notifyBimState(drawing);
+                  syncEmitted(drawing, state.model, "AutoAvoidMep");
+                  setNotice(
+                    t("bim.mep.clashesResolved", {
+                      adjusted: String(res.adjusted),
+                      remaining: String(res.remaining),
+                    }),
+                  );
+                }}
+              >
+                {t("bim.mep.resolveClashes")}
+              </button>
+            )}
           </div>
         );
       })()}

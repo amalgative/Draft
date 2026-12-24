@@ -39,6 +39,8 @@ import {
   openFamilyInCanvasTab,
   saveFamilyEditOnClose,
 } from "./state/familyEditSession";
+import { applyBim3dHandleDrag, collectBim3dHandles } from "./element/bim3dGrips";
+import { closeSheetTab, sheetTabFor } from "./state/sheetTabSession";
 import { makeView } from "./views/view";
 import {
   ensureBimState,
@@ -666,12 +668,40 @@ const bimCanvasHooks: BimCanvasHooks = {
     }
     return actions;
   },
+  getBim3dHandles(drawing, selectedEntityIds) {
+    const state = getBimState(drawing);
+    if (!state) return [];
+    const elIds = new Set<string>();
+    for (const id of selectedEntityIds) {
+      const ent = drawing.get(id);
+      if (!ent) continue;
+      const elId = elementOfEmitted(ent);
+      if (elId) elIds.add(elId);
+    }
+    return collectBim3dHandles(state.model, elIds);
+  },
+  applyBim3dHandle(drawing, handleId, nextWorld) {
+    const state = getBimState(drawing);
+    if (!state) return false;
+    const allIds = new Set(state.model.elements().map((e) => e.id));
+    const handle = collectBim3dHandles(state.model, allIds).find((h) => h.id === handleId);
+    if (!handle) return false;
+    const res = applyBim3dHandleDrag(state.model, handle, nextWorld);
+    if (!res.ok) return false;
+    syncEmitted(drawing, state.model, "Edit3DHandle");
+    notifyBimState(drawing);
+    return true;
+  },
   isFamilyEditTab(drawingId) {
-    return Boolean(familyEditFor(drawingId));
+    return Boolean(familyEditFor(drawingId) || sheetTabFor(drawingId));
   },
   onBeforeCloseTab(drawingId) {
-    if (!familyEditFor(drawingId)) return undefined;
-    return saveFamilyEditOnClose(drawingId);
+    if (familyEditFor(drawingId)) return saveFamilyEditOnClose(drawingId);
+    if (sheetTabFor(drawingId)) {
+      closeSheetTab(drawingId, { skipTabClose: true });
+      return true;
+    }
+    return undefined;
   },
 };
 

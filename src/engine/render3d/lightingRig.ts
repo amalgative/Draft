@@ -215,6 +215,8 @@ export interface LightingRigState {
   readonly aoIntensity: number;
   readonly sceneLights: readonly SceneLightSpec[];
   readonly showGizmos: boolean;
+  readonly uvScale: number;
+  readonly uvRotationDeg: number;
 }
 
 const STUDIO_PHASE2_DEFAULTS = {
@@ -232,6 +234,8 @@ const STUDIO_PHASE2_DEFAULTS = {
   aoIntensity: 0.85,
   sceneLights: [] as readonly SceneLightSpec[],
   showGizmos: true,
+  uvScale: 1,
+  uvRotationDeg: 0,
 };
 
 export const LIGHTING_PRESETS: Record<LightingPresetId, LightingRigState> = {
@@ -664,6 +668,8 @@ export function applyLightingPreset(preset: LightingPresetId): LightingRigState 
     aoIntensity: currentState.aoIntensity,
     sceneLights: currentState.sceneLights,
     showGizmos: currentState.showGizmos,
+    uvScale: currentState.uvScale,
+    uvRotationDeg: currentState.uvRotationDeg,
   };
   emitLightingState();
   return currentState;
@@ -734,6 +740,8 @@ export function updateLightingState(
     keyColor,
     hemisphereSky,
     exposure: Math.max(0.2, Math.min(3.0, patch.exposure ?? currentState.exposure)),
+    uvScale: Math.max(0.1, Math.min(20, patch.uvScale ?? currentState.uvScale)),
+    uvRotationDeg: Math.max(-180, Math.min(180, patch.uvRotationDeg ?? currentState.uvRotationDeg)),
     solar: nextSolar,
     sectionBox: nextSectionBox,
   };

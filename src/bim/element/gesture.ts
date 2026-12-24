@@ -251,9 +251,17 @@ export function grabAt(
   }
   if (best) return best.grab;
 
-  // 3. Structural beam/brace endpoints (resolved via END_A / END_B or line location)
+  // 3. Structural beam/brace, curtainWall, stair, and railing linear endpoints
   for (const element of model.elements()) {
-    if (element.category !== "beam" && element.category !== "brace") continue;
+    if (
+      element.category !== "beam" &&
+      element.category !== "brace" &&
+      element.category !== "curtainWall" &&
+      element.category !== "stair" &&
+      element.category !== "railing"
+    ) {
+      continue;
+    }
     const run = memberEndpoints(model, element);
     if (!run) continue;
     for (const at of ["start", "end"] as const) {
@@ -265,18 +273,19 @@ export function grabAt(
   }
   if (best) return best.grab;
 
-  // 4. Boundary vertices on floor / slab foundation / roof / ceiling
+  // 4. Boundary vertices on floor / slab foundation / roof / ceiling & polyline vertices on railing
   for (const element of model.elements()) {
     if (
       element.category !== "floor" &&
       element.category !== "foundation" &&
       element.category !== "roof" &&
-      element.category !== "ceiling"
+      element.category !== "ceiling" &&
+      element.category !== "railing"
     ) {
       continue;
     }
     const loc = element.location;
-    if (!loc || loc.kind !== "boundary") continue;
+    if (!loc || (loc.kind !== "boundary" && !(element.category === "railing" && loc.kind === "polyline"))) continue;
     for (let i = 0; i < loc.points.length; i++) {
       const d = dist(world, loc.points[i]!);
       if (d <= tolerance && (!best || d < best.distance)) {
@@ -681,10 +690,18 @@ function memberEndpoints(
     const res = braceRun(model, element);
     return "refusal" in res ? null : { start: res.a, end: res.b };
   }
+  if (
+    (element.category === "curtainWall" ||
+      element.category === "stair" ||
+      element.category === "railing") &&
+    element.location?.kind === "line"
+  ) {
+    return { start: element.location.start, end: element.location.end };
+  }
   return null;
 }
 
-/** Drag a boundary corner vertex of a floor, roof, ceiling, or slab foundation. */
+/** Drag a boundary corner vertex of a floor, roof, ceiling, slab foundation, or railing polyline. */
 export function movePointElement(
   model: ElementModel,
   grab: Extract<WallGrab, { kind: "pointMove" }>,
@@ -693,13 +710,13 @@ export function movePointElement(
 ): { feedback: GestureFeedback; at: Point } | { refused: string } {
   const element = model.element(grab.elementId);
   const loc = element?.location;
-  if (!element || !loc || loc.kind !== "boundary") {
+  if (!element || !loc || (loc.kind !== "boundary" && !(element.category === "railing" && loc.kind === "polyline"))) {
     return { refused: t("bim.gesture.refuse.boundaryMissing") };
   }
   const prev = loc.points[grab.vertexIndex];
   if (!prev) return { refused: t("bim.gesture.refuse.vertexOutOfRange") };
   const next = loc.points.map((p, i) => (i === grab.vertexIndex ? { x: to.x, y: to.y } : p));
-  if (next.length >= 3 && polygonArea(next) < 1e-6) {
+  if (loc.kind === "boundary" && next.length >= 3 && polygonArea(next) < 1e-6) {
     return { refused: t("bim.gesture.refuse.boundaryCollapsed") };
   }
   const delta = Math.round(dist(prev, to));
@@ -712,11 +729,11 @@ export function movePointElement(
     typeWarning: null,
   };
   if (opts.preview) return { feedback, at: to };
-  element.location = { kind: "boundary", points: next };
+  element.location = loc.kind === "polyline" ? { kind: "polyline", points: next } : { kind: "boundary", points: next };
   return { feedback, at: to };
 }
 
-/** Drag either endpoint of a linear beam or brace. */
+/** Drag either endpoint of a linear beam, brace, curtain wall, stair, or railing. */
 export function dragLinearEnd(
   model: ElementModel,
   grab: Extract<WallGrab, { kind: "linearEnd" }>,
@@ -724,7 +741,14 @@ export function dragLinearEnd(
   opts: { preview?: boolean } = {},
 ): { feedback: GestureFeedback } | { refused: string } {
   const element = model.element(grab.elementId);
-  if (!element || (element.category !== "beam" && element.category !== "brace")) {
+  if (
+    !element ||
+    (element.category !== "beam" &&
+      element.category !== "brace" &&
+      element.category !== "curtainWall" &&
+      element.category !== "stair" &&
+      element.category !== "railing")
+  ) {
     return { refused: t("bim.gesture.refuse.memberKind") };
   }
   const run = memberEndpoints(model, element);
@@ -732,7 +756,11 @@ export function dragLinearEnd(
     return { refused: t("bim.gesture.refuse.memberNoEnds") };
   }
   const other = grab.at === "start" ? run.end : run.start;
-  if (dist(other, to) < 1e-6) {
+  const isArchLinear =
+    element.category === "curtainWall" ||
+    element.category === "stair" ||
+    element.category === "railing";
+  if (dist(other, to) < (isArchLinear ? 200 : 1e-6)) {
     return { refused: t("bim.gesture.refuse.memberZeroLength") };
   }
   const before = dist(run.start, run.end);
@@ -747,11 +775,17 @@ export function dragLinearEnd(
   };
   if (opts.preview) return { feedback };
   if (element.category === "brace") {
-    const run = braceRun(model, element);
-    if ("refusal" in run) return { refused: run.refusal };
-    const z = grab.at === "start" ? run.a.z : run.b.z;
+    const brace = braceRun(model, element);
+    if ("refusal" in brace) return { refused: brace.refusal };
+    const z = grab.at === "start" ? brace.a.z : brace.b.z;
     const paramKey = grab.at === "start" ? BRACE_START_PARAMETER : BRACE_END_PARAMETER;
     element.parameters[paramKey] = writeBraceEnd({ kind: "point", x: to.x, y: to.y, z });
+  } else if (isArchLinear) {
+    element.location = {
+      kind: "line",
+      start: grab.at === "start" ? { x: to.x, y: to.y } : run.start,
+      end: grab.at === "end" ? { x: to.x, y: to.y } : run.end,
+    };
   } else {
     const paramKey = grab.at === "start" ? END_A_PARAMETER : END_B_PARAMETER;
     element.parameters[paramKey] = writeEnd({ kind: "point", at: { x: to.x, y: to.y } });
@@ -828,7 +862,19 @@ export function bimGripsForSelection(
       }
       continue;
     }
-    if (el.category === "beam" || el.category === "brace") {
+    if (el.category === "railing" && el.location?.kind === "polyline") {
+      for (const p of el.location.points) {
+        out.push({ point: p, kind: "pointMove", shape: "square", elementId: id });
+      }
+      continue;
+    }
+    if (
+      el.category === "beam" ||
+      el.category === "brace" ||
+      el.category === "curtainWall" ||
+      el.category === "stair" ||
+      el.category === "railing"
+    ) {
       const run = memberEndpoints(model, el);
       if (run) {
         out.push(

@@ -332,3 +332,195 @@ export function createWallPenetrationSleeves(
   }
   return { created: sleeveIds.length, sleeveIds };
 }
+
+export interface AutoRouteMepOptions {
+  readonly start: Point;
+  readonly end: Point;
+  readonly levelId?: LevelId;
+  readonly system: BimMepSystem;
+  readonly shape?: "round" | "rect";
+  readonly diameterMm?: number;
+  readonly widthMm?: number;
+  readonly heightMm?: number;
+  readonly elevationMm?: number;
+  readonly clearanceMm?: number;
+}
+
+function segmentHitsRect(a: Point, b: Point, minX: number, minY: number, maxX: number, maxY: number): boolean {
+  const steps = 16;
+  for (let i = 0; i <= steps; i++) {
+    const u = i / steps;
+    const x = a.x + (b.x - a.x) * u;
+    const y = a.y + (b.y - a.y) * u;
+    if (x >= minX && x <= maxX && y >= minY && y <= maxY) return true;
+  }
+  return false;
+}
+
+/**
+ * Auto-route an orthogonal BIM MEP run between `start` and `end`, choosing an L-route
+ * when clear or a 3-segment Z-detour when columns on the same level obstruct the direct elbow.
+ */
+export function autoRouteBimMepRun(
+  model: ElementModel,
+  opts: AutoRouteMepOptions,
+): Element[] {
+  const level = (opts.levelId ? model.level(opts.levelId) : undefined) ?? model.activeLevel() ?? model.levels()[0];
+  if (!level) return [];
+  const clearance = Math.max(50, opts.clearanceMm ?? 150);
+  const halfRun =
+    (opts.shape === "rect" ? Math.max(opts.widthMm ?? 400, opts.heightMm ?? 250) : (opts.diameterMm ?? 150)) / 2;
+  const pad = clearance + halfRun;
+
+  const obstacles: { minX: number; minY: number; maxX: number; maxY: number }[] = [];
+  for (const col of model.elementsOfCategory("column")) {
+    if (col.level !== level.id) continue;
+    const loc = col.location;
+    const cx = loc?.kind === "line" ? loc.start.x : loc?.kind === "boundary" && loc.points[0] ? loc.points[0].x : null;
+    const cy = loc?.kind === "line" ? loc.start.y : loc?.kind === "boundary" && loc.points[0] ? loc.points[0].y : null;
+    if (cx === null || cy === null) continue;
+    const cw = Number(col.parameters.width ?? model.type(col.typeId)?.values.width ?? 300) / 2;
+    const cd = Number(col.parameters.depth ?? model.type(col.typeId)?.values.depth ?? 300) / 2;
+    obstacles.push({ minX: cx - cw - pad, minY: cy - cd - pad, maxX: cx + cw + pad, maxY: cy + cd + pad });
+  }
+
+  const hitsAny = (a: Point, b: Point): boolean =>
+    obstacles.some((o) => segmentHitsRect(a, b, o.minX, o.minY, o.maxX, o.maxY));
+
+  const dx = Math.abs(opts.end.x - opts.start.x);
+  const dy = Math.abs(opts.end.y - opts.start.y);
+  let waypoints: Point[];
+
+  if (dx < 1 || dy < 1) {
+    waypoints = [opts.start, opts.end];
+  } else {
+    const elbowA: Point = { x: opts.end.x, y: opts.start.y };
+    const elbowB: Point = { x: opts.start.x, y: opts.end.y };
+    if (!hitsAny(opts.start, elbowA) && !hitsAny(elbowA, opts.end)) {
+      waypoints = [opts.start, elbowA, opts.end];
+    } else if (!hitsAny(opts.start, elbowB) && !hitsAny(elbowB, opts.end)) {
+      waypoints = [opts.start, elbowB, opts.end];
+    } else {
+      const midX = (opts.start.x + opts.end.x) / 2;
+      const midY = (opts.start.y + opts.end.y) / 2;
+      const candH: Point[] = [
+        opts.start,
+        { x: midX, y: opts.start.y },
+        { x: midX, y: opts.end.y },
+        opts.end,
+      ];
+      const candV: Point[] = [
+        opts.start,
+        { x: opts.start.x, y: midY },
+        { x: opts.end.x, y: midY },
+        opts.end,
+      ];
+      const detourOffset = Math.max(pad * 2, 600);
+      const clearH = !hitsAny(candH[0]!, candH[1]!) && !hitsAny(candH[1]!, candH[2]!) && !hitsAny(candH[2]!, candH[3]!);
+      const clearV = !hitsAny(candV[0]!, candV[1]!) && !hitsAny(candV[1]!, candV[2]!) && !hitsAny(candV[2]!, candV[3]!);
+      if (clearH) {
+        waypoints = candH;
+      } else if (clearV) {
+        waypoints = candV;
+      } else {
+        const yOff = Math.max(opts.start.y, opts.end.y) + detourOffset;
+        waypoints = [opts.start, { x: opts.start.x, y: yOff }, { x: opts.end.x, y: yOff }, opts.end];
+      }
+    }
+  }
+
+  const created: Element[] = [];
+  for (let i = 0; i < waypoints.length - 1; i++) {
+    const a = waypoints[i]!;
+    const b = waypoints[i + 1]!;
+    if (Math.hypot(b.x - a.x, b.y - a.y) < 1) continue;
+    const el = createBimMepRun(model, {
+      start: a,
+      end: b,
+      levelId: level.id,
+      system: opts.system,
+      shape: opts.shape,
+      diameterMm: opts.diameterMm,
+      widthMm: opts.widthMm,
+      heightMm: opts.heightMm,
+      elevationMm: opts.elevationMm,
+    });
+    if (el) created.push(el);
+  }
+  return created;
+}
+
+const MEP_PRIORITY: Record<string, number> = {
+  supply_air: 5,
+  return_air: 5,
+  sanitary: 4,
+  cold_water: 3,
+  hot_water: 3,
+  conduit: 1,
+};
+
+function mepHalfHeight(el: Element): number {
+  const shape = el.parameters[MEP_SHAPE_PARAMETER] === "rect" ? "rect" : "round";
+  return shape === "rect"
+    ? Math.max(25, Number(el.parameters[MEP_HEIGHT_PARAMETER] ?? 250) / 2)
+    : Math.max(12, Number(el.parameters[MEP_DIAMETER_PARAMETER] ?? 150) / 2);
+}
+
+/**
+ * Resolve elevation clashes between crossing BIM MEP runs on the same level by stepping
+ * the lower-priority run downward by `stepMm` (default 250 mm, floor 400 mm, up to 3 passes).
+ */
+export function resolveBimMepClashes(
+  model: ElementModel,
+  opts?: { readonly stepMm?: number; readonly minElevationMm?: number },
+): { adjusted: number; remaining: number } {
+  const stepMm = Math.max(50, opts?.stepMm ?? 250);
+  const minElev = Math.max(100, opts?.minElevationMm ?? 400);
+  const runs = model.elements().filter((e) => isBimMepRun(e) && e.location?.kind === "line");
+  const touched = new Set<string>();
+
+  for (let pass = 0; pass < 3; pass++) {
+    let changed = false;
+    for (let i = 0; i < runs.length; i++) {
+      const a = runs[i]!;
+      if (a.location?.kind !== "line") continue;
+      for (let j = i + 1; j < runs.length; j++) {
+        const b = runs[j]!;
+        if (b.level !== a.level || b.location?.kind !== "line") continue;
+        const hit = segmentIntersectParams(a.location.start, a.location.end, b.location.start, b.location.end);
+        if (!hit) continue;
+        const ea = Number(a.parameters[MEP_ELEVATION_PARAMETER] ?? 2400);
+        const eb = Number(b.parameters[MEP_ELEVATION_PARAMETER] ?? 2400);
+        const clearanceNeeded = mepHalfHeight(a) + mepHalfHeight(b) + 25;
+        if (Math.abs(ea - eb) >= clearanceNeeded) continue;
+
+        const pa = MEP_PRIORITY[String(a.parameters[MEP_SYSTEM_PARAMETER] ?? "")] ?? 2;
+        const pb = MEP_PRIORITY[String(b.parameters[MEP_SYSTEM_PARAMETER] ?? "")] ?? 2;
+        const loser = pb <= pa ? b : a;
+        const curE = Number(loser.parameters[MEP_ELEVATION_PARAMETER] ?? 2400);
+        const nextE = Math.max(minElev, curE - stepMm);
+        if (nextE !== curE) {
+          loser.parameters[MEP_ELEVATION_PARAMETER] = nextE;
+          touched.add(loser.id);
+          changed = true;
+        }
+      }
+    }
+    if (!changed) break;
+  }
+
+  let remaining = 0;
+  for (let i = 0; i < runs.length; i++) {
+    const a = runs[i]!;
+    if (a.location?.kind !== "line") continue;
+    for (let j = i + 1; j < runs.length; j++) {
+      const b = runs[j]!;
+      if (b.level !== a.level || b.location?.kind !== "line") continue;
+      if (!segmentIntersectParams(a.location.start, a.location.end, b.location.start, b.location.end)) continue;
+      const ea = Number(a.parameters[MEP_ELEVATION_PARAMETER] ?? 2400);
+      const eb = Number(b.parameters[MEP_ELEVATION_PARAMETER] ?? 2400);
+      if (Math.abs(ea - eb) < mepHalfHeight(a) + mepHalfHeight(b) + 25) remaining++;
+    }
+  }
+  return { adjusted: touched.size, remaining };
+}

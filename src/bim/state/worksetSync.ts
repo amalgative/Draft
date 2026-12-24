@@ -21,6 +21,61 @@ export interface DraftSpaceWorksetContext {
   readonly ticket: string;
 }
 
+export interface WorksetPresenceInfo {
+  readonly worksetId: string;
+  readonly activePeers: readonly string[];
+  readonly conflict: boolean;
+  readonly conflictReason?: string;
+}
+
+/**
+ * Analyze live collaborator presence across worksets, detecting conflicts when two or more
+ * peers claim the same workset or a remote peer works inside a workset locked by someone else.
+ */
+export function analyzeWorksetPresence(
+  worksets: readonly BimWorkset[],
+  peers: readonly PeerMember[],
+  currentUser?: string,
+): Map<string, WorksetPresenceInfo> {
+  const byWs = new Map<string, string[]>();
+  for (const peer of peers) {
+    const wsId = peer.presence.worksetId;
+    if (!wsId) continue;
+    const list = byWs.get(wsId) ?? [];
+    if (!list.includes(peer.presence.name)) list.push(peer.presence.name);
+    byWs.set(wsId, list);
+  }
+  const out = new Map<string, WorksetPresenceInfo>();
+  for (const ws of worksets) {
+    const activePeers = byWs.get(ws.id) ?? [];
+    const lockedLower = ws.lockedBy?.toLowerCase();
+    const otherPeers = lockedLower
+      ? activePeers.filter((n) => n.toLowerCase() !== lockedLower)
+      : [];
+    const multiPeers = activePeers.length >= 2;
+    const localConflict = Boolean(
+      lockedLower &&
+        currentUser &&
+        lockedLower !== currentUser.toLowerCase() &&
+        activePeers.some((n) => n.toLowerCase() === currentUser.toLowerCase()),
+    );
+    const conflict = multiPeers || otherPeers.length > 0 || localConflict;
+    out.set(ws.id, {
+      worksetId: ws.id,
+      activePeers,
+      conflict,
+      ...(conflict
+        ? {
+            conflictReason: otherPeers.length > 0
+              ? otherPeers.join(", ")
+              : activePeers.join(", "),
+          }
+        : {}),
+    });
+  }
+  return out;
+}
+
 /**
  * Overlay live collaborator checkout claims from room presence onto stored worksets
  * so every participant sees remote locks immediately even before a Draft Space sync.

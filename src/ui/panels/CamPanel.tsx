@@ -28,6 +28,7 @@ import {
   exportStackGcode,
   type CamSimTimeline,
 } from "../../engine/cam/camSimulation";
+import { verifyGcodeAgainstStock, type GcodeBackplotReport } from "../../engine/cam/gcodeBackplot";
 import { clearCamPreview, getCamPreview, setCamPreview } from "../../engine/cam/camPreviewStore";
 import { exportBaseName } from "../../state/documents";
 import { export3mf } from "../../io/threeMfIo";
@@ -113,6 +114,7 @@ export function CamPanel({
   const baseUnit = useSettingsStore((s) => s.units.baseUnit);
   const [simTimeline, setSimTimeline] = useState<CamSimTimeline | null>(null);
   const [simOpen, setSimOpen] = useState(false);
+  const [backplotReport, setBackplotReport] = useState<GcodeBackplotReport | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [camMode, setCamMode] = useState<"cnc" | "fdm">("cnc");
   const [fdm, setFdm] = useState<FdmPrintSettings>({ ...DEFAULT_FDM_SETTINGS });
@@ -223,6 +225,26 @@ export function CamPanel({
     } catch {
       // Headless/jsdom environments may omit createObjectURL
     }
+  };
+
+  const handleVerifyGcode = () => {
+    const res = exportStackGcode(drawing, setup, camTools, camPost, baseUnit);
+    const toolDiam = activeTool?.diameter ?? 6.35;
+    const report = verifyGcodeAgainstStock(
+      res.gcode,
+      {
+        widthMm: setup.stock.width,
+        heightMm: setup.stock.height,
+        thicknessMm: setup.stock.thickness,
+      },
+      toolDiam,
+    );
+    setBackplotReport(report);
+    setNotice(
+      report.passed
+        ? t("camPanel.verifyGcode.pass", { count: String(report.segmentCount) })
+        : t("camPanel.verifyGcode.warn", { count: String(report.issues.length) }),
+    );
   };
 
   const handleApplyFeeds = () => {
@@ -893,9 +915,32 @@ export function CamPanel({
             {t("camPanel.studio.stock3d")}
           </button>
         </div>
-        <button type="button" style={miniBtn} onClick={handleExportStack}>
-          {t("camPanel.studio.exportStack")}
-        </button>
+        <div style={{ display: "flex", gap: 4 }}>
+          <button type="button" style={{ ...miniBtn, flex: 1 }} onClick={handleExportStack}>
+            {t("camPanel.studio.exportStack")}
+          </button>
+          <button
+            type="button"
+            data-testid="cam-verify-gcode-btn"
+            style={miniBtn}
+            onClick={handleVerifyGcode}
+          >
+            {t("camPanel.verifyGcode.btn")}
+          </button>
+        </div>
+        {backplotReport && (
+          <div
+            data-testid="cam-verify-gcode-result"
+            style={{
+              fontSize: 10.5,
+              color: backplotReport.passed ? "var(--accent)" : "var(--danger, #ef4444)",
+            }}
+          >
+            {backplotReport.passed
+              ? t("camPanel.verifyGcode.pass", { count: String(backplotReport.segmentCount) })
+              : t("camPanel.verifyGcode.warn", { count: String(backplotReport.issues.length) })}
+          </div>
+        )}
         <div style={{ display: "flex", gap: 4 }}>
           <button type="button" style={miniBtn} onClick={() => handleApplyCornerOvercut("dogbone")}>
             {t("camPanel.studio.dogbone")}

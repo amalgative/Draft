@@ -12,8 +12,8 @@ import { dwgExportDegraded, exportDwg } from "../../io/dwgExport";
 import { publishReport, type Issue } from "../element/issue";
 import type { ElementModel } from "../element/model";
 import { regenerate } from "../element/solve";
-import { composeSheetLayout } from "./publish";
-import type { Sheet } from "./sheet";
+import { buildMultiViewPlotDrawing, composeSheetLayout } from "./publish";
+import { sortedSheets, type Sheet } from "./sheet";
 
 export interface BimSheetCadExportResult {
   readonly bytes: Uint8Array | null;
@@ -80,6 +80,80 @@ export function exportBimSheetToCad(
     bytes: dwg.bytes,
     format: "dwg",
     losses,
+    errorReport: report.message,
+    refusal: null,
+  };
+}
+
+/** Export an ordered multi-sheet BIM set into a single multi-layout DWG or DXF file. */
+export function exportBimSheetSetToCad(
+  drawing: Drawing,
+  model: ElementModel,
+  sheets: readonly Sheet[],
+  issues: readonly Issue[],
+  format: "dwg" | "dxf",
+): BimSheetCadExportResult {
+  const ordered = sortedSheets(sheets);
+  if (ordered.length === 0) {
+    return {
+      bytes: null,
+      format,
+      losses: [],
+      errorReport: null,
+      refusal: "no_sheets",
+    };
+  }
+
+  const { plotDrawing, viewLayerMap } = buildMultiViewPlotDrawing(drawing, model, ordered);
+  const exp = new Drawing(drawing.id, model.project.name || "SheetSet");
+  for (const layer of plotDrawing.layers()) {
+    exp.addLayer(layer);
+  }
+  for (const ent of plotDrawing.modelSpace().all()) {
+    if (ent.type === "solid") continue;
+    exp.modelSpace().put(ent);
+  }
+
+  const allLosses: string[] = [];
+  const allRaised: Issue[] = [];
+  for (const sheet of ordered) {
+    const composed = composeSheetLayout(model, sheet, { viewLayerMap });
+    allLosses.push(...composed.losses);
+    allRaised.push(...composed.issues);
+    const outLayout = exp.addLayout(composed.layout.name, composed.layout.paper, composed.layout.id);
+    for (const ent of composed.layout.space.all()) {
+      outLayout.space.put(ent);
+    }
+  }
+  const report = publishReport([...issues, ...allRaised], model.allMutes());
+
+  if (format === "dxf") {
+    const dxf = exportDxf(exp, "R2000", "millimeters", DEFAULT_UNITS);
+    for (const d of dxf.report.degraded) allLosses.push(d);
+    return {
+      bytes: utf8Encode.encode(dxf.text),
+      format: "dxf",
+      losses: allLosses,
+      errorReport: report.message,
+      refusal: null,
+    };
+  }
+
+  const dwg = exportDwg(exp, { units: DEFAULT_UNITS });
+  for (const d of dwgExportDegraded(dwg)) allLosses.push(d);
+  if (!dwg.bytes) {
+    return {
+      bytes: null,
+      format: "dwg",
+      losses: allLosses,
+      errorReport: report.message,
+      refusal: t("bim.refuse.sheetDwgFailed", { number: ordered[0]!.number }),
+    };
+  }
+  return {
+    bytes: dwg.bytes,
+    format: "dwg",
+    losses: allLosses,
     errorReport: report.message,
     refusal: null,
   };

@@ -200,8 +200,11 @@ const REGISTER: Record<string, string> = {
   // Floating edit banners and modal backdrop positioned above docked panels (300) and
   // floating windows (400), below file chooser (10000), tooltips (10100), and context menus (10201).
   "ui/BlockEditBanner.tsx:59": "855",
-  "bim/ui/BimFamilyEditBanner.tsx:87": "860",
-  "bim/ui/BimSheetComposerModal.tsx:299": "920",
+  "bim/ui/BimFamilyEditBanner.tsx:98": "860",
+  // Live BIM sheet tab banner floating directly beneath the tab strip, matching
+  // the family/block edit banner slot so tab controls stay reachable.
+  "bim/ui/BimSheetTabBanner.tsx:65": "858",
+  "bim/ui/BimSheetComposerModal.tsx:324": "920",
 };
 
 const SITES = inlineZIndexSites("src");

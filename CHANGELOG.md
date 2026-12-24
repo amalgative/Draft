@@ -18,6 +18,25 @@ Versions are `X.Y.Z` with a channel suffix: **B**eta, **RC**, **R**elease.
 
 ---
 
+## 0.9.22 — 2026-12-23
+### Added
+
+- **Multi-View Sheet PDF, Direct Grips & MEP Auto-Routing (Wave 6):** `buildMultiViewPlotDrawing` isolates every non-schedule view across sheets onto its own `vp-view:<viewId>` layer with frozen `layerOverrides`, computed `target` framing, live callout/section/elevation back-references (`See {index}/{sheet}`), and optional titleblock preset geometry; added direct `linearEnd` grips for `curtainWall`, `stair`, and `railing` (plus polyline `railing` vertices); and added orthogonal MEP auto-routing (`autoRouteBimMepRun`) and elevation clash avoidance (**Auto-Avoid Clashes** in the BIM Analysis panel).
+- **Parametric `.amfam` Family Types, Canvas Stretch & 12-Family Starter Library (Wave 6):** named `types` variants on custom `.amfam` definitions with `scaleCustomFamilyToVariant` and variant selection on family cards; live `W`/`D`/`H` parametric stretch, **Apply Size**, **+ Type Size**, and variant badges inside `BimFamilyEditBanner`; and a curated 12-family multi-part starter library across plumbing, casework, furniture, lighting, and equipment with **Import** and **Import & Edit**.
+- **Back-References, Live BIM Sheet Tabs, Batch DWG Set Export & Workset/4D/Redline Integration (Wave 6):** automatic parent-plan back-referencing on callouts, sections, and elevations; Live BIM Sheet tabs in the main workspace tab bar (`BimSheetTabBanner`) with Refresh, Compose, Publish PDF, and Back to Model; multi-sheet DWG/DXF set export (`exportBimSheetSetToCad`); collaborator workset presence chips, conflict badges, and **Auto-sync locks**; Redline markup overlay pins and Resolve/Reopen/Promote actions inside Sheet Composer; and Sequence 4D schedule-to-sheet linking (`S4D-01`).
+- **3D BIM Grips, 2D Detail Components, Suite Round-Trip & CAM/Render Polish (Wave 7):** pure 3D BIM manipulation handles (`bim3dGrips.ts`) with level snapping and **Cut 3D by View** section-box sync; auto-syncing Live Sheet Tabs with inline sheet number/name inputs and **Jump to View…**; curated 10-part **2D Detail Component Library** (steel W12×26, timber studs/plates, CMU, J-bolt, flashing, insulation, gypsum, metal stud, rebar) placed as view-owned `detailLine` overlays; Redline XFDF/JSON import, paper-space pin mapping, resolution status export, and Sheet Composer **Spec Alerts** badge; Sequence **4D Package** export; CAM modal `G0`/`G1` **Verify G-Code** backplot checker (out-of-bounds, spoilboard through-cut, rapid gouge); Render **UV Scale** / **UV Rotation** sliders and spotlight cone geometry; and BIM incremental regen cache telemetry (`hits`, `misses`, `lastDurationMs`, `elementCount`).
+- **Live Runtime Wiring & IFC4 MEP Interop (Wave 8):** live `View3D` rendering and dragging of 3D BIM handles, dashed amber spotlight cones, and live PBR UV scale/rotation application; direct paper-space viewport move/resize sync from Live Sheet Tabs back to the host `.ambd` sheet; one-click **Pull** Planroom markups inside Sheet Composer and **Push 4D to Space** inside the 4D panel; and IFC4 export/import round-tripping for `IFCDUCTSEGMENT`, `IFCPIPESEGMENT`, and `IFCCABLECARRIERSEGMENT` (`Pset_AmalgativeMep`) plus `.amfam` `FamilyTypeId` / `FamilyTypeName` metadata.
+
+### Changed
+
+- **Complete 21-Locale Parity & Command Register:** `506` registered commands (`970` aliases) and `9,516` catalogue keys (`+46` since `0.9.21`) with `0` missing across all 21 locales.
+
+### Fixed
+
+### Removed
+
+---
+
 ## 0.9.21 — 2026-12-23
 ### Added
 

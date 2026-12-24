@@ -23,8 +23,10 @@ import {
 } from "../element/familyCanvas";
 import {
   addConnectorEntityToFamilyEdit,
+  addFamilyTypeVariant,
   commitFamilyEdit,
   familyEditFor,
+  stretchFamilyEditDimensions,
   subscribeFamilyEdits,
   updateFamilyEditMeta,
 } from "../state/familyEditSession";
@@ -34,8 +36,17 @@ export function BimFamilyEditBanner({ drawing }: { drawing: Drawing }) {
   const [, bump] = useState(0);
   const [connKind, setConnKind] = useState<FamilyConnectorKind>("plumbing");
   const [is3d, setIs3d] = useState(false);
+  const [stretchW, setStretchW] = useState("1000");
+  const [stretchD, setStretchD] = useState("600");
+  const [stretchH, setStretchH] = useState("800");
 
   useEffect(() => {
+    const link0 = familyEditFor(drawing.id);
+    if (link0) {
+      setStretchW(String(Math.round(link0.meta.fallbackWidthMm ?? 1000)));
+      setStretchD(String(Math.round(link0.meta.fallbackDepthMm ?? 600)));
+      setStretchH(String(Math.round(link0.meta.fallbackHeightMm ?? 800)));
+    }
     const u1 = subscribeFamilyEdits(() => bump((n) => n + 1));
     const u2 = drawing.subscribe(() => bump((n) => n + 1));
     return () => {
@@ -183,6 +194,79 @@ export function BimFamilyEditBanner({ drawing }: { drawing: Drawing }) {
         >
           {t("bim.familyCanvas.addConnector")}
         </button>
+      </div>
+
+      <div style={{ display: "inline-flex", alignItems: "center", gap: 2 }}>
+        <input
+          type="number"
+          data-testid="bim-family-stretch-w"
+          aria-label="W"
+          value={stretchW}
+          onChange={(e) => setStretchW(e.target.value)}
+          style={{ width: 52, padding: "2px 4px", borderRadius: 3, border: "1px solid var(--border)", background: "var(--bg)", color: "var(--text)", fontSize: 10.5 }}
+        />
+        <input
+          type="number"
+          data-testid="bim-family-stretch-d"
+          aria-label="D"
+          value={stretchD}
+          onChange={(e) => setStretchD(e.target.value)}
+          style={{ width: 52, padding: "2px 4px", borderRadius: 3, border: "1px solid var(--border)", background: "var(--bg)", color: "var(--text)", fontSize: 10.5 }}
+        />
+        <input
+          type="number"
+          data-testid="bim-family-stretch-h"
+          aria-label="H"
+          value={stretchH}
+          onChange={(e) => setStretchH(e.target.value)}
+          style={{ width: 52, padding: "2px 4px", borderRadius: 3, border: "1px solid var(--border)", background: "var(--bg)", color: "var(--text)", fontSize: 10.5 }}
+        />
+        <button
+          type="button"
+          data-testid="bim-family-apply-stretch"
+          onClick={() =>
+            stretchFamilyEditDimensions(
+              drawing,
+              Number(stretchW) || 1000,
+              Number(stretchD) || 600,
+              Number(stretchH) || 800,
+            )
+          }
+          style={pillBtn(false)}
+        >
+          {t("bim.familyCanvas.applySize")}
+        </button>
+        <button
+          type="button"
+          data-testid="bim-family-add-type"
+          onClick={() =>
+            addFamilyTypeVariant(
+              drawing.id,
+              Number(stretchW) || 1000,
+              Number(stretchD) || 600,
+              Number(stretchH) || 800,
+            )
+          }
+          style={pillBtn(false)}
+        >
+          {t("bim.familyCanvas.addType")}
+        </button>
+        {(link.meta.types?.length ?? 0) > 0 && (
+          <span
+            data-testid="bim-family-type-count"
+            style={{
+              fontSize: 10,
+              padding: "1px 5px",
+              borderRadius: 9,
+              background: "color-mix(in srgb, var(--accent) 18%, transparent)",
+              color: "var(--accent)",
+              fontWeight: 600,
+              whiteSpace: "nowrap",
+            }}
+          >
+            {t("bim.familyCanvas.typesBadge", { count: String(link.meta.types!.length) })}
+          </span>
+        )}
       </div>
 
       <button

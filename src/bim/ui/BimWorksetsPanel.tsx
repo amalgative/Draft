@@ -13,6 +13,7 @@ import {
 } from "../../commands/version/shareCommands";
 import { currentDraftSpace, onDraftSpaceChange } from "../../commands/version/draftSpaceCommand";
 import {
+  analyzeWorksetPresence,
   mergeWorksetLocksWithPeers,
   pullWorksetsFromDraftSpace,
   pushWorksetsToDraftSpace,
@@ -54,6 +55,7 @@ export function BimWorksetsPanel({ drawing }: { drawing: Drawing }) {
   const [maxX, setMaxX] = useState("");
   const [maxY, setMaxY] = useState("");
   const [syncBusy, setSyncBusy] = useState(false);
+  const [autoSyncLocks, setAutoSyncLocks] = useState(true);
   const [syncNotice, setSyncNotice] = useState<string | null>(null);
 
   useEffect(() => {
@@ -85,7 +87,7 @@ export function BimWorksetsPanel({ drawing }: { drawing: Drawing }) {
   const livePeers = currentPeers();
   const worksets = mergeWorksetLocksWithPeers(rawWorksets, livePeers);
   const activeSpace = currentDraftSpace();
-  const peerHeldIds = new Set(livePeers.map((p) => p.presence.worksetId).filter(Boolean));
+  const presenceMap = analyzeWorksetPresence(worksets, livePeers, currentUser);
 
   const createArea = () => {
     const trimmed = name.trim() || t("bim.workset.defaultName");
@@ -157,6 +159,9 @@ export function BimWorksetsPanel({ drawing }: { drawing: Drawing }) {
       setLocalActiveWorkset(ws.id);
     }
     notifyBimState(drawing);
+    if (autoSyncLocks && activeSpace) {
+      void pushWorksetsToDraftSpace(model, activeSpace).catch(() => {});
+    }
   };
 
   const syncPush = async () => {
@@ -288,6 +293,15 @@ export function BimWorksetsPanel({ drawing }: { drawing: Drawing }) {
             >
               {t("bim.workset.syncPull")}
             </button>
+            <label style={{ display: "inline-flex", alignItems: "center", gap: 4, fontSize: 10.5, color: "var(--text-dim)", cursor: "pointer", marginLeft: 4 }}>
+              <input
+                type="checkbox"
+                data-testid="bim-workset-autosync-toggle"
+                checked={autoSyncLocks}
+                onChange={(e) => setAutoSyncLocks(e.target.checked)}
+              />
+              {t("bim.workset.autoSyncLocks")}
+            </label>
           </div>
           {syncNotice && (
             <div style={{ fontSize: 10.5, color: "var(--text-dim)" }}>{syncNotice}</div>
@@ -304,6 +318,9 @@ export function BimWorksetsPanel({ drawing }: { drawing: Drawing }) {
           {worksets.map((ws) => {
             const count = worksetElementIds(ws, elements).length;
             const lockedByOther = Boolean(ws.lockedBy && ws.lockedBy.toLowerCase() !== currentUser.toLowerCase());
+            const presence = presenceMap.get(ws.id);
+            const activePeers = presence?.activePeers ?? [];
+            const hasConflict = Boolean(presence?.conflict);
             return (
               <div
                 key={ws.id}
@@ -326,8 +343,25 @@ export function BimWorksetsPanel({ drawing }: { drawing: Drawing }) {
                   <span style={{ fontSize: 10.5, color: ws.lockedBy ? (lockedByOther ? "var(--danger, #e06c75)" : "var(--accent)") : "var(--text-dim)" }}>
                     {ws.lockedBy ? t("bim.workset.lockedBy", { user: ws.lockedBy }) : t("bim.workset.available")}
                   </span>
-                  {peerHeldIds.has(ws.id) && (
+                  {hasConflict && (
                     <span
+                      data-testid={`bim-workset-conflict-${ws.id}`}
+                      style={{
+                        fontSize: 9.5,
+                        padding: "1px 5px",
+                        borderRadius: 9,
+                        background: "var(--danger, #e06c75)",
+                        color: "#fff",
+                        fontWeight: 600,
+                      }}
+                    >
+                      {t("bim.workset.conflictBadge")}
+                    </span>
+                  )}
+                  {activePeers.map((peerName) => (
+                    <span
+                      key={peerName}
+                      title={t("bim.workset.livePeer")}
                       style={{
                         fontSize: 9.5,
                         padding: "1px 5px",
@@ -337,9 +371,9 @@ export function BimWorksetsPanel({ drawing }: { drawing: Drawing }) {
                         fontWeight: 600,
                       }}
                     >
-                      {t("bim.workset.livePeer")}
+                      {peerName}
                     </span>
-                  )}
+                  ))}
                 </div>
                 <div style={{ fontSize: 10.5, color: "var(--text-dim)", display: "flex", flexWrap: "wrap", gap: "2px 10px" }}>
                   <span>{t(DISC_KEYS[ws.discipline])}</span>

@@ -6,9 +6,11 @@
  * clamping, and lightweight miniature line previews for the visual Sheet Composer canvas.
  */
 
+import { t } from "../../i18n/t";
 import type { ElementModel } from "../element/model";
 import { columnAt } from "../element/column";
 import type { DetailOverlayAnnotation } from "./annotation";
+import { resolveBackReference } from "./cdMarkers";
 import { revisionsOnSheet, revisionSchedule, type Revision } from "./revision";
 import {
   SHEET_SIZES,
@@ -65,6 +67,7 @@ export interface SheetPreviewViewport {
   readonly index: number;
   readonly box: ViewportPaperBox;
   readonly titleText: string;
+  readonly backRefText: string | null;
   readonly scaleText: string;
   readonly isSchedule: boolean;
   readonly miniLines: readonly PreviewLine[];
@@ -383,6 +386,13 @@ export function buildSheetPreview(model: ElementModel, sheet: Sheet): SheetPrevi
         ? [String(idx + 1), view.name].join(" — ")
         : viewTitle(view, idx + 1, scaleText)
       : vp.viewId;
+    const backRef = view && !isSchedule ? resolveBackReference(model, view) : null;
+    const backRefText = backRef
+      ? t("bim.cd.backRef", {
+          index: String(backRef.viewportIndex),
+          sheet: backRef.sheetNumber,
+        })
+      : null;
     const miniLines = view ? buildViewportMiniLines(model, view, box) : [];
     return {
       vp,
@@ -390,6 +400,7 @@ export function buildSheetPreview(model: ElementModel, sheet: Sheet): SheetPrevi
       index: idx + 1,
       box,
       titleText,
+      backRefText,
       scaleText,
       isSchedule,
       miniLines,

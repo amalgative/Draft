@@ -107,6 +107,21 @@ export interface BimCanvasHooks {
     drawing: Drawing,
     selectedEntityIds: ReadonlySet<string>,
   ): string | null;
+  getBim3dHandles?(
+    drawing: Drawing,
+    selectedEntityIds: ReadonlySet<string>,
+  ): readonly {
+    readonly id: string;
+    readonly kind: string;
+    readonly elementId: string;
+    readonly at: { readonly x: number; readonly y: number; readonly z: number };
+    readonly axis: "z" | "xy";
+  }[];
+  applyBim3dHandle?(
+    drawing: Drawing,
+    handleId: string,
+    nextWorld: { readonly x: number; readonly y: number; readonly z: number },
+  ): boolean;
   isFamilyEditTab?(drawingId: string): boolean;
   onBeforeCloseTab?(drawingId: string): boolean | undefined;
 }

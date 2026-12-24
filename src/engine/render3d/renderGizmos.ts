@@ -217,6 +217,67 @@ export function sceneLightMarkerSegments(
   ];
 }
 
+/**
+ * High-detail spotlight illumination cone (4 rim rays + base octagon ring)
+ * aimed toward `targetX/Y/Z` using `angleDeg` and `distance`.
+ */
+export function spotLightConeSegments(
+  light: SceneLightSpec,
+): { readonly a: Point3; readonly b: Point3 }[] {
+  const o: Point3 = { x: light.x, y: light.y, z: light.z };
+  const tx = light.targetX ?? light.x;
+  const ty = light.targetY ?? light.y;
+  const tz = light.targetZ ?? light.z - Math.max(1000, light.distance * 0.25);
+  let dx = tx - o.x;
+  let dy = ty - o.y;
+  let dz = tz - o.z;
+  const rawLen = Math.hypot(dx, dy, dz);
+  if (rawLen < 1e-6) {
+    dx = 0;
+    dy = 0;
+    dz = -1;
+  } else {
+    dx /= rawLen;
+    dy /= rawLen;
+    dz /= rawLen;
+  }
+  const coneLen = Math.max(100, light.distance > 0 ? light.distance : rawLen || 2000);
+  const halfRad = ((light.angleDeg ?? 35) * Math.PI) / 180 * 0.5;
+  const radius = Math.max(25, Math.tan(Math.min(1.2, halfRad)) * coneLen);
+  const ref: Point3 = Math.abs(dz) > 0.9 ? { x: 1, y: 0, z: 0 } : { x: 0, y: 0, z: 1 };
+  let ux = dy * ref.z - dz * ref.y;
+  let uy = dz * ref.x - dx * ref.z;
+  let uz = dx * ref.y - dy * ref.x;
+  const uLen = Math.hypot(ux, uy, uz) || 1;
+  ux /= uLen;
+  uy /= uLen;
+  uz /= uLen;
+  const vx = dy * uz - dz * uy;
+  const vy = dz * ux - dx * uz;
+  const vz = dx * uy - dy * ux;
+  const base: Point3 = { x: o.x + dx * coneLen, y: o.y + dy * coneLen, z: o.z + dz * coneLen };
+  const sides = 8;
+  const ring: Point3[] = [];
+  for (let i = 0; i < sides; i++) {
+    const ang = (i * Math.PI * 2) / sides;
+    const ca = Math.cos(ang) * radius;
+    const sa = Math.sin(ang) * radius;
+    ring.push({
+      x: base.x + ux * ca + vx * sa,
+      y: base.y + uy * ca + vy * sa,
+      z: base.z + uz * ca + vz * sa,
+    });
+  }
+  const out: { readonly a: Point3; readonly b: Point3 }[] = [];
+  for (let i = 0; i < sides; i += 2) {
+    out.push({ a: o, b: ring[i]! });
+  }
+  for (let i = 0; i < sides; i++) {
+    out.push({ a: ring[i]!, b: ring[(i + 1) % sides]! });
+  }
+  return out;
+}
+
 /** Find the closest section-box handle within radiusPx on screen. */
 export function hitScreenHandle(
   handles: readonly SectionBoxHandle[],

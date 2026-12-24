@@ -1,0 +1,134 @@
+[
+  {
+    "id": "w-shape-w12",
+    "name": "Steel W12×26 Section",
+    "category": "steel",
+    "widthMm": 165,
+    "heightMm": 310,
+    "polylines": [
+      {
+        "closed": true,
+        "points": [
+          { "x": -82.5, "y": -155 }, { "x": 82.5, "y": -155 }, { "x": 82.5, "y": -145 },
+          { "x": 3, "y": -145 }, { "x": 3, "y": 145 }, { "x": 82.5, "y": 145 },
+          { "x": 82.5, "y": 155 }, { "x": -82.5, "y": 155 }, { "x": -82.5, "y": 145 },
+          { "x": -3, "y": 145 }, { "x": -3, "y": -145 }, { "x": -82.5, "y": -145 }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "wood-stud-2x6",
+    "name": "Wood Stud 2×6 (38×140)",
+    "category": "timber",
+    "widthMm": 38,
+    "heightMm": 140,
+    "polylines": [
+      { "closed": true, "points": [{ "x": -19, "y": -70 }, { "x": 19, "y": -70 }, { "x": 19, "y": 70 }, { "x": -19, "y": 70 }] },
+      { "points": [{ "x": -19, "y": -70 }, { "x": 19, "y": 70 }] },
+      { "points": [{ "x": -19, "y": 70 }, { "x": 19, "y": -70 }] }
+    ]
+  },
+  {
+    "id": "double-top-plate",
+    "name": "Double Top Plate 2×6",
+    "category": "timber",
+    "widthMm": 140,
+    "heightMm": 76,
+    "polylines": [
+      { "closed": true, "points": [{ "x": -70, "y": -38 }, { "x": 70, "y": -38 }, { "x": 70, "y": 0 }, { "x": -70, "y": 0 }] },
+      { "closed": true, "points": [{ "x": -70, "y": 0 }, { "x": 70, "y": 0 }, { "x": 70, "y": 38 }, { "x": -70, "y": 38 }] },
+      { "points": [{ "x": -70, "y": -38 }, { "x": 70, "y": 0 }] },
+      { "points": [{ "x": -70, "y": 0 }, { "x": 70, "y": 38 }] }
+    ]
+  },
+  {
+    "id": "cmu-block-200",
+    "name": "CMU Block 200 mm",
+    "category": "masonry",
+    "widthMm": 390,
+    "heightMm": 190,
+    "polylines": [
+      { "closed": true, "points": [{ "x": -195, "y": -95 }, { "x": 195, "y": -95 }, { "x": 195, "y": 95 }, { "x": -195, "y": 95 }] },
+      { "closed": true, "points": [{ "x": -160, "y": -60 }, { "x": -18, "y": -60 }, { "x": -18, "y": 60 }, { "x": -160, "y": 60 }] },
+      { "closed": true, "points": [{ "x": 18, "y": -60 }, { "x": 160, "y": -60 }, { "x": 160, "y": 60 }, { "x": 18, "y": 60 }] }
+    ]
+  },
+  {
+    "id": "anchor-bolt-j",
+    "name": "J-Bolt Anchor 16 mm",
+    "category": "fastener",
+    "widthMm": 90,
+    "heightMm": 280,
+    "polylines": [
+      { "points": [{ "x": 0, "y": 140 }, { "x": 0, "y": -110 }, { "x": 20, "y": -140 }, { "x": 55, "y": -140 }, { "x": 65, "y": -120 }] },
+      { "closed": true, "points": [{ "x": -22, "y": 100 }, { "x": 22, "y": 100 }, { "x": 22, "y": 112 }, { "x": -22, "y": 112 }] }
+    ]
+  },
+  {
+    "id": "flashing-drip",
+    "name": "Metal Drip Flashing",
+    "category": "envelope",
+    "widthMm": 120,
+    "heightMm": 140,
+    "polylines": [
+      { "points": [{ "x": -60, "y": 70 }, { "x": -60, "y": -20 }, { "x": 45, "y": -20 }, { "x": 60, "y": -45 }, { "x": 48, "y": -52 }] }
+    ]
+  },
+  {
+    "id": "rigid-insulation-board",
+    "name": "Rigid Insulation 50 mm",
+    "category": "envelope",
+    "widthMm": 400,
+    "heightMm": 50,
+    "polylines": [
+      { "closed": true, "points": [{ "x": -200, "y": -25 }, { "x": 200, "y": -25 }, { "x": 200, "y": 25 }, { "x": -200, "y": 25 }] },
+      { "points": [{ "x": -200, "y": -25 }, { "x": -100, "y": 25 }, { "x": 0, "y": -25 }, { "x": 100, "y": 25 }, { "x": 200, "y": -25 }] }
+    ]
+  },
+  {
+    "id": "gypsum-board-layer",
+    "name": "Gypsum Board 16 mm",
+    "category": "envelope",
+    "widthMm": 400,
+    "heightMm": 16,
+    "polylines": [
+      { "closed": true, "points": [{ "x": -200, "y": -8 }, { "x": 200, "y": -8 }, { "x": 200, "y": 8 }, { "x": -200, "y": 8 }] },
+      { "points": [{ "x": -120, "y": -8 }, { "x": -104, "y": 8 }] },
+      { "points": [{ "x": 80, "y": -8 }, { "x": 96, "y": 8 }] }
+    ]
+  },
+  {
+    "id": "metal-stud-92",
+    "name": "Metal Stud C-Channel 92 mm",
+    "category": "steel",
+    "widthMm": 41,
+    "heightMm": 92,
+    "polylines": [
+      {
+        "points": [
+          { "x": 20.5, "y": -38 }, { "x": 20.5, "y": -46 }, { "x": -20.5, "y": -46 },
+          { "x": -20.5, "y": 46 }, { "x": 20.5, "y": 46 }, { "x": 20.5, "y": 38 }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "rebar-section",
+    "name": "Reinforcing Bar #5 Section",
+    "category": "concrete",
+    "widthMm": 24,
+    "heightMm": 24,
+    "polylines": [
+      {
+        "closed": true,
+        "points": [
+          { "x": 12, "y": 0 }, { "x": 8.5, "y": 8.5 }, { "x": 0, "y": 12 }, { "x": -8.5, "y": 8.5 },
+          { "x": -12, "y": 0 }, { "x": -8.5, "y": -8.5 }, { "x": 0, "y": -12 }, { "x": 8.5, "y": -8.5 }
+        ]
+      },
+      { "points": [{ "x": -8.5, "y": -8.5 }, { "x": 8.5, "y": 8.5 }] },
+      { "points": [{ "x": -8.5, "y": 8.5 }, { "x": 8.5, "y": -8.5 }] }
+    ]
+  }
+]

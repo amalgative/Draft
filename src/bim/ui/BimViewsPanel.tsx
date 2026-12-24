@@ -48,7 +48,11 @@ import {
   ROOM_LEGEND_OWNER,
 } from "../views/roomScheme";
 import { resolveRooms } from "../element/room";
+import { sectionBoxForBimView } from "../element/bim3dGrips";
+import { DETAIL_COMPONENTS, placeDetailComponentInView } from "../views/detailComponentLibrary";
 import { publishSheet, publishSheetSet } from "../views/publish";
+import { exportBimSheetSetToCad } from "../views/sheetExport";
+import { openSheetInWorkspaceTab } from "../state/sheetTabSession";
 import { createGridChain, createWallOpeningChain, equalizeChain, tagAllInView } from "../views/dimTools";
 import { autoDimensionAllWallsInView, generateCdSheetSet } from "../views/cdAutomation";
 import { createCalloutView, createInteriorElevationSet } from "../views/cdMarkers";
@@ -126,6 +130,7 @@ export function BimViewsPanel({ drawing, session }: { drawing: Drawing; session?
   const [renameDraft, setRenameDraft] = useState<string>("");
   const [insulWidthMm, setInsulWidthMm] = useState<string>("120");
   const [regionPattern, setRegionPattern] = useState<DetailOverlayPattern>("hatch");
+  const [detailCompId, setDetailCompId] = useState<string>(DETAIL_COMPONENTS[0]?.id ?? "");
 
   useEffect(() => subscribeBimState(drawing, () => bump((n) => n + 1)), [drawing]);
   useEffect(() => bus.on("view3d:lighting", setRig), []);
@@ -477,11 +482,60 @@ export function BimViewsPanel({ drawing, session }: { drawing: Drawing; session?
           </label>
           <button
             type="button"
+            data-testid="bim-3d-cut-active-view"
             style={{ ...smallBtn, flexShrink: 0 }}
-            disabled={!rig.clipPlane.enabled && !cutLevelId}
+            disabled={!active}
+            onClick={() => {
+              if (!active) return;
+              let minX = Infinity;
+              let minY = Infinity;
+              let maxX = -Infinity;
+              let maxY = -Infinity;
+              let minZ = 0;
+              let maxZ = 4000;
+              for (const ent of drawing.modelSpace().all()) {
+                const b = entityBounds(ent);
+                if (!b) continue;
+                if (b.minX < minX) minX = b.minX;
+                if (b.minY < minY) minY = b.minY;
+                if (b.maxX > maxX) maxX = b.maxX;
+                if (b.maxY > maxY) maxY = b.maxY;
+                if (ent.type === "solid") {
+                  const z0 = ent.elevation ?? 0;
+                  const h = "height" in ent.primitive && typeof ent.primitive.height === "number" ? ent.primitive.height : 3000;
+                  if (z0 < minZ) minZ = z0;
+                  if (z0 + h > maxZ) maxZ = z0 + h;
+                }
+              }
+              if (!Number.isFinite(minX)) {
+                minX = -5000;
+                maxX = 5000;
+                minY = -5000;
+                maxY = 5000;
+              }
+              const box = sectionBoxForBimView(state.model, active, {
+                minX,
+                minY,
+                minZ,
+                maxX,
+                maxY,
+                maxZ,
+              });
+              updateLightingState({ sectionBox: box });
+            }}
+          >
+            {t("bim.views.cut3dActiveView")}
+          </button>
+          <button
+            type="button"
+            style={{ ...smallBtn, flexShrink: 0 }}
+            disabled={!rig.clipPlane.enabled && !rig.sectionBox.enabled && !cutLevelId}
             onClick={() => {
               setCutLevelId("");
-              updateLightingState({ clipPlane: { enabled: false } });
+              updateLightingState({
+                clipPlane: { enabled: false },
+                sectionBox: { enabled: false },
+              });
             }}
           >
             {t("bim.views.levelCutClear")}
@@ -1242,6 +1296,38 @@ export function BimViewsPanel({ drawing, session }: { drawing: Drawing; session?
                   <div style={{ fontSize: 10, color: "var(--text-dim)" }}>
                     {t("bim.detail.drawHint")}
                   </div>
+                  <div style={{ display: "flex", gap: 4, alignItems: "center" }}>
+                    <div style={{ flex: 1, minWidth: 0 }}>
+                      <Select
+                        ariaLabel={t("bim.detail.componentLabel")}
+                        value={detailCompId}
+                        options={DETAIL_COMPONENTS.map((dc) => ({
+                          value: dc.id,
+                          label: dc.name,
+                        }))}
+                        onChange={(val) => setDetailCompId(val)}
+                      />
+                    </div>
+                    <button
+                      type="button"
+                      data-testid="bim-detail-component-insert"
+                      style={smallBtn}
+                      disabled={!active || !detailCompId}
+                      onClick={() => {
+                        if (!active || !detailCompId) return;
+                        placeDetailComponentInView(
+                          state.model,
+                          active.id,
+                          detailCompId,
+                          { x: 0, y: 0 },
+                        );
+                        notifyBimState(drawing);
+                        syncEmitted(drawing, state.model, "InsertDetail");
+                      }}
+                    >
+                      {t("bim.detail.insertBtn")}
+                    </button>
+                  </div>
                   <div style={{ display: "flex", flexWrap: "wrap", gap: 4 }}>
                     {detailKinds.map((dk) => (
                       <button
@@ -1896,48 +1982,79 @@ export function BimViewsPanel({ drawing, session }: { drawing: Drawing; session?
         </div>
       </div>
       {sheets.length > 0 && (
-        <button
-          type="button"
-          style={smallBtn}
-          disabled={publishingSet}
-          onClick={() => {
-            setPublishingSet(true);
-            setRedlineNotice(null);
-            void publishSheetSet(
-              drawing,
-              state.model,
-              sheets,
-              state.issues,
-              publishPoche ? { pocheOverride: publishPoche } : undefined,
-            )
-              .then((res) => {
-                if (!res.pdf) {
-                  setRedlineNotice({ kind: "err", message: res.refusal ?? t("bim.sheets.redlineFailed") });
-                  return;
-                }
-                try {
-                  const blob = new Blob([new Uint8Array(res.pdf)], { type: "application/pdf" });
-                  const url = URL.createObjectURL(blob);
-                  const a = document.createElement("a");
-                  a.href = url;
-                  const base = state.model.project.name || "SheetSet";
-                  a.download = base + ".pdf";
-                  a.click();
-                  URL.revokeObjectURL(url);
-                } catch {
-                  // Headless/jsdom environments may omit createObjectURL
-                }
-                setRedlineNotice({
-                  kind: "ok",
-                  message: t("bim.sheets.publishSetDone", { count: String(res.bookmarkCount) }),
-                });
-              })
-              .catch((err) => setRedlineNotice({ kind: "err", message: failureText(err) }))
-              .finally(() => setPublishingSet(false));
-          }}
-        >
-          {publishingSet ? t("bim.sheets.redlineSending") : t("bim.sheets.publishSet")}
-        </button>
+        <div style={{ display: "flex", gap: 4 }}>
+          <button
+            type="button"
+            style={{ ...smallBtn, flex: 1 }}
+            disabled={publishingSet}
+            onClick={() => {
+              setPublishingSet(true);
+              setRedlineNotice(null);
+              void publishSheetSet(
+                drawing,
+                state.model,
+                sheets,
+                state.issues,
+                publishPoche ? { pocheOverride: publishPoche } : undefined,
+              )
+                .then((res) => {
+                  if (!res.pdf) {
+                    setRedlineNotice({ kind: "err", message: res.refusal ?? t("bim.sheets.redlineFailed") });
+                    return;
+                  }
+                  try {
+                    const blob = new Blob([new Uint8Array(res.pdf)], { type: "application/pdf" });
+                    const url = URL.createObjectURL(blob);
+                    const a = document.createElement("a");
+                    a.href = url;
+                    const base = state.model.project.name || "SheetSet";
+                    a.download = base + ".pdf";
+                    a.click();
+                    URL.revokeObjectURL(url);
+                  } catch {
+                    // Headless/jsdom environments may omit createObjectURL
+                  }
+                  setRedlineNotice({
+                    kind: "ok",
+                    message: t("bim.sheets.publishSetDone", { count: String(res.bookmarkCount) }),
+                  });
+                })
+                .catch((err) => setRedlineNotice({ kind: "err", message: failureText(err) }))
+                .finally(() => setPublishingSet(false));
+            }}
+          >
+            {publishingSet ? t("bim.sheets.redlineSending") : t("bim.sheets.publishSet")}
+          </button>
+          <button
+            type="button"
+            data-testid="bim-sheets-export-dwg-set"
+            style={smallBtn}
+            onClick={() => {
+              const res = exportBimSheetSetToCad(drawing, state.model, sheets, state.issues, "dwg");
+              if (!res.bytes) {
+                setRedlineNotice({ kind: "err", message: res.refusal ?? t("bim.sheets.redlineFailed") });
+                return;
+              }
+              try {
+                const blob = new Blob([new Uint8Array(res.bytes)], { type: "application/acad" });
+                const url = URL.createObjectURL(blob);
+                const a = document.createElement("a");
+                a.href = url;
+                a.download = (state.model.project.name || "SheetSet") + ".dwg";
+                a.click();
+                URL.revokeObjectURL(url);
+              } catch {
+                // Headless/jsdom environments may omit createObjectURL
+              }
+              setRedlineNotice({
+                kind: "ok",
+                message: t("bim.sheets.exportDwgSetDone", { count: String(sheets.length) }),
+              });
+            }}
+          >
+            {t("bim.sheets.exportDwgSet")}
+          </button>
+        </div>
       )}
 
       <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
@@ -2018,6 +2135,14 @@ export function BimViewsPanel({ drawing, session }: { drawing: Drawing; session?
                 {s.number} — {s.name}
               </span>
               <div style={{ display: "flex", gap: 4 }}>
+                <button
+                  type="button"
+                  data-testid={`bim-sheet-open-tab-${s.id}`}
+                  style={smallBtn}
+                  onClick={() => openSheetInWorkspaceTab(drawing, s.id)}
+                >
+                  {t("bim.sheetTab.openBtn")}
+                </button>
                 <button
                   type="button"
                   data-testid={`bim-sheet-open-canvas-${s.id}`}

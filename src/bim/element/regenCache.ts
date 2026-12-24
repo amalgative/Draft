@@ -18,6 +18,13 @@ export interface IncrementalRegenStats {
   readonly fullFallback: boolean;
 }
 
+export interface RegenCacheTelemetry {
+  readonly hits: number;
+  readonly misses: number;
+  readonly lastDurationMs: number;
+  readonly elementCount: number;
+}
+
 export interface CachedRegenResult extends RegenResult {
   readonly stats: IncrementalRegenStats;
 }
@@ -128,6 +135,19 @@ export class BimRegenCache {
   private sharedIssues: Issue[] = [];
   private sharedReports: { elementId: string; reason: string }[] = [];
   private lastJunctions: Junction[] = [];
+  private hits = 0;
+  private misses = 0;
+  private lastDurationMs = 0;
+  private lastElementCount = 0;
+
+  telemetry(): RegenCacheTelemetry {
+    return {
+      hits: this.hits,
+      misses: this.misses,
+      lastDurationMs: this.lastDurationMs,
+      elementCount: this.lastElementCount,
+    };
+  }
 
   clear(): void {
     this.lastGlobalHash = null;
@@ -136,9 +156,15 @@ export class BimRegenCache {
     this.sharedIssues = [];
     this.sharedReports = [];
     this.lastJunctions = [];
+    this.hits = 0;
+    this.misses = 0;
+    this.lastDurationMs = 0;
+    this.lastElementCount = 0;
   }
 
   regenerateWithCache(model: ElementModel, view?: RegenView): CachedRegenResult {
+    const t0 = typeof performance !== "undefined" ? performance.now() : Date.now();
+    this.lastElementCount = model.elements().length;
     const gHash = globalFingerprint(model, view);
     const levels = model.levels();
     const levelIds = levels.map((l) => l.id);
@@ -167,6 +193,8 @@ export class BimRegenCache {
     if (this.lastGlobalHash !== gHash || this.levelBuckets.size === 0) {
       const full = regenerate(model, view);
       this.storeFull(elsByLevel, elLevel, levelHashes, gHash, full);
+      this.misses += 1;
+      this.lastDurationMs = (typeof performance !== "undefined" ? performance.now() : Date.now()) - t0;
       return {
         ...full,
         stats: {
@@ -190,6 +218,8 @@ export class BimRegenCache {
     }
 
     if (dirtyLevels.length === 0) {
+      this.hits += 1;
+      this.lastDurationMs = (typeof performance !== "undefined" ? performance.now() : Date.now()) - t0;
       return this.assemble(levelIds, 0, levelIds.length, false);
     }
 
@@ -199,6 +229,8 @@ export class BimRegenCache {
       if (els.some(isCrossLevelElement)) {
         const full = regenerate(model, view);
         this.storeFull(elsByLevel, elLevel, levelHashes, gHash, full);
+        this.misses += 1;
+        this.lastDurationMs = (typeof performance !== "undefined" ? performance.now() : Date.now()) - t0;
         return {
           ...full,
           stats: {
@@ -249,6 +281,9 @@ export class BimRegenCache {
       if (!liveSet.has(lid)) this.levelBuckets.delete(lid);
     }
 
+    if (cleanLevels.length > 0) this.hits += 1;
+    else this.misses += 1;
+    this.lastDurationMs = (typeof performance !== "undefined" ? performance.now() : Date.now()) - t0;
     return this.assemble(levelIds, dirtyLevels.length, cleanLevels.length, false);
   }
 

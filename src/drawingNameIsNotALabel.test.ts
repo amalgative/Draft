@@ -47,8 +47,6 @@ const ALLOWED: Record<string, string> = {
     "the STL/OBJ solid NAME inside the exported file — the format's own model name; the FILE is named by `exportBaseName`",
   "io/stepExport.ts":
     "the STEP PRODUCT name inside the exported file — the format's own model name; the FILE is named by `exportBaseName`",
-  "bim/views/publish.ts":
-    "cloning the Drawing instance with its own identity for PDF sheet publishing — never rendered as a label",
 };
 
 describe("⛔⛔ census: no drafter-facing text reads the STORED name", () => {

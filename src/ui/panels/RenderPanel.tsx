@@ -1302,6 +1302,28 @@ export function RenderPanel({
             step={1}
             onChange={(envRotationDeg) => updateLightingState({ envRotationDeg })}
           />
+          <div data-testid="render-uv-scale">
+            <SliderRow
+              label={t("renderPanel.uv.scale")}
+              value={rig.uvScale}
+              valueLabel={`${rig.uvScale.toFixed(1)}×`}
+              min={0.1}
+              max={10}
+              step={0.1}
+              onChange={(uvScale) => updateLightingState({ uvScale })}
+            />
+          </div>
+          <div data-testid="render-uv-rotation">
+            <SliderRow
+              label={t("renderPanel.uv.rotation")}
+              value={rig.uvRotationDeg}
+              valueLabel={`${Math.round(rig.uvRotationDeg)}°`}
+              min={-180}
+              max={180}
+              step={1}
+              onChange={(uvRotationDeg) => updateLightingState({ uvRotationDeg })}
+            />
+          </div>
           <Select
             ariaLabel={t("renderPanel.env.backdrop")}
             value={rig.backdropMode}

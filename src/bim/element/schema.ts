@@ -625,6 +625,16 @@ export const FamilyConnectorDefSchema = z.object({
   diameterMm: z.number().finite().positive().optional(),
 });
 
+export const CustomFamilyTypeVariantSchema = z.object({
+  id: z.string().min(1),
+  name: z.string().min(1),
+  widthMm: z.number().finite().positive(),
+  depthMm: z.number().finite().positive(),
+  heightMm: z.number().finite().positive(),
+  elevationOffsetMm: z.number().finite().optional(),
+  specCode: z.string().optional(),
+});
+
 export const CustomFamilyDefSchema = z.object({
   id: z.string().min(1),
   name: z.string().min(1),
@@ -638,6 +648,7 @@ export const CustomFamilyDefSchema = z.object({
   symbolic2D: z.array(FamilySymbolicPrimitiveSchema),
   solids3D: z.array(FamilySolidPrimitiveSchema),
   connectors: z.array(FamilyConnectorDefSchema).optional(),
+  types: z.array(CustomFamilyTypeVariantSchema).optional(),
 });
 
 export const CustomViewTemplateSchema = z.object({

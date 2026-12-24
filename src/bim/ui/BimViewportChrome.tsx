@@ -18,6 +18,7 @@ import { BimFamilyEditorModal } from "./BimFamilyEditorModal";
 import { BimFamilyEditBanner } from "./BimFamilyEditBanner";
 import { BimPlacementBar } from "./BimPlacementBar";
 import { BimSheetComposerModal } from "./BimSheetComposerModal";
+import { BimSheetTabBanner } from "./BimSheetTabBanner";
 import { NewBimWizardModal } from "./NewBimWizardModal";
 
 function CopyToLevelsModal({
@@ -165,6 +166,7 @@ export default function BimViewportChrome({ drawing }: { drawing: Drawing }) {
   return (
     <>
       <BimFamilyEditBanner drawing={drawing} />
+      <BimSheetTabBanner drawing={drawing} />
       <BimPlacementBar drawing={drawing} />
       <BimAssemblyModal
         open={assemblyOpen !== null}

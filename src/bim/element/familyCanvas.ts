@@ -24,6 +24,7 @@ import type { FamilyDiscipline } from "./family";
 import {
   FAMILY_CONNECTOR_KINDS,
   type CustomFamilyDef,
+  type CustomFamilyTypeVariant,
   type FamilyConnectorDef,
   type FamilyConnectorKind,
   type FamilySolidPrimitive,
@@ -52,6 +53,7 @@ export interface CustomFamilyMeta {
   readonly fallbackWidthMm?: number;
   readonly fallbackDepthMm?: number;
   readonly fallbackHeightMm?: number;
+  readonly types?: readonly CustomFamilyTypeVariant[];
 }
 
 function ensureLayer(
@@ -536,6 +538,7 @@ export function captureFamilyFromDrawing(
     symbolic2D: finalSym,
     solids3D: finalSolids,
     ...(finalConns.length > 0 ? { connectors: finalConns } : {}),
+    ...(meta.types && meta.types.length > 0 ? { types: meta.types } : {}),
   };
 }
 

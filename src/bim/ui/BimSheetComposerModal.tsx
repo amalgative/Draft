@@ -14,6 +14,22 @@ import { useLanguage } from "../../i18n/useLanguage";
 import type { Drawing } from "../../engine/scene/drawing";
 import { useModalFocus } from "../../ui/common/modalFocus";
 import { Select } from "../../ui/common/Select";
+import { auditModelSpecs } from "../element/specLink";
+import { useSettingsStore } from "../../state/settingsStore";
+import { getStoredServerSession, wsToHttpBase } from "../../net/serverAuth";
+import {
+  importRedlineTextIntoDrawing,
+  mapRedlineToSheetPaper,
+  pullPlanroomMarkupsIntoDrawing,
+  serializeRedlineResolutionReport,
+} from "../views/sheetRedlineSync";
+import {
+  collectRedlineMarkups,
+  redlineOverlayStats,
+  toggleRedlineMarkupResolved,
+} from "../../io/redlineOverlay";
+import { promoteRedlineMarkupToBimIssue } from "../element/redlineToIssue";
+import { openSheetInWorkspaceTab } from "../state/sheetTabSession";
 import { syncEmitted } from "../element/sync";
 import { getBimState, notifyBimState, subscribeBimState } from "../state/bimDocumentStore";
 import { DETAIL_LEVELS, type DetailLevel } from "../views/view";
@@ -77,12 +93,18 @@ export function BimSheetComposerModal({
   useLanguage();
   const modalRef = useRef<HTMLDivElement>(null);
   const svgRef = useRef<SVGSVGElement>(null);
+  const xfdfInputRef = useRef<HTMLInputElement>(null);
   useModalFocus(modalRef, { open });
 
   const [, bump] = useState(0);
   const [activeSheetId, setActiveSheetId] = useState<string>("");
   const [selectedVpId, setSelectedVpId] = useState<string | null>(null);
   const [snapEnabled, setSnapEnabled] = useState(true);
+  const [showRedlines, setShowRedlines] = useState(true);
+  const [planroomCode, setPlanroomCode] = useState(
+    () => useSettingsStore.getState().drafting.linkedPlanroomCode || "",
+  );
+  const [pullingRedlines, setPullingRedlines] = useState(false);
   const [drag, setDrag] = useState<DragState | null>(null);
   const [publishing, setPublishing] = useState(false);
   const [notice, setNotice] = useState<{ kind: "ok" | "err"; text: string } | null>(null);
@@ -283,6 +305,9 @@ export function BimSheetComposerModal({
 
   const preview = sheet ? buildSheetPreview(model, sheet) : null;
   const selectedPv = preview?.viewports.find((item) => item.vp.id === selectedVpId) ?? null;
+  const redlineItems = collectRedlineMarkups(drawing);
+  const redlineStats = redlineOverlayStats(redlineItems);
+  const specAudit = auditModelSpecs(model);
 
   return (
     <div
@@ -442,6 +467,50 @@ export function BimSheetComposerModal({
                   }}
                 />
               </div>
+
+              {specAudit.findings.length > 0 && (
+                <span
+                  data-testid="bim-sheet-spec-audit-pill"
+                  style={{
+                    padding: "3px 7px",
+                    borderRadius: 4,
+                    border: "1px solid #f59e0b",
+                    background: "rgba(245,158,11,0.12)",
+                    color: "#d97706",
+                    fontSize: 10.5,
+                    fontWeight: 600,
+                    whiteSpace: "nowrap",
+                  }}
+                >
+                  {t("bim.sheetComposer.specAlerts", { count: String(specAudit.findings.length) })}
+                </span>
+              )}
+
+              <button
+                type="button"
+                data-testid="bim-sheet-redline-toggle"
+                aria-pressed={showRedlines}
+                style={{
+                  ...toolbarBtn,
+                  borderColor: showRedlines && redlineStats.open > 0 ? "#ef4444" : "var(--border)",
+                  color: showRedlines && redlineStats.open > 0 ? "#ef4444" : "var(--text)",
+                }}
+                onClick={() => setShowRedlines((s) => !s)}
+              >
+                {t("bim.sheetComposer.redlinesToggle", { count: String(redlineStats.open) })}
+              </button>
+
+              <button
+                type="button"
+                data-testid="bim-sheet-composer-open-tab"
+                style={toolbarBtn}
+                onClick={() => {
+                  openSheetInWorkspaceTab(drawing, sheet.id);
+                  onClose();
+                }}
+              >
+                {t("bim.sheetTab.openBtn")}
+              </button>
 
               <button
                 type="button"
@@ -712,16 +781,29 @@ export function BimSheetComposerModal({
                       ))}
 
                       {pv.vp.showTitle && (
-                        <text
-                          x={svgLeft + 1}
-                          y={svgTop + pv.box.height + 6.5}
-                          fontSize={4.8}
-                          fontWeight={600}
-                          fill="#0f172a"
-                          fontFamily="ui-sans-serif, system-ui, sans-serif"
-                        >
-                          {pv.titleText}
-                        </text>
+                        <>
+                          <text
+                            x={svgLeft + 1}
+                            y={svgTop + pv.box.height + 6.5}
+                            fontSize={4.8}
+                            fontWeight={600}
+                            fill="#0f172a"
+                            fontFamily="ui-sans-serif, system-ui, sans-serif"
+                          >
+                            {pv.titleText}
+                          </text>
+                          {pv.backRefText && (
+                            <text
+                              x={svgLeft + 1}
+                              y={svgTop + pv.box.height + 11.2}
+                              fontSize={3.6}
+                              fill="#0284c7"
+                              fontFamily="ui-sans-serif, system-ui, sans-serif"
+                            >
+                              {pv.backRefText}
+                            </text>
+                          )}
+                        </>
                       )}
 
                       {/* Corner resize handle */}
@@ -751,6 +833,40 @@ export function BimSheetComposerModal({
                     </g>
                   );
                 })}
+
+                {/* Redline Markup Pins Overlay */}
+                {showRedlines &&
+                  redlineItems.map((item, idx) => {
+                    const pos = mapRedlineToSheetPaper(item, preview.size, preview.margin, idx);
+                    const px = pos.x;
+                    const py = pos.y;
+                    const fill = item.resolved ? "#16a34a" : "#ef4444";
+                    return (
+                      <g
+                        key={item.entityId}
+                        data-testid={["bim-sheet-redline-pin", item.entityId].join("-")}
+                        style={{ cursor: "pointer" }}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          toggleRedlineMarkupResolved(drawing, item.entityId);
+                          bump((n) => n + 1);
+                        }}
+                      >
+                        <circle cx={px} cy={py} r={5.5} fill={fill} stroke="#ffffff" strokeWidth={1.1} />
+                        <text
+                          x={px}
+                          y={py + 1.8}
+                          textAnchor="middle"
+                          fontSize={4.2}
+                          fontWeight={700}
+                          fill="#ffffff"
+                          fontFamily="ui-sans-serif, system-ui, sans-serif"
+                        >
+                          {String(idx + 1)}
+                        </text>
+                      </g>
+                    );
+                  })}
               </svg>
             </div>
 
@@ -991,6 +1107,169 @@ export function BimSheetComposerModal({
                       ))
                     )}
                   </div>
+
+                  <div
+                    data-testid="bim-sheet-redlines-rail"
+                    style={{ display: "flex", flexDirection: "column", gap: 4, marginTop: 6 }}
+                  >
+                    <span style={fieldLbl}>{t("bim.sheetComposer.sheetRedlines")}</span>
+                    <div style={{ display: "flex", gap: 4 }}>
+                      <button
+                        type="button"
+                        data-testid="bim-sheet-import-xfdf"
+                        style={{ ...toolbarBtn, padding: "2px 6px", fontSize: 10, flex: 1 }}
+                        onClick={() => xfdfInputRef.current?.click()}
+                      >
+                        {t("bim.sheetComposer.importXfdf")}
+                      </button>
+                      <button
+                        type="button"
+                        data-testid="bim-sheet-export-redline-status"
+                        style={{ ...toolbarBtn, padding: "2px 6px", fontSize: 10, flex: 1 }}
+                        onClick={() => {
+                          const json = serializeRedlineResolutionReport(drawing, sheet.number);
+                          if (typeof URL !== "undefined" && typeof URL.createObjectURL === "function") {
+                            try {
+                              const blob = new Blob([json], { type: "application/json" });
+                              const url = URL.createObjectURL(blob);
+                              const a = document.createElement("a");
+                              a.href = url;
+                              a.download = `${sheet.number}-redlines.json`;
+                              a.click();
+                              URL.revokeObjectURL(url);
+                            } catch {
+                              // Headless/jsdom environments may omit createObjectURL
+                            }
+                          }
+                          setNotice({ kind: "ok", text: t("bim.sheetComposer.redlineExported") });
+                        }}
+                      >
+                        {t("bim.sheetComposer.exportStatus")}
+                      </button>
+                      <input
+                        ref={xfdfInputRef}
+                        type="file"
+                        accept=".xfdf,.xml,.json"
+                        style={{ display: "none" }}
+                        onChange={(e) => {
+                          const file = e.target.files?.[0];
+                          if (!file) return;
+                          void file
+                            .text()
+                            .then((text) => {
+                              const res = importRedlineTextIntoDrawing(drawing, text);
+                              if (res.error) {
+                                setNotice({ kind: "err", text: res.error });
+                                return;
+                              }
+                              setNotice({
+                                kind: "ok",
+                                text: t("bim.sheetComposer.xfdfImported", { count: String(res.imported) }),
+                              });
+                              bump((n) => n + 1);
+                            })
+                            .catch(() => {});
+                          e.target.value = "";
+                        }}
+                      />
+                    </div>
+                    <div style={{ display: "flex", gap: 4 }}>
+                      <input
+                        type="text"
+                        aria-label={t("bim.sheetComposer.planroomCode")}
+                        placeholder={t("bim.sheetComposer.planroomCode")}
+                        value={planroomCode}
+                        onChange={(e) => setPlanroomCode(e.target.value)}
+                        style={{ ...railInput, flex: 1, minWidth: 0 }}
+                      />
+                      <button
+                        type="button"
+                        data-testid="bim-sheet-pull-planroom"
+                        disabled={pullingRedlines || !planroomCode.trim()}
+                        style={{ ...toolbarBtn, padding: "2px 6px", fontSize: 10 }}
+                        onClick={() => {
+                          const st = useSettingsStore.getState().drafting;
+                          const serverUrl = wsToHttpBase(st.collabServerUrl.trim() || "http://localhost:8080");
+                          const identity = getStoredServerSession(serverUrl)?.identity || st.collabDisplayName.trim() || "drafter";
+                          setPullingRedlines(true);
+                          void pullPlanroomMarkupsIntoDrawing(drawing, {
+                            serverUrl,
+                            code: planroomCode.trim(),
+                            identity,
+                          })
+                            .then((res) => {
+                              if (res.error) {
+                                setNotice({ kind: "err", text: res.error });
+                                return;
+                              }
+                              setNotice({
+                                kind: "ok",
+                                text: t("bim.sheetComposer.planroomPulled", { count: String(res.imported) }),
+                              });
+                              bump((n) => n + 1);
+                            })
+                            .catch(() => {})
+                            .finally(() => setPullingRedlines(false));
+                        }}
+                      >
+                        {t("bim.sheetComposer.pullPlanroom")}
+                      </button>
+                    </div>
+                    {redlineItems.map((item, idx) => (
+                        <div
+                          key={item.entityId}
+                          style={{
+                            display: "flex",
+                            flexDirection: "column",
+                            gap: 4,
+                            padding: "5px 6px",
+                            borderRadius: 4,
+                            border: "1px solid var(--border)",
+                            background: "var(--bg-panel)",
+                            fontSize: 10.5,
+                          }}
+                        >
+                          <div style={{ display: "flex", alignItems: "center", gap: 4 }}>
+                            <span
+                              style={{
+                                width: 8,
+                                height: 8,
+                                borderRadius: "50%",
+                                background: item.resolved ? "#16a34a" : "#ef4444",
+                                flexShrink: 0,
+                              }}
+                            />
+                            <span style={{ fontWeight: 600, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                              {[String(idx + 1), item.label].join(". ")}
+                            </span>
+                          </div>
+                          <div style={{ display: "flex", gap: 4 }}>
+                            <button
+                              type="button"
+                              data-testid={["bim-sheet-redline-resolve", item.entityId].join("-")}
+                              style={{ ...toolbarBtn, padding: "2px 6px", fontSize: 10, flex: 1 }}
+                              onClick={() => {
+                                toggleRedlineMarkupResolved(drawing, item.entityId);
+                                bump((n) => n + 1);
+                              }}
+                            >
+                              {item.resolved ? t("redlineOverlay.reopen") : t("redlineOverlay.resolve")}
+                            </button>
+                            <button
+                              type="button"
+                              data-testid={["bim-sheet-redline-promote", item.entityId].join("-")}
+                              style={{ ...toolbarBtn, padding: "2px 6px", fontSize: 10, flex: 1 }}
+                              onClick={() => {
+                                promoteRedlineMarkupToBimIssue(drawing, item);
+                                bump((n) => n + 1);
+                              }}
+                            >
+                              {t("bim.redline.promoteBtn")}
+                            </button>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
                 </>
               )}
             </aside>

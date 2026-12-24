@@ -35,7 +35,16 @@ import { elementOfEmitted, regenerate } from "../element/solve";
 import { isStructural } from "../element/structural";
 import { resolveProjectParamValue } from "../element/projectParam";
 import { isGeoreferenced, mapConversionAxes } from "../element/coordinates";
-import { FAMILY_ID_PARAMETER } from "../element/family";
+import { FAMILY_ID_PARAMETER, FAMILY_TYPE_ID_PARAMETER } from "../element/family";
+import {
+  isBimMepRun,
+  MEP_DIAMETER_PARAMETER,
+  MEP_ELEVATION_PARAMETER,
+  MEP_HEIGHT_PARAMETER,
+  MEP_SHAPE_PARAMETER,
+  MEP_SYSTEM_PARAMETER,
+  MEP_WIDTH_PARAMETER,
+} from "../element/mepBim";
 import { SLAB_SLOPE_PARAMETER, readSlabSlope, slabSlopeGrade } from "../element/slabSlope";
 import {
   STACKED_SUBWALLS_PARAMETER,
@@ -910,6 +919,21 @@ export function exportModelToIfc4(
             "$",
           ),
         ];
+        const variantId =
+          typeof element.parameters[FAMILY_TYPE_ID_PARAMETER] === "string"
+            ? (element.parameters[FAMILY_TYPE_ID_PARAMETER] as string)
+            : "";
+        if (variantId) {
+          const variant = customFam.types?.find((tv) => tv.id === variantId);
+          famProps.push(
+            sb.add("IFCPROPERTYSINGLEVALUE", "'FamilyTypeId'", "$", "IFCLABEL(" + stepStr(variantId) + ")", "$"),
+          );
+          if (variant) {
+            famProps.push(
+              sb.add("IFCPROPERTYSINGLEVALUE", "'FamilyTypeName'", "$", "IFCLABEL(" + stepStr(variant.name) + ")", "$"),
+            );
+          }
+        }
         const famPset = sb.add(
           "IFCPROPERTYSET",
           stepStr(ifcGlobalId(`pset:fam:${element.id}`)),
@@ -926,6 +950,39 @@ export function exportModelToIfc4(
           "$",
           `(#${productId})`,
           `#${famPset}`,
+        );
+      }
+      if (isBimMepRun(element)) {
+        const sys = String(element.parameters[MEP_SYSTEM_PARAMETER] ?? "supply_air");
+        const shape = String(element.parameters[MEP_SHAPE_PARAMETER] ?? "rect");
+        const diam = Number(element.parameters[MEP_DIAMETER_PARAMETER] ?? 150);
+        const w = Number(element.parameters[MEP_WIDTH_PARAMETER] ?? 400);
+        const h = Number(element.parameters[MEP_HEIGHT_PARAMETER] ?? 250);
+        const elev = Number(element.parameters[MEP_ELEVATION_PARAMETER] ?? 2400);
+        const mepProps = [
+          sb.add("IFCPROPERTYSINGLEVALUE", "'System'", "$", "IFCLABEL(" + stepStr(sys) + ")", "$"),
+          sb.add("IFCPROPERTYSINGLEVALUE", "'Shape'", "$", "IFCLABEL(" + stepStr(shape) + ")", "$"),
+          sb.add("IFCPROPERTYSINGLEVALUE", "'DiameterMm'", "$", "IFCREAL(" + stepNum(diam) + ")", "$"),
+          sb.add("IFCPROPERTYSINGLEVALUE", "'WidthMm'", "$", "IFCREAL(" + stepNum(w) + ")", "$"),
+          sb.add("IFCPROPERTYSINGLEVALUE", "'HeightMm'", "$", "IFCREAL(" + stepNum(h) + ")", "$"),
+          sb.add("IFCPROPERTYSINGLEVALUE", "'ElevationMm'", "$", "IFCREAL(" + stepNum(elev) + ")", "$"),
+        ];
+        const mepPset = sb.add(
+          "IFCPROPERTYSET",
+          stepStr(ifcGlobalId(`pset:mep:${element.id}`)),
+          `#${owner}`,
+          "'Pset_AmalgativeMep'",
+          "$",
+          `(${mepProps.map((id) => `#${id}`).join(",")})`,
+        );
+        sb.add(
+          "IFCRELDEFINESBYPROPERTIES",
+          stepStr(ifcGlobalId(`reldef:mep:${element.id}`)),
+          `#${owner}`,
+          "$",
+          "$",
+          `(#${productId})`,
+          `#${mepPset}`,
         );
       }
     }
@@ -945,7 +1002,16 @@ export function exportModelToIfc4(
       continue;
     }
 
-    const typeInfo = ifcClassForCategory(element.category);
+    let typeInfo = ifcClassForCategory(element.category);
+    if (isBimMepRun(element)) {
+      const sys = String(element.parameters[MEP_SYSTEM_PARAMETER] ?? "supply_air");
+      typeInfo =
+        sys === "supply_air" || sys === "return_air"
+          ? { entity: "IFCDUCTSEGMENT", pset: "Pset_DuctSegmentTypeCommon", predef: ".RIGIDSEGMENT." }
+          : sys === "conduit"
+            ? { entity: "IFCCABLECARRIERSEGMENT", pset: "Pset_CableCarrierSegmentTypeCommon", predef: ".CONDUITSEGMENT." }
+            : { entity: "IFCPIPESEGMENT", pset: "Pset_PipeSegmentTypeCommon", predef: ".RIGIDSEGMENT." };
+    }
     const typeName = model.type(element.typeId)?.name || element.category;
     const elemName =
       typeof element.parameters["name"] === "string" && element.parameters["name"]

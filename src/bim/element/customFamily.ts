@@ -84,6 +84,16 @@ export interface FamilyConnectorDef {
   readonly diameterMm?: number;
 }
 
+export interface CustomFamilyTypeVariant {
+  readonly id: string;
+  readonly name: string;
+  readonly widthMm: number;
+  readonly depthMm: number;
+  readonly heightMm: number;
+  readonly elevationOffsetMm?: number;
+  readonly specCode?: string;
+}
+
 export interface CustomFamilyDef {
   readonly id: string;
   readonly name: string;
@@ -97,6 +107,50 @@ export interface CustomFamilyDef {
   readonly symbolic2D: readonly FamilySymbolicPrimitive[];
   readonly solids3D: readonly FamilySolidPrimitive[];
   readonly connectors?: readonly FamilyConnectorDef[];
+  readonly types?: readonly CustomFamilyTypeVariant[];
+}
+
+/** Scale a custom family definition's 2D symbols, 3D solids, and connectors to a named type variant. */
+export function scaleCustomFamilyToVariant(
+  def: CustomFamilyDef,
+  variant: CustomFamilyTypeVariant,
+): CustomFamilyDef {
+  const sx = def.widthMm > 0 ? variant.widthMm / def.widthMm : 1;
+  const sy = def.depthMm > 0 ? variant.depthMm / def.depthMm : 1;
+  const sz = def.heightMm > 0 ? variant.heightMm / def.heightMm : 1;
+  const sr = (sx + sy) / 2;
+  return {
+    ...def,
+    widthMm: variant.widthMm,
+    depthMm: variant.depthMm,
+    heightMm: variant.heightMm,
+    elevationOffsetMm: variant.elevationOffsetMm ?? def.elevationOffsetMm,
+    ...(variant.specCode ? { specCode: variant.specCode } : {}),
+    symbolic2D: def.symbolic2D.map((p) => {
+      if (p.kind === "line") return { kind: "line", x1: p.x1 * sx, y1: p.y1 * sy, x2: p.x2 * sx, y2: p.y2 * sy };
+      if (p.kind === "rect") return { kind: "rect", x: p.x * sx, y: p.y * sy, width: p.width * sx, depth: p.depth * sy };
+      return { kind: "circle", cx: p.cx * sx, cy: p.cy * sy, radius: p.radius * sr };
+    }),
+    solids3D: def.solids3D.map((s) => {
+      if (s.kind === "box") {
+        return { kind: "box", x: s.x * sx, y: s.y * sy, z: s.z * sz, width: s.width * sx, depth: s.depth * sy, height: s.height * sz };
+      }
+      if (s.kind === "cylinder") {
+        return { kind: "cylinder", cx: s.cx * sx, cy: s.cy * sy, z: s.z * sz, radius: s.radius * sr, height: s.height * sz };
+      }
+      return { kind: "extrusion", z: s.z * sz, height: s.height * sz, loop: s.loop.map((pt) => ({ x: pt.x * sx, y: pt.y * sy })) };
+    }),
+    ...(def.connectors
+      ? {
+          connectors: def.connectors.map((c) => ({
+            ...c,
+            x: c.x * sx,
+            y: c.y * sy,
+            z: c.z * sz,
+          })),
+        }
+      : {}),
+  };
 }
 
 export function createDefaultCustomFamily(
@@ -250,6 +304,28 @@ function parseOneFamily(raw: unknown): CustomFamilyDef | null {
       if (parsed) connectors.push(parsed);
     }
   }
+  const types: CustomFamilyTypeVariant[] = [];
+  if (Array.isArray(o.types)) {
+    for (const item of o.types) {
+      if (!item || typeof item !== "object") continue;
+      const to = item as Record<string, unknown>;
+      if (
+        typeof to.id === "string" && to.id.trim() &&
+        typeof to.name === "string" && to.name.trim() &&
+        isPosNum(to.widthMm) && isPosNum(to.depthMm) && isPosNum(to.heightMm)
+      ) {
+        types.push({
+          id: to.id.trim(),
+          name: to.name.trim(),
+          widthMm: to.widthMm,
+          depthMm: to.depthMm,
+          heightMm: to.heightMm,
+          ...(isFiniteNum(to.elevationOffsetMm) ? { elevationOffsetMm: to.elevationOffsetMm } : {}),
+          ...(typeof to.specCode === "string" && to.specCode.trim() ? { specCode: to.specCode.trim() } : {}),
+        });
+      }
+    }
+  }
   return {
     id: o.id.trim(),
     name: o.name.trim(),
@@ -263,6 +339,7 @@ function parseOneFamily(raw: unknown): CustomFamilyDef | null {
     symbolic2D,
     solids3D,
     ...(connectors.length > 0 ? { connectors } : {}),
+    ...(types.length > 0 ? { types } : {}),
   };
 }
 

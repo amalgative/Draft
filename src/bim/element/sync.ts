@@ -27,7 +27,7 @@ import { historyFor } from "../../engine/commands/historyFor";
 import type { Drawing } from "../../engine/scene/drawing";
 import type { Entity } from "../../engine/scene/entity";
 import { elementOfEmitted } from "./solve";
-import { BimRegenCache } from "./regenCache";
+import { BimRegenCache, type RegenCacheTelemetry } from "./regenCache";
 import { applyViewGraphics, resolveView, type ResolvedGraphics } from "../views/query";
 import { resolveScheduleColouring } from "../views/scheduleColour";
 import {
@@ -91,6 +91,11 @@ function regenCacheFor(model: ElementModel): BimRegenCache {
 export function clearBimRegenCache(model: ElementModel): void {
   regenCaches.get(model)?.clear();
   regenCaches.delete(model);
+}
+
+/** Read lightweight telemetry for a model's incremental BIM regeneration cache. */
+export function getBimRegenCacheStats(model: ElementModel): RegenCacheTelemetry {
+  return regenCacheFor(model).telemetry();
 }
 
 /**

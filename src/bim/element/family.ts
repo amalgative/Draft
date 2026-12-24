@@ -20,7 +20,11 @@ import {
 import type { Element } from "./element";
 import { graphKey, type LevelId } from "./ids";
 import type { ElementModel } from "./model";
-import { emitCustomFamilyEntities, type CustomFamilyDef } from "./customFamily";
+import {
+  emitCustomFamilyEntities,
+  scaleCustomFamilyToVariant,
+  type CustomFamilyDef,
+} from "./customFamily";
 
 export const FAMILY_DISCIPLINES = [
   "plumbing",
@@ -32,6 +36,7 @@ export const FAMILY_DISCIPLINES = [
 export type FamilyDiscipline = (typeof FAMILY_DISCIPLINES)[number];
 
 export const FAMILY_ID_PARAMETER = "familyId";
+export const FAMILY_TYPE_ID_PARAMETER = "familyTypeId";
 export const FAMILY_DISCIPLINE_PARAMETER = "discipline";
 export const FAMILY_ROTATION_PARAMETER = "rotationDeg";
 export const FAMILY_ELEVATION_OFFSET_PARAMETER = "elevationOffset";
@@ -285,10 +290,15 @@ export function placeFamilyComponent(
     heightMm?: number;
     elevationOffsetMm?: number;
     mark?: string;
+    familyTypeId?: string;
   },
 ): { element: Element } | { refused: string } {
   const fam = findFamilyForModel(model, familyId);
   if (!fam) return { refused: t("bim.families.refuseUnknown", { id: familyId }) };
+  const variant =
+    options?.familyTypeId && "types" in fam
+      ? fam.types?.find((tv) => tv.id === options.familyTypeId)
+      : undefined;
   const levelId = options?.levelId ?? model.activeLevel()?.id;
   if (!levelId || !model.level(levelId)) {
     return { refused: t("bim.families.refuseNoLevel") };
@@ -329,14 +339,29 @@ export function placeFamilyComponent(
     location: { kind: "line", start: { x: at.x, y: at.y }, end: { x: at.x, y: at.y } },
     parameters: {
       [FAMILY_ID_PARAMETER]: fam.id,
+      ...(variant ? { [FAMILY_TYPE_ID_PARAMETER]: variant.id } : {}),
       [FAMILY_DISCIPLINE_PARAMETER]: fam.discipline,
       [FAMILY_ROTATION_PARAMETER]: normalizeDeg(options?.rotationDeg ?? 0),
-      ...(options?.widthMm !== undefined ? { width: options.widthMm } : {}),
-      ...(options?.depthMm !== undefined ? { depth: options.depthMm } : {}),
-      ...(options?.heightMm !== undefined ? { height: options.heightMm } : {}),
+      ...(options?.widthMm !== undefined
+        ? { width: options.widthMm }
+        : variant
+          ? { width: variant.widthMm }
+          : {}),
+      ...(options?.depthMm !== undefined
+        ? { depth: options.depthMm }
+        : variant
+          ? { depth: variant.depthMm }
+          : {}),
+      ...(options?.heightMm !== undefined
+        ? { height: options.heightMm }
+        : variant
+          ? { height: variant.heightMm }
+          : {}),
       ...(options?.elevationOffsetMm !== undefined
         ? { [FAMILY_ELEVATION_OFFSET_PARAMETER]: options.elevationOffsetMm }
-        : {}),
+        : variant?.elevationOffsetMm !== undefined
+          ? { [FAMILY_ELEVATION_OFFSET_PARAMETER]: variant.elevationOffsetMm }
+          : {}),
       ...(options?.mark ? { mark: options.mark } : {}),
     },
   };
@@ -412,8 +437,16 @@ export function emitFamilyEntities(
   const at = loc.start;
   const key = graphKey("element", element.id);
   if (customFam) {
+    const typeVariantId =
+      typeof element.parameters[FAMILY_TYPE_ID_PARAMETER] === "string"
+        ? (element.parameters[FAMILY_TYPE_ID_PARAMETER] as string)
+        : undefined;
+    const variant = typeVariantId
+      ? customFam.types?.find((tv) => tv.id === typeVariantId)
+      : undefined;
+    const effectiveFam = variant ? scaleCustomFamilyToVariant(customFam, variant) : customFam;
     return {
-      entities: emitCustomFamilyEntities(customFam, element.id, key, at, rad, z0, width, depth, height),
+      entities: emitCustomFamilyEntities(effectiveFam, element.id, key, at, rad, z0, width, depth, height),
       refusal: null,
     };
   }

@@ -22,7 +22,9 @@ import { bus } from "../../ipc/bus";
 import type { ElementModel } from "../element/model";
 import {
   createDefaultCustomFamily,
+  scaleCustomFamilyToVariant,
   type CustomFamilyDef,
+  type CustomFamilyTypeVariant,
   type FamilyConnectorKind,
 } from "../element/customFamily";
 import {
@@ -126,6 +128,7 @@ export function openFamilyInCanvasTab(
     fallbackWidthMm: def.widthMm,
     fallbackDepthMm: def.depthMm,
     fallbackHeightMm: def.heightMm,
+    ...(def.types && def.types.length > 0 ? { types: [...def.types] } : {}),
   };
 
   links.set(editDoc.drawing.id, {
@@ -200,6 +203,69 @@ export function addConnectorEntityToFamilyEdit(
   historyFor(editDrawing).execute(
     new ModifyEntitiesCommand(editDrawing, [], [circle], "AddConnector"),
   );
+}
+
+/**
+ * Parametrically stretch all geometry in an open family edit tab to target `widthMm`,
+ * `depthMm`, and `heightMm` (re-lifting scaled primitives in one undoable swap).
+ */
+export function stretchFamilyEditDimensions(
+  editDrawing: Drawing,
+  widthMm: number,
+  depthMm: number,
+  heightMm: number,
+): boolean {
+  const link = links.get(editDrawing.id);
+  if (!link) return false;
+  const w = Math.max(20, Math.round(widthMm));
+  const d = Math.max(20, Math.round(depthMm));
+  const h = Math.max(20, Math.round(heightMm));
+  const current = captureFamilyFromDrawing(editDrawing, link.meta);
+  const scaled = scaleCustomFamilyToVariant(current, {
+    id: "stretch",
+    name: current.name,
+    widthMm: w,
+    depthMm: d,
+    heightMm: h,
+  });
+  const space = editDrawing.modelSpace();
+  const prev = [...space.all()];
+  if (prev.length) space.remove(prev.map((e) => e.id));
+  liftFamilyToDrawing(scaled, editDrawing);
+  link.meta = {
+    ...link.meta,
+    fallbackWidthMm: w,
+    fallbackDepthMm: d,
+    fallbackHeightMm: h,
+  };
+  notify();
+  return true;
+}
+
+/** Add a named parametric type size variant to the open family edit session metadata. */
+export function addFamilyTypeVariant(
+  editDrawingId: string,
+  widthMm: number,
+  depthMm: number,
+  heightMm: number,
+  label?: string,
+): CustomFamilyTypeVariant | null {
+  const link = links.get(editDrawingId);
+  if (!link) return null;
+  const w = Math.max(20, Math.round(widthMm));
+  const d = Math.max(20, Math.round(depthMm));
+  const h = Math.max(20, Math.round(heightMm));
+  const existing = link.meta.types ?? [];
+  const variant: CustomFamilyTypeVariant = {
+    id: `t-${w}x${d}x${h}-${existing.length + 1}`,
+    name: label?.trim() || `${w}×${d}×${h}`,
+    widthMm: w,
+    depthMm: d,
+    heightMm: h,
+  };
+  link.meta = { ...link.meta, types: [...existing, variant] };
+  notify();
+  return variant;
 }
 
 /** TEST ONLY — clear open family edit links between unit tests. */
