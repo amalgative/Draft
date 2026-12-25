@@ -14,6 +14,12 @@ import { SiteWorkspaceViewport } from "./SiteWorkspaceViewport";
 import { SpecWorkspaceViewport } from "./SpecWorkspaceViewport";
 import { CoordinationWorkspaceViewport } from "./CoordinationWorkspaceViewport";
 import { CamWorkspaceViewport } from "./CamWorkspaceViewport";
+import { CoordinationPanel } from "../panels/CoordinationPanel";
+import { MepPanel } from "../panels/MepPanel";
+import { SchedulesWorkspaceViewport } from "./SchedulesWorkspaceViewport";
+import { ViewTemplateEditorModal } from "../../bim/ui/ViewTemplateEditorModal";
+import { newBimModel } from "../../bim/state/bimDocumentStore";
+import { makeView } from "../../bim/views/view";
 
 vi.mock("../View3D", () => ({
   View3D: () => <div data-testid="mock-view3d" />,
@@ -171,6 +177,50 @@ describe("Millwork, MEP, and cross-studio v3 polish", () => {
     mep2.unmount();
   });
 
+  it("toggles 3D preview inside MEP Studio and syncs live with side panels", () => {
+    const { drawing, session } = makeSession("mep-sync", "MepSync");
+    const view = mount(
+      <div>
+        <MepPanel drawing={drawing} session={session} />
+        <MepWorkspaceViewport drawing={drawing} session={session} />
+        <CoordinationPanel drawing={drawing} session={session} />
+        <CoordinationWorkspaceViewport drawing={drawing} session={session} />
+      </div>,
+    );
+
+    expect(view.host.querySelector('[data-testid="mep-studio-3d-pane"]')).toBeNull();
+    click(view.host.querySelector('[data-testid="mep-studio-3d-toggle"]'));
+    expect(view.host.querySelector('[data-testid="mep-studio-3d-pane"]')).not.toBeNull();
+
+    // Add a sample run via the MEP side panel -> Studio updates live with riser SVG
+    const sampleBtn = [...view.host.querySelectorAll("button")].find((b) =>
+      b.getAttribute("data-testid")?.includes("sample"),
+    );
+    if (sampleBtn) {
+      click(sampleBtn);
+      expect(view.host.querySelector('[data-testid="mep-studio-riser-svg"]')).not.toBeNull();
+    }
+
+    // Update clearance in CoordinationPanel -> reflected in CoordinationWorkspaceViewport
+    const panelClearance = view.host.querySelector(
+      '[data-testid="coordination-workspace-panel"] input[type="text"]',
+    ) as HTMLInputElement | null;
+    if (panelClearance) {
+      act(() => {
+        const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
+        setter?.call(panelClearance, "75");
+        panelClearance.dispatchEvent(new Event("input", { bubbles: true }));
+        panelClearance.dispatchEvent(new Event("change", { bubbles: true }));
+      });
+      const studioClearance = view.host.querySelector(
+        '[data-testid="coord-studio-clearance"]',
+      ) as HTMLInputElement | null;
+      expect(studioClearance?.value).toBe("75");
+    }
+
+    view.unmount();
+  });
+
   it("shows synced G-code line preview in CAM Studio CNC mode", () => {
     const { drawing, session } = makeSession("cam-gc", "CamGC");
     drawing.add(
@@ -198,6 +248,95 @@ describe("Millwork, MEP, and cross-studio v3 polish", () => {
     const view = mount(<CamWorkspaceViewport drawing={drawing} session={session} />);
     click(view.host.querySelector('[data-testid="cam-studio-mode-cnc"]'));
     expect(view.host.querySelector('[data-testid="cam-studio-gcode-line"]')).not.toBeNull();
+    expect(view.host.querySelector('[data-testid="cam-studio-cnc-play"]')).not.toBeNull();
+    const speedBtn = view.host.querySelector('[data-testid="cam-studio-cnc-speed"]') as HTMLElement;
+    expect(speedBtn.textContent).toBe("1×");
+    click(speedBtn);
+    expect(speedBtn.textContent).toBe("2×");
+    click(speedBtn);
+    expect(speedBtn.textContent).toBe("4×");
     view.unmount();
+  });
+
+  it("supports Millwork multi-cabinet run builder, Site draggable pad handle, Schedules Locate, and ViewTemplateEditorModal", () => {
+    const { drawing, session } = makeSession("wave13-up", "Wave13");
+
+    // Millwork multi-cabinet run builder
+    const mw = mount(<MillworkWorkspaceViewport drawing={drawing} session={session} />);
+    click(mw.host.querySelector('[data-testid="millwork-studio-add-run"]'));
+    click(mw.host.querySelector('[data-testid="millwork-studio-add-run"]'));
+    expect(mw.host.querySelector('[data-testid="millwork-studio-run-count"]')?.textContent).toContain("2");
+    click(mw.host.querySelector('[data-testid="millwork-studio-clear-run"]'));
+    expect(mw.host.querySelector('[data-testid="millwork-studio-run-count"]')).toBeNull();
+    mw.unmount();
+
+    // Site draggable pad & handle
+    const site = mount(<SiteWorkspaceViewport drawing={drawing} session={session} />);
+    expect(site.host.querySelector('[data-testid="site-studio-pad-rect"]')).not.toBeNull();
+    expect(site.host.querySelector('[data-testid="site-studio-pad-handle"]')).not.toBeNull();
+    site.unmount();
+
+    // Schedules locate button
+    const sch = mount(<SchedulesWorkspaceViewport drawing={drawing} session={session} />);
+    expect(sch.host.querySelector('[data-testid="schedules-studio-locate"]')).not.toBeNull();
+    sch.unmount();
+
+    // BIM ViewTemplateEditorModal
+    const model = newBimModel("vtmpl");
+    const v1 = makeView(model.mint(), "L1 Plan", "plan");
+    model.addView(v1);
+    let closed = false;
+    const modal = mount(
+      <ViewTemplateEditorModal
+        open={true}
+        drawing={drawing}
+        model={model}
+        activeView={v1}
+        onClose={() => {
+          closed = true;
+        }}
+      />,
+    );
+    expect(document.body.querySelector('[data-testid="view-template-editor-modal"]')).not.toBeNull();
+    click(document.body.querySelector('[data-testid="view-template-new"]'));
+    expect(model.viewTemplates().length).toBe(1);
+    click(document.body.querySelector('[data-testid="view-template-hidden-wall"]'));
+    expect(
+      model
+        .viewTemplates()[0]!
+        .overrides.some((o) => o.target.kind === "category" && o.target.category === "wall" && o.hidden),
+    ).toBe(true);
+    click(document.body.querySelector('[data-testid="view-template-apply-selected"]'));
+    expect(
+      v1.overrides.some((o) => o.target.kind === "category" && o.target.category === "wall" && o.hidden),
+    ).toBe(true);
+    click(document.body.querySelector('[data-testid="view-template-close"]'));
+    expect(closed).toBe(true);
+    modal.unmount();
+  });
+
+  it("wires Round 2 interactive controls and export buttons across studios", () => {
+    const { drawing, session } = makeSession("wave13-r2", "Wave13R2");
+
+    const mw = mount(<MillworkWorkspaceViewport drawing={drawing} session={session} />);
+    expect(mw.host.querySelector('[data-testid="millwork-studio-export-dxf"]')).not.toBeNull();
+    mw.unmount();
+
+    const site = mount(<SiteWorkspaceViewport drawing={drawing} session={session} />);
+    expect(site.host.querySelector('[data-testid="site-studio-export-geojson"]')).not.toBeNull();
+    expect(site.host.querySelector('[data-testid="site-studio-export-landxml"]')).not.toBeNull();
+    site.unmount();
+
+    const sch = mount(<SchedulesWorkspaceViewport drawing={drawing} session={session} />);
+    expect(sch.host.querySelector('[data-testid="schedules-studio-export-xlsx"]')).not.toBeNull();
+    sch.unmount();
+
+    const mep = mount(<MepWorkspaceViewport drawing={drawing} session={session} />);
+    click(mep.host.querySelector('[data-testid="mep-studio-add-fixture"]'));
+    click(mep.host.querySelector('[data-testid="mep-studio-add-fixture"]'));
+    expect(mep.host.querySelector('[data-testid="mep-studio-fixtures-count"]')?.textContent).toContain("2");
+    click(mep.host.querySelector('[data-testid="mep-studio-autoroute"]'));
+    expect(mep.host.querySelector('[data-testid="mep-studio-riser-svg"]')).not.toBeNull();
+    mep.unmount();
   });
 });

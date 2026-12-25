@@ -9,6 +9,7 @@ import { t } from "../../i18n/t";
 import { useLanguage } from "../../i18n/useLanguage";
 import type { Drawing } from "../../engine/scene/drawing";
 import { useModalFocus } from "../../ui/common/modalFocus";
+import { ModalPortal } from "../../ui/common/ModalPortal";
 import {
   applyBimProjectSetup,
   DEFAULT_BIM_PROJECT_SETUP,
@@ -45,6 +46,7 @@ export function NewBimWizardModal({ open, drawing, onClose }: NewBimWizardModalP
   };
 
   return (
+    <ModalPortal onEscape={onClose}>
     <div
       ref={modalRef}
       className="titleblock-modal-backdrop"
@@ -215,5 +217,6 @@ export function NewBimWizardModal({ open, drawing, onClose }: NewBimWizardModalP
         </div>
       </div>
     </div>
+    </ModalPortal>
   );
 }

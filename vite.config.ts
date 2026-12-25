@@ -165,6 +165,10 @@ export default defineConfig(async () => ({
         manualChunks(id: string) {
           if (/[\\/]node_modules[\\/]three[\\/]/.test(id)) return "vendor-three";
           if (/[\\/]node_modules[\\/](react|react-dom|scheduler)[\\/]/.test(id)) return "vendor-react";
+          if (/[\\/]node_modules[\\/]dockview(-react|-core)?[\\/]/.test(id)) return "vendor-dockview";
+          if (/[\\/]node_modules[\\/]pdf-lib[\\/]/.test(id)) return "vendor-pdf-lib";
+          if (/[\\/]node_modules[\\/]zod[\\/]/.test(id)) return "vendor-zod";
+          if (/[\\/]src[\\/]i18n[\\/]catalog\.ts$/.test(id)) return "i18n-en-catalog";
           return undefined;
         },
       },

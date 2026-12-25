@@ -30,6 +30,7 @@ import {
 import { getBimState, notifyBimState, subscribeBimState } from "../../bim/state/bimDocumentStore";
 import { elementOfEmitted } from "../../bim/element/solve";
 import { syncEmitted } from "../../bim/element/sync";
+import { focusBimElementsInModel, focusEntitiesInModel } from "./studioFocus";
 import {
   AMSPEC_FORMAT,
   AMSPEC_SCHEMA_VERSION,
@@ -256,6 +257,69 @@ export function SpecWorkspaceViewport({
     setNotice(t("specStudio.bulkAssigned", { count: String(count) }));
   };
 
+  const handleAssignToSelection = () => {
+    if (!activeItem || drawing.selected.size === 0) return;
+    let count = 0;
+    if (bimState) {
+      const seenTypes = new Set<string>();
+      for (const eid of drawing.selected) {
+        const ent = drawing.get(eid);
+        const bimId = ent ? elementOfEmitted(ent) : null;
+        const el = bimId ? bimState.model.element(bimId) : undefined;
+        if (el && !seenTypes.has(el.typeId)) {
+          seenTypes.add(el.typeId);
+          assignSpecToType(bimState.model, el.typeId, activeItem.id);
+          count++;
+        }
+      }
+      if (count > 0) {
+        notifyBimState(drawing);
+        syncEmitted(drawing, bimState.model, "AssignSpecToSelection");
+      }
+    }
+    const seenMats = new Set<string>();
+    for (const eid of drawing.selected) {
+      const ent = drawing.get(eid);
+      const matId = ent && "material" in ent && typeof ent.material === "string" ? ent.material : null;
+      if (matId && !seenMats.has(matId)) {
+        seenMats.add(matId);
+        assignSpecToDrawingMaterial(drawing, matId, activeItem.id);
+        count++;
+      }
+    }
+    setNotice(t("specStudio.assignedSelected", { count: String(count) }));
+  };
+
+  const handleHighlightUnassigned = () => {
+    if (bimState) {
+      const unassignedTypeIds = new Set(
+        bimState.model
+          .types()
+          .filter((ty) => !ty.values[SPEC_ITEM_PARAMETER])
+          .map((ty) => ty.id),
+      );
+      const elIds = bimState.model
+        .elements()
+        .filter((el) => unassignedTypeIds.has(el.typeId))
+        .map((el) => el.id);
+      if (elIds.length === 0) {
+        setNotice(t("specStudio.noneUnassigned"));
+        return;
+      }
+      focusBimElementsInModel(drawing, elIds);
+      return;
+    }
+    const unassignedMatIds = new Set(unassignedCadMats.map((m) => m.id));
+    const entIds = [...drawing.modelSpace().all()]
+      .filter((e) => "material" in e && typeof e.material === "string" && unassignedMatIds.has(e.material))
+      .map((e) => e.id);
+    if (entIds.length === 0) {
+      setNotice(t("specStudio.noneUnassigned"));
+      return;
+    }
+    focusEntitiesInModel(drawing, entIds);
+  };
+
   const handleExportAmspec = () => {
     if (!specDoc) return;
     triggerDownload("project.amspec", serializeSpecDocument(specDoc), "application/json");
@@ -290,6 +354,34 @@ export function SpecWorkspaceViewport({
     const bytes = await exportSpecManualPdf(specDoc);
     triggerDownload("project-manual.pdf", bytes, "application/pdf");
     setNotice(t("specsPanel.notice.exported"));
+  };
+
+  const handleExportXlsx = async () => {
+    if (!specDoc) return;
+    const { buildXlsxWorkbook } = await import("../../io/xlsxExport");
+    const sectionRows = specDoc.items.map((it) => [it.code, it.title, it.keynote, it.metadata.manufacturer ?? ""]);
+    const matRows = materials.map((m) => {
+      const linkId = matLinks[m.id];
+      const item = linkId ? specDoc.items.find((it) => it.id === linkId) : undefined;
+      return [m.name, item ? item.code : "", item ? item.title : ""];
+    });
+    const auditRows = bimState
+      ? bimState.model
+          .types()
+          .filter((ty) => !ty.values[SPEC_ITEM_PARAMETER])
+          .map((ty) => [ty.name, ty.category, "Missing"])
+      : unassignedCadMats.map((m) => [m.name, "Material", "Missing"]);
+    const bytes = buildXlsxWorkbook([
+      { name: "Sections", columns: ["Code", "Title", "Keynote", "Manufacturer"], rows: sectionRows },
+      { name: "Materials", columns: ["Material", "Code", "Title"], rows: matRows },
+      { name: "Audit", columns: ["Item", "Category", "Status"], rows: auditRows },
+    ]);
+    triggerDownload(
+      exportBaseName(drawing) + "-specs.xlsx",
+      bytes,
+      "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    );
+    setNotice(t("specStudio.xlsxExported"));
   };
 
   const handleExportSubmittals = () => {
@@ -412,6 +504,25 @@ export function SpecWorkspaceViewport({
             {t("specStudio.bulkAssign")}
           </button>
         )}
+        {specDoc && (
+          <button
+            type="button"
+            data-testid="spec-studio-assign-selected"
+            disabled={!activeItem || drawing.selected.size === 0}
+            style={toolBtn(false)}
+            onClick={handleAssignToSelection}
+          >
+            {t("specStudio.assignSelected")}
+          </button>
+        )}
+        <button
+          type="button"
+          data-testid="spec-studio-highlight-unassigned"
+          style={toolBtn(false)}
+          onClick={handleHighlightUnassigned}
+        >
+          {t("specStudio.highlightUnassigned")}
+        </button>
         {bimState && specDoc && (
           <button
             type="button"
@@ -444,6 +555,15 @@ export function SpecWorkspaceViewport({
         </button>
         <button type="button" style={toolBtn(false)} disabled={!specDoc} onClick={() => void handleExportPdf().catch(() => {})}>
           {t("bim.spec.ui.pdfBtn")}
+        </button>
+        <button
+          type="button"
+          data-testid="spec-studio-export-xlsx"
+          style={toolBtn(false)}
+          disabled={!specDoc}
+          onClick={() => void handleExportXlsx().catch(() => {})}
+        >
+          {t("specStudio.exportXlsx")}
         </button>
         {totalTracked > 0 && (
           <span
@@ -796,6 +916,21 @@ export function SpecWorkspaceViewport({
                       <div style={{ display: "inline-flex", gap: 3 }}>
                         <button
                           type="button"
+                          data-testid={"spec-studio-locate-mat-" + m.id}
+                          title={t("specStudio.locateInModel")}
+                          style={{ ...toolBtn(false), padding: "2px 5px", fontSize: 10 }}
+                          onClick={() => {
+                            const ids: string[] = [];
+                            for (const e of drawing.modelSpace().all()) {
+                              if ((e as { materialId?: string }).materialId === m.id) ids.push(e.id);
+                            }
+                            focusEntitiesInModel(drawing, ids, true);
+                          }}
+                        >
+                          ⌖
+                        </button>
+                        <button
+                          type="button"
                           data-testid={"spec-studio-assign-mat-" + m.id}
                           disabled={!activeItem}
                           style={{ ...toolBtn(false), padding: "2px 6px", fontSize: 10 }}
@@ -859,6 +994,21 @@ export function SpecWorkspaceViewport({
                         {assignedItem ? assignedItem.code : t("specStudio.unassigned")}
                       </span>
                       <div style={{ display: "inline-flex", gap: 3 }}>
+                        <button
+                          type="button"
+                          data-testid={"spec-studio-locate-type-" + ty.id}
+                          title={t("specStudio.locateInModel")}
+                          style={{ ...toolBtn(false), padding: "2px 5px", fontSize: 10 }}
+                          onClick={() => {
+                            const elIds = bimState.model
+                              .elements()
+                              .filter((el) => el.typeId === ty.id)
+                              .map((el) => el.id);
+                            focusBimElementsInModel(drawing, elIds, true);
+                          }}
+                        >
+                          ⌖
+                        </button>
                         <button
                           type="button"
                           data-testid={"spec-studio-assign-type-" + ty.id}

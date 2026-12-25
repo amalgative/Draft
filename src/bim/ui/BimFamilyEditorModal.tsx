@@ -9,6 +9,7 @@ import { t } from "../../i18n/t";
 import { useLanguage } from "../../i18n/useLanguage";
 import type { Drawing } from "../../engine/scene/drawing";
 import { useModalFocus } from "../../ui/common/modalFocus";
+import { ModalPortal } from "../../ui/common/ModalPortal";
 import { FAMILY_DISCIPLINES, type FamilyDiscipline } from "../element/family";
 import {
   createDefaultCustomFamily,
@@ -141,6 +142,7 @@ export function BimFamilyEditorModal({
   };
 
   return (
+    <ModalPortal onEscape={onClose}>
     <div
       ref={modalRef}
       className="titleblock-modal-backdrop"
@@ -614,5 +616,6 @@ export function BimFamilyEditorModal({
         </div>
       </div>
     </div>
+    </ModalPortal>
   );
 }

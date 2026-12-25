@@ -7,7 +7,7 @@
  * rails, with top-bar Lighting Look pills, Visual Style, Resolution, and PNG capture.
  */
 
-import { lazy, Suspense, useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { t } from "../../i18n/t";
 import type { StringKey } from "../../i18n/catalog";
 import { useLanguage } from "../../i18n/useLanguage";
@@ -48,6 +48,11 @@ import { SOLAR_DATE_PRESETS } from "../../engine/render3d/solarCalc";
 import { bus } from "../../ipc/bus";
 import { exportBaseName, setDocumentMode } from "../../state/documents";
 import { getBimState } from "../../bim/state/bimDocumentStore";
+import {
+  getRenderStudioState,
+  subscribeWorkspaceStudios,
+  updateRenderStudioState,
+} from "../../state/workspaceStudiosStore";
 import { Select } from "../common/Select";
 
 const View3D = lazy(() => import("../View3D").then((m) => ({ default: m.View3D })));
@@ -74,6 +79,17 @@ const RESOLUTIONS = [
   { id: "4k", label: "4K (3840×2160)", w: 3840, h: 2160 },
 ] as const;
 
+function captureViewportThumb(container: HTMLElement | null): string | null {
+  if (!container) return null;
+  try {
+    const canvas = container.querySelector("canvas");
+    if (!canvas || typeof canvas.toDataURL !== "function") return null;
+    return canvas.toDataURL("image/jpeg", 0.65);
+  } catch {
+    return null;
+  }
+}
+
 export function RenderWorkspaceViewport({
   drawing,
   session,
@@ -83,25 +99,43 @@ export function RenderWorkspaceViewport({
 }) {
   useLanguage();
   const [, bump] = useState(0);
-  const [rig, setRig] = useState<LightingRigState>(() => getLightingState());
-  const [visualStyle, setVisualStyle] = useState<VisualStyle>("shaded");
-  const [resId, setResId] = useState<string>("fhd");
+  const [rig, setRig] = useState<LightingRigState>(() => {
+    const saved = getRenderStudioState(drawing).lighting;
+    return saved ?? getLightingState();
+  });
   const [presetMat, setPresetMat] = useState<MaterialPresetName>(MATERIAL_PRESET_NAMES[0]!);
   const [capturing, setCapturing] = useState(false);
   const [leftOpen, setLeftOpen] = useState(true);
   const [rightOpen, setRightOpen] = useState(true);
-  const [turntableDeg, setTurntableDeg] = useState(45);
   const [clickAssign, setClickAssign] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
+  const [thumbs, setThumbs] = useState<Record<string, string>>({});
+  const [compareOpen, setCompareOpen] = useState(false);
+  const [slotA, setSlotA] = useState<string | null>(null);
+  const [slotB, setSlotB] = useState<string | null>(null);
+  const [splitPct, setSplitPct] = useState(50);
+  const vpWrapRef = useRef<HTMLDivElement>(null);
+
+  const { visualStyle, resId, turntableDeg } = getRenderStudioState(drawing);
+  const setVisualStyle = (v: VisualStyle) => updateRenderStudioState(drawing, { visualStyle: v });
+  const setResId = (v: string) => updateRenderStudioState(drawing, { resId: v });
+  const setTurntableDeg = (v: number) => updateRenderStudioState(drawing, { turntableDeg: v });
 
   useEffect(() => {
+    const saved = getRenderStudioState(drawing).lighting;
+    if (saved) updateLightingState(saved);
     const u1 = drawing.subscribe(() => bump((n) => n + 1));
-    const u2 = subscribeLightingState((next) => setRig(next));
+    const u2 = subscribeLightingState((next) => {
+      setRig(next);
+      updateRenderStudioState(drawing, { lighting: next });
+    });
     const u3 = onCameraBookmarksChange(() => bump((n) => n + 1));
+    const u4 = subscribeWorkspaceStudios(drawing, () => bump((n) => n + 1));
     return () => {
       u1();
       u2();
       u3();
+      u4();
     };
   }, [drawing]);
 
@@ -132,6 +166,10 @@ export function RenderWorkspaceViewport({
       lightingPreset: rig.preset,
       skyMode: rig.skyMode,
     });
+    const thumb = captureViewportThumb(vpWrapRef.current);
+    if (thumb) {
+      setThumbs((prev) => ({ ...prev, [name]: thumb }));
+    }
     bump((n) => n + 1);
   };
 
@@ -251,6 +289,39 @@ export function RenderWorkspaceViewport({
         <div style={{ flex: 1 }} />
         <button
           type="button"
+          data-testid="render-studio-compare-toggle"
+          aria-pressed={compareOpen}
+          style={toolBtn(compareOpen)}
+          onClick={() => setCompareOpen((v) => !v)}
+        >
+          {t("renderStudio.compareAb")}
+        </button>
+        <button
+          type="button"
+          data-testid="render-studio-capture-a"
+          style={toolBtn(false)}
+          onClick={() => {
+            const img = captureViewportThumb(vpWrapRef.current);
+            if (img) setSlotA(img);
+            setCompareOpen(true);
+          }}
+        >
+          {t("renderStudio.captureSlotA")}
+        </button>
+        <button
+          type="button"
+          data-testid="render-studio-capture-b"
+          style={toolBtn(false)}
+          onClick={() => {
+            const img = captureViewportThumb(vpWrapRef.current);
+            if (img) setSlotB(img);
+            setCompareOpen(true);
+          }}
+        >
+          {t("renderStudio.captureSlotB")}
+        </button>
+        <button
+          type="button"
           data-testid="render-studio-capture"
           disabled={capturing}
           style={{ ...toolBtn(true), fontWeight: 600 }}
@@ -326,6 +397,9 @@ export function RenderWorkspaceViewport({
                     type="button"
                     style={{
                       flex: 1,
+                      display: "flex",
+                      alignItems: "center",
+                      gap: 6,
                       background: "transparent",
                       border: "none",
                       color: "var(--text)",
@@ -333,6 +407,7 @@ export function RenderWorkspaceViewport({
                       cursor: "pointer",
                       fontSize: 11,
                       padding: 0,
+                      minWidth: 0,
                     }}
                     onClick={() =>
                       bus.emit("view3d:glide", {
@@ -342,7 +417,14 @@ export function RenderWorkspaceViewport({
                       })
                     }
                   >
-                    {bm.name}
+                    {thumbs[bm.name] && (
+                      <img
+                        src={thumbs[bm.name]}
+                        alt=""
+                        style={{ width: 40, height: 24, objectFit: "cover", borderRadius: 2, border: "1px solid var(--border)", flexShrink: 0 }}
+                      />
+                    )}
+                    <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{bm.name}</span>
                   </button>
                   <button
                     type="button"
@@ -443,7 +525,7 @@ export function RenderWorkspaceViewport({
         )}
 
         {/* Center: Live 3D PBR Viewport */}
-        <div style={{ flex: 1, minWidth: 0, position: "relative" }}>
+        <div ref={vpWrapRef} style={{ flex: 1, minWidth: 0, position: "relative" }}>
           <Suspense
             fallback={
               <div style={{ padding: 16, color: "var(--text-dim)" }}>{t("shell.loading3d")}</div>
@@ -451,6 +533,64 @@ export function RenderWorkspaceViewport({
           >
             <View3D drawing={drawing} session={session} paneId={paneId} />
           </Suspense>
+          {compareOpen && (
+            <div
+              data-testid="render-studio-compare-view"
+              style={{
+                position: "absolute",
+                inset: 12,
+                background: "var(--bg-panel)",
+                border: "1px solid var(--border)",
+                borderRadius: 6,
+                display: "flex",
+                flexDirection: "column",
+                overflow: "hidden",
+              }}
+            >
+              <div style={{ flex: 1, position: "relative", minHeight: 0, display: "flex", alignItems: "center", justifyContent: "center" }}>
+                {slotA && slotB ? (
+                  <>
+                    <img src={slotB} alt={t("renderStudio.slotB")} style={{ position: "absolute", inset: 0, width: "100%", height: "100%", objectFit: "contain" }} />
+                    <img
+                      src={slotA}
+                      alt={t("renderStudio.slotA")}
+                      style={{
+                        position: "absolute",
+                        inset: 0,
+                        width: "100%",
+                        height: "100%",
+                        objectFit: "contain",
+                        clipPath: "inset(0 " + String(100 - splitPct) + "% 0 0)",
+                      }}
+                    />
+                    <span style={{ position: "absolute", top: 8, left: 8, padding: "2px 6px", fontSize: 10, borderRadius: 3, background: "var(--hud-bg)", color: "var(--hud-text)", border: "1px solid var(--hud-border)" }}>
+                      {t("renderStudio.slotA")}
+                    </span>
+                    <span style={{ position: "absolute", top: 8, right: 8, padding: "2px 6px", fontSize: 10, borderRadius: 3, background: "var(--hud-bg)", color: "var(--hud-text)", border: "1px solid var(--hud-border)" }}>
+                      {t("renderStudio.slotB")}
+                    </span>
+                  </>
+                ) : (
+                  <div style={{ padding: 16, fontSize: 12, color: "var(--text-dim)", textAlign: "center", maxWidth: 380 }}>
+                    {t("renderStudio.compareHint")}
+                  </div>
+                )}
+              </div>
+              <div style={{ display: "flex", alignItems: "center", gap: 8, padding: "6px 10px", borderTop: "1px solid var(--border)", background: "var(--bg)" }}>
+                <span style={{ fontSize: 10.5, color: "var(--text-dim)" }}>{t("renderStudio.slotA")}</span>
+                <input
+                  type="range"
+                  data-testid="render-studio-compare-slider"
+                  min={0}
+                  max={100}
+                  value={splitPct}
+                  onChange={(e) => setSplitPct(Number(e.target.value))}
+                  style={{ flex: 1 }}
+                />
+                <span style={{ fontSize: 10.5, color: "var(--text-dim)" }}>{t("renderStudio.slotB")}</span>
+              </div>
+            </div>
+          )}
         </div>
 
         {/* Right: Materials & Swatches */}

@@ -77,18 +77,27 @@ describe("underlay & xref drag-drop and browse preselection", () => {
       },
     });
 
+    let resolvePrompt: (() => void) | null = null;
+    const promptReady = new Promise<void>((r) => {
+      resolvePrompt = r;
+    });
     const d = new Drawing("host", "Host");
     const session = new CommandSession(d, {
       onRepaint: () => {},
-      onPromptChange: () => {},
+      onPromptChange: () => {
+        if (session.pendingKind === "point" && resolvePrompt) {
+          const done = resolvePrompt;
+          resolvePrompt = null;
+          done();
+        }
+      },
       onEcho: () => {},
     });
 
     preselectXrefAction("Attach", { path: token });
     const run = session.run(registry.get("xref.manage")!);
-    await settle();
+    await promptReady;
     session.submitText("50,60");
-    await settle();
     await run;
 
     const list = xrefs(d);

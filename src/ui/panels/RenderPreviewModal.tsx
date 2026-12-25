@@ -3,6 +3,7 @@ import { t } from "../../i18n/t";
 import { useLanguage } from "../../i18n/useLanguage";
 import { packFramesToZip } from "../../engine/render3d/animationExport";
 import { useModalFocus } from "../common/modalFocus";
+import { ModalPortal } from "../common/ModalPortal";
 
 export interface RenderPreviewFrame {
   readonly label: string;
@@ -166,6 +167,7 @@ export function RenderPreviewModal({ open, frames, onClose }: RenderPreviewModal
   };
 
   return (
+    <ModalPortal onEscape={onClose}>
     <div
       ref={modalRef}
       className="titleblock-modal-backdrop"
@@ -319,6 +321,7 @@ export function RenderPreviewModal({ open, frames, onClose }: RenderPreviewModal
         )}
       </div>
     </div>
+    </ModalPortal>
   );
 }
 

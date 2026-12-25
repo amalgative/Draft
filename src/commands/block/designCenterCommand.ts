@@ -2,7 +2,6 @@ import { bus } from "../../ipc/bus";
 import { amdrRead, pickFileToRead, readFileBytes } from "../../ipc/commands";
 import { deserialize } from "../../io/amdr";
 import { Drawing } from "../../engine/scene/drawing";
-import { importDxf } from "../../io/dxfImport";
 import { isBinaryDxf, decodeTextDxf } from "../../io/dxfBinary";
 import {
   DESIGN_CENTER_KINDS,
@@ -46,6 +45,7 @@ export async function loadDesignCenterDrawingFromFile(path: string): Promise<Dra
     const decoded = decodeTextDxf(bytes);
     if ("refused" in decoded) return null;
     const temp = new Drawing(`dc-file-${Date.now()}`, path);
+    const { importDxf } = await import("../../io/dxfImport");
     const res = importDxf(decoded.text, () => temp.nextId());
     for (const l of res.layers) temp.addLayer(l);
     for (const ts of res.textStyles) temp.addTextStyle(ts);

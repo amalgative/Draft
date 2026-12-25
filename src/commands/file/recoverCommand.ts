@@ -15,7 +15,7 @@ import type { CommandDef } from "../types";
 import { errorText } from "../errorText";
 import { historyFor } from "../../engine/commands/historyFor";
 import { allowDiscard } from "./closeGuard";
-import { mergeDxf, mergeDxfBytes, type Ctx } from "./mergeImport";
+import type { Ctx } from "./mergeImport";
 import { readDwgInto } from "./readDwg";
 
 export interface RecoverOutcome {
@@ -64,10 +64,12 @@ export async function recoverBytes(
   const found = sniff(bytes, path);
 
   if (found.format === "dxf") {
+    const { mergeDxf } = await import("./mergeImport");
     const text = new TextDecoder().decode(bytes);
     const landed = mergeDxf(target, text, "DXF", { summary: false });
     if (!landed) return { ok: false, skipped: 0, audit: emptyAudit, droppedNote: null };
   } else if (found.format === "dxf-binary") {
+    const { mergeDxfBytes } = await import("./mergeImport");
     const landed = mergeDxfBytes(target, bytes, "DXF", path, { summary: false });
     if (!landed) return { ok: false, skipped: 0, audit: emptyAudit, droppedNote: null };
   } else if (found.format === "dwg") {

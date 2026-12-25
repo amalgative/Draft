@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { Drawing } from "../../engine/scene/drawing";
 import type { CommandSession } from "../../commands/session";
 import { bus } from "../../ipc/bus";
@@ -9,6 +9,11 @@ import { PanelMenu, usePanelMenu } from "./panelMenu";
 import { panelLevelItems } from "./panelLevelMenu";
 import { historyFor } from "../../engine/commands/historyFor";
 import { ModifyEntitiesCommand } from "../../engine/commands/entityCommands";
+import {
+  getCoordinationStudioState,
+  subscribeWorkspaceStudios,
+  updateCoordinationStudioState,
+} from "../../state/workspaceStudiosStore";
 import {
   buildClashMarkerEntities,
   CLASH_STATUS_ORDER,
@@ -47,11 +52,24 @@ export function CoordinationPanel({
   useLanguage();
   const menu = usePanelMenu();
   const fileInputRef = useRef<HTMLInputElement | null>(null);
-  const [clearanceRaw, setClearanceRaw] = useState("25");
-  const [includeSame, setIncludeSame] = useState(false);
-  const [statusFilter, setStatusFilter] = useState<ClashStatus | "all">("all");
-  const [clashes, setClashes] = useState<CoordinationClash[]>([]);
+  const [, bump] = useState(0);
   const [notice, setNotice] = useState<string | null>(null);
+
+  useEffect(() => subscribeWorkspaceStudios(drawing, () => bump((n) => n + 1)), [drawing]);
+
+  const { clearanceRaw, includeSame, statusFilter, clashes } = getCoordinationStudioState(drawing);
+  const setClearanceRaw = (v: string) => updateCoordinationStudioState(drawing, { clearanceRaw: v });
+  const setIncludeSame = (v: boolean) => updateCoordinationStudioState(drawing, { includeSame: v });
+  const setStatusFilter = (v: ClashStatus | "all") =>
+    updateCoordinationStudioState(drawing, { statusFilter: v });
+  const setClashes = (
+    next:
+      | readonly CoordinationClash[]
+      | ((prev: readonly CoordinationClash[]) => readonly CoordinationClash[]),
+  ) =>
+    updateCoordinationStudioState(drawing, (prev) => ({
+      clashes: typeof next === "function" ? next(prev.clashes) : next,
+    }));
 
   const groups = groupClashesByDisciplinePair(clashes);
   const visibleClashes = filterClashes(clashes, { status: statusFilter });

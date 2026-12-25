@@ -36,7 +36,17 @@ import {
   extractContours,
   SAMPLE_TOPO_POINTS,
 } from "../engine/workspaces/siteCivil";
-import { buildMepRunEntities, type MepRun } from "../engine/workspaces/mepSystems";
+import {
+  buildMepRunEntities,
+  checkMepStructuralClearances,
+  type MepRun,
+} from "../engine/workspaces/mepSystems";
+import {
+  updateCoordinationStudioState,
+  updateMepStudioState,
+  updateMillworkStudioState,
+  updateSiteStudioState,
+} from "../state/workspaceStudiosStore";
 import type { DocumentKind, WorkspaceModeId } from "../engine/workspaceModes";
 import { newDocument, setDocumentMode, setUnitsOf, unitsOf } from "../state/documents";
 import { setCamSetup } from "../state/camSetupStore";
@@ -752,6 +762,7 @@ function populateCoordClash(drawing: Drawing): void {
   drawing.add(makeSampleSolidBox("cc-duct-2", lDuct, 5600, -300, 2500, 450, 5100, 350));
 
   const clashes = runCoordinationClashCheck(drawing, { clearanceMm: 50 });
+  updateCoordinationStudioState(drawing, { clearanceRaw: "50", clashes });
   for (const m of buildClashMarkerEntities(clashes, lCoord, 280)) {
     drawing.add(m);
   }
@@ -778,6 +789,15 @@ function populateMillworkKitchen(drawing: Drawing): void {
   for (const e of buildCabinetElevationEntities(vanity900, lElev, { x: 0, y: -1800 })) {
     drawing.add(e);
   }
+  updateMillworkStudioState(drawing, {
+    presetId: base900.id,
+    widthRaw: String(base900.width),
+    depthRaw: String(base900.depth),
+    heightRaw: String(base900.height),
+    shelvesRaw: String(base900.shelfCount),
+    doorsRaw: String(base900.doorCount),
+    drawersRaw: String(base900.drawerCount ?? 0),
+  });
 }
 
 function populateSiteGrading(drawing: Drawing): void {
@@ -810,6 +830,14 @@ function populateSiteGrading(drawing: Drawing): void {
   )) {
     drawing.add(e);
   }
+  updateSiteStudioState(drawing, {
+    padElevRaw: "101.8",
+    sbFront: "4000",
+    sbBack: "2500",
+    sbLeft: "2000",
+    sbRight: "2000",
+    showSlopeHeatmap: true,
+  });
 }
 
 function populateMepRiser(drawing: Drawing): void {
@@ -877,6 +905,15 @@ function populateMepRiser(drawing: Drawing): void {
       drawing.add(e);
     }
   }
+  const runList = runs.map((r) => r.run);
+  updateMepStudioState(drawing, {
+    system: "supplyAir",
+    sizeRaw: "400",
+    elevRaw: "2650",
+    flowRaw: "420",
+    runs: runList,
+    clashes: checkMepStructuralClearances(drawing, runList),
+  });
 }
 
 /** Populate an existing empty `Drawing` with one of the non-BIM built-in samples. */

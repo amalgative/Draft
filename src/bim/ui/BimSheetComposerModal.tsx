@@ -13,6 +13,7 @@ import { failureText } from "../../failureText";
 import { useLanguage } from "../../i18n/useLanguage";
 import type { Drawing } from "../../engine/scene/drawing";
 import { useModalFocus } from "../../ui/common/modalFocus";
+import { ModalPortal } from "../../ui/common/ModalPortal";
 import { Select } from "../../ui/common/Select";
 import { auditModelSpecs } from "../element/specLink";
 import { useSettingsStore } from "../../state/settingsStore";
@@ -310,6 +311,7 @@ export function BimSheetComposerModal({
   const specAudit = auditModelSpecs(model);
 
   return (
+    <ModalPortal onEscape={onClose}>
     <div
       ref={modalRef}
       className="titleblock-modal-backdrop"
@@ -1289,6 +1291,7 @@ export function BimSheetComposerModal({
         )}
       </div>
     </div>
+    </ModalPortal>
   );
 }
 

@@ -18,6 +18,11 @@ import {
   subscribeWorkspaceCanvasTool,
 } from "../../state/workspaceCanvasTool";
 import {
+  getMepStudioState,
+  subscribeWorkspaceStudios,
+  updateMepStudioState,
+} from "../../state/workspaceStudiosStore";
+import {
   analyzeMepNetwork,
   analyzeMepRun,
   buildDefaultMepEquipment,
@@ -77,19 +82,30 @@ export function MepPanel({
 }) {
   useLanguage();
   const menu = usePanelMenu();
-  const [system, setSystem] = useState<MepSystemKind>("supplyAir");
-  const [sizeRaw, setSizeRaw] = useState("300");
-  const [elevRaw, setElevRaw] = useState("2750");
-  const [flowRaw, setFlowRaw] = useState("250");
-  const [slopeRaw, setSlopeRaw] = useState("0");
-  const [sizing, setSizing] = useState<MepSizingResult | null>(null);
-  const [runs, setRuns] = useState<MepRun[]>([]);
-  const [teeCount, setTeeCount] = useState(0);
-  const [clashes, setClashes] = useState<readonly MepClearanceIssue[]>([]);
+  const [, bump] = useState(0);
   const [notice, setNotice] = useState<string | null>(null);
   const [toolSnap, setToolSnap] = useState(() => getWorkspaceCanvasTool());
 
-  useEffect(() => subscribeWorkspaceCanvasTool(() => setToolSnap(getWorkspaceCanvasTool())), []);
+  useEffect(() => {
+    const u1 = subscribeWorkspaceCanvasTool(() => setToolSnap(getWorkspaceCanvasTool()));
+    const u2 = subscribeWorkspaceStudios(drawing, () => bump((n) => n + 1));
+    return () => {
+      u1();
+      u2();
+    };
+  }, [drawing]);
+
+  const { system, sizeRaw, elevRaw, flowRaw, slopeRaw, sizing, runs, clashes } =
+    getMepStudioState(drawing);
+  const setSystem = (v: MepSystemKind) => updateMepStudioState(drawing, { system: v });
+  const setSizeRaw = (v: string) => updateMepStudioState(drawing, { sizeRaw: v });
+  const setElevRaw = (v: string) => updateMepStudioState(drawing, { elevRaw: v });
+  const setFlowRaw = (v: string) => updateMepStudioState(drawing, { flowRaw: v });
+  const setSlopeRaw = (v: string) => updateMepStudioState(drawing, { slopeRaw: v });
+  const setSizing = (v: MepSizingResult | null) => updateMepStudioState(drawing, { sizing: v });
+  const setRuns = (v: readonly MepRun[]) => updateMepStudioState(drawing, { runs: v });
+  const setClashes = (v: readonly MepClearanceIssue[]) => updateMepStudioState(drawing, { clashes: v });
+  const teeCount = detectMepTees(runs).length;
   const routingActive = toolSnap?.kind === "mepRoute" && toolSnap.drawingId === drawing.id;
 
   const commitRunPoints = (pts3d: readonly MepPoint3[]) => {
@@ -113,7 +129,6 @@ export function MepPanel({
     setRuns(nextRuns);
     const prev = [...drawing.modelSpace().all()].filter((e) => e.generatedBy === MEP_OWNER);
     const tees = detectMepTees(nextRuns);
-    setTeeCount(tees.length);
     const nextEntities = [
       ...nextRuns.flatMap((r) => buildMepRunEntities(r, drawing.activeLayer)),
       ...buildMepTeeEntities(tees, drawing.activeLayer),
@@ -204,7 +219,6 @@ export function MepPanel({
       );
     }
     setRuns([]);
-    setTeeCount(0);
     setClashes([]);
     clearWorkspaceCanvasTool();
     setNotice(t("mep.cleared"));

@@ -93,8 +93,8 @@ describe("CamPanel (CAM Studio)", () => {
     // Launch 2D milled-kerf simulator
     const simBtn = [...host.querySelectorAll("button")].find((b) => b.textContent === "Simulate (2D Kerf)")!;
     act(() => simBtn.click());
-    expect(host.querySelector('[data-testid="cam-simulator-modal"]')).not.toBeNull();
-    expect(host.querySelector('[data-testid="cam-sim-dro"]')?.textContent).toContain("Z:");
+    expect(document.body.querySelector('[data-testid="cam-simulator-modal"]')).not.toBeNull();
+    expect(document.body.querySelector('[data-testid="cam-sim-dro"]')?.textContent).toContain("Z:");
 
     // Fit Stock button fits bounding box (100x60 + 20 margin = 120x80)
     const fitBtn = host.querySelector<HTMLButtonElement>('[data-testid="cam-fit-stock"]')!;

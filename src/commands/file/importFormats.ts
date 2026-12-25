@@ -2,7 +2,7 @@ import { unitAmount, unitName, unitScaleFactor, type BaseUnit } from "../../engi
 import { useSettingsStore } from "../../state/settingsStore";
 import type { StringKey } from "../../i18n/catalog";
 import { t, tPlural } from "../../i18n/t";
-import { meshEntitiesFor, readObj, readStl, type MeshBodies, type MeshLoss } from "../../io/meshImport";
+import type { MeshBodies, MeshLoss } from "../../io/meshImport";
 import type { AiRefusal } from "../../io/aiImport";
 import { loadKernel } from "../../engine/scene/boolean";
 import { makeLayer } from "../../engine/scene/layer";
@@ -905,6 +905,7 @@ export const IMPORT_FORMATS: readonly ImportFormat[] = [
         return false;
       }
 
+      const { readStl, meshEntitiesFor } = await import("../../io/meshImport");
       const read = readStl(bytes);
       if (!read.ok) {
         if (read.refusal.kind === "stlShortOfCount") {
@@ -934,6 +935,7 @@ export const IMPORT_FORMATS: readonly ImportFormat[] = [
     async importFrom(ctx, path) {
       const text = await readOr(ctx, path);
       if (text === null) return false;
+      const { readObj, meshEntitiesFor } = await import("../../io/meshImport");
       const read = readObj(text);
       if (!read.ok) {
         ctx.echo(t("fileImport.refuse.notObj", { file: path }), "error");
@@ -967,6 +969,7 @@ export const IMPORT_FORMATS: readonly ImportFormat[] = [
         );
         return false;
       }
+      const { meshEntitiesFor } = await import("../../io/meshImport");
       return placeMesh(ctx, path, read.value, "fileImport.use.plyLabel", meshEntitiesFor);
     },
   },
@@ -995,6 +998,7 @@ export const IMPORT_FORMATS: readonly ImportFormat[] = [
         );
         return false;
       }
+      const { meshEntitiesFor } = await import("../../io/meshImport");
       return placeMesh(ctx, path, read.value, "fileImport.use.gltfLabel", meshEntitiesFor);
     },
   },
@@ -1103,6 +1107,7 @@ export const IMPORT_FORMATS: readonly ImportFormat[] = [
         ctx.echo(t(key, { file: path }), "error");
         return false;
       }
+      const { meshEntitiesFor } = await import("../../io/meshImport");
       return placeMesh(ctx, path, read.value, "fileImport.use.threeMfLabel", meshEntitiesFor);
     },
   },

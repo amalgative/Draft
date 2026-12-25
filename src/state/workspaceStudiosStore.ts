@@ -14,7 +14,10 @@ import type {
   MepSizingResult,
   MepSystemKind,
 } from "../engine/workspaces/mepSystems";
-import { CABINET_PRESETS } from "../engine/workspaces/millwork";
+import type { LightingRigState } from "../engine/render3d/lightingRig";
+import type { VisualStyle } from "../engine/render3d/visualStyle";
+import { DEFAULT_FDM_SETTINGS, type FdmPrintSettings } from "../engine/cam/fdmPrint";
+import { CABINET_PRESETS, type CabinetSpec } from "../engine/workspaces/millwork";
 import { SAMPLE_TOPO_POINTS } from "../engine/workspaces/siteCivil";
 
 export const DEFAULT_SITE_SURVEY_CSV = SAMPLE_TOPO_POINTS.map((p) =>
@@ -31,6 +34,7 @@ export interface MepStudioState {
   readonly runs: readonly MepRun[];
   readonly clashes: readonly MepClearanceIssue[];
   readonly tab: "riser" | "runs" | "equipment";
+  readonly show3dPreview: boolean;
 }
 
 export interface CoordinationStudioState {
@@ -54,6 +58,10 @@ export interface SiteStudioState {
   readonly showSlopeHeatmap: boolean;
   readonly include3dMesh: boolean;
   readonly show3dPreview: boolean;
+  readonly padMinXFrac: number;
+  readonly padMaxXFrac: number;
+  readonly padMinYFrac: number;
+  readonly padMaxYFrac: number;
 }
 
 export interface MillworkStudioState {
@@ -70,6 +78,34 @@ export interface MillworkStudioState {
   readonly tab: "nesting" | "elevation" | "bom";
   readonly activeSheet: number;
   readonly show3dPreview: boolean;
+  readonly runItems: readonly CabinetSpec[];
+}
+
+export interface CamFdmStudioState {
+  readonly mode: "fdm" | "cnc";
+  readonly fdm: FdmPrintSettings;
+  readonly partOverrides: Readonly<
+    Record<string, { readonly infillPct?: number; readonly layerHeightMm?: number }>
+  >;
+}
+
+export interface RenderStudioState {
+  readonly visualStyle: VisualStyle;
+  readonly resId: string;
+  readonly turntableDeg: number;
+  readonly lighting?: LightingRigState;
+}
+
+export interface SchedulesStudioState {
+  readonly bimPresetId: string;
+  readonly cadPresetId: string;
+  readonly itemize: boolean;
+  readonly hiddenCols: readonly string[];
+}
+
+export interface SheetsStudioState {
+  readonly subView: "grid" | "sheet";
+  readonly activeId: string;
 }
 
 export interface WorkspaceStudiosSnapshot {
@@ -78,6 +114,10 @@ export interface WorkspaceStudiosSnapshot {
   readonly coordination: CoordinationStudioState;
   readonly site: SiteStudioState;
   readonly millwork: MillworkStudioState;
+  readonly camFdm?: CamFdmStudioState;
+  readonly render?: RenderStudioState;
+  readonly schedules?: SchedulesStudioState;
+  readonly sheets?: SheetsStudioState;
 }
 
 function defaultMep(): MepStudioState {
@@ -91,6 +131,7 @@ function defaultMep(): MepStudioState {
     runs: [],
     clashes: [],
     tab: "riser",
+    show3dPreview: false,
   };
 }
 
@@ -118,6 +159,10 @@ function defaultSite(): SiteStudioState {
     showSlopeHeatmap: false,
     include3dMesh: true,
     show3dPreview: false,
+    padMinXFrac: 0.25,
+    padMaxXFrac: 0.75,
+    padMinYFrac: 0.25,
+    padMaxYFrac: 0.75,
   };
 }
 
@@ -137,6 +182,39 @@ function defaultMillwork(): MillworkStudioState {
     tab: "nesting",
     activeSheet: 0,
     show3dPreview: false,
+    runItems: [],
+  };
+}
+
+function defaultCamFdm(): CamFdmStudioState {
+  return {
+    mode: "fdm",
+    fdm: { ...DEFAULT_FDM_SETTINGS },
+    partOverrides: {},
+  };
+}
+
+function defaultRender(): RenderStudioState {
+  return {
+    visualStyle: "shaded",
+    resId: "fhd",
+    turntableDeg: 45,
+  };
+}
+
+function defaultSchedules(): SchedulesStudioState {
+  return {
+    bimPresetId: "doors",
+    cadPresetId: "layers",
+    itemize: true,
+    hiddenCols: [],
+  };
+}
+
+function defaultSheets(): SheetsStudioState {
+  return {
+    subView: "grid",
+    activeId: "",
   };
 }
 
@@ -145,6 +223,10 @@ interface StoreEntry {
   coordination: CoordinationStudioState;
   site: SiteStudioState;
   millwork: MillworkStudioState;
+  camFdm: CamFdmStudioState;
+  render: RenderStudioState;
+  schedules: SchedulesStudioState;
+  sheets: SheetsStudioState;
   listeners: Set<() => void>;
 }
 
@@ -158,6 +240,10 @@ function entryOf(drawing: Drawing): StoreEntry {
       coordination: defaultCoordination(),
       site: defaultSite(),
       millwork: defaultMillwork(),
+      camFdm: defaultCamFdm(),
+      render: defaultRender(),
+      schedules: defaultSchedules(),
+      sheets: defaultSheets(),
       listeners: new Set(),
     };
     entries.set(drawing, e);
@@ -167,6 +253,10 @@ function entryOf(drawing: Drawing): StoreEntry {
 
 function notify(e: StoreEntry): void {
   for (const fn of e.listeners) fn();
+}
+
+export function hasWorkspaceStudiosState(drawing: Drawing): boolean {
+  return entries.has(drawing);
 }
 
 export function subscribeWorkspaceStudios(drawing: Drawing, fn: () => void): () => void {
@@ -239,6 +329,66 @@ export function updateMillworkStudioState(
   return e.millwork;
 }
 
+export function getCamFdmStudioState(drawing: Drawing): CamFdmStudioState {
+  return entryOf(drawing).camFdm;
+}
+
+export function updateCamFdmStudioState(
+  drawing: Drawing,
+  patch: Partial<CamFdmStudioState> | ((prev: CamFdmStudioState) => Partial<CamFdmStudioState>),
+): CamFdmStudioState {
+  const e = entryOf(drawing);
+  const delta = typeof patch === "function" ? patch(e.camFdm) : patch;
+  e.camFdm = { ...e.camFdm, ...delta };
+  notify(e);
+  return e.camFdm;
+}
+
+export function getRenderStudioState(drawing: Drawing): RenderStudioState {
+  return entryOf(drawing).render;
+}
+
+export function updateRenderStudioState(
+  drawing: Drawing,
+  patch: Partial<RenderStudioState> | ((prev: RenderStudioState) => Partial<RenderStudioState>),
+): RenderStudioState {
+  const e = entryOf(drawing);
+  const delta = typeof patch === "function" ? patch(e.render) : patch;
+  e.render = { ...e.render, ...delta };
+  notify(e);
+  return e.render;
+}
+
+export function getSchedulesStudioState(drawing: Drawing): SchedulesStudioState {
+  return entryOf(drawing).schedules;
+}
+
+export function updateSchedulesStudioState(
+  drawing: Drawing,
+  patch: Partial<SchedulesStudioState> | ((prev: SchedulesStudioState) => Partial<SchedulesStudioState>),
+): SchedulesStudioState {
+  const e = entryOf(drawing);
+  const delta = typeof patch === "function" ? patch(e.schedules) : patch;
+  e.schedules = { ...e.schedules, ...delta };
+  notify(e);
+  return e.schedules;
+}
+
+export function getSheetsStudioState(drawing: Drawing): SheetsStudioState {
+  return entryOf(drawing).sheets;
+}
+
+export function updateSheetsStudioState(
+  drawing: Drawing,
+  patch: Partial<SheetsStudioState> | ((prev: SheetsStudioState) => Partial<SheetsStudioState>),
+): SheetsStudioState {
+  const e = entryOf(drawing);
+  const delta = typeof patch === "function" ? patch(e.sheets) : patch;
+  e.sheets = { ...e.sheets, ...delta };
+  notify(e);
+  return e.sheets;
+}
+
 export function serializeWorkspaceStudios(drawing: Drawing): WorkspaceStudiosSnapshot {
   const e = entryOf(drawing);
   return {
@@ -247,6 +397,10 @@ export function serializeWorkspaceStudios(drawing: Drawing): WorkspaceStudiosSna
     coordination: e.coordination,
     site: e.site,
     millwork: e.millwork,
+    camFdm: e.camFdm,
+    render: e.render,
+    schedules: e.schedules,
+    sheets: e.sheets,
   };
 }
 
@@ -269,6 +423,18 @@ export function hydrateWorkspaceStudios(drawing: Drawing, raw: unknown): boolean
   }
   if (obj.millwork && typeof obj.millwork === "object") {
     e.millwork = { ...defaultMillwork(), ...(obj.millwork as Partial<MillworkStudioState>) };
+  }
+  if (obj.camFdm && typeof obj.camFdm === "object") {
+    e.camFdm = { ...defaultCamFdm(), ...(obj.camFdm as Partial<CamFdmStudioState>) };
+  }
+  if (obj.render && typeof obj.render === "object") {
+    e.render = { ...defaultRender(), ...(obj.render as Partial<RenderStudioState>) };
+  }
+  if (obj.schedules && typeof obj.schedules === "object") {
+    e.schedules = { ...defaultSchedules(), ...(obj.schedules as Partial<SchedulesStudioState>) };
+  }
+  if (obj.sheets && typeof obj.sheets === "object") {
+    e.sheets = { ...defaultSheets(), ...(obj.sheets as Partial<SheetsStudioState>) };
   }
   notify(e);
   return true;

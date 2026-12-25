@@ -10,6 +10,7 @@ import { useLanguage } from "../../i18n/useLanguage";
 import { bus } from "../../ipc/bus";
 import type { Drawing } from "../../engine/scene/drawing";
 import { useModalFocus } from "../../ui/common/modalFocus";
+import { ModalPortal } from "../../ui/common/ModalPortal";
 import { copyElementsToLevels } from "../element/multiStorey";
 import { syncEmitted } from "../element/sync";
 import { getBimState, notifyBimState } from "../state/bimDocumentStore";
@@ -60,6 +61,7 @@ function CopyToLevelsModal({
   };
 
   return (
+    <ModalPortal onEscape={onClose}>
     <div
       ref={modalRef}
       className="titleblock-modal-backdrop"
@@ -136,6 +138,7 @@ function CopyToLevelsModal({
         </div>
       </div>
     </div>
+    </ModalPortal>
   );
 }
 

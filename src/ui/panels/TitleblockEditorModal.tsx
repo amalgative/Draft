@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { t } from "../../i18n/t";
 import { useLanguage } from "../../i18n/useLanguage";
 import { useModalFocus } from "../common/modalFocus";
+import { ModalPortal } from "../common/ModalPortal";
 import { Select } from "../common/Select";
 import {
   BUILTIN_TITLEBLOCK_PRESETS,
@@ -72,6 +73,7 @@ export function TitleblockEditorModal({
   };
 
   return (
+    <ModalPortal onEscape={onCancel}>
     <div
       ref={modalRef}
       className="titleblock-modal-backdrop"
@@ -443,6 +445,7 @@ export function TitleblockEditorModal({
         </div>
       </div>
     </div>
+    </ModalPortal>
   );
 }
 

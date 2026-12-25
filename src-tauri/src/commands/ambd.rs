@@ -178,6 +178,18 @@ pub fn ambd_write(path: String, doc_json: String) -> Result<(), String> {
             .map_err(|e| e.to_string())?;
     }
 
+    if doc.get("studios").map_or(false, |v| !v.is_null()) {
+        tx.execute(
+            "INSERT INTO model_document (key, value) VALUES ('studios', ?1)
+             ON CONFLICT(key) DO UPDATE SET value = ?1",
+            params![doc["studios"].to_string()],
+        )
+        .map_err(|e| e.to_string())?;
+    } else {
+        tx.execute("DELETE FROM model_document WHERE key = 'studios'", [])
+            .map_err(|e| e.to_string())?;
+    }
+
     for meta_key in ["designOptionSets", "projectParameters", "customFamilies", "viewTemplates", "federatedLinks", "areaProgramTargets"] {
         if let Some(val) = doc.get(meta_key).filter(|v| v.is_array() && !v.as_array().unwrap().is_empty()) {
             tx.execute(
@@ -494,6 +506,14 @@ pub fn ambd_read(path: String) -> Result<Option<String>, String> {
     {
         root.insert("spec".into(), spec_val);
     }
+    if let Some(studios_val) = meta
+        .get("studios")
+        .and_then(|v| v.as_str())
+        .and_then(|s| serde_json::from_str::<Value>(s).ok())
+        .filter(|v| !v.is_null())
+    {
+        root.insert("studios".into(), studios_val);
+    }
     for meta_key in ["designOptionSets", "projectParameters", "customFamilies", "viewTemplates", "federatedLinks", "areaProgramTargets"] {
         if let Some(val) = meta
             .get(meta_key)
@@ -591,6 +611,10 @@ mod tests {
                 "project": { "name": "Tower A", "number": "2026-01" },
                 "items": []
             },
+            "studios": {
+                "version": 1,
+                "workspaceStudios": { "version": 1, "mep": { "system": "sanitary" } }
+            },
             "designOptionSets": [
                 { "id": "DS1", "name": "Facade", "primaryOptionId": "O1", "options": [{ "id": "O1", "name": "Brick" }] }
             ],
@@ -638,6 +662,7 @@ mod tests {
         assert_eq!(back["titleblocks"], doc["titleblocks"]);
         assert_eq!(back["phases"], doc["phases"]);
         assert_eq!(back["spec"], doc["spec"]);
+        assert_eq!(back["studios"], doc["studios"]);
         assert_eq!(back["designOptionSets"], doc["designOptionSets"]);
         assert_eq!(back["projectParameters"], doc["projectParameters"]);
         assert_eq!(back["customFamilies"], doc["customFamilies"]);

@@ -5,7 +5,7 @@
  * driven directly by `src/engine/workspaces/siteCivil.ts`.
  */
 
-import { lazy, Suspense, useEffect, useMemo, useState } from "react";
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { t } from "../../i18n/t";
 import { useLanguage } from "../../i18n/useLanguage";
 import type { Drawing } from "../../engine/scene/drawing";
@@ -67,6 +67,16 @@ export function SiteWorkspaceViewport({
   useLanguage();
   const [, bump] = useState(0);
   const [notice, setNotice] = useState<string | null>(null);
+  const [padDrag, setPadDrag] = useState<{
+    mode: "move" | "resize";
+    startClientX: number;
+    startClientY: number;
+    minX: number;
+    maxX: number;
+    minY: number;
+    maxY: number;
+  } | null>(null);
+  const svgRef = useRef<SVGSVGElement>(null);
 
   useEffect(() => subscribeWorkspaceStudios(drawing, () => bump((n) => n + 1)), [drawing]);
 
@@ -84,6 +94,10 @@ export function SiteWorkspaceViewport({
     showSlopeHeatmap,
     include3dMesh,
     show3dPreview,
+    padMinXFrac,
+    padMaxXFrac,
+    padMinYFrac,
+    padMaxYFrac,
   } = getSiteStudioState(drawing);
   const setCsvText = (v: string) => updateSiteStudioState(drawing, { csvText: v });
   const setIntervalRaw = (v: string) => updateSiteStudioState(drawing, { intervalRaw: v });
@@ -106,10 +120,10 @@ export function SiteWorkspaceViewport({
     const interval = Math.max(0.1, Number(intervalRaw) || 0.5);
     const contours = extractContours(grid, interval);
     const padBounds = {
-      minX: grid.minX + (grid.maxX - grid.minX) * 0.25,
-      maxX: grid.minX + (grid.maxX - grid.minX) * 0.75,
-      minY: grid.minY + (grid.maxY - grid.minY) * 0.25,
-      maxY: grid.minY + (grid.maxY - grid.minY) * 0.75,
+      minX: grid.minX + (grid.maxX - grid.minX) * padMinXFrac,
+      maxX: grid.minX + (grid.maxX - grid.minX) * padMaxXFrac,
+      minY: grid.minY + (grid.maxY - grid.minY) * padMinYFrac,
+      maxY: grid.minY + (grid.maxY - grid.minY) * padMaxYFrac,
     };
     const padElev = Number(padElevRaw) || 101.8;
     const pad = { ...padBounds, elevation: padElev };
@@ -126,7 +140,46 @@ export function SiteWorkspaceViewport({
       },
     );
     return { grid, contours, pad, cutFill, slope, arrows, setbacks };
-  }, [csvText, intervalRaw, padElevRaw, sbFront, sbBack, sbLeft, sbRight]);
+  }, [csvText, intervalRaw, padElevRaw, sbFront, sbBack, sbLeft, sbRight, padMinXFrac, padMaxXFrac, padMinYFrac, padMaxYFrac]);
+
+  useEffect(() => {
+    if (!padDrag) return;
+    const onMove = (ev: PointerEvent) => {
+      const svg = svgRef.current;
+      if (!svg) return;
+      const rect = svg.getBoundingClientRect();
+      if (rect.width <= 0 || rect.height <= 0) return;
+      const dfx = (ev.clientX - padDrag.startClientX) / rect.width;
+      const dfy = -(ev.clientY - padDrag.startClientY) / rect.height;
+      const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
+      if (padDrag.mode === "move") {
+        const w = padDrag.maxX - padDrag.minX;
+        const h = padDrag.maxY - padDrag.minY;
+        const nextMinX = clamp(padDrag.minX + dfx, 0.02, 0.98 - w);
+        const nextMinY = clamp(padDrag.minY + dfy, 0.02, 0.98 - h);
+        updateSiteStudioState(drawing, {
+          padMinXFrac: Number(nextMinX.toFixed(3)),
+          padMaxXFrac: Number((nextMinX + w).toFixed(3)),
+          padMinYFrac: Number(nextMinY.toFixed(3)),
+          padMaxYFrac: Number((nextMinY + h).toFixed(3)),
+        });
+      } else {
+        const nextMaxX = clamp(padDrag.maxX + dfx, padDrag.minX + 0.1, 0.98);
+        const nextMaxY = clamp(padDrag.maxY + dfy, padDrag.minY + 0.1, 0.98);
+        updateSiteStudioState(drawing, {
+          padMaxXFrac: Number(nextMaxX.toFixed(3)),
+          padMaxYFrac: Number(nextMaxY.toFixed(3)),
+        });
+      }
+    };
+    const onUp = () => setPadDrag(null);
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp);
+    return () => {
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+    };
+  }, [padDrag, drawing]);
 
   const handleBackToModel = () => {
     setDocumentMode(drawing, getBimState(drawing) ? "bim" : "drafting");
@@ -243,6 +296,50 @@ export function SiteWorkspaceViewport({
           }}
         >
           {t("siteStudio.exportCsv")}
+        </button>
+        <button
+          type="button"
+          data-testid="site-studio-export-geojson"
+          disabled={!computed}
+          style={toolBtn(false)}
+          onClick={() => {
+            if (!computed) return;
+            void import("../../engine/workspaces/siteExport").then(({ exportSiteToGeoJson }) => {
+              const json = exportSiteToGeoJson({
+                surfaceName: exportBaseName(drawing),
+                grid: computed.grid,
+                contours: computed.contours,
+                pad: computed.pad,
+                cutFill: computed.cutFill,
+              });
+              downloadCsv(exportBaseName(drawing) + "-site.geojson", json);
+              setNotice(t("siteStudio.exportedGeoJson"));
+            }).catch(() => {});
+          }}
+        >
+          {t("siteStudio.exportGeoJson")}
+        </button>
+        <button
+          type="button"
+          data-testid="site-studio-export-landxml"
+          disabled={!computed}
+          style={toolBtn(false)}
+          onClick={() => {
+            if (!computed) return;
+            void import("../../engine/workspaces/siteExport").then(({ exportSiteToLandXml }) => {
+              const xml = exportSiteToLandXml({
+                surfaceName: exportBaseName(drawing),
+                grid: computed.grid,
+                contours: computed.contours,
+                pad: computed.pad,
+                cutFill: computed.cutFill,
+              });
+              downloadCsv(exportBaseName(drawing) + "-site.xml", xml);
+              setNotice(t("siteStudio.exportedLandXml"));
+            }).catch(() => {});
+          }}
+        >
+          {t("siteStudio.exportLandXml")}
         </button>
         <button
           type="button"
@@ -364,7 +461,7 @@ export function SiteWorkspaceViewport({
             overflow: "hidden",
           }}
         >
-          <div style={{ flex: 1, minWidth: 0, display: "flex", alignItems: "center", justifyContent: "center", padding: 14, overflow: "auto" }}>
+          <div style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 8, padding: 14, overflow: "auto" }}>
           {computed ? (
             (() => {
               const g = computed.grid;
@@ -374,6 +471,7 @@ export function SiteWorkspaceViewport({
               const sw = Math.max(1, gw * 0.004);
               return (
                 <svg
+                  ref={svgRef}
                   viewBox={vb}
                   style={{
                     width: "100%",
@@ -448,8 +546,9 @@ export function SiteWorkspaceViewport({
                         points={ctr.points.map((p) => p.x + "," + -p.y).join(" ")}
                       />
                     ))}
-                  {/* Grading Pad */}
+                  {/* Grading Pad (draggable + corner resize handle) */}
                   <rect
+                    data-testid="site-studio-pad-rect"
                     x={computed.pad.minX}
                     y={-computed.pad.maxY}
                     width={computed.pad.maxX - computed.pad.minX}
@@ -457,6 +556,41 @@ export function SiteWorkspaceViewport({
                     fill="rgba(59,130,246,0.16)"
                     stroke="#3b82f6"
                     strokeWidth={sw * 1.4}
+                    style={{ cursor: "move" }}
+                    onPointerDown={(e) => {
+                      e.stopPropagation();
+                      setPadDrag({
+                        mode: "move",
+                        startClientX: e.clientX,
+                        startClientY: e.clientY,
+                        minX: padMinXFrac,
+                        maxX: padMaxXFrac,
+                        minY: padMinYFrac,
+                        maxY: padMaxYFrac,
+                      });
+                    }}
+                  />
+                  <circle
+                    data-testid="site-studio-pad-handle"
+                    cx={computed.pad.maxX}
+                    cy={-computed.pad.maxY}
+                    r={Math.max(120, gw * 0.015)}
+                    fill="#3b82f6"
+                    stroke="#ffffff"
+                    strokeWidth={sw}
+                    style={{ cursor: "nesw-resize" }}
+                    onPointerDown={(e) => {
+                      e.stopPropagation();
+                      setPadDrag({
+                        mode: "resize",
+                        startClientX: e.clientX,
+                        startClientY: e.clientY,
+                        minX: padMinXFrac,
+                        maxX: padMaxXFrac,
+                        minY: padMinYFrac,
+                        maxY: padMaxYFrac,
+                      });
+                    }}
                   />
                   {/* Drainage Arrows */}
                   {showDrainage &&
@@ -477,6 +611,7 @@ export function SiteWorkspaceViewport({
           ) : (
             <div style={{ color: "var(--text-dim)", fontSize: 12 }}>{t("site.needPoints")}</div>
           )}
+          <div style={{ fontSize: 10.5, color: "var(--text-dim)" }}>{t("siteStudio.dragPadHint")}</div>
           </div>
           {show3dPreview && (
             <div

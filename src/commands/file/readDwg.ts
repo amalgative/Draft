@@ -1,10 +1,7 @@
 import { t } from "../../i18n/t";
 import { convertToDxf, type ConvertHost } from "../../io/convert/convert";
-import { dwgReaderVerified, readDwgHeader } from "../../io/convert/dwg";
-import { dwgHoldsModels, importDwg } from "../../io/dwgImport";
-import { dxfHoldsModels } from "../../io/dxfImport";
 import { loadKernel } from "../../engine/scene/boolean";
-import { mergeDwg, mergeDxf, mergeDxfBytes, type Ctx, type MergeOptions } from "./mergeImport";
+import type { Ctx, MergeOptions } from "./mergeImport";
 import { couldNotReadMessage } from "./readFailure";
 
 /**
@@ -49,6 +46,10 @@ export async function readDwgInto(
      * meshes are read by `dxfImport`, whose plan outlines need the kernel
      * loaded first.
      */
+    const [{ dxfHoldsModels }, { mergeDxf }] = await Promise.all([
+      import("../../io/dxfImport"),
+      import("./mergeImport"),
+    ]);
     if (dxfHoldsModels(outcome.dxf)) await loadKernel();
     // Named for what the file IS. `sniff` has already decided, so a `.dwg` that
     // is really a DXF says DXF.
@@ -72,6 +73,10 @@ export async function readDwgInto(
       return false;
     }
     for (const line of outcome.report) ctx.echo(line, "info");
+    const [{ dxfHoldsModels }, { mergeDxfBytes }] = await Promise.all([
+      import("../../io/dxfImport"),
+      import("./mergeImport"),
+    ]);
     if (dxfHoldsModels(binary)) await loadKernel();
     return mergeDxfBytes(ctx, binary, "DXF", path, opts);
   }
@@ -114,6 +119,7 @@ export async function readDwgInto(
    * `convert.ts` reports nothing (by ruling). **The actionable half is now
    * the refusal's own re-save**, which needs nothing installed.
    */
+  const { dwgReaderVerified, readDwgHeader } = await import("../../io/convert/dwg");
   const header = readDwgHeader(bytes);
   const generation = header?.generation;
   /**
@@ -152,6 +158,7 @@ export async function readDwgInto(
    * it is still loading gets none and draws nothing in plan. Only when the
    * drawing holds a solid — most do not, and the kernel is a WebAssembly fetch.
    */
+  const { dwgHoldsModels, importDwg } = await import("../../io/dwgImport");
   if (dwgHoldsModels(bytes)) await loadKernel();
   const native = importDwg(bytes, () => ctx.nextId());
   if (!native) {
@@ -181,5 +188,6 @@ export async function readDwgInto(
    * encryption), which is still true and no longer part of a failure.
    */
   for (const line of outcome.report) ctx.echo(line, "info");
+  const { mergeDwg } = await import("./mergeImport");
   return mergeDwg(ctx, native, "DWG", opts);
 }

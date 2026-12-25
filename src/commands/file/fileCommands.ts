@@ -24,6 +24,7 @@ import { bus } from "../../ipc/bus";
 import { openingFor } from "../../engine/viewport/openingView";
 import { isHandlePath } from "../../ipc/browserHandles";
 import { useSettingsStore } from "../../state/settingsStore";
+import { collectDocumentStudios, restoreDocumentStudios } from "../../state/documentStudiosPersistence";
 import { currentChrome, currentLayout } from "../../state/layoutAccess";
 import { resolveLayout } from "../../engine/workspace";
 import { reloadAll } from "../xref/xrefCommands";
@@ -172,6 +173,7 @@ async function saveTo(path: string, ctx: Parameters<CommandDef["run"]>[0]): Prom
       ctx.drawing,
       useSettingsStore.getState().units,
       layout === null ? undefined : { layout, chrome: currentChrome() },
+      collectDocumentStudios(ctx.drawing),
     );
     await amdrWrite(path, amdrJson(dto));
     /**
@@ -1175,6 +1177,7 @@ export async function openDrawingAt(
         dropped,
         units,
         workspace,
+        studios,
         rebuiltFillets,
         rebuiltProfileSolids,
         rebuiltRevolves,
@@ -1182,6 +1185,9 @@ export async function openDrawingAt(
       // Replace contents in place so existing views and the session keep their
       // reference to this Drawing instance.
       ctx.drawing.adoptFrom(loaded);
+      if (studios !== undefined) {
+        restoreDocumentStudios(ctx.drawing, studios);
+      }
       /**
        * §18's log comes back with the drawing.
        *

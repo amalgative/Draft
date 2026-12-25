@@ -145,7 +145,7 @@ describe("Phase 3 — CAM 3.0 toolpaths & Render/CAM UI", () => {
     host?.remove();
 
     // CamSimulatorModal Split 2D+3D
-    const sHost = mount(
+    mount(
       <CamSimulatorModal
         open={true}
         timeline={tl}
@@ -153,9 +153,9 @@ describe("Phase 3 — CAM 3.0 toolpaths & Render/CAM UI", () => {
         onClose={() => {}}
       />,
     );
-    const splitBtn = sHost.querySelector<HTMLButtonElement>('[data-testid="cam-sim-split-btn"]')!;
+    const splitBtn = document.body.querySelector<HTMLButtonElement>('[data-testid="cam-sim-split-btn"]')!;
     act(() => splitBtn.click());
-    expect(sHost.querySelector('[data-testid="cam-sim-split-3d-canvas"]')).not.toBeNull();
+    expect(document.body.querySelector('[data-testid="cam-sim-split-3d-canvas"]')).not.toBeNull();
     clearCamSetup(d);
   });
 });

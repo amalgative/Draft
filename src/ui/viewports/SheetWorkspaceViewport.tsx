@@ -41,6 +41,11 @@ import { historyFor } from "../../engine/commands/historyFor";
 import { plotLayoutsToPdf } from "../../engine/export/plotPdf";
 import { bus } from "../../ipc/bus";
 import { exportBaseName, setDocumentMode, unitsOf } from "../../state/documents";
+import {
+  getSheetsStudioState,
+  subscribeWorkspaceStudios,
+  updateSheetsStudioState,
+} from "../../state/workspaceStudiosStore";
 import { Select } from "../common/Select";
 import { TitleblockEditorModal } from "../panels/TitleblockEditorModal";
 import { buildTitleblockEntities, TITLEBLOCK_GENERATED_BY } from "../../engine/scene/titleblockBuilder";
@@ -142,6 +147,7 @@ function BimSheetSvg({
   selectedVpId,
   interactive,
   svgRef,
+  snapGuides,
   onSelectVp,
   onStartMove,
   onStartResize,
@@ -150,6 +156,7 @@ function BimSheetSvg({
   selectedVpId?: string | null;
   interactive?: boolean;
   svgRef?: React.RefObject<SVGSVGElement | null>;
+  snapGuides?: { readonly x?: number; readonly y?: number } | null;
   onSelectVp?: (vpId: string | null) => void;
   onStartMove?: (vpId: string, cx: number, cy: number, e: React.PointerEvent) => void;
   onStartResize?: (vpId: string, left: number, top: number, w: number, h: number, e: React.PointerEvent) => void;
@@ -275,6 +282,32 @@ function BimSheetSvg({
           </g>
         );
       })}
+      {snapGuides?.x !== undefined && (
+        <line
+          data-testid="sheets-studio-snap-guide"
+          x1={snapGuides.x}
+          y1={0}
+          x2={snapGuides.x}
+          y2={height}
+          stroke="var(--accent)"
+          strokeWidth={1.5}
+          strokeDasharray="6 4"
+          pointerEvents="none"
+        />
+      )}
+      {snapGuides?.y !== undefined && (
+        <line
+          data-testid="sheets-studio-snap-guide"
+          x1={0}
+          y1={snapGuides.y}
+          x2={width}
+          y2={snapGuides.y}
+          stroke="var(--accent)"
+          strokeWidth={1.5}
+          strokeDasharray="6 4"
+          pointerEvents="none"
+        />
+      )}
     </svg>
   );
 }
@@ -443,23 +476,30 @@ export function SheetWorkspaceViewport({
 }) {
   useLanguage();
   const [, bump] = useState(0);
-  const [subView, setSubView] = useState<"grid" | "sheet">("grid");
-  const [activeId, setActiveId] = useState<string>("");
   const [selectedVpId, setSelectedVpId] = useState<string | null>(null);
   const [busyPdf, setBusyPdf] = useState(false);
   const [tbOpen, setTbOpen] = useState(false);
   const [cadTbOpen, setCadTbOpen] = useState(false);
   const [detailScale, setDetailScale] = useState<number>(20);
+  const [snapToMargins, setSnapToMargins] = useState<boolean>(true);
+  const [snapGuides, setSnapGuides] = useState<{ readonly x?: number; readonly y?: number } | null>(null);
+  const [dragHud, setDragHud] = useState<string | null>(null);
   const [bimDrag, setBimDrag] = useState<BimDragState | null>(null);
   const [cadDrag, setCadDrag] = useState<CadDragState | null>(null);
   const svgRef = useRef<SVGSVGElement>(null);
 
+  const { subView, activeId } = getSheetsStudioState(drawing);
+  const setSubView = (v: "grid" | "sheet") => updateSheetsStudioState(drawing, { subView: v });
+  const setActiveId = (v: string) => updateSheetsStudioState(drawing, { activeId: v });
+
   useEffect(() => {
     const u1 = drawing.subscribe(() => bump((n) => n + 1));
     const u2 = subscribeBimState(drawing, () => bump((n) => n + 1));
+    const u3 = subscribeWorkspaceStudios(drawing, () => bump((n) => n + 1));
     return () => {
       u1();
       u2();
+      u3();
     };
   }, [drawing]);
 
@@ -488,6 +528,8 @@ export function SheetWorkspaceViewport({
       ? bimState.model.titleblock(activeBimSheet.titleblockId)
       : undefined;
     const size = SHEET_SIZES[tb?.size ?? "A1"];
+    const marginMm = 12;
+    const snapTolMm = 6;
     const onMove = (e: PointerEvent) => {
       const svg = svgRef.current;
       if (!svg) return;
@@ -497,30 +539,68 @@ export function SheetWorkspaceViewport({
       const dyMm = -((e.clientY - bimDrag.startClientY) / rect.height) * size.height;
       const vp = activeBimSheet.viewports.find((v) => v.id === bimDrag.vpId);
       if (!vp) return;
+      let gx: number | undefined;
+      let gy: number | undefined;
       if (bimDrag.kind === "move") {
-        vp.at = {
-          x: snapPaperMm(bimDrag.startCx + dxMm, SHEET_GRID_SNAP_MM),
-          y: snapPaperMm(bimDrag.startCy + dyMm, SHEET_GRID_SNAP_MM),
-        };
+        let cx = snapPaperMm(bimDrag.startCx + dxMm, SHEET_GRID_SNAP_MM);
+        let cy = snapPaperMm(bimDrag.startCy + dyMm, SHEET_GRID_SNAP_MM);
+        if (snapToMargins) {
+          const halfW = (vp.widthMm ?? 240) / 2;
+          const halfH = (vp.heightMm ?? 180) / 2;
+          if (Math.abs(cx - halfW - marginMm) <= snapTolMm) {
+            cx = marginMm + halfW;
+            gx = marginMm;
+          } else if (Math.abs(cx + halfW - (size.width - marginMm)) <= snapTolMm) {
+            cx = size.width - marginMm - halfW;
+            gx = size.width - marginMm;
+          }
+          if (Math.abs(cy + halfH - (size.height - marginMm)) <= snapTolMm) {
+            cy = size.height - marginMm - halfH;
+            gy = marginMm;
+          } else if (Math.abs(cy - halfH - marginMm) <= snapTolMm) {
+            cy = marginMm + halfH;
+            gy = size.height - marginMm;
+          }
+        }
+        vp.at = { x: cx, y: cy };
       } else {
-        const w = Math.max(60, snapPaperMm(bimDrag.startW + dxMm, SHEET_GRID_SNAP_MM));
-        const h = Math.max(45, snapPaperMm(bimDrag.startH - dyMm, SHEET_GRID_SNAP_MM));
+        let w = Math.max(60, snapPaperMm(bimDrag.startW + dxMm, SHEET_GRID_SNAP_MM));
+        let h = Math.max(45, snapPaperMm(bimDrag.startH - dyMm, SHEET_GRID_SNAP_MM));
+        if (snapToMargins) {
+          if (Math.abs(bimDrag.startLeft + w - (size.width - marginMm)) <= snapTolMm) {
+            w = Math.max(60, size.width - marginMm - bimDrag.startLeft);
+            gx = size.width - marginMm;
+          }
+          if (Math.abs(bimDrag.startTop + h - (size.height - marginMm)) <= snapTolMm) {
+            h = Math.max(45, size.height - marginMm - bimDrag.startTop);
+            gy = size.height - marginMm;
+          }
+        }
         const bottomMm = size.height - (bimDrag.startTop + h);
         vp.widthMm = w;
         vp.heightMm = h;
         vp.at = { x: bimDrag.startLeft + w / 2, y: bottomMm + h / 2 };
       }
       clampViewportToSheet(vp, size, tb);
+      setSnapGuides(gx !== undefined || gy !== undefined ? { x: gx, y: gy } : null);
+      const viewObj = bimState.model.view(vp.viewId);
+      setDragHud(
+        "1:" + String(viewObj?.scale ?? 100) + " · " + Math.round(vp.widthMm ?? 240) + "×" + Math.round(vp.heightMm ?? 180) + " mm",
+      );
       notifyBimState(drawing);
     };
-    const onUp = () => setBimDrag(null);
+    const onUp = () => {
+      setBimDrag(null);
+      setSnapGuides(null);
+      setDragHud(null);
+    };
     window.addEventListener("pointermove", onMove);
     window.addEventListener("pointerup", onUp);
     return () => {
       window.removeEventListener("pointermove", onMove);
       window.removeEventListener("pointerup", onUp);
     };
-  }, [bimDrag, isBim, bimState, activeBimSheet, drawing]);
+  }, [bimDrag, isBim, bimState, activeBimSheet, drawing, snapToMargins]);
 
   // CAD drag / resize effect
   useEffect(() => {
@@ -1284,6 +1364,15 @@ export function SheetWorkspaceViewport({
                     </div>
                     <button
                       type="button"
+                      data-testid="sheets-studio-snap-margins"
+                      aria-pressed={snapToMargins}
+                      style={toolBtn(snapToMargins)}
+                      onClick={() => setSnapToMargins((v) => !v)}
+                    >
+                      {t("sheetsStudio.snapToMargins")}
+                    </button>
+                    <button
+                      type="button"
                       data-testid="sheet-studio-auto-arrange"
                       style={toolBtn(false)}
                       onClick={() => {
@@ -1369,12 +1458,13 @@ export function SheetWorkspaceViewport({
                   (() => {
                     const prev = buildSheetPreview(bimState.model, activeBimSheet);
                     return (
-                      <div style={{ width: "100%", maxWidth: 960, aspectRatio: prev.size.width + " / " + prev.size.height }}>
+                      <div style={{ width: "100%", maxWidth: 960, aspectRatio: prev.size.width + " / " + prev.size.height, position: "relative" }}>
                         <BimSheetSvg
                           preview={prev}
                           selectedVpId={selectedVpId}
                           interactive
                           svgRef={svgRef}
+                          snapGuides={snapGuides}
                           onSelectVp={setSelectedVpId}
                           onStartMove={(vpId, cx, cy, e) => {
                             setBimDrag({ kind: "move", vpId, startClientX: e.clientX, startClientY: e.clientY, startCx: cx, startCy: cy });
@@ -1383,6 +1473,26 @@ export function SheetWorkspaceViewport({
                             setBimDrag({ kind: "resize", vpId, startClientX: e.clientX, startClientY: e.clientY, startLeft: left, startTop: top, startW: w, startH: h });
                           }}
                         />
+                        {dragHud && (
+                          <div
+                            data-testid="sheets-studio-drag-hud"
+                            style={{
+                              position: "absolute",
+                              top: 8,
+                              right: 8,
+                              padding: "3px 8px",
+                              borderRadius: 4,
+                              background: "var(--hud-bg)",
+                              color: "var(--hud-text)",
+                              border: "1px solid var(--hud-border)",
+                              boxShadow: "var(--hud-shadow)",
+                              fontSize: 11,
+                              pointerEvents: "none",
+                            }}
+                          >
+                            {dragHud}
+                          </div>
+                        )}
                       </div>
                     );
                   })()

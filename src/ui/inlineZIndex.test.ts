@@ -204,7 +204,7 @@ const REGISTER: Record<string, string> = {
   // Live BIM sheet tab banner floating directly beneath the tab strip, matching
   // the family/block edit banner slot so tab controls stay reachable.
   "bim/ui/BimSheetTabBanner.tsx:65": "858",
-  "bim/ui/BimSheetComposerModal.tsx:324": "920",
+  "bim/ui/BimSheetComposerModal.tsx:326": "920",
 };
 
 const SITES = inlineZIndexSites("src");

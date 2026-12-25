@@ -16,9 +16,8 @@ import { useLanguage } from "../../i18n/useLanguage";
 import type { Drawing } from "../../engine/scene/drawing";
 import type { CommandSession } from "../../commands/session";
 import { bus } from "../../ipc/bus";
-import { setDocumentMode } from "../../state/documents";
+import { exportBaseName, setDocumentMode } from "../../state/documents";
 import { getBimState, notifyBimState, subscribeBimState } from "../../bim/state/bimDocumentStore";
-import { elementOfEmitted } from "../../bim/element/solve";
 import { syncEmitted } from "../../bim/element/sync";
 import {
   COMPUTED_FIELDS,
@@ -29,6 +28,12 @@ import {
 } from "../../bim/views/schedule";
 import { columnHeading, formatCell } from "../../bim/views/scheduleTable";
 import { makeView } from "../../bim/views/view";
+import {
+  getSchedulesStudioState,
+  subscribeWorkspaceStudios,
+  updateSchedulesStudioState,
+} from "../../state/workspaceStudiosStore";
+import { focusBimElementsInModel, focusEntitiesInModel } from "./studioFocus";
 import { makeSheet, TITLEBLOCK_FIELDS } from "../../bim/views/sheet";
 import { autoArrangeSheetViewports, nextViewportPlacement } from "../../bim/views/sheetComposer";
 import { buildAreaPlanSchedule } from "../../bim/views/areaPlan";
@@ -111,16 +116,25 @@ export function SchedulesWorkspaceViewport({
   useLanguage();
   const [, bump] = useState(0);
   const [drawRev, setDrawRev] = useState(0);
-  const [bimPresetId, setBimPresetId] = useState<BimPresetId>("doors");
-  const [cadPresetId, setCadPresetId] = useState<CadPresetId>("layers");
   const [search, setSearch] = useState("");
   const [sortCol, setSortCol] = useState<string | null>(null);
   const [sortAsc, setSortAsc] = useState(true);
-  const [itemize, setItemize] = useState(true);
   const [colsOpen, setColsOpen] = useState(false);
-  const [hiddenCols, setHiddenCols] = useState<Set<string>>(() => new Set());
+  const [selectedRowKey, setSelectedRowKey] = useState<string | null>(null);
   const [editing, setEditing] = useState<{ rowKey: string; field: string; draft: string } | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+
+  const schedState = getSchedulesStudioState(drawing);
+  const bimPresetId = (BIM_PRESETS.some((p) => p.id === schedState.bimPresetId) ? schedState.bimPresetId : "doors") as BimPresetId;
+  const cadPresetId = (schedState.cadPresetId === "layers" || schedState.cadPresetId === "blocks" || schedState.cadPresetId === "entities" ? schedState.cadPresetId : "layers") as CadPresetId;
+  const itemize = schedState.itemize;
+  const hiddenCols = new Set(schedState.hiddenCols);
+  const setBimPresetId = (v: BimPresetId) => updateSchedulesStudioState(drawing, { bimPresetId: v });
+  const setCadPresetId = (v: CadPresetId) => updateSchedulesStudioState(drawing, { cadPresetId: v });
+  const setItemize = (fn: (v: boolean) => boolean) =>
+    updateSchedulesStudioState(drawing, (prev) => ({ itemize: fn(prev.itemize) }));
+  const setHiddenCols = (fn: (prev: Set<string>) => Set<string>) =>
+    updateSchedulesStudioState(drawing, (prev) => ({ hiddenCols: [...fn(new Set(prev.hiddenCols))] }));
 
   useEffect(() => {
     const u1 = drawing.subscribe(() => {
@@ -128,9 +142,11 @@ export function SchedulesWorkspaceViewport({
       bump((n) => n + 1);
     });
     const u2 = subscribeBimState(drawing, () => bump((n) => n + 1));
+    const u3 = subscribeWorkspaceStudios(drawing, () => bump((n) => n + 1));
     return () => {
       u1();
       u2();
+      u3();
     };
   }, [drawing]);
 
@@ -329,16 +345,27 @@ export function SchedulesWorkspaceViewport({
     }
   };
 
-  const handleSelectRow = (elementIds: readonly string[]) => {
+  const handleSelectRow = (rowKey: string, elementIds: readonly string[]) => {
+    setSelectedRowKey(rowKey);
     if (!isBim || elementIds.length === 0) return;
-    const targetSet = new Set(elementIds);
-    const matching: string[] = [];
-    for (const e of drawing.modelSpace().all()) {
-      const bimId = elementOfEmitted(e);
-      if (bimId && targetSet.has(bimId)) matching.push(e.id);
-    }
-    if (matching.length > 0) {
-      drawing.setSelection(matching);
+    focusBimElementsInModel(drawing, elementIds, false);
+  };
+
+  const handleLocateSelected = () => {
+    const row = sortedRows.find((r) => r.key === selectedRowKey) ?? sortedRows[0];
+    if (!row) return;
+    if (isBim && row.elementIds.length > 0) {
+      focusBimElementsInModel(drawing, row.elementIds, true);
+    } else if (!isBim) {
+      const entityIds: string[] = [];
+      for (const e of drawing.modelSpace().all()) {
+        if (cadPresetId === "layers" && e.layerId === row.values.name) entityIds.push(e.id);
+        else if (cadPresetId === "entities" && e.type === row.values.type) entityIds.push(e.id);
+        else if (cadPresetId === "blocks" && e.type === "blockref" && (e as { name?: string }).name === row.values.name) {
+          entityIds.push(e.id);
+        }
+      }
+      if (entityIds.length > 0) focusEntitiesInModel(drawing, entityIds, true);
     }
   };
 
@@ -447,6 +474,15 @@ export function SchedulesWorkspaceViewport({
         >
           {t("schedulesStudio.columns")}
         </button>
+        <button
+          type="button"
+          data-testid="schedules-studio-locate"
+          disabled={sortedRows.length === 0}
+          style={toolBtn(false)}
+          onClick={handleLocateSelected}
+        >
+          {t("schedulesStudio.locateInModel")}
+        </button>
         <div style={{ flex: 1 }} />
         {isBim && (
           <button
@@ -488,6 +524,65 @@ export function SchedulesWorkspaceViewport({
           onClick={() => downloadCsv((isBim ? bimPresetId : cadPresetId) + ".csv", table.csvText)}
         >
           {t("schedulesStudio.exportCsv")}
+        </button>
+        <button
+          type="button"
+          data-testid="schedules-studio-export-xlsx"
+          style={toolBtn(false)}
+          onClick={() => {
+            void import("../../io/xlsxExport").then(({ buildXlsxWorkbook }) => {
+              const sheets: { name: string; columns: string[]; rows: string[][] }[] = [
+                {
+                  name: isBim ? bimPresetId : cadPresetId,
+                  columns: table.columns.map((c) => c.heading),
+                  rows: table.rows.map((r) => table.columns.map((c) => r.values[c.key] ?? "")),
+                },
+              ];
+              if (isBim && bimState) {
+                const report = buildQuantityTakeoff(bimState.model, DEFAULT_TAKEOFF_RATES);
+                if (bimPresetId !== "takeoff" && report.rows.length > 0) {
+                  sheets.push({
+                    name: "Takeoff",
+                    columns: ["Category", "Count", "Quantity", "Unit", "Cost"],
+                    rows: report.rows.map((ln) => [ln.category, String(ln.count), ln.quantity.toFixed(2), ln.unit, ln.totalCost.toFixed(2)]),
+                  });
+                }
+                const areas = buildAreaPlanSchedule(bimState.model);
+                if (bimPresetId !== "areaPlan" && areas.length > 0) {
+                  sheets.push({
+                    name: "Areas",
+                    columns: ["Number", "Name", "Level", "Area (m²)"],
+                    rows: areas.map((r) => [r.number, r.name, r.levelName, r.netAreaM2.toFixed(2)]),
+                  });
+                }
+              } else {
+                if (cadPresetId !== "layers") {
+                  sheets.push({
+                    name: "Layers",
+                    columns: ["Name", "Entities"],
+                    rows: drawing.layers().map((l) => [l.name, String([...drawing.modelSpace().all()].filter((e) => e.layerId === l.id).length)]),
+                  });
+                }
+              }
+              const bytes = buildXlsxWorkbook(sheets);
+              if (typeof URL !== "undefined" && typeof URL.createObjectURL === "function") {
+                const copy = new Uint8Array(bytes.byteLength);
+                copy.set(bytes);
+                const blob = new Blob([copy], {
+                  type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                });
+                const url = URL.createObjectURL(blob);
+                const a = document.createElement("a");
+                a.href = url;
+                a.download = exportBaseName(drawing) + "-schedules.xlsx";
+                a.click();
+                URL.revokeObjectURL(url);
+              }
+              setNotice(t("schedulesStudio.xlsxExported"));
+            }).catch(() => {});
+          }}
+        >
+          {t("schedulesStudio.exportXlsx")}
         </button>
         <button type="button" data-testid="schedules-studio-back-model" style={toolBtn(false)} onClick={handleBackToModel}>
           {t("schedulesStudio.backToModel")}
@@ -633,8 +728,12 @@ export function SchedulesWorkspaceViewport({
                 <tr
                   key={row.key}
                   data-testid={"schedules-studio-row-" + row.key}
-                  onClick={() => handleSelectRow(row.elementIds)}
-                  style={{ borderBottom: "1px solid var(--border)", cursor: isBim ? "pointer" : "default" }}
+                  onClick={() => handleSelectRow(row.key, row.elementIds)}
+                  style={{
+                    borderBottom: "1px solid var(--border)",
+                    cursor: "pointer",
+                    background: selectedRowKey === row.key ? "color-mix(in srgb, var(--accent) 14%, transparent)" : undefined,
+                  }}
                 >
                   {visibleCols.map((col) => {
                     const isEditing = editing && editing.rowKey === row.key && editing.field === col.key;

@@ -25,6 +25,7 @@ import { registerGeneratedEraseHook } from "../commands/modify/erase";
 import { registerExtraBindings } from "../commands/settings/keybindCommand";
 import { registerDocumentKindDetector, setUnitsOf, unitsOf } from "../state/documents";
 import { registerBimCanvasHooks, type BimCanvasHooks, type BimGestureHandle } from "../state/bimCanvasHooks";
+import { collectDocumentStudios, restoreDocumentStudios } from "../state/documentStudiosPersistence";
 import type { CommandContext, CommandDef } from "../commands/types";
 import { dropReport, fromDocument, toDocument, type ModelDocumentDto } from "./io/ambd";
 import { GRAPH_NS } from "./element/ids";
@@ -787,6 +788,7 @@ export async function initSampleBimDocument(drawing: Drawing): Promise<void> {
 
 export interface SerializedBimPayload extends ModelDocumentDto {
   authoredEntities?: Entity[];
+  studios?: unknown;
 }
 
 /** Deserialize `.ambd` JSON (from SQLite or browser store) into `drawing`. */
@@ -808,6 +810,9 @@ export async function openBimDocumentInto(
 
   setBimState(drawing, model);
   syncEmitted(drawing, model, "Open");
+  if (dto.studios !== undefined) {
+    restoreDocumentStudios(drawing, dto.studios);
+  }
   historyFor(drawing).clear();
   return { dropReport: dropReport(drops) };
 }
@@ -818,5 +823,7 @@ export function serializeBimDocument(drawing: Drawing, name: string): string {
   const dto: SerializedBimPayload = { ...toDocument(state.model, name) };
   const authored = [...drawing.modelSpace().all()].filter((e) => !isBimGeneratedEntity(e));
   if (authored.length > 0) dto.authoredEntities = authored;
+  const studios = collectDocumentStudios(drawing);
+  if (studios !== undefined) dto.studios = studios;
   return JSON.stringify(dto);
 }

@@ -95,6 +95,7 @@ import {
 } from "../views/sheet";
 import { getBimState, notifyBimState, subscribeBimState } from "../state/bimDocumentStore";
 import { TitleblockEditorModal } from "../../ui/panels/TitleblockEditorModal";
+import { ViewTemplateEditorModal } from "./ViewTemplateEditorModal";
 import {
   buildTitleblockEntities,
   TITLEBLOCK_GENERATED_BY,
@@ -123,6 +124,7 @@ export function BimViewsPanel({ drawing, session }: { drawing: Drawing; session?
   const [newPhaseName, setNewPhaseName] = useState<string>("");
   const [newOptionSetName, setNewOptionSetName] = useState<string>("");
   const [tplName, setTplName] = useState<string>("");
+  const [tplModalOpen, setTplModalOpen] = useState<boolean>(false);
   const [ruleParam, setRuleParam] = useState<string>("fireRating");
   const [ruleOp, setRuleOp] = useState<FilterOperator>("equals");
   const [ruleVal, setRuleVal] = useState<string>("2 hr");
@@ -347,6 +349,14 @@ export function BimViewsPanel({ drawing, session }: { drawing: Drawing; session?
           onClick={() => bus.emit("dialog:bimAssembly", undefined)}
         >
           {t("bim.placement.editTypes")}
+        </button>
+        <button
+          type="button"
+          data-testid="bim-view-templates-edit-modal"
+          style={{ ...actionBtn, flex: "1 1 auto", whiteSpace: "nowrap" }}
+          onClick={() => setTplModalOpen(true)}
+        >
+          {t("bim.viewTemplates.editBtn")}
         </button>
       </div>
 
@@ -897,6 +907,14 @@ export function BimViewsPanel({ drawing, session }: { drawing: Drawing; session?
                 }}
               >
                 {t("bim.viewTemplates.applyAll")}
+              </button>
+              <button
+                type="button"
+                data-testid="bim-view-templates-edit-plan"
+                style={{ ...smallBtn, flexShrink: 0 }}
+                onClick={() => setTplModalOpen(true)}
+              >
+                {t("bim.viewTemplates.editBtn")}
               </button>
             </div>
             <div
@@ -2738,6 +2756,13 @@ export function BimViewsPanel({ drawing, session }: { drawing: Drawing; session?
           syncEmitted(drawing, state.model, "Update Titleblock");
           setTbOpen(false);
         }}
+      />
+      <ViewTemplateEditorModal
+        open={tplModalOpen}
+        drawing={drawing}
+        model={state.model}
+        activeView={active ?? null}
+        onClose={() => setTplModalOpen(false)}
       />
     </div>
   );

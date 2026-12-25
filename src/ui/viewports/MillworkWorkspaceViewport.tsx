@@ -90,6 +90,7 @@ export function MillworkWorkspaceViewport({
     tab,
     activeSheet,
     show3dPreview,
+    runItems,
   } = getMillworkStudioState(drawing);
   const setPresetId = (v: string) => updateMillworkStudioState(drawing, { presetId: v });
   const setWidthRaw = (v: string) => updateMillworkStudioState(drawing, { widthRaw: v });
@@ -124,8 +125,33 @@ export function MillworkWorkspaceViewport({
   const sheetWidthNum = Math.max(400, Number(sheetW) || 2440);
   const sheetHeightNum = Math.max(400, Number(sheetH) || 1220);
 
-  const parts = useMemo(() => generateCabinetCutList(spec), [spec]);
-  const bom = useMemo(() => computeMillworkHardwareBom(spec, parts), [spec, parts]);
+  const activeSpecs = useMemo(
+    () => (runItems.length > 0 ? runItems : [spec]),
+    [runItems, spec],
+  );
+
+  const parts = useMemo(() => {
+    if (activeSpecs.length === 1) return generateCabinetCutList(activeSpecs[0]!);
+    return activeSpecs.flatMap((sp, idx) =>
+      generateCabinetCutList(sp).map((p) => ({
+        ...p,
+        id: "c" + (idx + 1) + "-" + p.id,
+        name: "C" + (idx + 1) + " " + p.name,
+      })),
+    );
+  }, [activeSpecs]);
+  const bom = useMemo(() => {
+    const acc = { cupHinges: 0, drawerSlidePairs: 0, pulls: 0, shelfPins: 0, edgeBandingM: 0 };
+    for (const sp of activeSpecs) {
+      const b = computeMillworkHardwareBom(sp, generateCabinetCutList(sp));
+      acc.cupHinges += b.cupHinges;
+      acc.drawerSlidePairs += b.drawerSlidePairs;
+      acc.pulls += b.pulls;
+      acc.shelfPins += b.shelfPins;
+      acc.edgeBandingM += b.edgeBandingM;
+    }
+    return acc;
+  }, [activeSpecs]);
   const cost = useMemo(
     () => estimateMillworkCost(spec, parts, bom, sheetWidthNum, sheetHeightNum),
     [spec, parts, bom, sheetWidthNum, sheetHeightNum],
@@ -392,6 +418,66 @@ export function MillworkWorkspaceViewport({
               onChange={(v) => setOvercut(v as "none" | "dogbone" | "tbone")}
             />
           </label>
+
+          <div style={{ display: "flex", flexDirection: "column", gap: 5, borderTop: "1px solid var(--border)", paddingTop: 8 }}>
+            <span style={sectionHeading}>{t("millworkStudio.runHeading")}</span>
+            <div style={{ display: "flex", gap: 4 }}>
+              <button
+                type="button"
+                data-testid="millwork-studio-add-run"
+                style={{ ...toolBtn(true), flex: 1 }}
+                onClick={() => updateMillworkStudioState(drawing, { runItems: [...runItems, spec] })}
+              >
+                {t("millworkStudio.addToRun")}
+              </button>
+              <button
+                type="button"
+                data-testid="millwork-studio-clear-run"
+                disabled={runItems.length === 0}
+                style={toolBtn(false)}
+                onClick={() => updateMillworkStudioState(drawing, { runItems: [] })}
+              >
+                {t("millworkStudio.clearRun")}
+              </button>
+            </div>
+            {runItems.length > 0 && (
+              <>
+                <div data-testid="millwork-studio-run-count" style={{ fontSize: 10.5, color: "var(--accent)" }}>
+                  {t("millworkStudio.runCount", { count: String(runItems.length) })}
+                </div>
+                {runItems.map((ri, idx) => (
+                  <div
+                    key={idx}
+                    style={{
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "space-between",
+                      fontSize: 10.5,
+                      padding: "2px 5px",
+                      border: "1px solid var(--border)",
+                      borderRadius: 3,
+                      background: "var(--bg)",
+                    }}
+                  >
+                    <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                      {"C" + (idx + 1) + " · " + ri.width + "×" + ri.height}
+                    </span>
+                    <button
+                      type="button"
+                      style={{ border: "none", background: "transparent", color: "var(--text-dim)", cursor: "pointer", padding: "0 3px" }}
+                      onClick={() =>
+                        updateMillworkStudioState(drawing, {
+                          runItems: runItems.filter((_, i) => i !== idx),
+                        })
+                      }
+                    >
+                      ×
+                    </button>
+                  </div>
+                ))}
+              </>
+            )}
+          </div>
         </div>
 
         {/* Center Studio Surface */}
@@ -473,87 +559,53 @@ export function MillworkWorkspaceViewport({
           {tab === "elevation" && (
             <div style={{ flex: 1, minHeight: 0, display: "flex", flexDirection: "column", padding: 14, gap: 12, overflow: "auto" }}>
               <div style={{ display: "flex", justifyContent: "center" }}>
-                <svg
-                  data-testid="millwork-studio-elevation-svg"
-                  viewBox={"-80 -60 " + (spec.width + 160) + " " + (spec.height + 120)}
-                  style={{
-                    width: "100%",
-                    maxWidth: 420,
-                    maxHeight: 300,
-                    background: "var(--bg-panel)",
-                    border: "1px solid var(--border)",
-                    borderRadius: 6,
-                  }}
-                >
-                  {/* Main cabinet body */}
-                  <rect
-                    x={0}
-                    y={0}
-                    width={spec.width}
-                    height={spec.height - spec.toeKickHeight}
-                    fill="rgba(59,130,246,0.12)"
-                    stroke="#3b82f6"
-                    strokeWidth={3}
-                  />
-                  {/* Toe kick */}
-                  {spec.toeKickHeight > 0 && (
-                    <rect
-                      x={18}
-                      y={spec.height - spec.toeKickHeight}
-                      width={Math.max(10, spec.width - 36)}
-                      height={spec.toeKickHeight}
-                      fill="rgba(100,116,139,0.22)"
-                      stroke="#64748b"
-                      strokeWidth={2}
-                    />
-                  )}
-                  {/* Drawers */}
-                  {Array.from({ length: spec.drawerCount ?? 0 }, (_, idx) => {
-                    const boxH = spec.height - spec.toeKickHeight;
-                    const dh = (spec.doorCount > 0 ? boxH * 0.25 : boxH) / Math.max(1, spec.drawerCount ?? 1);
-                    return (
-                      <rect
-                        key={"dr-" + idx}
-                        x={10}
-                        y={idx * dh + 6}
-                        width={Math.max(10, spec.width - 20)}
-                        height={Math.max(8, dh - 12)}
-                        fill="none"
-                        stroke="#22c55e"
-                        strokeWidth={2}
-                      />
-                    );
-                  })}
-                  {/* Doors */}
-                  {spec.doorCount > 0 &&
-                    Array.from({ length: spec.doorCount }, (_, idx) => {
-                      const boxH = spec.height - spec.toeKickHeight;
-                      const topY = (spec.drawerCount ?? 0) > 0 ? boxH * 0.25 : 0;
-                      const dw = spec.width / spec.doorCount;
-                      return (
-                        <rect
-                          key={"door-" + idx}
-                          x={idx * dw + 6}
-                          y={topY + 6}
-                          width={Math.max(10, dw - 12)}
-                          height={Math.max(10, boxH - topY - 12)}
-                          fill="none"
-                          stroke="#f59e0b"
-                          strokeWidth={2}
-                        />
-                      );
-                    })}
-                  {/* Dimension label */}
-                  <text
-                    x={spec.width / 2}
-                    y={-22}
-                    textAnchor="middle"
-                    fill="var(--text-dim)"
-                    fontSize={Math.max(22, spec.width * 0.04)}
-                  >
-                    {spec.width + " × " + spec.height + UNIT_MM}
-                  </text>
-                </svg>
+                {(() => {
+                  const totalW = activeSpecs.reduce((s, sp) => s + sp.width, 0) + Math.max(0, activeSpecs.length - 1) * 20;
+                  const maxH = Math.max(...activeSpecs.map((sp) => sp.height), 400);
+                  let curX = 0;
+                  return (
+                    <svg
+                      data-testid="millwork-studio-elevation-svg"
+                      viewBox={"-80 -60 " + (totalW + 160) + " " + (maxH + 120)}
+                      style={{
+                        width: "100%",
+                        maxWidth: 640,
+                        maxHeight: 300,
+                        background: "var(--bg-panel)",
+                        border: "1px solid var(--border)",
+                        borderRadius: 6,
+                      }}
+                    >
+                      {activeSpecs.map((sp, sIdx) => {
+                        const ox = curX;
+                        const oy = maxH - sp.height;
+                        curX += sp.width + 20;
+                        const boxH = sp.height - sp.toeKickHeight;
+                        return (
+                          <g key={sIdx} transform={"translate(" + ox + "," + oy + ")"}>
+                            <rect x={0} y={0} width={sp.width} height={boxH} fill="rgba(59,130,246,0.12)" stroke="#3b82f6" strokeWidth={3} />
+                            {sp.toeKickHeight > 0 && (
+                              <rect x={18} y={boxH} width={Math.max(10, sp.width - 36)} height={sp.toeKickHeight} fill="rgba(100,116,139,0.22)" stroke="#64748b" strokeWidth={2} />
+                            )}
+                            {Array.from({ length: sp.drawerCount ?? 0 }, (_, idx) => {
+                              const dh = (sp.doorCount > 0 ? boxH * 0.25 : boxH) / Math.max(1, sp.drawerCount ?? 1);
+                              return <rect key={"dr-" + idx} x={10} y={idx * dh + 6} width={Math.max(10, sp.width - 20)} height={Math.max(8, dh - 12)} fill="none" stroke="#22c55e" strokeWidth={2} />;
+                            })}
+                            {sp.doorCount > 0 &&
+                              Array.from({ length: sp.doorCount }, (_, idx) => {
+                                const topY = (sp.drawerCount ?? 0) > 0 ? boxH * 0.25 : 0;
+                                const dw = sp.width / sp.doorCount;
+                                return <rect key={"door-" + idx} x={idx * dw + 6} y={topY + 6} width={Math.max(10, dw - 12)} height={Math.max(10, boxH - topY - 12)} fill="none" stroke="#f59e0b" strokeWidth={2} />;
+                              })}
+                          </g>
+                        );
+                      })}
+                      <text x={totalW / 2} y={-22} textAnchor="middle" fill="var(--text-dim)" fontSize={Math.max(22, totalW * 0.032)}>
+                        {totalW + " × " + maxH + UNIT_MM}
+                      </text>
+                    </svg>
+                  );
+                })()}
               </div>
               <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 11, background: "var(--bg-panel)", borderRadius: 6, overflow: "hidden" }}>
                 <thead>
@@ -662,6 +714,20 @@ export function MillworkWorkspaceViewport({
               onClick={() => downloadCsv(exportBaseName(drawing) + "-bom.csv", millworkBomToCsv(spec, parts, bom, cost))}
             >
               {t("millwork.bomCsvBtn")}
+            </button>
+            <button
+              type="button"
+              data-testid="millwork-studio-export-dxf"
+              style={{ ...toolBtn(false), width: "100%" }}
+              onClick={() => {
+                void import("../../engine/workspaces/millworkExport").then(({ exportNestedSheetsToDxf }) => {
+                  const dxf = exportNestedSheetsToDxf(nest, sheetWidthNum, sheetHeightNum);
+                  downloadCsv(exportBaseName(drawing) + "-cutsheets.dxf", dxf);
+                  setNotice(t("millworkStudio.dxfExported", { count: String(nest.sheetCount) }));
+                }).catch(() => {});
+              }}
+            >
+              {t("millworkStudio.exportDxf")}
             </button>
           </div>
         </div>

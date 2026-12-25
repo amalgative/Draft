@@ -60,12 +60,12 @@ describe("TitleblockEditorModal (.amtb presets & CAD block mode)", () => {
       ),
     );
 
-    expect(host.textContent).toContain("REV");
+    expect(document.body.textContent).toContain("REV");
     pickSelectOption("Preset", "ISO-A3 Minimal");
-    expect(host.textContent).not.toContain("DESCRIPTION");
+    expect(document.body.textContent).not.toContain("DESCRIPTION");
 
     pickSelectOption("Source", "CAD block");
-    const applyBtn = [...host.querySelectorAll("button")].find((b) => b.textContent === "Apply to Sheet")!;
+    const applyBtn = [...document.body.querySelectorAll("button")].find((b) => b.textContent === "Apply to Sheet")!;
     act(() => applyBtn.click());
     expect(onApplyBlock).toHaveBeenCalledWith("blk-tb");
   });

@@ -76,6 +76,10 @@ export function subscribeCamSetup(fn: () => void): () => void {
   return () => listeners.delete(fn);
 }
 
+export function hasCamSetup(drawing: Drawing | null | undefined): boolean {
+  return Boolean(drawing && setups.has(drawing));
+}
+
 export function getCamSetup(drawing: Drawing | null | undefined): CamSetupState {
   if (!drawing) return fallbackState;
   let state = setups.get(drawing);

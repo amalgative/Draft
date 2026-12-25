@@ -18,6 +18,28 @@ Versions are `X.Y.Z` with a channel suffix: **B**eta, **RC**, **R**elease.
 
 ---
 
+## 0.9.28 — 2026-12-24
+### Added
+
+- **Full 9-Studio On-Disk Persistence (`.amdr`/`.ambd` + Rust):** all 9 specialty Studios (Sheets, Specs, Schedules, CAM & 3D Print, Render, Coordination, Site & Civil, Millwork & Casework, and MEP Systems) now persist their state inside saved drawing and building-model files, including Site grading pad bounds and Millwork cabinet runs.
+- **Cross-Studio 3D Focus Sync:** added one-click **`Locate in Model`** in Schedules and Specs Studios, 3D camera focusing on clash triage in Coordination Studio, and clickable `Runs & Sizing` rows in MEP Studio.
+- **Interactive Studio Upgrades:** added Millwork multi-cabinet run builder (`Add to Run` / `Clear Run`, combined nesting/BOM/cost/elevation), Site draggable & resizable grading pad, CAM CNC **`Play / Pause`** (`1× / 2× / 4×`) animation controls, MEP **`+ Fixture`** / click-to-place / **`Auto-Route`**, Sheets **`Snap to margins`** guides & drag scale/size HUD, Specs **`Assign to Selection`** & **`Highlight Unassigned`**, Render bookmark thumbnails & **`Compare A/B`** split slider, and a split **`3D`** preview toggle in MEP Studio.
+- **BIM View Template & Graphic Overrides Editor Modal:** added **`Edit Templates…`** in the BIM Views tab (always visible regardless of active view type) to create, edit, delete, and batch-apply custom view templates with per-category Hidden/Halftone overrides.
+- **Studio Export Pipelines:** added nested cut-sheet **DXF** export (`SHEET_1..N`, `CUT_PARTS`, `TEXT_LABELS`, `GRAIN`) in Millwork Studio, **GeoJSON** & **LandXML 1.2** surface/pad exports in Site Studio, and zero-dependency multi-tab **`.xlsx`** workbook exports in Schedules and Specs Studios.
+
+### Changed
+
+- **Cold-Boot Bundle Split:** reduced main entry bundle (`dist/assets/index-*.js`) by **`~1.10 MB` raw** (`4,377.65 kB → 3,280.41 kB`, `1,013.18 kB` gzip) and trimmed BIM loader chunk (`95.67 kB → 60.67 kB`) via vendor chunk splitting and dynamic `await import(...)` across DXF/DWG/mesh/IFC/transmittal importers and studio exporters.
+- **Unified Studio Side Panels & 21-Locale Parity:** unified specialty studio panels cleanly with workspace views and updated the catalogue to **`9,788` keys** (`+41` since `0.9.27`) with `0` missing across all 21 locales.
+
+### Fixed
+
+- **Modal Stacking & Escape Handling:** portaled all 9 `.titleblock-modal-backdrop` modals onto `document.body` with consistent `Escape` close support, eliminating `.ribbon-grip` occlusion on modal header close buttons (verified in both Dark and Light themes).
+
+### Removed
+
+---
+
 ## 0.9.27 — 2026-12-24
 ### Added
 

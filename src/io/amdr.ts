@@ -1594,6 +1594,8 @@ const DocumentDto = z.object({
    * which is what §11.7 says an unreadable layout should cost.
    */
   workspace: WorkspaceRow.optional().catch(undefined),
+  /** Optional per-drawing workspace studios, CAM setup, and CAD spec book payload. */
+  studios: z.unknown().optional().catch(undefined),
   // Lenient for the same reason as everything above, and this one closes a gap
   // the reader had been half-covering: it already SKIPPED a row whose `data`
   // blob would not JSON.parse, while a row whose own columns were wrong — a
@@ -1696,6 +1698,7 @@ export function serialize(
   drawing: Drawing,
   units: UnitSettings = DEFAULT_UNITS,
   workspace?: z.infer<typeof WorkspaceRow>,
+  studios?: unknown,
 ): DocumentDto {
   return {
     // ⚠ A system definition writes 4 so an older build REFUSES it — see
@@ -1885,6 +1888,7 @@ export function serialize(
     // drawing saved with no shell mounted — a headless export, a test — simply
     // carries no workspace, which is the same as never having arranged one.
     ...(workspace ? { workspace } : {}),
+    ...(studios !== undefined ? { studios } : {}),
     // ⚠ Paint order, for the reason the layouts' arrays are — see above.
     entities: [...drawing.modelSpace().ordered()].map((e) => ({
       id: e.id,
@@ -2568,6 +2572,7 @@ export function deserialize(
   dropped: DroppedRows;
   units: UnitSettings;
   workspace?: z.infer<typeof WorkspaceRow>;
+  studios?: unknown;
   /**
    * Filleted solids an earlier build saved out of place, rebuilt as they were
    * read (`rebuildOldFillets`). ⚠ Counted so OPEN can SAY it and mark the
@@ -3115,6 +3120,7 @@ export function deserialize(
     // what is drawn), and this module owns no shell to apply it to. The caller
     // resolves it against the app default and decides.
     workspace: dto.workspace,
+    ...(dto.studios !== undefined ? { studios: dto.studios } : {}),
     rebuiltFillets,
     rebuiltProfileSolids,
     rebuiltRevolves,

@@ -170,16 +170,16 @@ describe("BIM Ergonomics & Fidelity (Tracks 1–5)", () => {
     expect(dup).not.toBeNull();
     expect(model.type(dup!.id)?.values.thickness).toBe(365);
 
-    const host = mountUi(
+    mountUi(
       <BimAssemblyModal open drawing={drawing} initialCategory="wall" initialTypeId={wallType.id} onClose={() => {}} />,
     );
-    expect(host.querySelector('[data-testid="bim-assembly-modal"]')).not.toBeNull();
-    expect(host.querySelector('[data-testid="bim-assembly-metrics"]')?.textContent).toContain("365");
+    expect(document.body.querySelector('[data-testid="bim-assembly-modal"]')).not.toBeNull();
+    expect(document.body.querySelector('[data-testid="bim-assembly-metrics"]')?.textContent).toContain("365");
 
     mountUi(<BimFamilyEditorModal open drawing={drawing} onClose={() => {}} />);
-    expect(host.querySelector('[data-testid="bim-family-editor-modal"]')).not.toBeNull();
-    const addCylBtn = host.querySelector('[data-testid="bim-family-add-cyl"]') as HTMLButtonElement;
-    const saveBtn = host.querySelector('[data-testid="bim-family-save-btn"]') as HTMLButtonElement;
+    expect(document.body.querySelector('[data-testid="bim-family-editor-modal"]')).not.toBeNull();
+    const addCylBtn = document.body.querySelector('[data-testid="bim-family-add-cyl"]') as HTMLButtonElement;
+    const saveBtn = document.body.querySelector('[data-testid="bim-family-save-btn"]') as HTMLButtonElement;
     act(() => {
       addCylBtn.click();
     });
@@ -358,7 +358,7 @@ describe("BIM Ergonomics & Fidelity (Tracks 1–5)", () => {
     setViewUnderlayLevel(model, l2Plan.id, l1.id);
     expect(model.view(l2Plan.id)?.underlayLevelId).toBe(l1.id);
 
-    const host = mountUi(<NewBimWizardModal open drawing={drawing} onClose={() => {}} />);
-    expect(host.querySelector('[data-testid="bim-project-wizard-modal"]')).not.toBeNull();
+    mountUi(<NewBimWizardModal open drawing={drawing} onClose={() => {}} />);
+    expect(document.body.querySelector('[data-testid="bim-project-wizard-modal"]')).not.toBeNull();
   });
 });

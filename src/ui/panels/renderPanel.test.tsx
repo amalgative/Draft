@@ -83,7 +83,7 @@ describe("RenderPanel (Render Studio)", () => {
       await Promise.resolve();
       await Promise.resolve();
     });
-    expect(host.querySelector('[data-testid="render-preview-modal"]')).not.toBeNull();
-    expect(host.querySelector('[data-testid="render-preview-res"]')?.textContent).toContain("1920");
+    expect(document.body.querySelector('[data-testid="render-preview-modal"]')).not.toBeNull();
+    expect(document.body.querySelector('[data-testid="render-preview-res"]')?.textContent).toContain("1920");
   });
 });

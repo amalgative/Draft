@@ -33,6 +33,7 @@ import {
   subscribeWorkspaceStudios,
   updateCoordinationStudioState,
 } from "../../state/workspaceStudiosStore";
+import { focusWorldPoint3d } from "./studioFocus";
 import { Select } from "../common/Select";
 
 const View3D = lazy(() => import("../View3D").then((m) => ({ default: m.View3D })));
@@ -133,7 +134,12 @@ export function CoordinationWorkspaceViewport({
   const locateClash = (c: CoordinationClash) => {
     const ids = [c.entityAId, c.entityBId].filter((id) => id && drawing.get(id));
     if (ids.length > 0) drawing.setSelection(ids);
-    bus.emit("view:zoomWindow", clashFocusBounds(c));
+    const bounds = clashFocusBounds(c);
+    bus.emit("view:zoomWindow", bounds);
+    const cx = (bounds.minX + bounds.maxX) / 2;
+    const cy = (bounds.minY + bounds.maxY) / 2;
+    const cz = c.center.z;
+    focusWorldPoint3d({ x: cx, y: cy, z: cz }, 2600);
   };
 
   const cycleStatus = (id: string) => {

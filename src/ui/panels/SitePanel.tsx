@@ -16,6 +16,11 @@ import {
   subscribeWorkspaceCanvasTool,
 } from "../../state/workspaceCanvasTool";
 import {
+  getSiteStudioState,
+  subscribeWorkspaceStudios,
+  updateSiteStudioState,
+} from "../../state/workspaceStudiosStore";
+import {
   analyzeTopoSlope,
   appendSurveySpotCsv,
   buildContourLabelEntities,
@@ -31,16 +36,11 @@ import {
   extractPadFromSelection,
   formatEarthworkCsv,
   parseSurveyCsv,
-  SAMPLE_TOPO_POINTS,
   SITE_OWNER,
   solveBalancedPadElevation,
   type CutFillResult,
   type SlopeAnalysis,
 } from "../../engine/workspaces/siteCivil";
-
-const DEFAULT_CSV = SAMPLE_TOPO_POINTS.map((p) =>
-  p.label ? `${p.x},${p.y},${p.z},${p.label}` : `${p.x},${p.y},${p.z}`,
-).join("\n");
 
 export function SitePanel({
   drawing,
@@ -51,17 +51,8 @@ export function SitePanel({
 }) {
   useLanguage();
   const menu = usePanelMenu();
-  const [csvText, setCsvText] = useState(DEFAULT_CSV);
-  const [intervalRaw, setIntervalRaw] = useState("0.5");
-  const [padElevRaw, setPadElevRaw] = useState("101.8");
-  const [include3dMesh, setInclude3dMesh] = useState(true);
-  const [drawSetbacks, setDrawSetbacks] = useState(true);
-  const [showDrainage, setShowDrainage] = useState(true);
+  const [, bump] = useState(0);
   const [showContourLabels, setShowContourLabels] = useState(true);
-  const [sbFront, setSbFront] = useState("6000");
-  const [sbBack, setSbBack] = useState("3000");
-  const [sbLeft, setSbLeft] = useState("2000");
-  const [sbRight, setSbRight] = useState("2000");
   const [cutFill, setCutFill] = useState<CutFillResult | null>(null);
   const [slope, setSlope] = useState<SlopeAnalysis | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -73,7 +64,37 @@ export function SitePanel({
   } | null>(null);
   const [toolSnap, setToolSnap] = useState(() => getWorkspaceCanvasTool());
 
-  useEffect(() => subscribeWorkspaceCanvasTool(() => setToolSnap(getWorkspaceCanvasTool())), []);
+  useEffect(() => {
+    const u1 = subscribeWorkspaceCanvasTool(() => setToolSnap(getWorkspaceCanvasTool()));
+    const u2 = subscribeWorkspaceStudios(drawing, () => bump((n) => n + 1));
+    return () => {
+      u1();
+      u2();
+    };
+  }, [drawing]);
+
+  const {
+    csvText,
+    intervalRaw,
+    padElevRaw,
+    include3dMesh,
+    showSetbacks: drawSetbacks,
+    showDrainage,
+    sbFront,
+    sbBack,
+    sbLeft,
+    sbRight,
+  } = getSiteStudioState(drawing);
+  const setCsvText = (v: string) => updateSiteStudioState(drawing, { csvText: v });
+  const setIntervalRaw = (v: string) => updateSiteStudioState(drawing, { intervalRaw: v });
+  const setPadElevRaw = (v: string) => updateSiteStudioState(drawing, { padElevRaw: v });
+  const setInclude3dMesh = (v: boolean) => updateSiteStudioState(drawing, { include3dMesh: v });
+  const setDrawSetbacks = (v: boolean) => updateSiteStudioState(drawing, { showSetbacks: v });
+  const setShowDrainage = (v: boolean) => updateSiteStudioState(drawing, { showDrainage: v });
+  const setSbFront = (v: string) => updateSiteStudioState(drawing, { sbFront: v });
+  const setSbBack = (v: string) => updateSiteStudioState(drawing, { sbBack: v });
+  const setSbLeft = (v: string) => updateSiteStudioState(drawing, { sbLeft: v });
+  const setSbRight = (v: string) => updateSiteStudioState(drawing, { sbRight: v });
 
   const padToolActive = toolSnap?.kind === "sitePad" && toolSnap.drawingId === drawing.id;
   const spotToolActive = toolSnap?.kind === "siteSpot" && toolSnap.drawingId === drawing.id;

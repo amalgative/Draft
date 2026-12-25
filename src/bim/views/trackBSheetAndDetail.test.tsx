@@ -299,16 +299,16 @@ describe("Track B — Visual BIM Sheet Composer & Interactive 2D Detail Overlays
       ),
     );
 
-    expect(host.querySelector('[data-testid="bim-sheet-canvas-svg"]')).not.toBeNull();
-    expect(host.querySelector('[data-testid="bim-sheet-vp-vp-a"]')).not.toBeNull();
+    expect(document.body.querySelector('[data-testid="bim-sheet-canvas-svg"]')).not.toBeNull();
+    expect(document.body.querySelector('[data-testid="bim-sheet-vp-vp-a"]')).not.toBeNull();
 
     // Auto-arrange
-    const arrangeBtn = host.querySelector<HTMLButtonElement>('[data-testid="bim-sheet-auto-arrange"]')!;
+    const arrangeBtn = document.body.querySelector<HTMLButtonElement>('[data-testid="bim-sheet-auto-arrange"]')!;
     act(() => arrangeBtn.click());
     expect(sheet.viewports[0]!.at.x).not.toBeCloseTo(sheet.viewports[1]!.at.x, 0);
 
     // Edit sheet number
-    const numInput = host.querySelector<HTMLInputElement>('[data-testid="bim-sheet-composer-number"]')!;
+    const numInput = document.body.querySelector<HTMLInputElement>('[data-testid="bim-sheet-composer-number"]')!;
     const nativeSetter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
     act(() => {
       nativeSetter.call(numInput, "A201");
@@ -317,22 +317,22 @@ describe("Track B — Visual BIM Sheet Composer & Interactive 2D Detail Overlays
     expect(sheet.number).toBe("A201");
 
     // Select vp-a and resize via inspector input, toggle showTitle, activate view
-    const vpA = host.querySelector<SVGGElement>('[data-testid="bim-sheet-vp-vp-a"]')!;
+    const vpA = document.body.querySelector<SVGGElement>('[data-testid="bim-sheet-vp-vp-a"]')!;
     act(() => {
       vpA.dispatchEvent(new MouseEvent("click", { bubbles: true }));
     });
-    const wInput = host.querySelector<HTMLInputElement>('[data-testid="bim-sheet-vp-width"]')!;
+    const wInput = document.body.querySelector<HTMLInputElement>('[data-testid="bim-sheet-vp-width"]')!;
     act(() => {
       nativeSetter.call(wInput, "260");
       wInput.dispatchEvent(new Event("input", { bubbles: true }));
     });
     expect(sheet.viewports[0]!.widthMm).toBe(260);
 
-    const showTitle = host.querySelector<HTMLInputElement>('[data-testid="bim-sheet-vp-show-title"]')!;
+    const showTitle = document.body.querySelector<HTMLInputElement>('[data-testid="bim-sheet-vp-show-title"]')!;
     act(() => showTitle.click());
     expect(sheet.viewports[0]!.showTitle).toBe(false);
 
-    const activateBtn = host.querySelector<HTMLButtonElement>('[data-testid="bim-sheet-vp-activate"]')!;
+    const activateBtn = document.body.querySelector<HTMLButtonElement>('[data-testid="bim-sheet-vp-activate"]')!;
     act(() => activateBtn.click());
     expect(closed).toBe(true);
     expect(m.activeView()?.id).toBe(plan.id);

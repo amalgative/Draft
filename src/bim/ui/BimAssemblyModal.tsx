@@ -11,6 +11,7 @@ import type { StringKey } from "../../i18n/catalog";
 import { useLanguage } from "../../i18n/useLanguage";
 import type { Drawing } from "../../engine/scene/drawing";
 import { useModalFocus } from "../../ui/common/modalFocus";
+import { ModalPortal } from "../../ui/common/ModalPortal";
 import type { Category } from "../element/category";
 import { ARCHITECTURAL_ASSEMBLY_PRESETS } from "../element/assemblyPresets";
 import {
@@ -246,6 +247,7 @@ export function BimAssemblyModal({
   const totalT = Math.max(1, metrics.totalThicknessMm);
 
   return (
+    <ModalPortal onEscape={onClose}>
     <div
       ref={modalRef}
       className="titleblock-modal-backdrop"
@@ -861,5 +863,6 @@ export function BimAssemblyModal({
         </div>
       </div>
     </div>
+    </ModalPortal>
   );
 }

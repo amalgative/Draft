@@ -19,6 +19,11 @@ import {
   subscribeWorkspaceCanvasTool,
 } from "../../state/workspaceCanvasTool";
 import {
+  getMillworkStudioState,
+  subscribeWorkspaceStudios,
+  updateMillworkStudioState,
+} from "../../state/workspaceStudiosStore";
+import {
   buildCabinet3DEntities,
   buildCabinetElevationEntities,
   buildCabinetShopDrawingEntities,
@@ -43,21 +48,43 @@ export function MillworkPanel({
   useLanguage();
   const menu = usePanelMenu();
   const initialPreset = CABINET_PRESETS[0]!;
-  const [presetId, setPresetId] = useState(initialPreset.id);
-  const [widthRaw, setWidthRaw] = useState(String(initialPreset.width));
-  const [depthRaw, setDepthRaw] = useState(String(initialPreset.depth));
-  const [heightRaw, setHeightRaw] = useState(String(initialPreset.height));
-  const [shelvesRaw, setShelvesRaw] = useState(String(initialPreset.shelfCount));
-  const [doorsRaw, setDoorsRaw] = useState(String(initialPreset.doorCount));
-  const [drawersRaw, setDrawersRaw] = useState(String(initialPreset.drawerCount ?? 0));
-  const [sheetW, setSheetW] = useState("2440");
-  const [sheetH, setSheetH] = useState("1220");
-  const [overcut, setOvercut] = useState<"none" | "dogbone" | "tbone">("none");
+  const [, bump] = useState(0);
   const [notice, setNotice] = useState<string | null>(null);
   const [placedSeq, setPlacedSeq] = useState(0);
   const [toolSnap, setToolSnap] = useState(() => getWorkspaceCanvasTool());
 
-  useEffect(() => subscribeWorkspaceCanvasTool(() => setToolSnap(getWorkspaceCanvasTool())), []);
+  useEffect(() => {
+    const u1 = subscribeWorkspaceCanvasTool(() => setToolSnap(getWorkspaceCanvasTool()));
+    const u2 = subscribeWorkspaceStudios(drawing, () => bump((n) => n + 1));
+    return () => {
+      u1();
+      u2();
+    };
+  }, [drawing]);
+
+  const {
+    presetId,
+    widthRaw,
+    depthRaw,
+    heightRaw,
+    shelvesRaw,
+    doorsRaw,
+    drawersRaw,
+    sheetW,
+    sheetH,
+    overcut,
+  } = getMillworkStudioState(drawing);
+  const setPresetId = (v: string) => updateMillworkStudioState(drawing, { presetId: v });
+  const setWidthRaw = (v: string) => updateMillworkStudioState(drawing, { widthRaw: v });
+  const setDepthRaw = (v: string) => updateMillworkStudioState(drawing, { depthRaw: v });
+  const setHeightRaw = (v: string) => updateMillworkStudioState(drawing, { heightRaw: v });
+  const setShelvesRaw = (v: string) => updateMillworkStudioState(drawing, { shelvesRaw: v });
+  const setDoorsRaw = (v: string) => updateMillworkStudioState(drawing, { doorsRaw: v });
+  const setDrawersRaw = (v: string) => updateMillworkStudioState(drawing, { drawersRaw: v });
+  const setSheetW = (v: string) => updateMillworkStudioState(drawing, { sheetW: v });
+  const setSheetH = (v: string) => updateMillworkStudioState(drawing, { sheetH: v });
+  const setOvercut = (v: "none" | "dogbone" | "tbone") =>
+    updateMillworkStudioState(drawing, { overcut: v });
   const placeActive = toolSnap?.kind === "millworkPlace" && toolSnap.drawingId === drawing.id;
 
   const basePreset = CABINET_PRESETS.find((p) => p.id === presetId) ?? initialPreset;

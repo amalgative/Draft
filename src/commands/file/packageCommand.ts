@@ -1,6 +1,6 @@
 import { hasTauri, pickSaveAs, readFileBytes, writeFileBytes } from "../../ipc/commands";
 import { t, tPlural } from "../../i18n/t";
-import { isAbsoluteReference, packageDrawing } from "../../io/transmittal";
+import { isAbsoluteReference } from "../../io/transmittal";
 import type { CommandDef } from "../types";
 import { exportBaseName } from "../../state/documents";
 
@@ -106,6 +106,7 @@ export const packageCommand: CommandDef = {
     if (!path) return;
 
     const bytes = await readFileBytes(source);
+    const { packageDrawing } = await import("../../io/transmittal");
     const result = await packageDrawing({
       drawing: ctx.drawing,
       title: exportBaseName(ctx.drawing),

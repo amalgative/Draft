@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { t } from "../../i18n/t";
 import { useLanguage } from "../../i18n/useLanguage";
 import { useModalFocus } from "../common/modalFocus";
+import { ModalPortal } from "../common/ModalPortal";
 import { Select } from "../common/Select";
 import { sampleCamSimulation, stockRectOf, type CamSimTimeline } from "../../engine/cam/camSimulation";
 import { setCamPreview } from "../../engine/cam/camPreviewStore";
@@ -331,6 +332,7 @@ export function CamSimulatorModal({
   if (!open || !timeline || !snap) return null;
 
   return (
+    <ModalPortal onEscape={onClose}>
     <div
       ref={modalRef}
       className="titleblock-modal-backdrop"
@@ -668,6 +670,7 @@ export function CamSimulatorModal({
         </div>
       </div>
     </div>
+    </ModalPortal>
   );
 }
 

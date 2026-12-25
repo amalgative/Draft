@@ -2,10 +2,7 @@ import { t, tPlural } from "../../i18n/t";
 import type { CommandDef } from "../../commands/types";
 import { pickFileToRead, pickSaveFormats, readFileBytes, writeFileBytes } from "../../ipc/commands";
 import { detectBimClashes } from "../element/clash";
-import { exportModelToIfc4 } from "../io/ifcExport";
-import { importIfcToBim } from "../io/ifcToBim";
 import { setBimClashes } from "../state/bimDocumentStore";
-import { exportBimSheetToCad } from "../views/sheetExport";
 import { makeView, type ElevationDirection } from "../views/view";
 import { echoBimRefusal, finishBimSync, requireBimState } from "./bimContext";
 
@@ -19,6 +16,7 @@ export const ifcOutCommand: CommandDef = {
   async run(ctx) {
     const state = requireBimState(ctx);
     if (!state) return;
+    const { exportModelToIfc4 } = await import("../io/ifcExport");
     const res = exportModelToIfc4(state.model);
     for (const loss of res.losses) echoBimRefusal(ctx, loss);
     if (res.exportedCount === 0) {
@@ -52,6 +50,7 @@ export const ifcInCommand: CommandDef = {
     );
     if (!path) return;
     const bytes = await readFileBytes(path);
+    const { importIfcToBim } = await import("../io/ifcToBim");
     const res = await importIfcToBim(state.model, bytes);
     if (res.refusal) {
       echoBimRefusal(ctx, res.refusal);
@@ -167,6 +166,7 @@ export const bimDwgSheetCommand: CommandDef = {
     if (fmtRes.kind === "cancelled") return;
     const rawFmt = (fmtRes.kind === "keyword" ? fmtRes.keyword : fmtRes.value).trim().toLowerCase();
     const format: "dwg" | "dxf" = rawFmt === "dxf" ? "dxf" : "dwg";
+    const { exportBimSheetToCad } = await import("../views/sheetExport");
     const res = exportBimSheetToCad(ctx.drawing, state.model, sheet, state.issues, format);
     if (res.errorReport) echoBimRefusal(ctx, res.errorReport);
     for (const loss of res.losses) echoBimRefusal(ctx, loss);

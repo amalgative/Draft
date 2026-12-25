@@ -7,7 +7,7 @@
  * direct handoff into **Coordination Studio** for structural clearance checks.
  */
 
-import { useEffect, useMemo, useState } from "react";
+import { lazy, Suspense, useEffect, useMemo, useState } from "react";
 import { t } from "../../i18n/t";
 import { useLanguage } from "../../i18n/useLanguage";
 import type { Drawing } from "../../engine/scene/drawing";
@@ -44,6 +44,7 @@ import {
   subscribeWorkspaceStudios,
   updateMepStudioState,
 } from "../../state/workspaceStudiosStore";
+import { focusWorldPoint3d } from "./studioFocus";
 import { Select } from "../common/Select";
 
 const SYSTEM_OPTIONS: readonly MepSystemKind[] = [
@@ -75,6 +76,8 @@ function systemLabel(kind: MepSystemKind): string {
   }
 }
 
+const View3D = lazy(() => import("../View3D").then((m) => ({ default: m.View3D })));
+
 const UNIT_MM = " mm";
 const UNIT_PA = " Pa";
 const UNIT_PA_M = " Pa/m";
@@ -97,6 +100,7 @@ function downloadCsv(name: string, content: string): void {
 
 export function MepWorkspaceViewport({
   drawing,
+  session,
 }: {
   drawing: Drawing;
   session: CommandSession;
@@ -104,10 +108,11 @@ export function MepWorkspaceViewport({
   useLanguage();
   const [, bump] = useState(0);
   const [notice, setNotice] = useState<string | null>(null);
+  const [fixtures, setFixtures] = useState<{ id: string; tag: string; x: number; y: number; z: number }[]>([]);
 
   useEffect(() => subscribeWorkspaceStudios(drawing, () => bump((n) => n + 1)), [drawing]);
 
-  const { system, sizeRaw, elevRaw, flowRaw, slopeRaw, sizing, runs, clashes, tab } =
+  const { system, sizeRaw, elevRaw, flowRaw, slopeRaw, sizing, runs, clashes, tab, show3dPreview } =
     getMepStudioState(drawing);
   const setSystem = (v: MepSystemKind) => updateMepStudioState(drawing, { system: v });
   const setSizeRaw = (v: string) => updateMepStudioState(drawing, { sizeRaw: v });
@@ -118,6 +123,7 @@ export function MepWorkspaceViewport({
   const setRuns = (v: readonly MepRun[]) => updateMepStudioState(drawing, { runs: v });
   const setClashes = (v: readonly MepClearanceIssue[]) => updateMepStudioState(drawing, { clashes: v });
   const setTab = (v: "riser" | "runs" | "equipment") => updateMepStudioState(drawing, { tab: v });
+  const setShow3dPreview = (v: boolean) => updateMepStudioState(drawing, { show3dPreview: v });
 
   const tees = useMemo(() => detectMepTees(runs), [runs]);
   const network = useMemo(() => analyzeMepNetwork(runs, tees), [runs, tees]);
@@ -192,6 +198,44 @@ export function MepWorkspaceViewport({
     setNotice(t("mep.sizedSummary", { size: String(res.sizeMm), vel: String(res.velocityMps) }));
   };
 
+  const handleAddFixture = () => {
+    const z = Number(elevRaw) || 2750;
+    setFixtures((prev) => {
+      const idx = prev.length + 1;
+      return [
+        ...prev,
+        {
+          id: "fx-" + idx,
+          tag: "F" + idx,
+          x: (idx - 1) * 1800,
+          y: (idx % 2) * 1200,
+          z,
+        },
+      ];
+    });
+  };
+
+  const handleAutoRouteFixtures = () => {
+    if (fixtures.length < 2) return;
+    const z = Number(elevRaw) || 2750;
+    const slopePct = Math.max(0, Number(slopeRaw) || 0);
+    const sorted = [...fixtures].sort((a, b) => a.x - b.x);
+    const path2d: { x: number; y: number }[] = [];
+    for (let i = 0; i < sorted.length; i++) {
+      const fx = sorted[i]!;
+      if (i > 0) {
+        const prev = sorted[i - 1]!;
+        if (prev.y !== fx.y) {
+          path2d.push({ x: fx.x, y: prev.y });
+        }
+      }
+      path2d.push({ x: fx.x, y: fx.y });
+    }
+    const pts = buildSlopedMepPoints(path2d, z, slopePct);
+    commitRunPoints(pts);
+    setNotice(t("mepStudio.routedCount", { count: String(Math.max(1, pts.length - 1)) }));
+  };
+
   const handleCheckClearances = () => {
     const issues = checkMepStructuralClearances(drawing, runs);
     setClashes(issues);
@@ -248,6 +292,7 @@ export function MepWorkspaceViewport({
   return (
     <div
       data-testid="mep-studio-viewport"
+      aria-label={t("mepStudio.title")}
       style={{
         position: "absolute",
         inset: 0,
@@ -260,17 +305,20 @@ export function MepWorkspaceViewport({
     >
       {/* Top Toolbar */}
       <div
+        data-testid="mep-studio-toolbar"
         style={{
           display: "flex",
           alignItems: "center",
-          gap: 6,
-          padding: "6px 12px",
+          gap: 4,
+          padding: "5px 8px",
           borderBottom: "1px solid var(--border)",
           background: "var(--bg-panel)",
-          flexWrap: "wrap",
+          flexWrap: "nowrap",
+          overflowX: "auto",
+          minWidth: 0,
         }}
       >
-        <strong style={{ fontSize: 12.5, marginRight: 4, whiteSpace: "nowrap" }}>{t("mepStudio.title")}</strong>
+        <strong style={{ fontSize: 11.5, marginRight: 2, whiteSpace: "nowrap" }}>{t("mepStudio.openStudio")}</strong>
         <button
           type="button"
           data-testid="mep-studio-tab-riser"
@@ -298,23 +346,21 @@ export function MepWorkspaceViewport({
         >
           {t("mepStudio.tabEquipment")}
         </button>
-        <div style={{ flex: 1 }} />
+        <div style={{ flex: 1, minWidth: 4 }} />
         <button type="button" data-testid="mep-studio-add-sample" style={toolBtn(true)} onClick={handleAddSampleRun}>
           {t("mepStudio.addSampleRun")}
-        </button>
-        <button type="button" data-testid="mep-studio-check" style={toolBtn(false)} onClick={handleCheckClearances}>
-          {t("mepStudio.checkClearances")}
         </button>
         <button type="button" data-testid="mep-studio-open-coord" style={toolBtn(false)} onClick={handleOpenCoordination}>
           {t("mepStudio.openCoordination")}
         </button>
         <button
           type="button"
-          disabled={runs.length === 0}
-          style={toolBtn(false)}
-          onClick={() => downloadCsv(exportBaseName(drawing) + "-mep-runs.csv", mepScheduleToCsv(runs))}
+          data-testid="mep-studio-3d-toggle"
+          aria-pressed={show3dPreview}
+          style={toolBtn(show3dPreview)}
+          onClick={() => setShow3dPreview(!show3dPreview)}
         >
-          {t("schedulesStudio.exportCsv")}
+          {t("workspace.mode.modeling3d.short")}
         </button>
         <button type="button" data-testid="mep-studio-back-model" style={toolBtn(false)} onClick={handleBackToModel}>
           {t("schedulesStudio.backToModel")}
@@ -378,6 +424,25 @@ export function MepWorkspaceViewport({
           <button type="button" data-testid="mep-studio-autosize" style={toolBtn(true)} onClick={handleAutoSize}>
             {t("mep.metric.autoSize")}
           </button>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: 4 }}>
+            <button type="button" data-testid="mep-studio-add-fixture" style={toolBtn(false)} onClick={handleAddFixture}>
+              {t("mepStudio.addFixture")}
+            </button>
+            <button
+              type="button"
+              data-testid="mep-studio-autoroute"
+              disabled={fixtures.length < 2}
+              style={toolBtn(false)}
+              onClick={handleAutoRouteFixtures}
+            >
+              {t("mepStudio.autoRoute")}
+            </button>
+          </div>
+          {fixtures.length > 0 && (
+            <span data-testid="mep-studio-fixtures-count" style={{ fontSize: 10, color: "var(--text-dim)" }}>
+              {t("mepStudio.fixturesCount", { count: String(fixtures.length) })}
+            </span>
+          )}
           <button type="button" style={toolBtn(false)} onClick={handleRouteFromSelection}>
             {t("mep.routeSelectionBtn")}
           </button>
@@ -391,11 +456,21 @@ export function MepWorkspaceViewport({
           )}
         </div>
 
-        {/* Center View */}
-        <div style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", background: "var(--bg-elev)", overflow: "auto", padding: 14, gap: 10 }}>
+        {/* Center View (+ optional 3D Preview) */}
+        <div
+          style={{
+            flex: 1,
+            minWidth: 0,
+            display: "flex",
+            flexDirection: show3dPreview ? "row" : "column",
+            background: "var(--bg-elev)",
+            overflow: "hidden",
+          }}
+        >
+          <div style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", overflow: "auto", padding: 14, gap: 10 }}>
           {tab === "riser" && (
             <div style={{ flex: 1, display: "flex", alignItems: "center", justifyContent: "center" }}>
-              {runs.length > 0 ? (
+              {runs.length > 0 || fixtures.length > 0 ? (
                 <svg
                   data-testid="mep-studio-riser-svg"
                   viewBox={[riserBounds.x, riserBounds.y, riserBounds.w, riserBounds.h].join(" ")}
@@ -406,6 +481,17 @@ export function MepWorkspaceViewport({
                     background: "var(--bg-panel)",
                     border: "1px solid var(--border)",
                     borderRadius: 6,
+                    cursor: "crosshair",
+                  }}
+                  onClick={(e) => {
+                    const rect = e.currentTarget.getBoundingClientRect();
+                    if (rect.width <= 0 || rect.height <= 0) return;
+                    const fx = riserBounds.x + ((e.clientX - rect.left) / rect.width) * riserBounds.w;
+                    const fz = -(riserBounds.y + ((e.clientY - rect.top) / rect.height) * riserBounds.h);
+                    setFixtures((prev) => {
+                      const idx = prev.length + 1;
+                      return [...prev, { id: "fx-" + idx, tag: "F" + idx, x: Math.round(fx), y: 0, z: Math.round(fz) }];
+                    });
                   }}
                 >
                   {/* Reference datum line z=0 */}
@@ -443,6 +529,29 @@ export function MepWorkspaceViewport({
                       strokeWidth={6}
                     />
                   ))}
+                  {fixtures.map((fx) => (
+                    <g key={fx.id} data-testid={"mep-studio-fixture-" + fx.id}>
+                      <rect
+                        x={fx.x - Math.max(40, riserBounds.w * 0.014)}
+                        y={-fx.z - Math.max(40, riserBounds.w * 0.014)}
+                        width={Math.max(80, riserBounds.w * 0.028)}
+                        height={Math.max(80, riserBounds.w * 0.028)}
+                        rx={12}
+                        fill="var(--accent)"
+                        stroke="var(--bg)"
+                        strokeWidth={8}
+                      />
+                      <text
+                        x={fx.x}
+                        y={-fx.z - Math.max(64, riserBounds.w * 0.022)}
+                        textAnchor="middle"
+                        fontSize={Math.max(90, riserBounds.w * 0.024)}
+                        fill="var(--text)"
+                      >
+                        {fx.tag}
+                      </text>
+                    </g>
+                  ))}
                 </svg>
               ) : (
                 <div style={{ color: "var(--text-dim)", fontSize: 12, textAlign: "center", maxWidth: 360 }}>
@@ -468,7 +577,28 @@ export function MepWorkspaceViewport({
                   const info = analyzeMepRun(r);
                   const over = network.overVelocityRunIds.includes(r.id);
                   return (
-                    <tr key={r.id} style={{ borderBottom: "1px solid var(--border)", color: over ? "#d97706" : undefined }}>
+                    <tr
+                      key={r.id}
+                      data-testid={"mep-studio-run-" + r.id}
+                      onClick={() => {
+                        if (r.points.length === 0) return;
+                        let sx = 0;
+                        let sy = 0;
+                        let sz = 0;
+                        for (const p of r.points) {
+                          sx += p.x;
+                          sy += p.y;
+                          sz += p.z;
+                        }
+                        const n = r.points.length;
+                        focusWorldPoint3d({ x: sx / n, y: sy / n, z: sz / n }, Math.max(r.sizeMm * 8, 2200));
+                      }}
+                      style={{
+                        borderBottom: "1px solid var(--border)",
+                        color: over ? "#d97706" : undefined,
+                        cursor: "pointer",
+                      }}
+                    >
                       <td style={cellStyle}>{r.name}</td>
                       <td style={cellStyle}>{r.sizeMm + UNIT_MM}</td>
                       <td style={cellStyle}>{info.totalLengthM.toFixed(2)}</td>
@@ -517,6 +647,23 @@ export function MepWorkspaceViewport({
               </table>
             </div>
           )}
+          </div>
+          {show3dPreview && (
+            <div
+              data-testid="mep-studio-3d-pane"
+              style={{
+                flex: "0 0 46%",
+                minWidth: 0,
+                position: "relative",
+                borderLeft: "1px solid var(--border)",
+                overflow: "hidden",
+              }}
+            >
+              <Suspense fallback={<div style={{ padding: 14, color: "var(--text-dim)" }}>{t("shell.loading3d")}</div>}>
+                <View3D drawing={drawing} session={session} paneId={"mep3d:" + drawing.id} />
+              </Suspense>
+            </div>
+          )}
         </div>
 
         {/* Right Network Metrics */}
@@ -551,6 +698,19 @@ export function MepWorkspaceViewport({
               {t("mep.clearanceSummary", { count: String(clashes.length) })}
             </div>
           )}
+          <div style={{ display: "flex", flexDirection: "column", gap: 5, borderTop: "1px solid var(--border)", paddingTop: 8, marginTop: 4 }}>
+            <button type="button" data-testid="mep-studio-check" style={{ ...toolBtn(false), width: "100%" }} onClick={handleCheckClearances}>
+              {t("mepStudio.checkClearances")}
+            </button>
+            <button
+              type="button"
+              disabled={runs.length === 0}
+              style={{ ...toolBtn(false), width: "100%" }}
+              onClick={() => downloadCsv(exportBaseName(drawing) + "-mep-runs.csv", mepScheduleToCsv(runs))}
+            >
+              {t("schedulesStudio.exportCsv")}
+            </button>
+          </div>
         </div>
       </div>
     </div>
@@ -586,12 +746,12 @@ const inputStyle: React.CSSProperties = {
 };
 
 const toolBtn = (active: boolean): React.CSSProperties => ({
-  padding: "4px 9px",
+  padding: "4px 6px",
   borderRadius: 4,
   border: active ? "1px solid var(--accent)" : "1px solid var(--border)",
   background: active ? "color-mix(in srgb, var(--accent) 16%, transparent)" : "var(--bg)",
   color: active ? "var(--accent)" : "var(--text)",
-  fontSize: 11,
+  fontSize: 10.5,
   cursor: "pointer",
   whiteSpace: "nowrap",
 });

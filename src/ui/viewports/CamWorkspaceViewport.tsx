@@ -37,7 +37,6 @@ import { buildCamSimulation, exportStackGcode, sampleCamSimulation } from "../..
 import { buildShopSetupSheetPdf } from "../../engine/cam/setupSheet";
 import { FDM_QUALITY_PRESETS, estimateFdmFilamentMetrics } from "../../engine/cam/camQuickPresets";
 import {
-  DEFAULT_FDM_SETTINGS,
   FDM_MATERIALS,
   FDM_PRINTER_PRESETS,
   analyzeFdmPart,
@@ -56,6 +55,11 @@ import {
   type FdmPlateObjectSpec,
 } from "../../engine/cam/fdmPlateLayout";
 import { export3mf } from "../../io/threeMfIo";
+import {
+  getCamFdmStudioState,
+  subscribeWorkspaceStudios,
+  updateCamFdmStudioState,
+} from "../../state/workspaceStudiosStore";
 import { Select } from "../common/Select";
 
 function downloadFile(name: string, content: string | Uint8Array, mime: string): void {
@@ -90,14 +94,23 @@ export function CamWorkspaceViewport({
   useLanguage();
   const [, bump] = useState(0);
   const [drawRev, setDrawRev] = useState(0);
-  const [mode, setMode] = useState<"fdm" | "cnc">("fdm");
-  const [fdm, setFdm] = useState<FdmPrintSettings>(() => ({ ...DEFAULT_FDM_SETTINGS }));
   const [slice, setSlice] = useState<FdmSliceResult | null>(null);
   const [activeLayerIdx, setActiveLayerIdx] = useState(0);
   const [plateLayout, setPlateLayout] = useState<FdmPlateLayoutResult | null>(null);
   const [cncProgress, setCncProgress] = useState(1);
-  const [partOverrides, setPartOverrides] = useState<Record<string, { infillPct?: number; layerHeightMm?: number }>>({});
+  const [cncPlaying, setCncPlaying] = useState(false);
+  const [cncSpeed, setCncSpeed] = useState<1 | 2 | 4>(1);
   const [notice, setNotice] = useState<string | null>(null);
+
+  const { mode, fdm, partOverrides } = getCamFdmStudioState(drawing);
+  const setMode = (v: "fdm" | "cnc") => updateCamFdmStudioState(drawing, { mode: v });
+  const setFdm = (fn: (prev: FdmPrintSettings) => FdmPrintSettings) =>
+    updateCamFdmStudioState(drawing, (prev) => ({ fdm: fn(prev.fdm) }));
+  const setPartOverrides = (
+    fn: (
+      prev: Readonly<Record<string, { readonly infillPct?: number; readonly layerHeightMm?: number }>>,
+    ) => Readonly<Record<string, { readonly infillPct?: number; readonly layerHeightMm?: number }>>,
+  ) => updateCamFdmStudioState(drawing, (prev) => ({ partOverrides: fn(prev.partOverrides) }));
 
   useEffect(() => {
     const u1 = drawing.subscribe(() => {
@@ -105,11 +118,34 @@ export function CamWorkspaceViewport({
       bump((n) => n + 1);
     });
     const u2 = subscribeCamSetup(() => bump((n) => n + 1));
+    const u3 = subscribeWorkspaceStudios(drawing, () => bump((n) => n + 1));
     return () => {
       u1();
       u2();
+      u3();
     };
   }, [drawing]);
+
+  useEffect(() => {
+    if (!cncPlaying || mode !== "cnc") return;
+    let raf = 0;
+    let last = performance.now();
+    const tick = (now: number) => {
+      const dt = Math.min(0.1, (now - last) / 1000);
+      last = now;
+      setCncProgress((prev) => {
+        const next = prev + dt * 0.12 * cncSpeed;
+        if (next >= 1) {
+          setCncPlaying(false);
+          return 1;
+        }
+        return next;
+      });
+      raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, [cncPlaying, cncSpeed, mode]);
 
   const camTools = useSettingsStore((s) => s.drafting.camTools ?? []);
   const setup = getCamSetup(drawing);
@@ -584,7 +620,30 @@ export function CamWorkspaceViewport({
                 background: "var(--bg-panel)",
               }}
             >
-              <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+              <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                <button
+                  type="button"
+                  data-testid="cam-studio-cnc-play"
+                  style={toolBtn(cncPlaying)}
+                  onClick={() => {
+                    if (cncPlaying) {
+                      setCncPlaying(false);
+                    } else {
+                      if (cncProgress >= 0.999) setCncProgress(0);
+                      setCncPlaying(true);
+                    }
+                  }}
+                >
+                  {cncPlaying ? t("camStudio.pause") : t("camStudio.play")}
+                </button>
+                <button
+                  type="button"
+                  data-testid="cam-studio-cnc-speed"
+                  style={toolBtn(false)}
+                  onClick={() => setCncSpeed((s) => (s === 1 ? 2 : s === 2 ? 4 : 1))}
+                >
+                  {cncSpeed + "×"}
+                </button>
                 <span style={{ fontSize: 11, fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" }}>
                   {t("camStudio.toolpathPlayback", { pct: String(Math.round(cncProgress * 100)) })}
                 </span>
@@ -594,7 +653,10 @@ export function CamWorkspaceViewport({
                   min={0}
                   max={100}
                   value={Math.round(cncProgress * 100)}
-                  onChange={(e) => setCncProgress(Number(e.target.value) / 100)}
+                  onChange={(e) => {
+                    setCncPlaying(false);
+                    setCncProgress(Number(e.target.value) / 100);
+                  }}
                   style={{ flex: 1 }}
                 />
               </div>
