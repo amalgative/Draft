@@ -96,11 +96,20 @@ export interface RenderStudioState {
   readonly lighting?: LightingRigState;
 }
 
+export interface ScheduleFilterPreset {
+  readonly id: string;
+  readonly name: string;
+  readonly presetId: string;
+  readonly search: string;
+  readonly itemize: boolean;
+}
+
 export interface SchedulesStudioState {
   readonly bimPresetId: string;
   readonly cadPresetId: string;
   readonly itemize: boolean;
   readonly hiddenCols: readonly string[];
+  readonly savedFilters?: readonly ScheduleFilterPreset[];
 }
 
 export interface SheetsStudioState {
@@ -218,6 +227,7 @@ function defaultSchedules(): SchedulesStudioState {
     cadPresetId: "layers",
     itemize: true,
     hiddenCols: [],
+    savedFilters: [],
   };
 }
 

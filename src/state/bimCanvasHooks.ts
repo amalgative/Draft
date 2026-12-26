@@ -107,6 +107,11 @@ export interface BimCanvasHooks {
     drawing: Drawing,
     selectedEntityIds: ReadonlySet<string>,
   ): string | null;
+  /** Return inline Flip Hand / Flip Facing callbacks when a single door/window is selected. */
+  getSelectedBimOpeningFlip?(
+    drawing: Drawing,
+    selectedEntityIds: ReadonlySet<string>,
+  ): { readonly flipHand: () => void; readonly flipFacing: () => void } | null;
   getBim3dHandles?(
     drawing: Drawing,
     selectedEntityIds: ReadonlySet<string>,

@@ -4,6 +4,7 @@ import type { EntityId } from "../scene/entity";
 import type { FdmPrintSettings } from "../cam/fdmPrint";
 import type { DxfImportResult } from "../../io/dxfImport";
 import type { DwgImportResult } from "../../io/dwgImport";
+import type { DwgExportOptions, DwgExportResult } from "../../io/dwgExport";
 import {
   extractFdmPlatePayload,
   slicePlatePayloadForFdm,
@@ -221,4 +222,31 @@ export async function importDwgAsync(
   }
   const { importDwg } = await import("../../io/dwgImport");
   return importDwg(bytes, nextId);
+}
+
+/**
+ * Export a drawing to DWG bytes off the UI main thread when Web Workers are
+ * available, falling back synchronously in headless/test hosts.
+ */
+export async function exportDwgAsync(
+  drawing: Drawing,
+  options: DwgExportOptions = {},
+): Promise<DwgExportResult> {
+  if (!canUseComputeWorker()) {
+    const { exportDwg } = await import("../../io/dwgExport");
+    return exportDwg(drawing, options);
+  }
+  try {
+    const { serialize } = await import("../../io/amdr");
+    const dtoJson = JSON.stringify(serialize(drawing));
+    const id = nextJobId++;
+    const res = await postJob({ id, kind: "exportDwg", dtoJson, options: options as Record<string, unknown> });
+    if (res.ok && res.kind === "exportDwg") {
+      return res.result as DwgExportResult;
+    }
+  } catch {
+    // Fallback to main thread
+  }
+  const { exportDwg } = await import("../../io/dwgExport");
+  return exportDwg(drawing, options);
 }

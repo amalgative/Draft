@@ -52,6 +52,7 @@ import {
   SPEC_ITEM_PARAMETER,
 } from "../../bim/element/specLink";
 import { autoAssignSpecsToUnassignedTypes } from "../../bim/element/specAutoMatch";
+import { computeSpecScheduleCoverage } from "../../bim/element/specCrossCheck";
 import { LAYERS_PARAMETER, readLayers } from "../../bim/element/wallType";
 
 function triggerDownload(name: string, data: string | Uint8Array, mime: string): void {
@@ -607,6 +608,75 @@ export function SpecWorkspaceViewport({
           {notice}
         </div>
       )}
+
+      {bimState && (() => {
+        const schedCov = computeSpecScheduleCoverage(bimState.model);
+        if (schedCov.length === 0) return null;
+        return (
+          <div
+            data-testid="spec-studio-sched-check"
+            style={{
+              display: "flex",
+              alignItems: "center",
+              gap: 6,
+              padding: "4px 12px",
+              fontSize: 10.5,
+              borderBottom: "1px solid var(--border)",
+              background: "var(--bg-panel)",
+              flexWrap: "wrap",
+            }}
+          >
+            <strong style={{ color: "var(--text-dim)" }}>{t("specStudio.schedCheckLabel")}</strong>
+            {schedCov.map((row) => (
+              <span
+                key={row.category}
+                data-testid={"spec-studio-sched-" + row.category}
+                style={{
+                  display: "inline-flex",
+                  alignItems: "center",
+                  gap: 4,
+                  padding: "1px 6px",
+                  borderRadius: 10,
+                  border: row.missing > 0 ? "1px solid #d97706" : "1px solid #16a34a",
+                  color: row.missing > 0 ? "#d97706" : "#16a34a",
+                }}
+              >
+                <span style={{ textTransform: "capitalize" }}>
+                  {row.category + " " + String(row.assigned) + "/" + String(row.total)}
+                </span>
+                {row.missing > 0 && activeItem && (
+                  <button
+                    type="button"
+                    data-testid={"spec-studio-fill-" + row.category}
+                    onClick={() => {
+                      for (const id of row.missingIds) {
+                        const el = bimState.model.element(id);
+                        if (el) {
+                          el.parameters = { ...el.parameters, [SPEC_ITEM_PARAMETER]: activeItem.id };
+                        }
+                      }
+                      notifyBimState(drawing);
+                      syncEmitted(drawing, bimState.model, "AssignSpecCategory");
+                      setNotice(t("specStudio.assignedCategory", { count: String(row.missing), category: row.category }));
+                    }}
+                    style={{
+                      padding: "0 4px",
+                      fontSize: 9.5,
+                      borderRadius: 3,
+                      border: "1px solid currentColor",
+                      background: "transparent",
+                      color: "inherit",
+                      cursor: "pointer",
+                    }}
+                  >
+                    {t("specStudio.fillMissingBtn")}
+                  </button>
+                )}
+              </span>
+            ))}
+          </div>
+        );
+      })()}
 
       {/* 3-Column Body */}
       <div style={{ flex: 1, minHeight: 0, display: "flex", overflow: "hidden" }}>

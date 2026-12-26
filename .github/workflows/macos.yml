@@ -42,7 +42,8 @@ jobs:
   build:
     name: build .app and .dmg (unsigned, ${{ matrix.arch }})
     if: github.repository == 'amalgative/Draft' || github.event_name == 'workflow_dispatch'
-    runs-on: macos-latest
+    runs-on: macos-15
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:

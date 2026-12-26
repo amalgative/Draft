@@ -18,6 +18,27 @@ Versions are `X.Y.Z` with a channel suffix: **B**eta, **RC**, **R**elease.
 
 ---
 
+## 0.9.30 — 2026-12-26
+### Added
+
+- **Walkthrough 3.0 Playback, Minimap & Frame Export:** smoothstep spline playback (`Play` / `Stop`) over recorded paths or camera bookmarks with shortest-angle azimuth wrapping, a **`Settings`** popover (speed, look sensitivity, Invert-Y, and PlayStation/Xbox controller legend), a `112×112` corner SVG floor-plan minimap with open **clash highlights**, and **`Export`** to capture walkthrough keyframes as a PNG ZIP archive.
+- **Unified Full CD Set Publishing (`Publish CD Set`):** one-click construction-documents ZIP bundler combining the multi-sheet PDF set, CSI Project Manual PDF, Quantity Takeoff, Sheet Index, Elements Summary, Submittal Log, `.amspec.json`, and Door/Window/Room/Wall schedule CSVs with cooperative progress reporting.
+- **Studio Usability Polish (Waves 20 & 23):** BIM multi-select **`Bulk Edit`** card (`type`, `level`, `spec`, **`Flip Hand`**, **`Flip Facing`**) plus single-opening inline flip buttons on the 3D selection badge; Sheets inline **Quick Titleblock Bar**, **`Place existing view…`**, collapsible **Unplaced Views** drawer, and Sheet Index badge; Specs **`Schedule spec check`** chips with one-click **`Fill`**; Schedules **Saved Filter Presets** per drawing and Takeoff summary total; Coordination **Batch Assign Owner** synced with Collab Worksets; and CAM **`Slicing…`**, filament/time estimate, and CNC **`Geometry changed`** stale-toolpath pill.
+- **Low-Power Telemetry & Auto-Hint:** throttled `FPS · draws` badge when using non-`auto` performance profiles or Walkthrough, plus a dismissible sustained low-FPS prompt offering a one-click switch to Low-Power mode.
+
+### Changed
+
+- **End-to-End Off-Thread IO & Draw-Call Merging:** wired workerized `mergeDxfAsync`, `importDwgAsync`, and `exportDwgAsync` (`>= 250` entities) directly into `IMPORT` / `OPEN` / `EXPORT` doors, and merged Low-Power PBR solid + surface meshes per material in 3D viewports.
+- **21-Locale Parity:** added `45` keys across Waves 18–23 → **`9,880` catalogue keys** (`0` missing across all 21 locales).
+
+### Fixed
+
+- **macOS Release CI Resilience:** pinned [macos.yml](.github/workflows/macos.yml) to `macos-15` with `timeout-minutes: 45` to prevent premature `aarch64` runner queue cancellations.
+
+### Removed
+
+---
+
 ## 0.9.29 — 2026-12-26
 ### Added
 

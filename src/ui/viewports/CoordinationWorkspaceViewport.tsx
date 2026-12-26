@@ -30,6 +30,8 @@ import {
 } from "../../engine/workspaces/coordination";
 import {
   getCoordinationStudioState,
+  getWorksetAssignments,
+  setWorksetAssignments,
   subscribeWorkspaceStudios,
   updateCoordinationStudioState,
 } from "../../state/workspaceStudiosStore";
@@ -76,6 +78,7 @@ export function CoordinationWorkspaceViewport({
   useLanguage();
   const [, bump] = useState(0);
   const [notice, setNotice] = useState<string | null>(null);
+  const [batchOwner, setBatchOwner] = useState("");
 
   useEffect(() => {
     const u1 = drawing.subscribe(() => bump((n) => n + 1));
@@ -288,6 +291,68 @@ export function CoordinationWorkspaceViewport({
                   {g.key + " · " + g.clashes.length}
                 </span>
               ))}
+            </div>
+          )}
+          {visibleClashes.length > 0 && (
+            <div
+              data-testid="coordination-batch-assign"
+              style={{
+                display: "flex",
+                alignItems: "center",
+                gap: 6,
+                padding: "5px 8px",
+                borderRadius: 4,
+                border: "1px solid var(--border)",
+                background: "var(--bg)",
+                fontSize: 10.5,
+              }}
+            >
+              <input
+                type="text"
+                data-testid="coordination-batch-owner-input"
+                aria-label={t("coordStudio.batchOwnerPlaceholder")}
+                placeholder={t("coordStudio.batchOwnerPlaceholder")}
+                value={batchOwner}
+                onChange={(e) => setBatchOwner(e.target.value)}
+                style={{
+                  flex: 1,
+                  minWidth: 0,
+                  padding: "3px 6px",
+                  borderRadius: 3,
+                  border: "1px solid var(--border)",
+                  background: "var(--bg-panel)",
+                  color: "var(--text)",
+                  fontSize: 10.5,
+                }}
+              />
+              <button
+                type="button"
+                data-testid="coordination-batch-assign-btn"
+                style={toolBtn(false)}
+                onClick={() => {
+                  const owner = batchOwner.trim();
+                  if (!owner) return;
+                  const existing = getWorksetAssignments(drawing);
+                  const nextWorksets = [
+                    ...existing.filter((w) => w.area !== "Clash Triage"),
+                    {
+                      id: "ws_clash_" + String(Date.now()),
+                      area: "Clash Triage",
+                      assignee: owner,
+                      status: "checkedOut" as const,
+                    },
+                  ];
+                  setWorksetAssignments(drawing, nextWorksets);
+                  setNotice(
+                    t("coordStudio.batchAssigned", {
+                      count: String(visibleClashes.length),
+                      owner,
+                    }),
+                  );
+                }}
+              >
+                {t("coordStudio.batchAssignBtn")}
+              </button>
             </div>
           )}
 

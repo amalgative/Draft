@@ -102,6 +102,8 @@ export function CamWorkspaceViewport({
   const [slice, setSlice] = useState<FdmSliceResult | null>(null);
   const [activeLayerIdx, setActiveLayerIdx] = useState(0);
   const [plateLayout, setPlateLayout] = useState<FdmPlateLayoutResult | null>(null);
+  const [fdmSlicing, setFdmSlicing] = useState(false);
+  const [cncSyncedRev, setCncSyncedRev] = useState(0);
   const [cncProgress, setCncProgress] = useState(1);
   const [cncPlaying, setCncPlaying] = useState(false);
   const [cncSpeed, setCncSpeed] = useState<1 | 2 | 4>(1);
@@ -192,15 +194,18 @@ export function CamWorkspaceViewport({
   };
 
   const handleSlice = () => {
+    if (fdmSlicing) return;
     if (!canUseComputeWorker()) {
       applyStudioSlice(sliceDrawingForFdm(drawing, fdm));
       return;
     }
+    setFdmSlicing(true);
     void sliceFdmAsync(drawing, fdm)
       .then((res) => {
         applyStudioSlice(res);
       })
-      .catch(() => {});
+      .catch(() => {})
+      .finally(() => setFdmSlicing(false));
   };
 
   const handlePackPlate = () => {
@@ -318,7 +323,40 @@ export function CamWorkspaceViewport({
         <div style={{ flex: 1 }} />
         {mode === "fdm" ? (
           <>
-            <button type="button" data-testid="cam-studio-slice" style={toolBtn(true)} onClick={handleSlice}>
+            {fdmSlicing && (
+              <span
+                data-testid="cam-studio-slicing-badge"
+                style={{
+                  padding: "2px 7px",
+                  borderRadius: 10,
+                  fontSize: 10.5,
+                  border: "1px solid var(--accent)",
+                  color: "var(--accent)",
+                  whiteSpace: "nowrap",
+                }}
+              >
+                {t("camStudio.slicing")}
+              </span>
+            )}
+            {!fdmSlicing && slice && (
+              <span
+                data-testid="cam-studio-fdm-estimate"
+                style={{
+                  padding: "2px 7px",
+                  borderRadius: 10,
+                  fontSize: 10.5,
+                  border: "1px solid var(--border)",
+                  color: "var(--text-dim)",
+                  whiteSpace: "nowrap",
+                }}
+              >
+                {t("camStudio.fdmEstimate", {
+                  grams: String(Math.round(slice.filamentGrams)),
+                  mins: String(Math.max(1, Math.round(slice.estimatedMinutes))),
+                })}
+              </span>
+            )}
+            <button type="button" data-testid="cam-studio-slice" disabled={fdmSlicing} style={toolBtn(true)} onClick={handleSlice}>
               {t("camStudio.slice")}
             </button>
             <button type="button" data-testid="cam-studio-pack" style={toolBtn(false)} onClick={handlePackPlate}>
@@ -333,6 +371,35 @@ export function CamWorkspaceViewport({
           </>
         ) : (
           <>
+            {setup.operations.length > 0 && drawRev !== cncSyncedRev && (
+              <span
+                data-testid="cam-studio-stale-badge"
+                style={{
+                  display: "inline-flex",
+                  alignItems: "center",
+                  gap: 6,
+                  padding: "2px 7px",
+                  borderRadius: 10,
+                  fontSize: 10.5,
+                  border: "1px solid #d97706",
+                  color: "#d97706",
+                  whiteSpace: "nowrap",
+                }}
+              >
+                {t("camStudio.staleToolpaths")}
+                <button
+                  type="button"
+                  data-testid="cam-studio-refresh-cnc"
+                  style={{ ...toolBtn(false), padding: "1px 6px", fontSize: 10 }}
+                  onClick={() => {
+                    setCncSyncedRev(drawRev);
+                    setNotice(t("camStudio.toolpathsRefreshed"));
+                  }}
+                >
+                  {t("camStudio.refreshToolpaths")}
+                </button>
+              </span>
+            )}
             <button type="button" data-testid="cam-studio-export-gcode" style={toolBtn(true)} onClick={handleExportCncGcode}>
               {t("camStudio.exportGcode")}
             </button>

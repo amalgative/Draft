@@ -40,30 +40,41 @@ import {
 import { buildWireframe, silhouetteOf, type Bounds3, type Point3, type Wireframe } from "../engine/render3d/wireframe";
 import {
   adaptiveTessellationTolerance,
+  mergeFaceMeshes,
   partitionInstancedSolids,
 } from "../engine/render3d/batchMesh";
 import {
   effectiveDevicePixelRatio,
   resolvePerformanceProfile,
 } from "../engine/performanceMode";
+import { SustainedFpsMonitor } from "../engine/perfHint";
+import { getCoordinationStudioState } from "../state/workspaceStudiosStore";
+import { zipStore, type ZipEntry } from "../io/zipStore";
 import {
   createFpWalkState,
   createWalkRecorder,
+  DEFAULT_WALK_SETTINGS,
   EMPTY_GAMEPAD_EDGE,
   fpForwardVector,
   fpStateToCameraBookmark,
   jumpToFloor,
+  projectMinimapPose,
+  projectMinimapRects,
   recordWalkSample,
   sampleGamepads,
+  sampleWalkPath,
   stepFpWalkthrough,
   unitsPerMeter,
   type FpWalkMode,
   type FpWalkState,
   type GamepadEdgeState,
+  type MinimapPose,
+  type MinimapRect,
   type WalkFloorSurface,
   type WalkPathRecorder,
+  type WalkSettings,
 } from "../engine/render3d/fpWalkthrough";
-import { listCameraBookmarks, saveCameraBookmark } from "../engine/render3d/cameraBookmarks";
+import { listCameraBookmarks, saveCameraBookmark, type CameraBookmark } from "../engine/render3d/cameraBookmarks";
 import { solidPlanBounds } from "../engine/scene/solid";
 /**
  * §16.7's lineweight. ⚠ These ship INSIDE the installed three — nothing is added
@@ -529,7 +540,11 @@ export function View3D({
     pointerLocked: boolean;
     recording: boolean;
     recordedCount: number;
+    playing: boolean;
     levels: readonly { readonly id: string; readonly name: string; readonly elevation: number }[];
+    minimapPose: MinimapPose;
+    minimapRects: readonly MinimapRect[];
+    clashRects: readonly MinimapRect[];
   }>({
     active: false,
     mode: "walk",
@@ -539,8 +554,20 @@ export function View3D({
     pointerLocked: false,
     recording: false,
     recordedCount: 0,
+    playing: false,
     levels: [],
+    minimapPose: { nx: 0.5, ny: 0.5, headingRad: 0 },
+    minimapRects: [],
+    clashRects: [],
   });
+  const [walkSettingsOpen, setWalkSettingsOpen] = useState(false);
+  const [walkSettings, setWalkSettings] = useState<WalkSettings>(DEFAULT_WALK_SETTINGS);
+  const walkSettingsRef = useRef<WalkSettings>(DEFAULT_WALK_SETTINGS);
+  walkSettingsRef.current = walkSettings;
+  const [perfBadge, setPerfBadge] = useState<{ fps: number; drawCalls: number } | null>(null);
+  const [showLowPowerHint, setShowLowPowerHint] = useState(false);
+  const fpsMonitorRef = useRef<SustainedFpsMonitor>(new SustainedFpsMonitor());
+  const perfModeSetting = useSettingsStore((s) => s.drafting.performanceMode);
   const walkApiRef = useRef<{
     toggle: (mode?: FpWalkMode) => void;
     stop: () => void;
@@ -549,6 +576,8 @@ export function View3D({
     requestLock: () => void;
     captureShot: () => void;
     toggleRecord: () => void;
+    togglePlay: () => void;
+    exportFrames: () => Promise<void>;
     jumpLevel: (elevation: number) => void;
   } | null>(null);
 
@@ -701,7 +730,13 @@ export function View3D({
     let fpObstacles: { minX: number; minY: number; minZ: number; maxX: number; maxY: number; maxZ: number }[] = [];
     let fpFloors: WalkFloorSurface[] = [];
     let fpRecorder: WalkPathRecorder | null = null;
+    let fpLastRecorded: CameraBookmark[] = [];
+    let fpPlayRaf = 0;
+    let fpPlayStart = 0;
     let fpShotCounter = 0;
+    let perfEmaFps = 60;
+    let perfLastFrameMs = 0;
+    let perfLastPublishMs = 0;
     const fpKeys = new Set<string>();
     let aoLoading = false;
     let aoFailed = false;
@@ -1703,6 +1738,28 @@ export function View3D({
       }
       // The chrome follows the camera: a solid's grips (§6.11) sit on its faces.
       redrawChrome();
+      const nowMs = typeof performance !== "undefined" ? performance.now() : Date.now();
+      if (perfLastFrameMs > 0) {
+        const dtMs = nowMs - perfLastFrameMs;
+        if (dtMs > 0 && dtMs < 2000) {
+          perfEmaFps = perfEmaFps * 0.85 + (1000 / dtMs) * 0.15;
+        }
+      }
+      perfLastFrameMs = nowMs;
+      const isAuto = useSettingsStore.getState().drafting.performanceMode === "auto";
+      if (fpsMonitorRef.current.sample(perfEmaFps, nowMs, isAuto)) {
+        setShowLowPowerHint(true);
+      }
+      if (
+        (!isAuto || Boolean(fpState?.active)) &&
+        nowMs - perfLastPublishMs >= 400
+      ) {
+        perfLastPublishMs = nowMs;
+        setPerfBadge({
+          fps: Math.max(1, Math.round(perfEmaFps)),
+          drawCalls: renderer.info?.render?.calls ?? 0,
+        });
+      }
     };
 
     /** Swap a face mesh for a freshly built one. `null` data drops it. */
@@ -2033,11 +2090,18 @@ export function View3D({
               side,
             });
 
-          if (matFaces.solids.triangleCount > 0) {
-            addMatMesh(matFaces.solids, makeStdMat(FrontSide));
-          }
-          if (matFaces.surfaces.triangleCount > 0) {
-            addMatMesh(matFaces.surfaces, makeStdMat(DoubleSide));
+          if (isLowPower && matFaces.solids.triangleCount > 0 && matFaces.surfaces.triangleCount > 0) {
+            const merged = mergeFaceMeshes([matFaces.solids, matFaces.surfaces]);
+            if (merged) {
+              addMatMesh({ ...merged, bounds: unionBounds3(matFaces.solids.bounds, matFaces.surfaces.bounds) }, makeStdMat(DoubleSide));
+            }
+          } else {
+            if (matFaces.solids.triangleCount > 0) {
+              addMatMesh(matFaces.solids, makeStdMat(FrontSide));
+            }
+            if (matFaces.surfaces.triangleCount > 0) {
+              addMatMesh(matFaces.surfaces, makeStdMat(DoubleSide));
+            }
           }
         }
       }
@@ -4272,6 +4336,7 @@ export function View3D({
       if (!fpRecorder) return;
       const saved = fpRecorder.frames;
       fpRecorder = null;
+      if (saved.length > 0) fpLastRecorded = saved.slice();
       for (let i = 0; i < saved.length; i++) {
         saveCameraBookmark(drawing.id, saved[i]!);
       }
@@ -4283,28 +4348,95 @@ export function View3D({
       }
     };
 
+    const stopWalkPlayback = () => {
+      if (fpPlayRaf) {
+        cancelAnimationFrame(fpPlayRaf);
+        fpPlayRaf = 0;
+      }
+    };
+
     const publishWalkHud = (st: FpWalkState | null) => {
       if (!st || !st.active) {
-        setWalkHud((h) => ({ ...h, active: false, pointerLocked: false, recording: false, recordedCount: 0 }));
+        setWalkHud((h) => ({ ...h, active: false, pointerLocked: false, recording: false, recordedCount: 0, playing: false }));
         return;
       }
       const scale = unitsPerMeter(unitsOf(drawing).baseUnit);
       const levels = getBimCanvasHooks()?.getBimLevels?.(drawing) ?? [];
+      const openClashes = getCoordinationStudioState(drawing).clashes.filter(
+        (c) => c.status === "open",
+      );
+      const clashBoxes = openClashes.map((c) => ({
+        minX: c.center.x - 150,
+        minY: c.center.y - 150,
+        minZ: c.center.z - 150,
+        maxX: c.center.x + 150,
+        maxY: c.center.y + 150,
+        maxZ: c.center.z + 150,
+      }));
       setWalkHud({
         active: true,
         mode: st.mode,
         collision: st.collisionEnabled,
-        speedMps: Math.round((st.speed / scale) * 10) / 10,
+        speedMps: Math.round((st.speed * walkSettingsRef.current.speedMultiplier / scale) * 10) / 10,
         gamepadLabel: st.gamepadLabel,
         pointerLocked: document.pointerLockElement === renderer.domElement,
         recording: Boolean(fpRecorder),
         recordedCount: fpRecorder ? fpRecorder.frames.length : 0,
+        playing: fpPlayRaf !== 0,
         levels,
+        minimapPose: projectMinimapPose(st.position, st.yaw, lastSceneBounds),
+        minimapRects: projectMinimapRects(fpObstacles, lastSceneBounds),
+        clashRects: projectMinimapRects(clashBoxes, lastSceneBounds, 40),
       });
+    };
+
+    const startWalkPlayback = () => {
+      const source = fpLastRecorded.length >= 2 ? fpLastRecorded : listCameraBookmarks(drawing.id);
+      if (source.length < 2) {
+        bus.emit("cli:output", { text: t("walkthrough.echo.needBookmarks"), kind: "info" });
+        return;
+      }
+      stopWalkPlayback();
+      fpPlayStart = typeof performance !== "undefined" ? performance.now() : Date.now();
+      const tickPlay = (now: number) => {
+        if (disposed || !fpState?.active) {
+          stopWalkPlayback();
+          return;
+        }
+        const elapsedSec = Math.max(0, (now - fpPlayStart) / 1000);
+        const frame = sampleWalkPath(source, elapsedSec);
+        if (!frame) {
+          stopWalkPlayback();
+          publishWalkHud(fpState);
+          return;
+        }
+        const dist = Math.max(frame.orbit.halfHeight / Math.tan((frame.fov * Math.PI) / 360), 10);
+        const eye = {
+          x: frame.orbit.target.x + Math.cos(frame.orbit.elevation) * Math.sin(frame.orbit.azimuth) * dist,
+          y: frame.orbit.target.y + Math.cos(frame.orbit.elevation) * Math.cos(frame.orbit.azimuth) * dist,
+          z: frame.orbit.target.z + Math.sin(frame.orbit.elevation) * dist,
+        };
+        fpState = {
+          ...fpState,
+          position: eye,
+          yaw: Math.atan2(frame.orbit.target.x - eye.x, frame.orbit.target.y - eye.y),
+          pitch: clamp(-frame.orbit.elevation, -1.45, 1.45),
+        };
+        draw();
+        if (frame.done) {
+          stopWalkPlayback();
+          publishWalkHud(fpState);
+          return;
+        }
+        fpPlayRaf = requestAnimationFrame(tickPlay);
+      };
+      fpPlayRaf = requestAnimationFrame(tickPlay);
+      publishWalkHud(fpState);
     };
 
     const stopWalkthrough = () => {
       if (!fpState?.active) return;
+      stopWalkPlayback();
       flushWalkRecorder();
       const st = fpState;
       fpState = null;
@@ -4364,7 +4496,7 @@ export function View3D({
         ? navigator.getGamepads()
         : [];
       const gp = sampleGamepads(Array.from(pads ?? []), fpGamepadEdge, {
-        invertY: fpState.invertY,
+        invertY: fpState.invertY || walkSettingsRef.current.invertY,
         dtSec,
       });
       fpGamepadEdge = gp.nextEdgeState;
@@ -4417,8 +4549,11 @@ export function View3D({
         }
       }
 
-      const lookYawDelta = fpPendingLookYaw;
-      const lookPitchDelta = fpPendingLookPitch;
+      const lookYawDelta = fpPendingLookYaw * walkSettingsRef.current.lookSensitivity;
+      const lookPitchDelta =
+        fpPendingLookPitch *
+        walkSettingsRef.current.lookSensitivity *
+        (walkSettingsRef.current.invertY ? -1 : 1);
       fpPendingLookYaw = 0;
       fpPendingLookPitch = 0;
 
@@ -4434,26 +4569,32 @@ export function View3D({
         Math.abs(gp.lookYawRate) > 1e-4 ||
         Math.abs(gp.lookPitchRate) > 1e-4;
 
-      if (moved) {
-        fpState = stepFpWalkthrough(
-          fpState,
+      if (moved && fpPlayRaf === 0) {
+        const effState = {
+          ...fpState,
+          speed: fpState.speed * walkSettingsRef.current.speedMultiplier,
+        };
+        const stepped = stepFpWalkthrough(
+          effState,
           {
             forward,
             strafe,
             vertical,
             lookYawDelta,
             lookPitchDelta,
-            lookYawRate: gp.lookYawRate,
-            lookPitchRate: gp.lookPitchRate,
+            lookYawRate: gp.lookYawRate * walkSettingsRef.current.lookSensitivity,
+            lookPitchRate: gp.lookPitchRate * walkSettingsRef.current.lookSensitivity,
             sprint: kbSprint || gp.sprint,
           },
           dtSec,
           fpObstacles,
           fpFloors,
         );
+        fpState = { ...stepped, speed: fpState.speed };
         if (fpRecorder && recordWalkSample(fpRecorder, fpState, getLightingState().fov || 55)) {
           stateChangedHud = true;
         }
+        stateChangedHud = true;
         draw();
       }
       if (stateChangedHud) publishWalkHud(fpState);
@@ -4540,6 +4681,69 @@ export function View3D({
           recordWalkSample(fpRecorder, fpState, getLightingState().fov || 55, 0, 0);
         }
         publishWalkHud(fpState);
+      },
+      togglePlay: () => {
+        if (!fpState?.active) return;
+        if (fpPlayRaf !== 0) {
+          stopWalkPlayback();
+          publishWalkHud(fpState);
+        } else {
+          startWalkPlayback();
+        }
+      },
+      exportFrames: async () => {
+        if (!fpState?.active) return;
+        const source = fpLastRecorded.length >= 2 ? fpLastRecorded : listCameraBookmarks(drawing.id);
+        if (source.length < 2) {
+          bus.emit("cli:output", { text: t("walkthrough.echo.needBookmarks"), kind: "info" });
+          return;
+        }
+        const savedState = fpState;
+        const frameCount = Math.min(24, Math.max(8, (source.length - 1) * 6));
+        const totalDur = (source.length - 1) * 2.2;
+        const entries: ZipEntry[] = [];
+        for (let i = 0; i < frameCount; i++) {
+          const sample = sampleWalkPath(source, (i / Math.max(1, frameCount - 1)) * totalDur);
+          if (!sample) continue;
+          const dist = Math.max(sample.orbit.halfHeight / Math.tan((sample.fov * Math.PI) / 360), 10);
+          const eye = {
+            x: sample.orbit.target.x + Math.cos(sample.orbit.elevation) * Math.sin(sample.orbit.azimuth) * dist,
+            y: sample.orbit.target.y + Math.cos(sample.orbit.elevation) * Math.cos(sample.orbit.azimuth) * dist,
+            z: sample.orbit.target.z + Math.sin(sample.orbit.elevation) * dist,
+          };
+          fpState = {
+            ...savedState,
+            position: eye,
+            yaw: Math.atan2(sample.orbit.target.x - eye.x, sample.orbit.target.y - eye.y),
+            pitch: clamp(-sample.orbit.elevation, -1.45, 1.45),
+          };
+          draw();
+          const dataUrl = renderer.domElement.toDataURL("image/png");
+          const b64 = dataUrl.split(",")[1] ?? "";
+          if (!b64) continue;
+          const bin = atob(b64);
+          const bytes = new Uint8Array(bin.length);
+          for (let j = 0; j < bin.length; j++) bytes[j] = bin.charCodeAt(j);
+          entries.push({ name: "frame-" + String(i + 1).padStart(3, "0") + ".png", bytes });
+        }
+        fpState = savedState;
+        draw();
+        if (entries.length > 0 && typeof URL !== "undefined" && typeof URL.createObjectURL === "function") {
+          const zip = zipStore(entries);
+          const copy = new Uint8Array(zip.byteLength);
+          copy.set(zip);
+          const blob = new Blob([copy], { type: "application/zip" });
+          const url = URL.createObjectURL(blob);
+          const a = document.createElement("a");
+          a.href = url;
+          a.download = "walkthrough-frames.zip";
+          a.click();
+          URL.revokeObjectURL(url);
+          bus.emit("cli:output", {
+            text: t("walkthrough.echo.framesExported", { count: String(entries.length) }),
+            kind: "info",
+          });
+        }
       },
       jumpLevel: (elevation: number) => {
         if (!fpState?.active) return;
@@ -5349,6 +5553,55 @@ export function View3D({
               ? t("walkthrough.hud.stopRec", { count: String(walkHud.recordedCount) })
               : t("walkthrough.hud.record")}
           </button>
+          <button
+            type="button"
+            data-testid="view3d-walk-play-btn"
+            onClick={() => walkApiRef.current?.togglePlay()}
+            style={{
+              padding: "2px 7px",
+              borderRadius: 4,
+              border: walkHud.playing ? "1px solid var(--accent)" : "1px solid var(--border)",
+              background: walkHud.playing ? "color-mix(in srgb, var(--accent) 22%, transparent)" : "var(--hud-control-bg)",
+              color: "var(--canvas-text)",
+              cursor: "pointer",
+              fontSize: 11,
+            }}
+          >
+            {walkHud.playing ? t("walkthrough.hud.stopPlay") : t("walkthrough.hud.play")}
+          </button>
+          <button
+            type="button"
+            data-testid="view3d-walk-export-btn"
+            onClick={() => void walkApiRef.current?.exportFrames().catch(() => {})}
+            style={{
+              padding: "2px 7px",
+              borderRadius: 4,
+              border: "1px solid var(--border)",
+              background: "var(--hud-control-bg)",
+              color: "var(--canvas-text)",
+              cursor: "pointer",
+              fontSize: 11,
+            }}
+          >
+            {t("walkthrough.hud.export")}
+          </button>
+          <button
+            type="button"
+            data-testid="view3d-walk-settings-btn"
+            aria-expanded={walkSettingsOpen}
+            onClick={() => setWalkSettingsOpen((v) => !v)}
+            style={{
+              padding: "2px 7px",
+              borderRadius: 4,
+              border: walkSettingsOpen ? "1px solid var(--accent)" : "1px solid var(--border)",
+              background: "var(--hud-control-bg)",
+              color: "var(--canvas-text)",
+              cursor: "pointer",
+              fontSize: 11,
+            }}
+          >
+            {t("walkthrough.hud.settings")}
+          </button>
           <span
             data-testid="view3d-walk-controller"
             style={{
@@ -5379,18 +5632,222 @@ export function View3D({
           </button>
         </div>
       )}
+      {walkHud.active && walkSettingsOpen && (
+        <div
+          data-testid="view3d-walk-settings-popover"
+          style={{
+            position: "absolute",
+            bottom: 52,
+            left: "50%",
+            transform: "translateX(-50%)",
+            display: "flex",
+            flexDirection: "column",
+            gap: 6,
+            padding: "8px 12px",
+            borderRadius: 8,
+            background: "var(--hud-bg)",
+            border: "1px solid var(--hud-border)",
+            boxShadow: "var(--hud-shadow)",
+            backdropFilter: "blur(8px)",
+            color: "var(--canvas-text)",
+            fontSize: 11,
+            minWidth: 230,
+          }}
+        >
+          <label style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+            <span>{t("walkthrough.settings.speed", { value: walkSettings.speedMultiplier.toFixed(1) })}</span>
+            <input
+              type="range"
+              min={0.5}
+              max={3}
+              step={0.1}
+              value={walkSettings.speedMultiplier}
+              onChange={(e) => setWalkSettings((s) => ({ ...s, speedMultiplier: Number(e.target.value) }))}
+            />
+          </label>
+          <label style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+            <span>{t("walkthrough.settings.sensitivity", { value: walkSettings.lookSensitivity.toFixed(1) })}</span>
+            <input
+              type="range"
+              min={0.5}
+              max={2.5}
+              step={0.1}
+              value={walkSettings.lookSensitivity}
+              onChange={(e) => setWalkSettings((s) => ({ ...s, lookSensitivity: Number(e.target.value) }))}
+            />
+          </label>
+          <label style={{ display: "inline-flex", alignItems: "center", gap: 6, cursor: "pointer" }}>
+            <input
+              type="checkbox"
+              checked={walkSettings.invertY}
+              onChange={(e) => setWalkSettings((s) => ({ ...s, invertY: e.target.checked }))}
+            />
+            <span>{t("walkthrough.settings.invertY")}</span>
+          </label>
+          <div style={{ fontSize: 10, opacity: 0.78, borderTop: "1px solid var(--border)", paddingTop: 4 }}>
+            {t("walkthrough.settings.legend")}
+          </div>
+        </div>
+      )}
+      {walkHud.active && (
+        <svg
+          data-testid="view3d-walk-minimap"
+          width={112}
+          height={112}
+          viewBox="0 0 100 100"
+          style={{
+            position: "absolute",
+            bottom: perfBadge && (perfModeSetting !== "auto" || walkHud.active) ? 40 : 12,
+            left: 12,
+            borderRadius: 6,
+            background: "var(--hud-bg)",
+            border: "1px solid var(--hud-border)",
+            boxShadow: "var(--hud-shadow)",
+            pointerEvents: "none",
+          }}
+        >
+          {walkHud.minimapRects.map((r, i) => (
+            <rect
+              key={i}
+              x={r.x * 100}
+              y={r.y * 100}
+              width={r.w * 100}
+              height={r.h * 100}
+              fill="rgba(148,163,184,0.38)"
+            />
+          ))}
+          {walkHud.clashRects.map((r, i) => (
+            <circle
+              key={"c" + String(i)}
+              cx={(r.x + r.w / 2) * 100}
+              cy={(r.y + r.h / 2) * 100}
+              r={2.8}
+              fill="#ef4444"
+              fillOpacity={0.9}
+            />
+          ))}
+          {(() => {
+            const cx = walkHud.minimapPose.nx * 100;
+            const cy = walkHud.minimapPose.ny * 100;
+            const h = walkHud.minimapPose.headingRad;
+            const len = 14;
+            const tx = cx + Math.sin(h) * len;
+            const ty = cy - Math.cos(h) * len;
+            const lx = cx + Math.sin(h - 0.55) * (len * 0.7);
+            const ly = cy - Math.cos(h - 0.55) * (len * 0.7);
+            const rx = cx + Math.sin(h + 0.55) * (len * 0.7);
+            const ry = cy - Math.cos(h + 0.55) * (len * 0.7);
+            return (
+              <>
+                <polygon
+                  points={`${cx},${cy} ${lx},${ly} ${tx},${ty} ${rx},${ry}`}
+                  fill="color-mix(in srgb, var(--accent) 40%, transparent)"
+                />
+                <circle cx={cx} cy={cy} r={3.2} fill="var(--accent)" />
+              </>
+            );
+          })()}
+        </svg>
+      )}
+      {perfBadge && (perfModeSetting !== "auto" || walkHud.active) && (
+        <div
+          data-testid="view3d-perf-badge"
+          style={{
+            position: "absolute",
+            bottom: 12,
+            left: 12,
+            padding: "2px 7px",
+            borderRadius: 5,
+            background: "var(--hud-bg)",
+            border: "1px solid var(--hud-border)",
+            boxShadow: "var(--hud-shadow)",
+            color: "var(--canvas-text)",
+            font: "600 10.5px/1.3 ui-monospace, SFMono-Regular, Menlo, monospace",
+            pointerEvents: "none",
+          }}
+        >
+          {t("view3d.perfBadge", {
+            fps: String(perfBadge.fps),
+            calls: String(perfBadge.drawCalls),
+          })}
+        </div>
+      )}
+      {showLowPowerHint && perfModeSetting === "auto" && (
+        <div
+          data-testid="view3d-lowpower-hint"
+          style={{
+            position: "absolute",
+            top: 12,
+            left: 12,
+            display: "flex",
+            alignItems: "center",
+            gap: 8,
+            padding: "5px 10px",
+            borderRadius: 6,
+            background: "var(--hud-bg)",
+            border: "1px solid #d97706",
+            boxShadow: "var(--hud-shadow)",
+            color: "var(--canvas-text)",
+            fontSize: 11,
+          }}
+        >
+          <span>{t("view3d.lowPowerHint.text")}</span>
+          <button
+            type="button"
+            data-testid="view3d-lowpower-enable"
+            onClick={() => {
+              useSettingsStore.getState().setDrafting({ performanceMode: "lowPower" });
+              setShowLowPowerHint(false);
+            }}
+            style={{
+              padding: "2px 7px",
+              borderRadius: 4,
+              border: "1px solid var(--accent)",
+              background: "var(--accent)",
+              color: "#ffffff",
+              cursor: "pointer",
+              fontSize: 10.5,
+            }}
+          >
+            {t("view3d.lowPowerHint.enable")}
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              fpsMonitorRef.current.dismiss();
+              setShowLowPowerHint(false);
+            }}
+            style={{
+              padding: "2px 6px",
+              borderRadius: 4,
+              border: "1px solid var(--border)",
+              background: "var(--hud-control-bg)",
+              color: "var(--canvas-text)",
+              cursor: "pointer",
+              fontSize: 10.5,
+            }}
+          >
+            {t("view3d.lowPowerHint.dismiss")}
+          </button>
+        </div>
+      )}
       {documentKindOf(drawing) === "ambd" &&
         drawing.selected.size > 0 &&
         (() => {
-          const badge = getBimCanvasHooks()?.getSelectedBimBadge?.(drawing, drawing.selected);
+          const hooks = getBimCanvasHooks();
+          const badge = hooks?.getSelectedBimBadge?.(drawing, drawing.selected);
           if (!badge) return null;
+          const flips = hooks?.getSelectedBimOpeningFlip?.(drawing, drawing.selected) ?? null;
           return (
             <div
               data-testid="view3d-bim-badge"
               style={{
                 position: "absolute",
-                bottom: 10,
+                bottom: perfBadge && (perfModeSetting !== "auto" || walkHud.active) ? 40 : 10,
                 left: 10,
+                display: "flex",
+                alignItems: "center",
+                gap: 6,
                 padding: "4px 9px",
                 borderRadius: 5,
                 background: "var(--hud-bg)",
@@ -5399,10 +5856,46 @@ export function View3D({
                 boxShadow: "var(--hud-shadow)",
                 fontSize: 11,
                 fontFamily: '"IBM Plex Mono", ui-monospace, monospace',
-                pointerEvents: "none",
+                pointerEvents: flips ? "auto" : "none",
               }}
             >
-              {badge}
+              <span>{badge}</span>
+              {flips && (
+                <>
+                  <button
+                    type="button"
+                    data-testid="view3d-bim-flip-hand"
+                    onClick={flips.flipHand}
+                    style={{
+                      padding: "1px 6px",
+                      borderRadius: 3,
+                      border: "1px solid var(--border)",
+                      background: "var(--hud-control-bg)",
+                      color: "var(--canvas-text)",
+                      fontSize: 10,
+                      cursor: "pointer",
+                    }}
+                  >
+                    {t("bim.bulk.flipHand")}
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="view3d-bim-flip-facing"
+                    onClick={flips.flipFacing}
+                    style={{
+                      padding: "1px 6px",
+                      borderRadius: 3,
+                      border: "1px solid var(--border)",
+                      background: "var(--hud-control-bg)",
+                      color: "var(--canvas-text)",
+                      fontSize: 10,
+                      cursor: "pointer",
+                    }}
+                  >
+                    {t("bim.bulk.flipFacing")}
+                  </button>
+                </>
+              )}
             </div>
           );
         })()}

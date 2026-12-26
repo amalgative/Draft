@@ -511,3 +511,124 @@ export function stepFpWalkthrough(
     position: { x: nextX, y: nextY, z: nextZ },
   };
 }
+
+/** User-adjustable Walkthrough 3.0 navigation feel settings. */
+export interface WalkSettings {
+  readonly speedMultiplier: number;
+  readonly lookSensitivity: number;
+  readonly invertY: boolean;
+}
+
+export const DEFAULT_WALK_SETTINGS: WalkSettings = {
+  speedMultiplier: 1.0,
+  lookSensitivity: 1.0,
+  invertY: false,
+};
+
+/** Interpolated camera frame produced during smooth spline path playback. */
+export interface WalkPlaybackFrame {
+  readonly orbit: CameraBookmark["orbit"];
+  readonly fov: number;
+  readonly progress: number;
+  readonly done: boolean;
+}
+
+/** Smoothly sample a recorded `CameraBookmark[]` path using smoothstep easing. */
+export function sampleWalkPath(
+  frames: readonly CameraBookmark[],
+  elapsedSec: number,
+  secPerSegment = 2.2,
+): WalkPlaybackFrame | null {
+  if (frames.length === 0) return null;
+  if (frames.length === 1) {
+    const f = frames[0]!;
+    return { orbit: { ...f.orbit, target: { ...f.orbit.target } }, fov: f.fov || 55, progress: 1, done: true };
+  }
+  const segDur = Math.max(0.25, secPerSegment);
+  const segCount = frames.length - 1;
+  const totalDur = segCount * segDur;
+  const clamped = Math.max(0, Math.min(totalDur, elapsedSec));
+  const done = elapsedSec >= totalDur;
+  const rawIdx = clamped / segDur;
+  const i0 = Math.min(segCount - 1, Math.floor(rawIdx));
+  const i1 = i0 + 1;
+  const localT = Math.max(0, Math.min(1, rawIdx - i0));
+  const s = localT * localT * (3 - 2 * localT);
+  const a = frames[i0]!;
+  const b = frames[i1]!;
+  const lerp = (u: number, v: number) => u + (v - u) * s;
+  const dAz = Math.atan2(Math.sin(b.orbit.azimuth - a.orbit.azimuth), Math.cos(b.orbit.azimuth - a.orbit.azimuth));
+  return {
+    orbit: {
+      azimuth: a.orbit.azimuth + dAz * s,
+      elevation: lerp(a.orbit.elevation, b.orbit.elevation),
+      roll: lerp(a.orbit.roll, b.orbit.roll),
+      halfHeight: lerp(a.orbit.halfHeight, b.orbit.halfHeight),
+      target: {
+        x: lerp(a.orbit.target.x, b.orbit.target.x),
+        y: lerp(a.orbit.target.y, b.orbit.target.y),
+        z: lerp(a.orbit.target.z, b.orbit.target.z),
+      },
+    },
+    fov: lerp(a.fov || 55, b.fov || 55),
+    progress: totalDur > 0 ? clamped / totalDur : 1,
+    done,
+  };
+}
+
+/** Normalized `[0..1]` viewer pose for the Walkthrough corner floor-plan minimap. */
+export interface MinimapPose {
+  readonly nx: number;
+  readonly ny: number;
+  readonly headingRad: number;
+}
+
+export interface MinimapRect {
+  readonly x: number;
+  readonly y: number;
+  readonly w: number;
+  readonly h: number;
+}
+
+function clamp01Pad(v: number): number {
+  return Math.max(0.04, Math.min(0.96, v));
+}
+
+/** Project viewer world position & yaw into normalized SVG minimap coordinates (Y flipped upward). */
+export function projectMinimapPose(
+  pos: Vec3,
+  yaw: number,
+  bounds: BoxBounds3D | null,
+): MinimapPose {
+  if (!bounds) return { nx: 0.5, ny: 0.5, headingRad: yaw };
+  const spanX = Math.max(1e-3, bounds.maxX - bounds.minX);
+  const spanY = Math.max(1e-3, bounds.maxY - bounds.minY);
+  const nx = clamp01Pad((pos.x - bounds.minX) / spanX);
+  const ny = clamp01Pad(1 - (pos.y - bounds.minY) / spanY);
+  return { nx, ny, headingRad: yaw };
+}
+
+/** Project wall/obstacle bounds into normalized SVG rectangles for the minimap. */
+export function projectMinimapRects(
+  boxes: readonly BoxBounds3D[],
+  bounds: BoxBounds3D | null,
+  maxRects = 120,
+): MinimapRect[] {
+  if (!bounds || boxes.length === 0) return [];
+  const spanX = Math.max(1e-3, bounds.maxX - bounds.minX);
+  const spanY = Math.max(1e-3, bounds.maxY - bounds.minY);
+  const out: MinimapRect[] = [];
+  const step = boxes.length > maxRects ? boxes.length / maxRects : 1;
+  for (let i = 0; i < boxes.length && out.length < maxRects; i += step) {
+    const b = boxes[Math.floor(i)]!;
+    const x0 = Math.max(0, Math.min(1, (b.minX - bounds.minX) / spanX));
+    const x1 = Math.max(0, Math.min(1, (b.maxX - bounds.minX) / spanX));
+    const y0 = Math.max(0, Math.min(1, 1 - (b.maxY - bounds.minY) / spanY));
+    const y1 = Math.max(0, Math.min(1, 1 - (b.minY - bounds.minY) / spanY));
+    const w = x1 - x0;
+    const h = y1 - y0;
+    if (w < 0.004 && h < 0.004) continue;
+    out.push({ x: x0, y: y0, w: Math.max(0.01, w), h: Math.max(0.01, h) });
+  }
+  return out;
+}

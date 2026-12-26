@@ -479,6 +479,8 @@ export function SheetWorkspaceViewport({
   const [, bump] = useState(0);
   const [selectedVpId, setSelectedVpId] = useState<string | null>(null);
   const [busyPdf, setBusyPdf] = useState(false);
+  const [cdProgress, setCdProgress] = useState<string | null>(null);
+  const [unplacedOpen, setUnplacedOpen] = useState(false);
   const [tbOpen, setTbOpen] = useState(false);
   const [cadTbOpen, setCadTbOpen] = useState(false);
   const [detailScale, setDetailScale] = useState<number>(20);
@@ -780,6 +782,39 @@ export function SheetWorkspaceViewport({
       }
     } finally {
       setBusyPdf(false);
+    }
+  };
+
+  const handlePublishCdSet = async () => {
+    if (!isBim || !bimState) return;
+    setBusyPdf(true);
+    setCdProgress("0%");
+    try {
+      const { buildFullCdSetZip } = await import("../../bim/io/cdSetPackage");
+      const res = await buildFullCdSetZip(
+        drawing,
+        bimState.model,
+        bimState.issues,
+        (frac) => setCdProgress(String(Math.round(frac * 100)) + "%"),
+      );
+      if (typeof URL !== "undefined" && typeof URL.createObjectURL === "function") {
+        const copy = new Uint8Array(res.zip.byteLength);
+        copy.set(res.zip);
+        const blob = new Blob([copy], { type: "application/zip" });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = res.fileName;
+        a.click();
+        URL.revokeObjectURL(url);
+      }
+      bus.emit("cli:output", {
+        text: t("sheetStudio.cdSetExported", { count: String(res.fileCount) }),
+        kind: "info",
+      });
+    } finally {
+      setBusyPdf(false);
+      setCdProgress(null);
     }
   };
 
@@ -1149,6 +1184,35 @@ export function SheetWorkspaceViewport({
         >
           {t("sheetStudio.publishSet")}
         </button>
+        {isBim && bimState && (
+          <button
+            type="button"
+            data-testid="sheet-studio-publish-cd"
+            disabled={busyPdf}
+            style={toolBtn(true)}
+            onClick={() => void handlePublishCdSet().catch(() => {})}
+          >
+            {cdProgress ? t("sheetStudio.publishingCd", { pct: cdProgress }) : t("sheetStudio.publishCdSet")}
+          </button>
+        )}
+        {isBim && bimState && (
+          <span
+            data-testid="sheet-studio-index-badge"
+            style={{
+              padding: "2px 6px",
+              borderRadius: 10,
+              border: "1px solid var(--border)",
+              fontSize: 10,
+              color: "var(--text-dim)",
+              whiteSpace: "nowrap",
+            }}
+          >
+            {t("sheetStudio.indexBadge", {
+              count: String(bimSheets.length),
+              views: String(bimSheets.reduce((s, sh) => s + sh.viewports.length, 0)),
+            })}
+          </span>
+        )}
         <button
           type="button"
           data-testid="sheet-studio-back-model"
@@ -1232,6 +1296,73 @@ export function SheetWorkspaceViewport({
                   </div>
                 );
               })}
+          {isBim && bimState && activeBimSheet && (() => {
+            const placed = new Set(bimSheets.flatMap((sh) => sh.viewports.map((v) => v.viewId)));
+            const unplaced = bimState.model.views().filter((v) => !placed.has(v.id));
+            return (
+              <div
+                data-testid="sheet-studio-unplaced-drawer"
+                style={{ marginTop: 8, paddingTop: 6, borderTop: "1px solid var(--border)" }}
+              >
+                <button
+                  type="button"
+                  onClick={() => setUnplacedOpen((v) => !v)}
+                  style={{
+                    width: "100%",
+                    textAlign: "left",
+                    border: 0,
+                    background: "transparent",
+                    color: "var(--text-dim)",
+                    fontSize: 10.5,
+                    fontWeight: 600,
+                    cursor: "pointer",
+                    padding: "2px 0",
+                  }}
+                >
+                  {(unplacedOpen ? "▾ " : "▸ ") + t("sheetStudio.unplacedViews", { count: String(unplaced.length) })}
+                </button>
+                {unplacedOpen && (
+                  <div style={{ display: "flex", flexDirection: "column", gap: 3, marginTop: 4 }}>
+                    {unplaced.slice(0, 20).map((v) => (
+                      <div
+                        key={v.id}
+                        style={{
+                          display: "flex",
+                          alignItems: "center",
+                          justifyContent: "space-between",
+                          gap: 4,
+                          fontSize: 10,
+                          padding: "2px 4px",
+                          borderRadius: 3,
+                          background: "var(--bg)",
+                          border: "1px solid var(--border)",
+                        }}
+                      >
+                        <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                          {v.name}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => placeBimView(v.id)}
+                          style={{
+                            border: "1px solid var(--border)",
+                            background: "var(--bg-elev)",
+                            color: "var(--text)",
+                            borderRadius: 3,
+                            padding: "1px 5px",
+                            fontSize: 9.5,
+                            cursor: "pointer",
+                          }}
+                        >
+                          {t("sheetStudio.placeBtn")}
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            );
+          })()}
         </div>
 
         {/* Center Canvas / Grid */}
@@ -1413,6 +1544,103 @@ export function SheetWorkspaceViewport({
                   <strong style={{ fontSize: 13 }}>{activeCadLayout.name}</strong>
                 )}
               </div>
+
+              {/* Inline Quick Titleblock Bar & Place Existing Detail View */}
+              {isBim && bimState && activeBimSheet && (
+                <div
+                  data-testid="sheet-studio-tb-quick"
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    gap: 6,
+                    flexWrap: "wrap",
+                    padding: "5px 8px",
+                    borderRadius: 5,
+                    border: "1px solid var(--border)",
+                    background: "var(--bg-panel)",
+                    fontSize: 10.5,
+                  }}
+                >
+                  <label style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
+                    <span style={{ color: "var(--text-dim)" }}>{t("sheetStudio.quickNumber")}</span>
+                    <input
+                      type="text"
+                      data-testid="sheet-studio-quick-number"
+                      value={activeBimSheet.number}
+                      onChange={(e) => {
+                        activeBimSheet.number = e.target.value;
+                        notifyBimState(drawing);
+                      }}
+                      style={{ ...inputStyle, width: 72 }}
+                    />
+                  </label>
+                  <label style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
+                    <span style={{ color: "var(--text-dim)" }}>{t("sheetStudio.quickTitle")}</span>
+                    <input
+                      type="text"
+                      data-testid="sheet-studio-quick-title"
+                      value={activeBimSheet.name}
+                      onChange={(e) => {
+                        activeBimSheet.name = e.target.value;
+                        notifyBimState(drawing);
+                      }}
+                      style={{ ...inputStyle, width: 150 }}
+                    />
+                  </label>
+                  <label style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
+                    <span style={{ color: "var(--text-dim)" }}>{t("sheetStudio.drawnBy")}</span>
+                    <input
+                      type="text"
+                      data-testid="sheet-studio-quick-drawnby"
+                      value={bimState.model.project.drawnBy}
+                      onChange={(e) => {
+                        bimState.model.project.drawnBy = e.target.value;
+                        notifyBimState(drawing);
+                      }}
+                      style={{ ...inputStyle, width: 96 }}
+                    />
+                  </label>
+                  <label style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
+                    <span style={{ color: "var(--text-dim)" }}>{t("sheetStudio.issueDate")}</span>
+                    <input
+                      type="text"
+                      data-testid="sheet-studio-quick-date"
+                      value={bimState.model.project.issueDate}
+                      onChange={(e) => {
+                        bimState.model.project.issueDate = e.target.value;
+                        notifyBimState(drawing);
+                      }}
+                      style={{ ...inputStyle, width: 96 }}
+                    />
+                  </label>
+                  {(() => {
+                    const placedIds = new Set(activeBimSheet.viewports.map((v) => v.viewId));
+                    const unplaced = bimState.model
+                      .views()
+                      .filter(
+                        (v) =>
+                          !placedIds.has(v.id) &&
+                          (v.type === "draftingView" || v.type === "callout" || v.type === "section" || v.type === "elevation"),
+                      );
+                    if (unplaced.length === 0) return null;
+                    return (
+                      <div style={{ marginLeft: "auto", minWidth: 165 }} data-testid="sheet-studio-place-detail">
+                        <Select
+                          ariaLabel={t("sheetStudio.placeExistingView")}
+                          value=""
+                          options={[
+                            { value: "", label: t("sheetStudio.placeExistingView") },
+                            ...unplaced.map((v) => ({ value: v.id, label: v.name + " (" + v.type + ")" })),
+                          ]}
+                          onChange={(viewId: string) => {
+                            if (viewId) placeBimView(viewId);
+                          }}
+                        />
+                      </div>
+                    );
+                  })()}
+                </div>
+              )}
 
               {/* Collapsible BIM Titleblock Fields Editor */}
               {isBim && bimState && tbOpen && (

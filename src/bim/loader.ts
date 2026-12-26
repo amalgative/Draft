@@ -570,6 +570,34 @@ const bimCanvasHooks: BimCanvasHooks = {
     if (lvl) badgeParts.push(lvl.name);
     return badgeParts.join(" · ");
   },
+  getSelectedBimOpeningFlip(drawing, selectedEntityIds) {
+    const state = getBimState(drawing);
+    if (!state || selectedEntityIds.size === 0) return null;
+    const space = drawing.modelSpace();
+    const elIds = new Set<string>();
+    for (const entId of selectedEntityIds) {
+      const ent = space.get(entId);
+      if (ent?.generatedBy?.startsWith("element:")) {
+        elIds.add(ent.generatedBy.slice("element:".length));
+      }
+    }
+    if (elIds.size !== 1) return null;
+    const elId = [...elIds][0]!;
+    const el = state.model.element(elId);
+    if (!el || (el.category !== "door" && el.category !== "window")) return null;
+    return {
+      flipHand: () => {
+        el.parameters = { ...el.parameters, flipHand: !el.parameters.flipHand };
+        notifyBimState(drawing);
+        syncEmitted(drawing, state.model, "FlipOpeningHand");
+      },
+      flipFacing: () => {
+        el.parameters = { ...el.parameters, flipFacing: !el.parameters.flipFacing };
+        notifyBimState(drawing);
+        syncEmitted(drawing, state.model, "FlipOpeningFacing");
+      },
+    };
+  },
   getBimContextActions(drawing, selectedEntityIds) {
     const state = getBimState(drawing);
     if (!state || selectedEntityIds.size === 0) return [];

@@ -140,11 +140,18 @@ export const IMPORT_FORMATS: readonly ImportFormat[] = [
       // ⚠⚠ BEFORE reading, the DWG and STEP rows' rule and for their reason: a
       // mesh's or a solid's plan outline is projected by the manifold kernel,
       // and a body read while it is still loading draws nothing in plan.
-      const [{ dxfHoldsModels }, { mergeDxfBytes }] = await Promise.all([
+      const [{ dxfHoldsModels }, { mergeDxfAsync, mergeDxfBytes }, { canUseComputeWorker }, { isBinaryDxf, decodeTextDxf }] = await Promise.all([
         import("../../io/dxfImport"),
         import("./mergeImport"),
+        import("../../engine/workers/computeClient"),
+        import("../../io/dxfBinary"),
       ]);
-      if (dxfHoldsModels(bytes)) await loadKernel();
+      const holdsModels = dxfHoldsModels(bytes);
+      if (holdsModels) await loadKernel();
+      if (!holdsModels && !isBinaryDxf(bytes) && canUseComputeWorker()) {
+        const decoded = decodeTextDxf(bytes);
+        if ("text" in decoded) return mergeDxfAsync(ctx, decoded.text, "DXF");
+      }
       return mergeDxfBytes(ctx, bytes, "DXF", path);
     },
   },

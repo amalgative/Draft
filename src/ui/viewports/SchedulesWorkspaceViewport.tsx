@@ -125,6 +125,7 @@ export function SchedulesWorkspaceViewport({
   const [editing, setEditing] = useState<{ rowKey: string; field: string; draft: string } | null>(null);
   const [bulkCol, setBulkCol] = useState<string>("");
   const [bulkValue, setBulkValue] = useState<string>("");
+  const [filterName, setFilterName] = useState<string>("");
   const [notice, setNotice] = useState<string | null>(null);
 
   const schedState = getSchedulesStudioState(drawing);
@@ -699,6 +700,119 @@ export function SchedulesWorkspaceViewport({
           {notice}
         </div>
       )}
+
+      {(() => {
+        const savedFilters = schedState.savedFilters ?? [];
+        const activePreset = isBim ? bimPresetId : cadPresetId;
+        const costTotal =
+          isBim && bimPresetId === "takeoff"
+            ? table.rows.reduce((sum, r) => sum + (Number(r.values.cost) || 0), 0)
+            : null;
+        return (
+          <div
+            data-testid="schedules-studio-presets-bar"
+            style={{
+              display: "flex",
+              alignItems: "center",
+              gap: 6,
+              padding: "4px 12px",
+              borderBottom: "1px solid var(--border)",
+              background: "var(--bg-panel)",
+              fontSize: 10.5,
+              flexWrap: "wrap",
+            }}
+          >
+            <input
+              type="text"
+              data-testid="schedules-studio-filter-name"
+              aria-label={t("schedulesStudio.filterNamePlaceholder")}
+              placeholder={t("schedulesStudio.filterNamePlaceholder")}
+              value={filterName}
+              onChange={(e) => setFilterName(e.target.value)}
+              style={{
+                padding: "2px 6px",
+                borderRadius: 3,
+                border: "1px solid var(--border)",
+                background: "var(--bg)",
+                color: "var(--text)",
+                fontSize: 10.5,
+                width: 130,
+              }}
+            />
+            <button
+              type="button"
+              data-testid="schedules-studio-save-filter"
+              style={toolBtn(false)}
+              onClick={() => {
+                const nm = filterName.trim();
+                if (!nm) return;
+                const next = [
+                  ...savedFilters.filter((f) => f.name !== nm),
+                  {
+                    id: "flt_" + String(Date.now()),
+                    name: nm,
+                    presetId: activePreset,
+                    search,
+                    itemize,
+                  },
+                ];
+                updateSchedulesStudioState(drawing, { savedFilters: next });
+                setFilterName("");
+                setNotice(t("schedulesStudio.filterSaved", { name: nm }));
+              }}
+            >
+              {t("schedulesStudio.saveFilterBtn")}
+            </button>
+            {savedFilters.map((f) => (
+              <span
+                key={f.id}
+                data-testid={"schedules-studio-saved-" + f.id}
+                style={{
+                  display: "inline-flex",
+                  alignItems: "center",
+                  gap: 3,
+                  padding: "1px 6px",
+                  borderRadius: 10,
+                  border: "1px solid var(--border)",
+                  background: "var(--bg)",
+                }}
+              >
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (isBim) updateSchedulesStudioState(drawing, { bimPresetId: f.presetId, itemize: f.itemize });
+                    else updateSchedulesStudioState(drawing, { cadPresetId: f.presetId });
+                    setSearch(f.search);
+                  }}
+                  style={{ border: 0, background: "transparent", color: "var(--text)", fontSize: 10.5, cursor: "pointer", padding: 0 }}
+                >
+                  {f.name}
+                </button>
+                <button
+                  type="button"
+                  aria-label={t("dialog.close")}
+                  onClick={() => {
+                    updateSchedulesStudioState(drawing, {
+                      savedFilters: savedFilters.filter((x) => x.id !== f.id),
+                    });
+                  }}
+                  style={{ border: 0, background: "transparent", color: "var(--text-dim)", fontSize: 10, cursor: "pointer", padding: 0 }}
+                >
+                  ×
+                </button>
+              </span>
+            ))}
+            {costTotal !== null && (
+              <span
+                data-testid="schedules-studio-summary-total"
+                style={{ marginLeft: "auto", fontWeight: 600, color: "var(--accent)" }}
+              >
+                {t("schedulesStudio.summaryTotal", { total: costTotal.toFixed(2) })}
+              </span>
+            )}
+          </div>
+        );
+      })()}
 
       {/* Body */}
       <div style={{ flex: 1, minHeight: 0, display: "flex", overflow: "hidden" }}>

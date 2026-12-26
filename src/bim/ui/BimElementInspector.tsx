@@ -97,6 +97,7 @@ import {
   resolveProjectParamValue,
   setProjectParamValue,
 } from "../element/projectParam";
+import { bulkUpdateBimElements } from "../element/bulkEdit";
 import { syncEmitted } from "../element/sync";
 import { assignSpecToType, resolveElementKeynote, resolveElementSpecItem, SPEC_ITEM_PARAMETER } from "../element/specLink";
 import { activeSpecItems } from "../io/amspec";
@@ -577,6 +578,104 @@ export function BimElementInspector({
           opacity: worksetLock.allowed ? 1 : 0.65,
         }}
       >
+      {selectedList.length > 1 && (() => {
+        const cats = new Set(selectedList.map((e) => e.category));
+        const sharedCat = cats.size === 1 ? first.category : null;
+        const sharedTypes = sharedCat ? state.model.types().filter((ty) => ty.category === sharedCat) : [];
+        const hasOpenings = selectedList.some((e) => e.category === "door" || e.category === "window");
+        const ids = selectedList.map((e) => e.id);
+        const applyBulk = (patch: Parameters<typeof bulkUpdateBimElements>[2]) => {
+          if (bulkUpdateBimElements(state.model, ids, patch) > 0) {
+            notifyBimState(drawing);
+            syncEmitted(drawing, state.model, "BulkEditBim");
+          }
+        };
+        return (
+          <div
+            data-testid="bim-bulk-edit"
+            style={{
+              display: "flex",
+              flexDirection: "column",
+              gap: 4,
+              marginBottom: 6,
+              padding: "6px",
+              borderRadius: 4,
+              border: "1px solid var(--accent)",
+              background: "color-mix(in srgb, var(--accent) 8%, transparent)",
+              fontSize: 10.5,
+            }}
+          >
+            <strong style={{ fontSize: 11 }}>{t("bim.bulk.heading", { count: String(selectedList.length) })}</strong>
+            {sharedTypes.length > 0 && (
+              <Select
+                ariaLabel={t("bim.bulk.type")}
+                value={first.typeId}
+                options={sharedTypes.map((ty) => ({ value: ty.id, label: ty.name }))}
+                onChange={(v: string) => applyBulk({ typeId: v })}
+              />
+            )}
+            {levels.length > 0 && (
+              <Select
+                ariaLabel={t("bim.bulk.level")}
+                value={first.level}
+                options={levels.map((lv) => ({ value: lv.id, label: lv.name }))}
+                onChange={(v: string) => applyBulk({ level: v })}
+              />
+            )}
+            {activeSpecs.length > 0 && (
+              <Select
+                ariaLabel={t("bim.bulk.spec")}
+                value=""
+                options={[
+                  { value: "", label: t("bim.bulk.assignSpec") },
+                  ...activeSpecs.map((s) => ({ value: s.id, label: s.code + " " + s.title })),
+                ]}
+                onChange={(v: string) => {
+                  if (v) applyBulk({ specItemId: v });
+                }}
+              />
+            )}
+            {hasOpenings && (
+              <div style={{ display: "flex", gap: 4 }}>
+                <button
+                  type="button"
+                  data-testid="bim-bulk-flip-hand"
+                  onClick={() => applyBulk({ flipHand: true })}
+                  style={{
+                    flex: 1,
+                    padding: "3px 6px",
+                    borderRadius: 3,
+                    border: "1px solid var(--border)",
+                    background: "var(--bg)",
+                    color: "var(--text)",
+                    fontSize: 10.5,
+                    cursor: "pointer",
+                  }}
+                >
+                  {t("bim.bulk.flipHand")}
+                </button>
+                <button
+                  type="button"
+                  data-testid="bim-bulk-flip-facing"
+                  onClick={() => applyBulk({ flipFacing: true })}
+                  style={{
+                    flex: 1,
+                    padding: "3px 6px",
+                    borderRadius: 3,
+                    border: "1px solid var(--border)",
+                    background: "var(--bg)",
+                    color: "var(--text)",
+                    fontSize: 10.5,
+                    cursor: "pointer",
+                  }}
+                >
+                  {t("bim.bulk.flipFacing")}
+                </button>
+              </div>
+            )}
+          </div>
+        );
+      })()}
       {state.model.activeView() && (
         <div style={{ display: "flex", gap: 4, marginBottom: 6 }}>
           <button

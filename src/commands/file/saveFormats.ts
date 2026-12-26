@@ -308,7 +308,10 @@ const DWG: SaveFormat = {
       ctx.echo(no, "error");
       return false;
     }
-    const { exportDwg, dwgExportDegraded } = await import("../../io/dwgExport");
+    const [{ exportDwg, dwgExportDegraded }, { canUseComputeWorker, exportDwgAsync }] = await Promise.all([
+      import("../../io/dwgExport"),
+      import("../../engine/workers/computeClient"),
+    ]);
     /**
      * ⛔ Until 2026-09-19 the writer declared §9's `INSUNITS 1` — INCHES, the
      * template's — for every drawing, so a millimetre drawing arrived in
@@ -329,7 +332,10 @@ const DWG: SaveFormat = {
      * or `fractionDenominator` depending on the format. See `displayUnitsCodes`.
      */
     const units = useSettingsStore.getState().units;
-    const result = exportDwg(ctx.drawing, { unit: units.baseUnit, units });
+    const result =
+      canUseComputeWorker() && ctx.drawing.modelSpace().count >= 250
+        ? await exportDwgAsync(ctx.drawing, { unit: units.baseUnit, units })
+        : exportDwg(ctx.drawing, { unit: units.baseUnit, units });
     if (!result.bytes) {
       ctx.echo(t("export.refuse.failed", { format: "DWG", error: "the writer produced no file" }), "error");
       return false;

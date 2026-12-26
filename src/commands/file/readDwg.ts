@@ -158,9 +158,16 @@ export async function readDwgInto(
    * it is still loading gets none and draws nothing in plan. Only when the
    * drawing holds a solid — most do not, and the kernel is a WebAssembly fetch.
    */
-  const { dwgHoldsModels, importDwg } = await import("../../io/dwgImport");
-  if (dwgHoldsModels(bytes)) await loadKernel();
-  const native = importDwg(bytes, () => ctx.nextId());
+  const [{ dwgHoldsModels, importDwg }, { canUseComputeWorker, importDwgAsync }] = await Promise.all([
+    import("../../io/dwgImport"),
+    import("../../engine/workers/computeClient"),
+  ]);
+  const holdsModels = dwgHoldsModels(bytes);
+  if (holdsModels) await loadKernel();
+  const native =
+    !holdsModels && canUseComputeWorker()
+      ? await importDwgAsync(bytes, () => ctx.nextId())
+      : importDwg(bytes, () => ctx.nextId());
   if (!native) {
     for (const line of outcome.report) ctx.echo(line, "error");
     /**
