@@ -2591,7 +2591,22 @@ export function deserialize(
    */
   rebuiltRevolves: number;
 } {
-  const parsed = DocumentDto.safeParse(raw);
+  // Fast-path: validate the `entities` array inline instead of running Zod's
+  // per-row parser over tens of thousands of identical 4-string envelopes.
+  // Non-array `entities` still fall through to `DocumentDto.safeParse(raw)` so
+  // refusal diagnostics stay byte-for-byte identical.
+  let fastRawEntities: unknown[] | null = null;
+  let parseTarget: unknown = raw;
+  if (
+    typeof raw === "object" &&
+    raw !== null &&
+    !Array.isArray(raw) &&
+    Array.isArray((raw as Record<string, unknown>).entities)
+  ) {
+    fastRawEntities = (raw as Record<string, unknown>).entities as unknown[];
+    parseTarget = { ...(raw as Record<string, unknown>), entities: [] };
+  }
+  const parsed = DocumentDto.safeParse(parseTarget);
   if (!parsed.success) {
     // ⚠ FRAMED, like the `newerVersion` throw four lines below and unlike this
     // line until 2026-09-05, when it was a hardcoded English template literal.
@@ -2946,20 +2961,57 @@ export function deserialize(
   }
 
   const entities: Entity[] = [];
-  const entityRows = kept(dto.entities);
-  let skipped = entityRows.dropped;
-  for (const row of entityRows.rows) {
-    try {
-      const e = reviveEntity(JSON.parse(row.data) as Entity);
-      // The row columns are the index; trust them over the blob if they disagree,
-      // since they are what queries were built against.
-      if (e && typeof e === "object" && e.id === row.id) entities.push(e);
-      else skipped++;
-    } catch {
-      skipped++;
+  let skipped = 0;
+  let hasModelSolids = false;
+  if (fastRawEntities !== null) {
+    for (let i = 0; i < fastRawEntities.length; i++) {
+      const row = fastRawEntities[i];
+      if (row === null || typeof row !== "object") {
+        skipped++;
+        continue;
+      }
+      const r = row as Record<string, unknown>;
+      if (
+        typeof r.id !== "string" ||
+        typeof r.type !== "string" ||
+        typeof r.layerId !== "string" ||
+        typeof r.data !== "string"
+      ) {
+        skipped++;
+        continue;
+      }
+      try {
+        const e = reviveEntity(JSON.parse(r.data) as Entity);
+        // The row columns are the index; trust them over the blob if they disagree,
+        // since they are what queries were built against.
+        if (e && typeof e === "object" && e.id === r.id) {
+          if (e.type === "solid") hasModelSolids = true;
+          entities.push(e);
+        } else {
+          skipped++;
+        }
+      } catch {
+        skipped++;
+      }
+    }
+  } else {
+    const entityRows = kept(dto.entities);
+    skipped = entityRows.dropped;
+    for (const row of entityRows.rows) {
+      try {
+        const e = reviveEntity(JSON.parse(row.data) as Entity);
+        if (e && typeof e === "object" && e.id === row.id) {
+          if (e.type === "solid") hasModelSolids = true;
+          entities.push(e);
+        } else {
+          skipped++;
+        }
+      } catch {
+        skipped++;
+      }
     }
   }
-  drawing.addMany(repairAll(entities));
+  drawing.addMany(hasModelSolids ? repairAll(entities) : entities);
 
   // Layouts load AFTER model space, so a viewport's target resolves against
   // geometry that is already there.

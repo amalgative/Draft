@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { lazy, Suspense, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useModalFocus } from "./common/modalFocus";
 import { registry } from "../commands/registry";
 import { preselectOpenPath } from "../commands/file/fileCommands";
@@ -24,7 +24,9 @@ import {
 import { useSettingsStore } from "../state/settingsStore";
 import { languageLabel } from "./languageLabel";
 import { Select } from "./common/Select";
-import { CollabPanel } from "./panels/CollabPanel";
+const CollabPanel = lazy(() =>
+  import("./panels/CollabPanel").then((m) => ({ default: m.CollabPanel })),
+);
 import { getStoredServerSession, onServerAuthChange, wsToHttpBase } from "../net/serverAuth";
 import { currentDraftSpace, onDraftSpaceChange } from "../commands/version/draftSpaceCommand";
 
@@ -308,12 +310,14 @@ export function StartScreen() {
                 </button>
               </div>
               <div className="modal-body" style={{ overflowY: "auto", padding: 0, flex: "1 1 auto", minHeight: 0 }}>
-                <CollabPanel
-                  drawing={shellDoc.drawing}
-                  session={shellDoc.session}
-                  standalone
-                  onDrawingOpened={() => setCollabOpen(false)}
-                />
+                <Suspense fallback={null}>
+                  <CollabPanel
+                    drawing={shellDoc.drawing}
+                    session={shellDoc.session}
+                    standalone
+                    onDrawingOpened={() => setCollabOpen(false)}
+                  />
+                </Suspense>
               </div>
             </div>
           </div>

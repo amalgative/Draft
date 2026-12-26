@@ -22,13 +22,24 @@ export class CanvasStack {
   readonly interaction: HTMLCanvasElement;
 
   private readonly container: HTMLElement;
+  private maxDpr = Number.POSITIVE_INFINITY;
   private dpr = window.devicePixelRatio || 1;
+  private panScratch: HTMLCanvasElement | null = null;
 
-  constructor(container: HTMLElement) {
+  constructor(container: HTMLElement, maxDpr = Number.POSITIVE_INFINITY) {
     this.container = container;
+    this.maxDpr = Math.max(1, maxDpr);
     this.static = this.makeCanvas(1);
     this.dynamic = this.makeCanvas(2);
     this.interaction = this.makeCanvas(3);
+    this.resize();
+  }
+
+  /** Cap backing-store DPR (e.g. `1` in Low-Power mode) and resize if changed. */
+  setMaxDpr(maxDpr: number): void {
+    const clamped = Math.max(1, maxDpr);
+    if (clamped === this.maxDpr) return;
+    this.maxDpr = clamped;
     this.resize();
   }
 
@@ -55,7 +66,7 @@ export class CanvasStack {
 
   /** Match backing-store size to the container in device pixels. */
   resize(): void {
-    this.dpr = window.devicePixelRatio || 1;
+    this.dpr = Math.max(1, Math.min(window.devicePixelRatio || 1, this.maxDpr));
     const { w, h } = this.cssSize;
     for (const c of this.layers) {
       c.width = Math.max(1, Math.floor(w * this.dpr));
@@ -77,7 +88,38 @@ export class CanvasStack {
     fn(ctx, size);
   }
 
+  /**
+   * Shift the cached `static` bitmap by `(dx, dy)` CSS pixels during active
+   * panning for instant 60 fps feedback on dense drawings. Exposed margins are
+   * filled with `fillBg` until the debounced full vector repaint settles.
+   */
+  blitStatic(dx: number, dy: number, fillBg: string): boolean {
+    if (dx === 0 && dy === 0) return false;
+    const src = this.static;
+    const ctx = src.getContext("2d");
+    if (!ctx || src.width <= 0 || src.height <= 0) return false;
+    if (!this.panScratch) {
+      this.panScratch = document.createElement("canvas");
+    }
+    const scratch = this.panScratch;
+    if (scratch.width !== src.width || scratch.height !== src.height) {
+      scratch.width = src.width;
+      scratch.height = src.height;
+    }
+    const sctx = scratch.getContext("2d");
+    if (!sctx) return false;
+    sctx.setTransform(1, 0, 0, 1, 0, 0);
+    sctx.clearRect(0, 0, scratch.width, scratch.height);
+    sctx.drawImage(src, 0, 0);
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.fillStyle = fillBg;
+    ctx.fillRect(0, 0, src.width, src.height);
+    ctx.drawImage(scratch, Math.round(dx * this.dpr), Math.round(dy * this.dpr));
+    return true;
+  }
+
   destroy(): void {
+    this.panScratch = null;
     for (const c of this.layers) c.remove();
   }
 }

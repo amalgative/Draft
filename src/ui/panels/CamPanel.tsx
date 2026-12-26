@@ -69,6 +69,11 @@ import {
   type FdmPrinterPresetId,
   type FdmSliceResult,
 } from "../../engine/cam/fdmPrint";
+import {
+  canUseComputeWorker,
+  sliceFdmAsync,
+  sliceToGcodeAsync,
+} from "../../engine/workers/computeClient";
 import { entityBounds } from "../../engine/scene/entity";
 import {
   packFdmBuildPlate,
@@ -439,8 +444,7 @@ export function CamPanel({
       },
     });
   };
-  const runFdmSlice = () => {
-    const slice = sliceDrawingForFdm(drawing, fdm);
+  const applyFdmSliceResult = (slice: FdmSliceResult) => {
     setFdmSlice(slice);
     const maxL = Math.max(1, slice.layers.length);
     setFdmLayer(maxL);
@@ -452,6 +456,17 @@ export function CamPanel({
         minutes: slice.estimatedMinutes,
       }),
     );
+  };
+  const runFdmSlice = () => {
+    if (!canUseComputeWorker()) {
+      applyFdmSliceResult(sliceDrawingForFdm(drawing, fdm));
+      return;
+    }
+    void sliceFdmAsync(drawing, fdm)
+      .then((slice) => {
+        applyFdmSliceResult(slice);
+      })
+      .catch(() => {});
   };
   const runPackFdmPlate = (overrideMap: Record<string, { layerHeightMm?: number; infillPct?: number }> = fdmPartOverrides) => {
     const parts: FdmPlateObjectSpec[] = [];
@@ -492,9 +507,10 @@ export function CamPanel({
     });
     setFdmPlateLayout(layout);
   };
-  const exportFdmGcode = () => {
-    const slice = fdmSlice ?? sliceDrawingForFdm(drawing, fdm);
-    const res = slice.layers.length > 0 ? sliceToGcode(slice, fdm) : generateFdmGcode(drawing, fdm);
+  const finishFdmGcodeExport = (
+    slice: FdmSliceResult,
+    res: { readonly gcode: string; readonly lineCount: number; readonly layerCount: number },
+  ) => {
     if (!fdmSlice && slice.layers.length > 0) {
       setFdmSlice(slice);
       setFdmLayer(slice.layers.length);
@@ -512,6 +528,20 @@ export function CamPanel({
       // Ignore in headless/jsdom
     }
     setNotice(t("camPanel.fdm.gcodeDone", { lines: res.lineCount, layers: res.layerCount }));
+  };
+  const exportFdmGcode = () => {
+    if (!canUseComputeWorker()) {
+      const slice = fdmSlice ?? sliceDrawingForFdm(drawing, fdm);
+      const res = slice.layers.length > 0 ? sliceToGcode(slice, fdm) : generateFdmGcode(drawing, fdm);
+      finishFdmGcodeExport(slice, res);
+      return;
+    }
+    void (async () => {
+      const slice = fdmSlice ?? (await sliceFdmAsync(drawing, fdm));
+      const res =
+        slice.layers.length > 0 ? await sliceToGcodeAsync(slice, fdm) : generateFdmGcode(drawing, fdm);
+      finishFdmGcodeExport(slice, res);
+    })().catch(() => {});
   };
   const exportFdm3mf = () => {
     if (!drawing) return;

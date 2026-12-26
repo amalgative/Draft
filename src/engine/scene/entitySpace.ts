@@ -121,6 +121,29 @@ export class EntitySpace {
     else this.index.insert(e);
   }
 
+  /**
+   * Stage an entity into the map & arrival table without touching the R-tree.
+   * Must be followed by `indexBatch()` once derivation finishes.
+   */
+  putUnindexed(e: Entity): void {
+    this.entities.set(e.id, e);
+    if (!this.arrivals.has(e.id)) this.arrivals.set(e.id, this.nextArrival++);
+  }
+
+  /**
+   * Index a batch of staged entities using `SpatialIndex.load()` bulk packing
+   * for brand-new entries (far faster than repeated `insert` at 10k–100k scale).
+   */
+  indexBatch(es: readonly Entity[], existingIds: ReadonlySet<EntityId>): void {
+    const fresh: Entity[] = [];
+    for (let i = 0; i < es.length; i++) {
+      const e = es[i]!;
+      if (existingIds.has(e.id)) this.index.update(e);
+      else fresh.push(e);
+    }
+    if (fresh.length > 0) this.index.load(fresh);
+  }
+
   remove(ids: readonly EntityId[]): boolean {
     let changed = false;
     for (const id of ids) {

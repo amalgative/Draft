@@ -7,6 +7,7 @@ import { resolveEditorCommand } from "../engine/externalEditor";
 import { nodeTextCommand } from "../commands/graph/nodeCommands";
 import { runGesture } from "../commands/gesture";
 import { t } from "../i18n/t";
+import type { StringKey } from "../i18n/catalog";
 import { useLanguage } from "../i18n/useLanguage";
 import type { Drawing } from "../engine/scene/drawing";
 import { exportBaseName } from "../state/documents";
@@ -49,7 +50,9 @@ export function GraphCodeTab({
   const parseCheck = parseGraph(text);
   const parseValid = !("problems" in parseCheck);
   const parseNodeCount = parseValid ? parseCheck.graph.nodes.length : 0;
-  const parseErrorLine = "problems" in parseCheck ? parseCheck.problems[0]?.line : undefined;
+  const parseWireCount = parseValid ? parseCheck.graph.wires.length : 0;
+  const parseError = "problems" in parseCheck ? parseCheck.problems[0] : undefined;
+  const parseErrorLine = parseError?.line;
 
   const setBoth = (next: boolean) => {
     dirtyRef.current = next;
@@ -156,7 +159,8 @@ export function GraphCodeTab({
   };
 
   const copyLlmGuide = () => {
-    const guide = buildGraphLlmReference(drawing.nodeGraph());
+    const base = buildGraphLlmReference(drawing.nodeGraph());
+    const guide = dirty ? base + "\n\n---\n\n" + text : base;
     const finish = () => {
       setCopied(true);
       window.setTimeout(() => setCopied(false), 2000);
@@ -362,8 +366,16 @@ export function GraphCodeTab({
           }}
         >
           {parseValid
-            ? t("graphCode.validNodes", { count: String(parseNodeCount) })
-            : t("graphCode.errorLine", { line: String(parseErrorLine ?? 1) })}
+            ? t("graphCode.validSummary", {
+                nodes: String(parseNodeCount),
+                wires: String(parseWireCount),
+              })
+            : t("graphCode.errorDetail", {
+                line: String(parseErrorLine ?? 1),
+                detail: parseError
+                  ? t(parseError.key as StringKey, parseError.params)
+                  : "",
+              })}
         </span>
         {watching && (
           <>

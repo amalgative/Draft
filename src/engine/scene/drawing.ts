@@ -1040,17 +1040,26 @@ export class Drawing {
    * right answer there.
    */
   addMany(es: readonly Entity[]): void {
-    this.markCreated(es.filter((e) => this.get(e.id) === undefined).map((e) => e.id));
-    for (const raw of es) this.current.put(raw);
-    for (const raw of es) {
-      const e = this.derive(raw);
-      this.current.put(e);
+    if (es.length === 0) return;
+    const existingIds = new Set<EntityId>();
+    const createdIds: EntityId[] = [];
+    for (let i = 0; i < es.length; i++) {
+      const id = es[i]!.id;
+      if (this.current.has(id)) existingIds.add(id);
+      else createdIds.push(id);
+    }
+    this.markCreated(createdIds);
+    for (let i = 0; i < es.length; i++) this.current.putUnindexed(es[i]!);
+    const derived: Entity[] = new Array(es.length);
+    for (let i = 0; i < es.length; i++) {
+      const e = this.derive(es[i]!);
+      this.current.putUnindexed(e);
+      derived[i] = e;
       this.registerDependencies(e);
     }
-    if (es.length) {
-      this.propagate(es.map((e) => e.id));
-      this.notify();
-    }
+    this.current.indexBatch(derived, existingIds);
+    this.propagate(es.map((e) => e.id));
+    this.notify();
   }
 
   private lastCreatedIds: EntityId[] = [];

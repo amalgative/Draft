@@ -18,6 +18,31 @@ Versions are `X.Y.Z` with a channel suffix: **B**eta, **RC**, **R**elease.
 
 ---
 
+## 0.9.29 — 2026-12-26
+### Added
+
+- **Interactive 3D Walkthrough 2.0 (`WALKTHROUGH` / `WALK`):** first-person 3D walkthrough supporting **WASD + Mouse** and **PlayStation DualSense/DualShock 4 & Xbox Gamepads**, sliding wall collision, automatic stair/ramp step-up and floor tracking, clickable BIM level-jump buttons, **`+ Shot`** camera bookmarking (or PlayStation Triangle), and **`Record` / `Stop`** deduplicated path keyframe capture.
+- **Adaptive & Low-Power Performance Mode (`PERFMODE` / `LOWPOWER`):** balances pixel ratio, shadows, SSAO, curve tessellation, and sub-pixel culling across `auto`, `balanced`, `lowPower`, and `highQuality` presets for low-power laptops and workstations alike.
+- **Workerized Compute & DWG/DXF Off-Thread IO:** dedicated ES compute worker for FDM 3D slicing plus async off-thread DWG/DXF import and DWG export with safe handle remapping.
+- **BIM Production Depth:** detail callout stamps (**`+ Breakline`**, **`+ Insulation`**, **`+ Section`**) and **`Edit Detail View`** in Sheets Studio, **Bulk Fill** across filtered rows in Schedules Studio, and persisted **BIM Area / Workset Assignments** in the Collaboration panel.
+- **Node Graph Diagnostics & Live Properties Sliders:** parse badge reports exact node/wire counts or the first error line and detail; `Copy LLM Guide` includes unsaved editor text when dirty; node-generated entities show live editable numeric parameter controls and **`Open Graph / Code…`** in the Properties panel.
+
+### Changed
+
+- **Performance & Rendering Speedups:** 9.2× faster FDM slicer, fast `.amdr` bulk R-tree loading, 2D line batching and debounced offscreen pan bitmap blitting on large drawings, 3D static world-space shadow map caching, lower instancing threshold, and 2× coarser curve tessellation in Low-Power mode.
+- **Cold-Boot Bundle Diet:** lazy-split 49 heavyweight commands, 12 secondary panels, and FDM defaults, trimming main entry bundle `dist/assets/index-*.js` by **`~566 kB` raw** (`3,280.41 kB → 2,714.56 kB`, `836.90 kB` gzip).
+- **Commands & 21-Locale Parity:** registry now holds **`508` commands** (`977` aliases, `88` settings commands, `149` setting rows) and **`9,835` catalogue keys** (`0` missing across all 21 locales).
+
+### Fixed
+
+- **3D Walkthrough & HUD Polish:** gated `view3d:walkthrough` to the active document pane, switched walkthrough HUD controls to defined high-contrast theme tokens, and aligned `perfMode.prompt` and compute-worker errors with Draft's prompt and `failureText` conventions.
+
+### Removed
+
+- Retired unused `graphCode.validNodes` and `graphCode.errorLine` catalogue keys in favor of `graphCode.validSummary` and `graphCode.errorDetail`.
+
+---
+
 ## 0.9.28 — 2026-12-24
 ### Added
 

@@ -28,6 +28,7 @@
  * the palette floor was found only by the full run, on the eighth site.
  */
 import { registry } from "./registryCore";
+import { lazyCommand } from "./lazyCommand";
 import { BIM_COMMAND_STUBS } from "./bim/bimCommands";
 import { lineCommand } from "./draw/line";
 import { arcCommand, circleCommand } from "./draw/circle";
@@ -48,7 +49,7 @@ import { importMarkupsCommand, pullRedlineCommand } from "./xref/redlineReviewCo
 import { sequenceSyncCommand } from "./annotate/sequenceSyncCommand";
 import { auditCommand } from "./file/auditCommand";
 import { recoverCommand } from "./file/recoverCommand";
-import { designCenterCommand } from "./block/designCenterCommand";
+// DesignCenter is lazy-registered below.
 import { eraseCommand } from "./modify/erase";
 import { detachCommand } from "./modify/detachCommand";
 import {
@@ -120,7 +121,7 @@ import {
   ribbonCommand, viewCubeCommand,
   toolbarCommand,
 } from "./settings/chromeCommands";
-import { exportCommand, importCommand, importIntoCommand } from "./file/transferCommands";
+// Transfer commands (import/importInto/export) are lazy-registered below.
 import {
   currentColorCommand,
   currentLineweightCommand,
@@ -148,12 +149,8 @@ import {
 } from "./modify/transformCommands";
 import { redoCommand, undoCommand } from "./edit/undo";
 import { newBimCommand, openCommand, saveAsCommand, saveCommand } from "./file/fileCommands";
-import { dxfInCommand, dxfOutCommand } from "./file/dxfCommands";
+// Heavy format import/export & converter commands are lazy-registered below.
 import { packageCommand } from "./file/packageCommand";
-import { svgInCommand } from "./file/svgCommands";
-import { pdfImportCommand } from "./file/pdfImportCommand";
-import { stepInCommand } from "./file/stepCommands";
-import { dwgInCommand, identifyCommand } from "./file/convertCommands";
 import { zoomCommand, zoomExtentsCommand } from "./view/zoom";
 import { ucsCommand, ucsIconCommand } from "./view/ucsCommand";
 import {
@@ -192,33 +189,13 @@ import { revolveCommand } from "./draw3d/revolveCommand";
 import { sweepCommand } from "./draw3d/sweepCommand";
 import { loftCommand } from "./draw3d/loftCommand";
 import { pressPullCommand } from "./draw3d/pressPullCommand";
-import {
-  surfExtrudeCommand,
-  surfLoftCommand,
-  surfLoftGuidedCommand,
-  surfOffsetCommand,
-  surfPatchCommand,
-  surfRevolveCommand,
-  surfSculptCommand,
-  surfSweepCommand,
-  thickenCommand,
-} from "./draw3d/surfaceCommands";
-import {
-  surfBlendCommand,
-  surfCvEditCommand,
-  surfExtractIsoCommand,
-  surfIntersectCommand,
-  surfNetworkCommand,
-  surfRebuildCommand,
-  surfSplitCommand,
-  surfTrimCommand,
-  surfUntrimCommand,
-} from "./draw3d/brepCommands";
+// Surface, B-rep, and SubD commands are lazy-registered below so the NURBS &
+// B-rep kernel stays out of the cold-boot bundle.
 import { intersectCommand, subtractCommand, unionCommand } from "./draw3d/booleanCommands";
 import { filletSolidCommand } from "./draw3d/filletCommand";
 import { chamferSolidCommand } from "./draw3d/chamferCommand";
 import { draftFaceCommand, shellCommand } from "./draw3d/shellDraftCommands";
-import { subdBoxCommand, subdEditCommand, subdToNurbsCommand } from "./draw3d/subdCommands";
+// SubD commands are lazy-registered below.
 import { featureTreeCommand } from "./draw3d/featureTreeCommand";
 import {
   detailViewCommand,
@@ -229,18 +206,7 @@ import {
 import { spellCheckCommand } from "./settings/spellCheckCommand";
 import { sectionCommand, sliceCommand } from "./draw3d/cutCommands";
 import { flatshotCommand } from "./draw3d/flatshotCommand";
-import {
-  glbOutCommand,
-  igesOutCommand,
-  objOutCommand,
-  plyOutCommand,
-  satOutCommand,
-  stlOutCommand,
-  threeMfOutCommand,
-} from "./file/meshCommands";
-import { threeDmOutCommand } from "./file/threeDmCommands";
-import { dwgOutCommand } from "./file/dwgOutCommand";
-import { stepOutCommand } from "./file/stepOutCommand";
+// Mesh, 3DM, DWG, and STEP export commands are lazy-registered below.
 import { rotate3dCommand } from "./draw3d/rotate3dCommand";
 import { solidEditCommand } from "./draw3d/solidEditCommand";
 import { threeDRotateCommand } from "./draw3d/threeDRotateCommand";
@@ -277,8 +243,10 @@ import { planCommand } from "./view/planCommand";
 import { hideCommand, visualStyleCommand } from "./view/visualStyleCommands";
 import { lightingCommand } from "./view/lightingCommands";
 import { renderCommand } from "./view/renderCommand";
+import { walkthroughCommand } from "./view/walkthroughCommand";
 import { unitsCommand } from "./settings/unitsCommand";
 import { viewTransitionCommand } from "./settings/viewTransitionCommand";
+import { performanceModeCommand } from "./settings/performanceModeCommand";
 import { severWarnCommand } from "./settings/severWarnCommand";
 import { projModeCommand } from "./settings/projModeCommand";
 import { osnapTypesCommand } from "./settings/osnapTypesCommand";
@@ -292,14 +260,8 @@ import {
   massPropCommand,
 } from "./inquiry/inquiryCommands";
 import { ifcBrowserCommand } from "./inquiry/ifcBrowserCommand";
-import { profileCheckCommand } from "./cam/profileCheckCommand";
-import { profileOutCommand, profileSvgCommand } from "./cam/profileOutCommand";
-import { gcodeOutCommand } from "./cam/gcodeOutCommand";
-import { pocketOutCommand } from "./cam/pocketOutCommand";
-import { drillOutCommand } from "./cam/drillOutCommand";
-import { camPreviewCommand } from "./cam/camPreviewCommand";
-import { nest2dCommand } from "./cam/nest2dCommand";
-import { textOutlineCommand } from "./cam/textOutlineCommand";
+// CAM commands are lazy-registered below to keep toolpath/DXF/nesting engines
+// out of the cold-boot bundle.
 import {
   cmdDockCommand,
   cmdFontCommand,
@@ -482,16 +444,51 @@ registry.register(redoCommand);
 registry.register(saveCommand);
 registry.register(saveAsCommand);
 registry.register(openCommand);
-registry.register(dxfOutCommand);
+registry.register(
+  lazyCommand(
+    { id: "file.dxfout", title: "DXF Export", aliases: ["dxfout", "dxfexport"] },
+    () => import("./file/dxfCommands").then((m) => m.dxfOutCommand),
+  ),
+);
 registry.register(packageCommand);
-registry.register(dxfInCommand);
+registry.register(
+  lazyCommand(
+    { id: "file.dxfin", title: "DXF Import", aliases: ["dxfin", "dxfimport"] },
+    () => import("./file/dxfCommands").then((m) => m.dxfInCommand),
+  ),
+);
 // §13.2's SVG reader. No dependency and no writer: the table's question is
 // whether Draft can HOLD what the format carries, and for SVG that is almost yes.
-registry.register(svgInCommand);
-registry.register(pdfImportCommand);
-registry.register(stepInCommand);
-registry.register(dwgInCommand);
-registry.register(identifyCommand);
+registry.register(
+  lazyCommand(
+    { id: "file.svgin", title: "SVG Import", aliases: ["svgin", "svgimport"] },
+    () => import("./file/svgCommands").then((m) => m.svgInCommand),
+  ),
+);
+registry.register(
+  lazyCommand(
+    { id: "file.pdfimport", title: "PDF Import", aliases: ["pdfimport", "pdfin"] },
+    () => import("./file/pdfImportCommand").then((m) => m.pdfImportCommand),
+  ),
+);
+registry.register(
+  lazyCommand(
+    { id: "file.stepin", title: "STEP Import", aliases: ["stepin", "stepimport"] },
+    () => import("./file/stepCommands").then((m) => m.stepInCommand),
+  ),
+);
+registry.register(
+  lazyCommand(
+    { id: "file.dwgin", title: "DWG Import", aliases: ["dwgin", "dwgimport"] },
+    () => import("./file/convertCommands").then((m) => m.dwgInCommand),
+  ),
+);
+registry.register(
+  lazyCommand(
+    { id: "file.identify", title: "Identify File", aliases: ["identify", "fileinfo"] },
+    () => import("./file/convertCommands").then((m) => m.identifyCommand),
+  ),
+);
 registry.register(zoomCommand);
 registry.register(zoomExtentsCommand);
 registry.register(ucsCommand);
@@ -529,6 +526,7 @@ registry.register(planCommand);
 registry.register(visualStyleCommand);
 registry.register(lightingCommand);
 registry.register(renderCommand);
+registry.register(walkthroughCommand);
 registry.register(hideCommand);
 registry.register(boxCommand);
 registry.register(cylinderCommand);
@@ -542,27 +540,132 @@ registry.register(revolveCommand);
 registry.register(sweepCommand);
 registry.register(loftCommand);
 registry.register(pressPullCommand);
-registry.register(surfExtrudeCommand);
-registry.register(surfRevolveCommand);
-registry.register(surfLoftCommand);
-registry.register(surfLoftGuidedCommand);
-registry.register(surfSweepCommand);
-registry.register(surfPatchCommand);
-registry.register(surfOffsetCommand);
-registry.register(thickenCommand);
-registry.register(surfSculptCommand);
-registry.register(surfIntersectCommand);
-registry.register(surfTrimCommand);
-registry.register(surfSplitCommand);
-registry.register(surfNetworkCommand);
-registry.register(surfCvEditCommand);
-registry.register(surfRebuildCommand);
-registry.register(surfExtractIsoCommand);
-registry.register(surfUntrimCommand);
-registry.register(surfBlendCommand);
-registry.register(subdBoxCommand);
-registry.register(subdEditCommand);
-registry.register(subdToNurbsCommand);
+registry.register(
+  lazyCommand(
+    { id: "draw3d.surfextrude", title: "Surface Extrude", aliases: ["surfextrude", "sextrude"] },
+    () => import("./draw3d/surfaceCommands").then((m) => m.surfExtrudeCommand),
+  ),
+);
+registry.register(
+  lazyCommand(
+    { id: "draw3d.surfrevolve", title: "Surface Revolve", aliases: ["surfrevolve", "srevolve"] },
+    () => import("./draw3d/surfaceCommands").then((m) => m.surfRevolveCommand),
+  ),
+);
+registry.register(
+  lazyCommand(
+    { id: "draw3d.surfloft", title: "Surface Loft", aliases: ["surfloft", "sloft"] },
+    () => import("./draw3d/surfaceCommands").then((m) => m.surfLoftCommand),
+  ),
+);
+registry.register(
+  lazyCommand(
+    { id: "draw3d.surfloftguide", title: "Guided Surface Loft", aliases: ["surfloftguide", "loftguide", "sloftguide"] },
+    () => import("./draw3d/surfaceCommands").then((m) => m.surfLoftGuidedCommand),
+  ),
+);
+registry.register(
+  lazyCommand(
+    { id: "draw3d.surfsweep", title: "Surface Sweep", aliases: ["surfsweep", "ssweep"] },
+    () => import("./draw3d/surfaceCommands").then((m) => m.surfSweepCommand),
+  ),
+);
+registry.register(
+  lazyCommand(
+    { id: "draw3d.surfpatch", title: "Surface Patch", aliases: ["surfpatch", "spatch", "coons"] },
+    () => import("./draw3d/surfaceCommands").then((m) => m.surfPatchCommand),
+  ),
+);
+registry.register(
+  lazyCommand(
+    { id: "draw3d.surfoffset", title: "Surface Offset", aliases: ["surfoffset", "soffset"] },
+    () => import("./draw3d/surfaceCommands").then((m) => m.surfOffsetCommand),
+  ),
+);
+registry.register(
+  lazyCommand(
+    { id: "draw3d.thicken", title: "Thicken", aliases: ["thicken"] },
+    () => import("./draw3d/surfaceCommands").then((m) => m.thickenCommand),
+  ),
+);
+registry.register(
+  lazyCommand(
+    { id: "draw3d.surfsculpt", title: "Surface Sculpt", aliases: ["surfsculpt", "stitch"] },
+    () => import("./draw3d/surfaceCommands").then((m) => m.surfSculptCommand),
+  ),
+);
+registry.register(
+  lazyCommand(
+    { id: "draw3d.surfintersect", title: "Surface Intersect", aliases: ["surfintersect", "sintersect"] },
+    () => import("./draw3d/brepCommands").then((m) => m.surfIntersectCommand),
+  ),
+);
+registry.register(
+  lazyCommand(
+    { id: "draw3d.surftrim", title: "Surface Trim", aliases: ["surftrim", "strim"] },
+    () => import("./draw3d/brepCommands").then((m) => m.surfTrimCommand),
+  ),
+);
+registry.register(
+  lazyCommand(
+    { id: "draw3d.surfsplit", title: "Surface Split", aliases: ["surfsplit", "ssplit"] },
+    () => import("./draw3d/brepCommands").then((m) => m.surfSplitCommand),
+  ),
+);
+registry.register(
+  lazyCommand(
+    { id: "draw3d.surfnetwork", title: "Surface Network", aliases: ["surfnetwork", "snetwork", "gordon"] },
+    () => import("./draw3d/brepCommands").then((m) => m.surfNetworkCommand),
+  ),
+);
+registry.register(
+  lazyCommand(
+    { id: "draw3d.surfcvedit", title: "Surface CV Edit", aliases: ["surfcvedit", "scvedit"] },
+    () => import("./draw3d/brepCommands").then((m) => m.surfCvEditCommand),
+  ),
+);
+registry.register(
+  lazyCommand(
+    { id: "draw3d.surfrebuild", title: "Surface Rebuild", aliases: ["surfrebuild", "srebuild"] },
+    () => import("./draw3d/brepCommands").then((m) => m.surfRebuildCommand),
+  ),
+);
+registry.register(
+  lazyCommand(
+    { id: "draw3d.surfextractiso", title: "Extract Isocurve", aliases: ["surfextractiso", "sextractiso"] },
+    () => import("./draw3d/brepCommands").then((m) => m.surfExtractIsoCommand),
+  ),
+);
+registry.register(
+  lazyCommand(
+    { id: "draw3d.surfuntrim", title: "Surface Untrim", aliases: ["surfuntrim", "suntrim"] },
+    () => import("./draw3d/brepCommands").then((m) => m.surfUntrimCommand),
+  ),
+);
+registry.register(
+  lazyCommand(
+    { id: "draw3d.surfblend", title: "Surface Blend", aliases: ["surfblend", "sblend"] },
+    () => import("./draw3d/brepCommands").then((m) => m.surfBlendCommand),
+  ),
+);
+registry.register(
+  lazyCommand(
+    { id: "draw3d.subdbox", title: "SubD Box", aliases: ["subdbox", "subd"] },
+    () => import("./draw3d/subdCommands").then((m) => m.subdBoxCommand),
+  ),
+);
+registry.register(
+  lazyCommand(
+    { id: "draw3d.subdedit", title: "SubD Edit", aliases: ["subdedit", "subdcage"] },
+    () => import("./draw3d/subdCommands").then((m) => m.subdEditCommand),
+  ),
+);
+registry.register(
+  lazyCommand(
+    { id: "draw3d.subdtonurbs", title: "SubD to NURBS", aliases: ["subdtonurbs", "tonurbs"] },
+    () => import("./draw3d/subdCommands").then((m) => m.subdToNurbsCommand),
+  ),
+);
 registry.register(unionCommand);
 registry.register(filletSolidCommand);
 registry.register(chamferSolidCommand);
@@ -578,16 +681,66 @@ registry.register(viewBaseCommand);
 registry.register(sectionViewCommand);
 registry.register(detailViewCommand);
 registry.register(viewUpdateCommand);
-registry.register(stlOutCommand);
-registry.register(objOutCommand);
-registry.register(plyOutCommand);
-registry.register(glbOutCommand);
-registry.register(satOutCommand);
-registry.register(igesOutCommand);
-registry.register(threeMfOutCommand);
-registry.register(threeDmOutCommand);
-registry.register(dwgOutCommand);
-registry.register(stepOutCommand);
+registry.register(
+  lazyCommand(
+    { id: "file.stlout", title: "STL Export", aliases: ["stlout", "stl"] },
+    () => import("./file/meshCommands").then((m) => m.stlOutCommand),
+  ),
+);
+registry.register(
+  lazyCommand(
+    { id: "file.objout", title: "OBJ Export", aliases: ["objout", "obj"] },
+    () => import("./file/meshCommands").then((m) => m.objOutCommand),
+  ),
+);
+registry.register(
+  lazyCommand(
+    { id: "file.plyout", title: "PLY Export", aliases: ["plyout", "ply"] },
+    () => import("./file/meshCommands").then((m) => m.plyOutCommand),
+  ),
+);
+registry.register(
+  lazyCommand(
+    { id: "file.glbout", title: "GLB Export", aliases: ["glbout", "gltfout", "glb"] },
+    () => import("./file/meshCommands").then((m) => m.glbOutCommand),
+  ),
+);
+registry.register(
+  lazyCommand(
+    { id: "file.satout", title: "ACIS SAT Export", aliases: ["satout", "sat"] },
+    () => import("./file/meshCommands").then((m) => m.satOutCommand),
+  ),
+);
+registry.register(
+  lazyCommand(
+    { id: "file.igesout", title: "IGES Export", aliases: ["igesout", "iges", "igs"] },
+    () => import("./file/meshCommands").then((m) => m.igesOutCommand),
+  ),
+);
+registry.register(
+  lazyCommand(
+    { id: "file.threemfout", title: "3MF Export", aliases: ["3mfout", "3mf"] },
+    () => import("./file/meshCommands").then((m) => m.threeMfOutCommand),
+  ),
+);
+registry.register(
+  lazyCommand(
+    { id: "file.threedmout", title: "3DM Export", aliases: ["3dmout", "3dm"] },
+    () => import("./file/threeDmCommands").then((m) => m.threeDmOutCommand),
+  ),
+);
+registry.register(
+  lazyCommand(
+    { id: "file.dwgout", title: "DWG Export", aliases: ["dwgout", "dwgexport"] },
+    () => import("./file/dwgOutCommand").then((m) => m.dwgOutCommand),
+  ),
+);
+registry.register(
+  lazyCommand(
+    { id: "file.stepout", title: "STEP Export", aliases: ["stepout", "stpout", "stepexport"] },
+    () => import("./file/stepOutCommand").then((m) => m.stepOutCommand),
+  ),
+);
 registry.register(rotate3dCommand);
 registry.register(solidEditCommand);
 registry.register(threeDRotateCommand);
@@ -611,15 +764,60 @@ registry.register(idCommand);
 registry.register(listCommand);
 registry.register(massPropCommand);
 registry.register(ifcBrowserCommand);
-registry.register(profileCheckCommand);
-registry.register(profileOutCommand);
-registry.register(profileSvgCommand);
-registry.register(gcodeOutCommand);
-registry.register(pocketOutCommand);
-registry.register(drillOutCommand);
-registry.register(camPreviewCommand);
-registry.register(nest2dCommand);
-registry.register(textOutlineCommand);
+registry.register(
+  lazyCommand(
+    { id: "cam.profilecheck", title: "Profile Check", aliases: ["profilecheck"] },
+    () => import("./cam/profileCheckCommand").then((m) => m.profileCheckCommand),
+  ),
+);
+registry.register(
+  lazyCommand(
+    { id: "cam.profileout", title: "Profile Export", aliases: ["profileout"] },
+    () => import("./cam/profileOutCommand").then((m) => m.profileOutCommand),
+  ),
+);
+registry.register(
+  lazyCommand(
+    { id: "cam.profilesvg", title: "Profile SVG Export", aliases: ["profilesvg"] },
+    () => import("./cam/profileOutCommand").then((m) => m.profileSvgCommand),
+  ),
+);
+registry.register(
+  lazyCommand(
+    { id: "cam.gcodeout", title: "G-Code Export", aliases: ["gcodeout", "gcode", "cncout"] },
+    () => import("./cam/gcodeOutCommand").then((m) => m.gcodeOutCommand),
+  ),
+);
+registry.register(
+  lazyCommand(
+    { id: "cam.pocketout", title: "Pocket G-Code Export", aliases: ["pocketout", "pocket"] },
+    () => import("./cam/pocketOutCommand").then((m) => m.pocketOutCommand),
+  ),
+);
+registry.register(
+  lazyCommand(
+    { id: "cam.drillout", title: "Drill G-Code Export", aliases: ["drillout", "drill", "peckdrill"] },
+    () => import("./cam/drillOutCommand").then((m) => m.drillOutCommand),
+  ),
+);
+registry.register(
+  lazyCommand(
+    { id: "cam.preview", title: "CAM Toolpath Preview", aliases: ["campreview", "toolpathpreview"] },
+    () => import("./cam/camPreviewCommand").then((m) => m.camPreviewCommand),
+  ),
+);
+registry.register(
+  lazyCommand(
+    { id: "cam.nest2d", title: "Nest 2D Parts", aliases: ["nest2d", "sheetnest"] },
+    () => import("./cam/nest2dCommand").then((m) => m.nest2dCommand),
+  ),
+);
+registry.register(
+  lazyCommand(
+    { id: "cam.textoutline", title: "Text to Outlines", aliases: ["txtoutline", "textoutline", "txtexp"] },
+    () => import("./cam/textOutlineCommand").then((m) => m.textOutlineCommand),
+  ),
+);
 registry.register(filterCommand);
 registry.register(breakCommand);
 registry.register(joinCommand);
@@ -648,6 +846,7 @@ registry.register(polygonCommand);
 registry.register(renameCommand);
 registry.register(unitsCommand);
 registry.register(viewTransitionCommand);
+registry.register(performanceModeCommand);
 registry.register(settingsCommand);
 registry.register(camPostCommand);
 registry.register(camToolCommand);
@@ -793,9 +992,24 @@ registry.register(regenCommand);
 registry.register(menuBarCommand);
 registry.register(aliasCommand);
 registry.register(keybindCommand);
-registry.register(importCommand);
-registry.register(importIntoCommand);
-registry.register(exportCommand);
+registry.register(
+  lazyCommand(
+    { id: "file.import", title: "Import", aliases: ["import"] },
+    () => import("./file/transferCommands").then((m) => m.importCommand),
+  ),
+);
+registry.register(
+  lazyCommand(
+    { id: "file.importInto", title: "Import into Drawing", aliases: ["importinto"] },
+    () => import("./file/transferCommands").then((m) => m.importIntoCommand),
+  ),
+);
+registry.register(
+  lazyCommand(
+    { id: "file.export", title: "Export", aliases: ["export"] },
+    () => import("./file/transferCommands").then((m) => m.exportCommand),
+  ),
+);
 registry.register(currentColorCommand);
 registry.register(currentLinetypeCommand);
 registry.register(currentLineweightCommand);
@@ -865,7 +1079,12 @@ registry.register(mleaderStyleCommand);
 registry.register(sheetSetCommand);
 registry.register(auditCommand);
 registry.register(recoverCommand);
-registry.register(designCenterCommand);
+registry.register(
+  lazyCommand(
+    { id: "block.designcenter", title: "DesignCenter", aliases: ["designcenter", "adcenter", "adc"] },
+    () => import("./block/designCenterCommand").then((m) => m.designCenterCommand),
+  ),
+);
 registry.register(spellCommand);
 registry.register(toleranceCommand);
 registry.register(publishRedlineCommand);

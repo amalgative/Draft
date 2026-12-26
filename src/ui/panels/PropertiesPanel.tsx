@@ -33,6 +33,9 @@ import {
   type ReadingField,
 } from "../../engine/scene/properties";
 import { registry } from "../../commands/registry";
+import { runGesture } from "../../commands/gesture";
+import { nodeSetCommand } from "../../commands/graph/nodeCommands";
+import { nodeTypeOf } from "../../engine/graph/nodeTypes";
 import {
   NEW_PICK_NODE,
   NO_PICK_NODE,
@@ -307,9 +310,66 @@ export function PropertiesPanel({
                  once and never again — `pick` refuses it and so does `NODEPICK`.
                  Offering the choice here and refusing it after the click would
                  be a control that exists to say no. */
-              <span style={{ opacity: 0.7 }}>
-                {t("propPanel.pickNode.generated", { node: madeByNode })}
-              </span>
+              <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+                <span style={{ opacity: 0.7 }}>
+                  {t("propPanel.pickNode.generated", { node: madeByNode })}
+                </span>
+                {(() => {
+                  const gNode = graph.nodes.find((n) => n.id === madeByNode);
+                  const nDef = gNode ? nodeTypeOf(gNode.type) : undefined;
+                  const mergedParams: Record<string, number | string | boolean> = {
+                    ...(nDef?.params ?? {}),
+                    ...(gNode?.params ?? {}),
+                  };
+                  const numEntries = Object.entries(mergedParams).filter(
+                    (entry): entry is [string, number] => typeof entry[1] === "number",
+                  );
+                  return (
+                    <>
+                      {numEntries.slice(0, 6).map(([k, v]) => (
+                        <div key={k} style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 11 }}>
+                          <span style={{ width: 64, overflow: "hidden", textOverflow: "ellipsis", color: "var(--text-dim)" }}>
+                            {k}
+                          </span>
+                          <input
+                            type="number"
+                            aria-label={k}
+                            defaultValue={v}
+                            key={k + ":" + String(v)}
+                            style={{ width: 72, fontSize: 11, padding: "2px 4px" }}
+                            onBlur={(ev) => {
+                              const n = Number(ev.target.value);
+                              if (!Number.isFinite(n) || n === v) return;
+                              void runGesture(session, nodeSetCommand, [madeByNode, k, String(n)]).catch(() => {});
+                            }}
+                            onKeyDown={(ev) => {
+                              if (ev.key === "Enter") (ev.target as HTMLInputElement).blur();
+                            }}
+                          />
+                        </div>
+                      ))}
+                      <button
+                        type="button"
+                        data-testid="prop-open-nodegraph"
+                        style={{
+                          marginTop: 2,
+                          padding: "3px 8px",
+                          fontSize: 11,
+                          borderRadius: 4,
+                          border: "1px solid var(--border)",
+                          background: "var(--bg-elev)",
+                          color: "var(--text)",
+                          cursor: "pointer",
+                          alignSelf: "flex-start",
+                        }}
+                        onClick={() => bus.emit("pane:mode", { documentId: drawing.id, mode: "graph" })}
+                      >
+                        {t("propPanel.openNodeGraph")}
+                      </button>
+                    </>
+                  );
+                })()}
+              </div>
             ) : (
               <Select
                 value={pickedBy?.id ?? NO_PICK_NODE}

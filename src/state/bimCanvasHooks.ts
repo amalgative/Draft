@@ -125,6 +125,10 @@ export interface BimCanvasHooks {
   ): { readonly ok: boolean; readonly readout?: string };
   isFamilyEditTab?(drawingId: string): boolean;
   onBeforeCloseTab?(drawingId: string): boolean | undefined;
+  /** Return sorted BIM story/level elevations for 3D Walkthrough floor jumping. */
+  getBimLevels?(
+    drawing: Drawing,
+  ): readonly { readonly id: string; readonly name: string; readonly elevation: number }[];
 }
 
 let activeHooks: BimCanvasHooks | null = null;

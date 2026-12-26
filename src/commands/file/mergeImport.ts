@@ -70,6 +70,37 @@ export function mergeDxf(ctx: Ctx, text: string, source: string, opts?: MergeOpt
 }
 
 /**
+ * Async worker-backed DXF merge: runs parsing in the background Compute Worker
+ * when available in browsers/Tauri, keeping synchronous behavior in Node tests.
+ */
+export async function mergeDxfAsync(
+  ctx: Ctx,
+  text: string,
+  source: string,
+  opts?: MergeOptions,
+): Promise<boolean> {
+  const { canUseComputeWorker, importDxfAsync } = await import("../../engine/workers/computeClient");
+  if (!canUseComputeWorker()) return mergeDxf(ctx, text, source, opts);
+  const res = await importDxfAsync(text, () => ctx.nextId());
+  return mergeDxfResult(ctx, res, source, opts);
+}
+
+/**
+ * Async worker-backed DWG parse & merge when Web Workers are available.
+ */
+export async function mergeDwgAsync(
+  ctx: Ctx,
+  bytes: Uint8Array,
+  source: string,
+  opts?: MergeOptions,
+): Promise<boolean> {
+  const { importDwgAsync } = await import("../../engine/workers/computeClient");
+  const parsed = await importDwgAsync(bytes, () => ctx.nextId());
+  if (!parsed) return false;
+  return mergeDwg(ctx, parsed, source, opts);
+}
+
+/**
  * ⚠⚠ **Merge a DXF whose ENCODING is not known yet — the content router for
  * `.dxf`, in the one place a test can reach it.**
  *

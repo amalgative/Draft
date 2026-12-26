@@ -16,7 +16,7 @@ import type {
 } from "../engine/workspaces/mepSystems";
 import type { LightingRigState } from "../engine/render3d/lightingRig";
 import type { VisualStyle } from "../engine/render3d/visualStyle";
-import { DEFAULT_FDM_SETTINGS, type FdmPrintSettings } from "../engine/cam/fdmPrint";
+import { DEFAULT_FDM_SETTINGS, type FdmPrintSettings } from "../engine/cam/fdmDefaults";
 import { CABINET_PRESETS, type CabinetSpec } from "../engine/workspaces/millwork";
 import { SAMPLE_TOPO_POINTS } from "../engine/workspaces/siteCivil";
 
@@ -108,6 +108,15 @@ export interface SheetsStudioState {
   readonly activeId: string;
 }
 
+export type WorksetAssignmentStatus = "open" | "checkedOut" | "review";
+
+export interface WorksetAssignment {
+  readonly id: string;
+  readonly area: string;
+  readonly assignee: string;
+  readonly status: WorksetAssignmentStatus;
+}
+
 export interface WorkspaceStudiosSnapshot {
   readonly version: 1;
   readonly mep: MepStudioState;
@@ -118,6 +127,7 @@ export interface WorkspaceStudiosSnapshot {
   readonly render?: RenderStudioState;
   readonly schedules?: SchedulesStudioState;
   readonly sheets?: SheetsStudioState;
+  readonly worksetAssignments?: readonly WorksetAssignment[];
 }
 
 function defaultMep(): MepStudioState {
@@ -227,6 +237,7 @@ interface StoreEntry {
   render: RenderStudioState;
   schedules: SchedulesStudioState;
   sheets: SheetsStudioState;
+  worksetAssignments: readonly WorksetAssignment[];
   listeners: Set<() => void>;
 }
 
@@ -244,6 +255,7 @@ function entryOf(drawing: Drawing): StoreEntry {
       render: defaultRender(),
       schedules: defaultSchedules(),
       sheets: defaultSheets(),
+      worksetAssignments: [],
       listeners: new Set(),
     };
     entries.set(drawing, e);
@@ -389,6 +401,20 @@ export function updateSheetsStudioState(
   return e.sheets;
 }
 
+export function getWorksetAssignments(drawing: Drawing): readonly WorksetAssignment[] {
+  return entryOf(drawing).worksetAssignments;
+}
+
+export function setWorksetAssignments(
+  drawing: Drawing,
+  next: readonly WorksetAssignment[],
+): readonly WorksetAssignment[] {
+  const e = entryOf(drawing);
+  e.worksetAssignments = [...next];
+  notify(e);
+  return e.worksetAssignments;
+}
+
 export function serializeWorkspaceStudios(drawing: Drawing): WorkspaceStudiosSnapshot {
   const e = entryOf(drawing);
   return {
@@ -401,6 +427,7 @@ export function serializeWorkspaceStudios(drawing: Drawing): WorkspaceStudiosSna
     render: e.render,
     schedules: e.schedules,
     sheets: e.sheets,
+    worksetAssignments: e.worksetAssignments,
   };
 }
 
@@ -435,6 +462,21 @@ export function hydrateWorkspaceStudios(drawing: Drawing, raw: unknown): boolean
   }
   if (obj.sheets && typeof obj.sheets === "object") {
     e.sheets = { ...defaultSheets(), ...(obj.sheets as Partial<SheetsStudioState>) };
+  }
+  if (Array.isArray(obj.worksetAssignments)) {
+    e.worksetAssignments = (obj.worksetAssignments as unknown[]).filter(
+      (w): w is WorksetAssignment =>
+        Boolean(
+          w &&
+            typeof w === "object" &&
+            typeof (w as WorksetAssignment).id === "string" &&
+            typeof (w as WorksetAssignment).area === "string" &&
+            typeof (w as WorksetAssignment).assignee === "string" &&
+            ((w as WorksetAssignment).status === "open" ||
+              (w as WorksetAssignment).status === "checkedOut" ||
+              (w as WorksetAssignment).status === "review"),
+        ),
+    );
   }
   notify(e);
   return true;

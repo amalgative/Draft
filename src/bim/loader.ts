@@ -712,6 +712,13 @@ const bimCanvasHooks: BimCanvasHooks = {
     }
     return undefined;
   },
+  getBimLevels(drawing) {
+    const state = getBimState(drawing);
+    if (!state) return [];
+    return [...state.model.levels()]
+      .sort((a, b) => a.elevation - b.elevation)
+      .map((l) => ({ id: l.id, name: l.name, elevation: l.elevation }));
+  },
 };
 
 /**

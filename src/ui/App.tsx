@@ -18,7 +18,9 @@ import { SettingsNotices } from "./SettingsNotices";
 import { WebUpdateNotice } from "./WebUpdateNotice";
 import { LayersPanel } from "./panels/LayersPanel";
 import { PropertiesPanel } from "./panels/PropertiesPanel";
-import { HistoryPanel } from "./panels/HistoryPanel";
+const HistoryPanel = lazy(() =>
+  import("./panels/HistoryPanel").then((m) => ({ default: m.HistoryPanel })),
+);
 import { StatusBar } from "./StatusBar";
 import type { HelpDialogKind } from "../licensing/ui/HelpDialogs";
 import { UpdatePanel } from "../updater/ui/UpdatePanel";
@@ -170,16 +172,36 @@ import {
 export { withCurrentPanelConstraints } from "./shell/defaultLayout";
 import { keepActiveTabsVisible } from "./shell/activeTabVisible";
 import { reconcileDocumentPanels, START_PANEL, withDocumentArea } from "./shell/documentArea";
-import { BlockLibrariesPanel } from "./panels/BlockLibrariesPanel";
-import { ViewsPanel } from "./panels/ViewsPanel";
-import { BlocksPanel } from "./panels/BlocksPanel";
-import { XrefsPanel } from "./panels/XrefsPanel";
-import { UnderlaysPanel } from "./panels/UnderlaysPanel";
-import { MaterialsPanel } from "./panels/MaterialsPanel";
-import { ParametersPanel } from "./panels/ParametersPanel";
-import { SheetPanel } from "./panels/SheetPanel";
-import { BlockLibraryPanel } from "./panels/BlockLibraryPanel";
-import { FilterPanel } from "./panels/FilterPanel";
+const BlockLibrariesPanel = lazy(() =>
+  import("./panels/BlockLibrariesPanel").then((m) => ({ default: m.BlockLibrariesPanel })),
+);
+const ViewsPanel = lazy(() =>
+  import("./panels/ViewsPanel").then((m) => ({ default: m.ViewsPanel })),
+);
+const BlocksPanel = lazy(() =>
+  import("./panels/BlocksPanel").then((m) => ({ default: m.BlocksPanel })),
+);
+const XrefsPanel = lazy(() =>
+  import("./panels/XrefsPanel").then((m) => ({ default: m.XrefsPanel })),
+);
+const UnderlaysPanel = lazy(() =>
+  import("./panels/UnderlaysPanel").then((m) => ({ default: m.UnderlaysPanel })),
+);
+const MaterialsPanel = lazy(() =>
+  import("./panels/MaterialsPanel").then((m) => ({ default: m.MaterialsPanel })),
+);
+const ParametersPanel = lazy(() =>
+  import("./panels/ParametersPanel").then((m) => ({ default: m.ParametersPanel })),
+);
+const SheetPanel = lazy(() =>
+  import("./panels/SheetPanel").then((m) => ({ default: m.SheetPanel })),
+);
+const BlockLibraryPanel = lazy(() =>
+  import("./panels/BlockLibraryPanel").then((m) => ({ default: m.BlockLibraryPanel })),
+);
+const FilterPanel = lazy(() =>
+  import("./panels/FilterPanel").then((m) => ({ default: m.FilterPanel })),
+);
 const AssistantPanel = lazy(() =>
   import("./panels/AssistantPanel").then((m) => ({ default: m.AssistantPanel })),
 );
@@ -1503,12 +1525,24 @@ function Workspace({
       },
       history: () => {
         const { drawing, session } = useActiveDocument();
-        return <HistoryPanel session={session} drawing={drawing} />;
+        return (
+          <Suspense fallback={null}>
+            <HistoryPanel session={session} drawing={drawing} />
+          </Suspense>
+        );
       },
-      libraries: () => <BlockLibrariesPanel session={useActiveDocument().session} />,
+      libraries: () => (
+        <Suspense fallback={null}>
+          <BlockLibrariesPanel session={useActiveDocument().session} />
+        </Suspense>
+      ),
       views: () => {
         const { drawing, session } = useActiveDocument();
-        return <ViewsPanel drawing={drawing} session={session} />;
+        return (
+          <Suspense fallback={null}>
+            <ViewsPanel drawing={drawing} session={session} />
+          </Suspense>
+        );
       },
       /**
        * §17.7's node editor DOCKED (added 2026-09-10) — the third position, beside
@@ -1536,30 +1570,54 @@ function Workspace({
       },
       blocks: () => {
         const { drawing, session } = useActiveDocument();
-        return <BlocksPanel drawing={drawing} session={session} />;
+        return (
+          <Suspense fallback={null}>
+            <BlocksPanel drawing={drawing} session={session} />
+          </Suspense>
+        );
       },
       xrefs: () => {
         const { drawing, session } = useActiveDocument();
-        return <XrefsPanel drawing={drawing} session={session} />;
+        return (
+          <Suspense fallback={null}>
+            <XrefsPanel drawing={drawing} session={session} />
+          </Suspense>
+        );
       },
       underlays: () => {
         const { drawing, session } = useActiveDocument();
-        return <UnderlaysPanel drawing={drawing} session={session} />;
+        return (
+          <Suspense fallback={null}>
+            <UnderlaysPanel drawing={drawing} session={session} />
+          </Suspense>
+        );
       },
       // `docs/internal/MATERIALS_SCOPE.md` §9 — the material table, edited; still not drawn.
       materials: () => {
         const { drawing, session } = useActiveDocument();
-        return <MaterialsPanel drawing={drawing} session={session} />;
+        return (
+          <Suspense fallback={null}>
+            <MaterialsPanel drawing={drawing} session={session} />
+          </Suspense>
+        );
       },
       // *System Definition Spec* §3.3 — a system's parameters, flexed in place.
       parameters: () => {
         const { drawing, session } = useActiveDocument();
-        return <ParametersPanel drawing={drawing} session={session} />;
+        return (
+          <Suspense fallback={null}>
+            <ParametersPanel drawing={drawing} session={session} />
+          </Suspense>
+        );
       },
       // Paper space's panel (added 2026-10-06) — opens by itself on a sheet.
       sheet: () => {
         const { drawing, session } = useActiveDocument();
-        return <SheetPanel drawing={drawing} session={session} />;
+        return (
+          <Suspense fallback={null}>
+            <SheetPanel drawing={drawing} session={session} />
+          </Suspense>
+        );
       },
       /**
        * §7.5a. Reads the library its PARAMS name, like `drawing` does — every
@@ -1574,11 +1632,19 @@ function Workspace({
         // box: §11.7 restores layouts, so this also covers a stored arrangement
         // naming a folder the drafter has since forgotten.
         if (!lib) return <div className="palette-empty">{t("library.refuse.none")}</div>;
-        return <BlockLibraryPanel library={lib} drawing={drawing} session={session} />;
+        return (
+          <Suspense fallback={null}>
+            <BlockLibraryPanel library={lib} drawing={drawing} session={session} />
+          </Suspense>
+        );
       },
       filter: () => {
         const { drawing, session } = useActiveDocument();
-        return <FilterPanel drawing={drawing} session={session} />;
+        return (
+          <Suspense fallback={null}>
+            <FilterPanel drawing={drawing} session={session} />
+          </Suspense>
+        );
       },
       // ⚠ SESSION only: the panel drives §7.3 by typing into it, exactly as a
       // drafter does, and reads no drawing state of its own.

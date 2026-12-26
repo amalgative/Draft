@@ -42,6 +42,29 @@ import {
   adaptiveTessellationTolerance,
   partitionInstancedSolids,
 } from "../engine/render3d/batchMesh";
+import {
+  effectiveDevicePixelRatio,
+  resolvePerformanceProfile,
+} from "../engine/performanceMode";
+import {
+  createFpWalkState,
+  createWalkRecorder,
+  EMPTY_GAMEPAD_EDGE,
+  fpForwardVector,
+  fpStateToCameraBookmark,
+  jumpToFloor,
+  recordWalkSample,
+  sampleGamepads,
+  stepFpWalkthrough,
+  unitsPerMeter,
+  type FpWalkMode,
+  type FpWalkState,
+  type GamepadEdgeState,
+  type WalkFloorSurface,
+  type WalkPathRecorder,
+} from "../engine/render3d/fpWalkthrough";
+import { listCameraBookmarks, saveCameraBookmark } from "../engine/render3d/cameraBookmarks";
+import { solidPlanBounds } from "../engine/scene/solid";
 /**
  * §16.7's lineweight. ⚠ These ship INSIDE the installed three — nothing is added
  * to `package.json`. §16.7's note called the obstacle "a real chunk of code and
@@ -497,6 +520,37 @@ export function View3D({
    * would be a Move however many times Space had been pressed.
    */
   const modeRef = useRef<GizmoMode>("move");
+  const [walkHud, setWalkHud] = useState<{
+    active: boolean;
+    mode: FpWalkMode;
+    collision: boolean;
+    speedMps: number;
+    gamepadLabel: string | null;
+    pointerLocked: boolean;
+    recording: boolean;
+    recordedCount: number;
+    levels: readonly { readonly id: string; readonly name: string; readonly elevation: number }[];
+  }>({
+    active: false,
+    mode: "walk",
+    collision: true,
+    speedMps: 3.5,
+    gamepadLabel: null,
+    pointerLocked: false,
+    recording: false,
+    recordedCount: 0,
+    levels: [],
+  });
+  const walkApiRef = useRef<{
+    toggle: (mode?: FpWalkMode) => void;
+    stop: () => void;
+    setMode: (mode: FpWalkMode) => void;
+    toggleCollision: () => void;
+    requestLock: () => void;
+    captureShot: () => void;
+    toggleRecord: () => void;
+    jumpLevel: (elevation: number) => void;
+  } | null>(null);
 
   useEffect(() => {
     const host = hostRef.current;
@@ -504,7 +558,10 @@ export function View3D({
 
     let renderer: WebGLRenderer;
     try {
-      renderer = new WebGLRenderer({ antialias: true, stencil: true });
+      const initTier = resolvePerformanceProfile(
+        useSettingsStore.getState().drafting.performanceMode,
+      ).tier;
+      renderer = new WebGLRenderer({ antialias: initTier !== "lowPower", stencil: true });
     } catch {
       // A machine or a test environment with no WebGL must not take the app
       // down — the 2D pane is the product, and this one is additive.
@@ -517,7 +574,35 @@ export function View3D({
       host.style.fontSize = "12px";
       return;
     }
-    renderer.setPixelRatio(window.devicePixelRatio || 1);
+    let interacting = false;
+    let interactSettleTimer: ReturnType<typeof setTimeout> | null = null;
+    let appliedDpr = effectiveDevicePixelRatio(
+      useSettingsStore.getState().drafting.performanceMode,
+      false,
+    );
+    renderer.setPixelRatio(appliedDpr);
+    const syncPerformanceDpr = (isInteracting: boolean) => {
+      const nextDpr = effectiveDevicePixelRatio(
+        useSettingsStore.getState().drafting.performanceMode,
+        isInteracting,
+      );
+      if (Math.abs(nextDpr - appliedDpr) > 0.01) {
+        appliedDpr = nextDpr;
+        renderer.setPixelRatio(nextDpr);
+      }
+    };
+    const markInteracting = (redrawAfterSettle = true) => {
+      interacting = true;
+      syncPerformanceDpr(true);
+      if (interactSettleTimer) clearTimeout(interactSettleTimer);
+      interactSettleTimer = setTimeout(() => {
+        interactSettleTimer = null;
+        if (disposed) return;
+        interacting = false;
+        syncPerformanceDpr(false);
+        if (redrawAfterSettle) draw();
+      }, 140);
+    };
     host.appendChild(renderer.domElement);
     renderer.domElement.style.display = "block";
 
@@ -585,6 +670,10 @@ export function View3D({
         ...(solidMesh ? [solidMesh] : []),
         ...customPbrMeshes.map((e) => e.mesh),
       ],
+      getAllowShadows: () =>
+        resolvePerformanceProfile(
+          useSettingsStore.getState().drafting.performanceMode,
+        ).allowShadows,
       onAsyncEnvLoaded: () => {
         if (!disposed) {
           lighting.apply(getLightingState());
@@ -598,6 +687,22 @@ export function View3D({
       renderPass: { camera: Camera };
     };
     let aoHandle: AoComposerHandle | null = null;
+    let aoLastW = 0;
+    let aoLastH = 0;
+    let fpState: FpWalkState | null = null;
+    let fpPrevProjection: "orthographic" | "perspective" | null = null;
+    let fpRafId = 0;
+    let fpLastTime = 0;
+    let fpRightDrag: { x: number; y: number } | null = null;
+    let fpPendingLookYaw = 0;
+    let fpPendingLookPitch = 0;
+    let fpGamepadEdge: GamepadEdgeState = EMPTY_GAMEPAD_EDGE;
+    let fpBookmarkIndex = -1;
+    let fpObstacles: { minX: number; minY: number; minZ: number; maxX: number; maxY: number; maxZ: number }[] = [];
+    let fpFloors: WalkFloorSurface[] = [];
+    let fpRecorder: WalkPathRecorder | null = null;
+    let fpShotCounter = 0;
+    const fpKeys = new Set<string>();
     let aoLoading = false;
     let aoFailed = false;
     const ensureAoComposer = () => {
@@ -1521,7 +1626,25 @@ export function View3D({
         lighting.fillLight.target.updateMatrixWorld();
       }
       refreshSilhouettes();
-      if (rig.projection === "perspective") {
+      if (fpState?.active) {
+        const aspect = h > 0 ? w / h : 1;
+        perspCamera.fov = rig.fov;
+        perspCamera.aspect = aspect;
+        perspCamera.clearViewOffset();
+        const fwd = fpForwardVector(fpState.yaw, fpState.pitch);
+        const lookDist = Math.max(fpState.eyeHeight * 2, 10);
+        perspCamera.position.set(fpState.position.x, fpState.position.y, fpState.position.z);
+        perspCamera.up.set(0, 0, 1);
+        perspCamera.near = Math.max(fpState.eyeHeight * 0.03, 0.05);
+        perspCamera.far = Math.max(fpState.eyeHeight * 1500, 100000);
+        perspCamera.lookAt(
+          fpState.position.x + fwd.x * lookDist,
+          fpState.position.y + fwd.y * lookDist,
+          fpState.position.z + fwd.z * lookDist,
+        );
+        perspCamera.updateMatrixWorld();
+        perspCamera.updateProjectionMatrix();
+      } else if (rig.projection === "perspective") {
         const aspect = h > 0 ? w / h : 1;
         perspCamera.fov = rig.fov;
         perspCamera.aspect = aspect;
@@ -1553,13 +1676,21 @@ export function View3D({
       } else {
         perspCamera.clearViewOffset();
       }
-      const activeCam = activeCamera();
-      if (rig.aoEnabled && !aoFailed) {
+      const activeCam = fpState?.active ? perspCamera : activeCamera();
+      const perfProfile = resolvePerformanceProfile(
+        useSettingsStore.getState().drafting.performanceMode,
+        interacting || Boolean(fpState?.active),
+      );
+      if (rig.aoEnabled && perfProfile.allowAo && !aoFailed) {
         ensureAoComposer();
         if (aoHandle) {
           const { w: cw, h: ch } = size();
-          aoHandle.composer.setSize(cw, ch);
-          aoHandle.ssaoPass.setSize(cw, ch);
+          if (cw !== aoLastW || ch !== aoLastH) {
+            aoLastW = cw;
+            aoLastH = ch;
+            aoHandle.composer.setSize(cw, ch);
+            aoHandle.ssaoPass.setSize(cw, ch);
+          }
           aoHandle.renderPass.camera = activeCam;
           aoHandle.ssaoPass.camera = activeCam;
           aoHandle.ssaoPass.kernelRadius = 8 + rig.aoIntensity * 14;
@@ -1660,12 +1791,15 @@ export function View3D({
       // renderer gets for free through `queryVisible`: a frozen layer's geometry
       // and a CONSUMED profile (§16.11) must be as absent here as they are there.
       const shown = [...drawing.modelSpace().all()].filter((e) => drawing.visible(e));
-      const tolerance = adaptiveTessellationTolerance(shown.length, baseTolerance);
-      const useInstancing = shown.length >= 200;
+      const isLowPower =
+        resolvePerformanceProfile(useSettingsStore.getState().drafting.performanceMode).tier ===
+        "lowPower";
+      const tolerance = adaptiveTessellationTolerance(shown.length, baseTolerance, isLowPower);
+      const useInstancing = shown.length >= 40;
       const batch = useInstancing
         ? partitionInstancedSolids(
             shown.filter((e) => !selected.has(e.id)),
-            4,
+            2,
           )
         : null;
       const instancedIdSet = batch && batch.instanced.length > 0
@@ -1912,6 +2046,7 @@ export function View3D({
         frame(orbit, extent, w / h);
         framed = true;
       }
+      lighting.markShadowsDirty();
       draw();
     };
     const offCapture = registerRender3DCapture(paneId, (capW, capH, options) =>
@@ -2980,6 +3115,25 @@ export function View3D({
     };
 
     const onPointerDown = (e: PointerEvent) => {
+      if (fpState?.active) {
+        host.focus();
+        if (e.button === 0 && document.pointerLockElement !== renderer.domElement) {
+          try {
+            renderer.domElement.requestPointerLock?.();
+          } catch {
+            // Pointer lock may be unavailable in embedded webviews; right-drag still works.
+          }
+        }
+        if (e.button === 2 || e.button === 0) {
+          fpRightDrag = { x: e.clientX, y: e.clientY };
+          try {
+            host.setPointerCapture(e.pointerId);
+          } catch {
+            // Ignore
+          }
+        }
+        return;
+      }
       /**
        * ⚠⚠ **KEEP THE CARET IN THE COMMAND LINE while a command runs** — the 2D
        * pane's fix (`DrawingView`), which this pane never had. The host has a
@@ -3271,6 +3425,24 @@ export function View3D({
     };
 
     const onPointerMove = (e: PointerEvent) => {
+      if (fpState?.active) {
+        const sens = 0.0026;
+        const inv = fpState.invertY ? -1 : 1;
+        if (document.pointerLockElement === renderer.domElement) {
+          fpPendingLookYaw += e.movementX * sens;
+          fpPendingLookPitch -= e.movementY * sens * inv;
+          return;
+        }
+        if (fpRightDrag) {
+          const dx = e.clientX - fpRightDrag.x;
+          const dy = e.clientY - fpRightDrag.y;
+          fpRightDrag = { x: e.clientX, y: e.clientY };
+          fpPendingLookYaw += dx * sens * 1.3;
+          fpPendingLookPitch -= dy * sens * 1.3 * inv;
+        }
+        return;
+      }
+      if (pan || turn) markInteracting();
       if (drag) {
         const next = previewDrag(paneXY(e));
         if (next) for (const x of next) drawing.replace(x);
@@ -3776,6 +3948,7 @@ export function View3D({
     };
 
     const endDrag = (e: PointerEvent) => {
+      fpRightDrag = null;
       if (marquee) endSelect(e);
       pan = null;
       turn = null;
@@ -3805,6 +3978,15 @@ export function View3D({
      */
     const onWheel = (e: WheelEvent) => {
       e.preventDefault();
+      if (fpState?.active) {
+        const factor = e.deltaY < 0 ? 1.18 : 1 / 1.18;
+        const scale = unitsPerMeter(unitsOf(drawing).baseUnit);
+        const nextSpeed = clamp(fpState.speed * factor, 0.3 * scale, 40 * scale);
+        fpState = { ...fpState, speed: nextSpeed };
+        setWalkHud((h) => ({ ...h, speedMps: Math.round((nextSpeed / scale) * 10) / 10 }));
+        return;
+      }
+      markInteracting();
       /**
        * ⚠ **INVERTED against the 2D pane, and that is not a mistake.** There the
        * factor multiplies a SCALE, here it multiplies `halfHeight` — how much
@@ -4052,6 +4234,389 @@ export function View3D({
      * Only while something is selected, or Space would be stolen from the
      * command line for nothing.
      */
+    const collectWalkGeometry = () => {
+      const boxes: { minX: number; minY: number; minZ: number; maxX: number; maxY: number; maxZ: number }[] = [];
+      const floors: WalkFloorSurface[] = [];
+      const scale = unitsPerMeter(unitsOf(drawing).baseUnit);
+      const maxFloorThickness = 0.55 * scale;
+      for (const e of drawing.modelSpace().all()) {
+        if (!drawing.visible(e) || e.type !== "solid") continue;
+        const b = solidPlanBounds(e.at, e.rotation, e.primitive);
+        const minZ = e.elevation ?? 0;
+        const primH =
+          "height" in e.primitive && typeof e.primitive.height === "number"
+            ? Math.abs(e.primitive.height)
+            : 3000;
+        const maxZ = minZ + Math.max(primH, 50);
+        const spanX = b.maxX - b.minX;
+        const spanY = b.maxY - b.minY;
+        // Treat thin wide horizontal solids (slabs, landings, stair treads) as walkable floors.
+        if (primH <= maxFloorThickness && Math.max(spanX, spanY) >= 0.4 * scale) {
+          floors.push({ minX: b.minX, minY: b.minY, maxX: b.maxX, maxY: b.maxY, topZ: minZ + primH });
+        }
+        boxes.push({ minX: b.minX, minY: b.minY, minZ, maxX: b.maxX, maxY: b.maxY, maxZ });
+      }
+      return { boxes, floors };
+    };
+
+    const captureWalkShot = () => {
+      if (!fpState?.active) return;
+      fpShotCounter += 1;
+      const label = "WalkShot " + String(fpShotCounter);
+      const fov = getLightingState().fov || 55;
+      saveCameraBookmark(drawing.id, fpStateToCameraBookmark(fpState, label, fov));
+      bus.emit("cli:output", { text: t("walkthrough.echo.shotSaved", { name: label }), kind: "info" });
+    };
+
+    const flushWalkRecorder = () => {
+      if (!fpRecorder) return;
+      const saved = fpRecorder.frames;
+      fpRecorder = null;
+      for (let i = 0; i < saved.length; i++) {
+        saveCameraBookmark(drawing.id, saved[i]!);
+      }
+      if (saved.length > 0) {
+        bus.emit("cli:output", {
+          text: t("walkthrough.echo.pathSaved", { count: String(saved.length) }),
+          kind: "info",
+        });
+      }
+    };
+
+    const publishWalkHud = (st: FpWalkState | null) => {
+      if (!st || !st.active) {
+        setWalkHud((h) => ({ ...h, active: false, pointerLocked: false, recording: false, recordedCount: 0 }));
+        return;
+      }
+      const scale = unitsPerMeter(unitsOf(drawing).baseUnit);
+      const levels = getBimCanvasHooks()?.getBimLevels?.(drawing) ?? [];
+      setWalkHud({
+        active: true,
+        mode: st.mode,
+        collision: st.collisionEnabled,
+        speedMps: Math.round((st.speed / scale) * 10) / 10,
+        gamepadLabel: st.gamepadLabel,
+        pointerLocked: document.pointerLockElement === renderer.domElement,
+        recording: Boolean(fpRecorder),
+        recordedCount: fpRecorder ? fpRecorder.frames.length : 0,
+        levels,
+      });
+    };
+
+    const stopWalkthrough = () => {
+      if (!fpState?.active) return;
+      flushWalkRecorder();
+      const st = fpState;
+      fpState = null;
+      fpKeys.clear();
+      fpRightDrag = null;
+      if (fpRafId) {
+        cancelAnimationFrame(fpRafId);
+        fpRafId = 0;
+      }
+      if (document.pointerLockElement === renderer.domElement) {
+        try {
+          document.exitPointerLock?.();
+        } catch {
+          // Ignore
+        }
+      }
+      // Sync final first-person pose cleanly back to orbit camera so view doesn't jump.
+      const fwd = fpForwardVector(st.yaw, st.pitch);
+      const lookDist = Math.max(st.eyeHeight * 2.5, orbit.halfHeight);
+      orbit.target.set(
+        st.position.x + fwd.x * lookDist,
+        st.position.y + fwd.y * lookDist,
+        st.position.z + fwd.z * lookDist,
+      );
+      orbit.azimuth = Math.atan2(-fwd.x, -fwd.y);
+      orbit.elevation = clamp(-st.pitch, -1.45, 1.45);
+      if (fpPrevProjection && fpPrevProjection !== getLightingState().projection) {
+        updateLightingState({ projection: fpPrevProjection });
+        applyLightingRig();
+      }
+      fpPrevProjection = null;
+      syncPerformanceDpr(false);
+      publishWalkHud(null);
+      draw();
+    };
+
+    const tickWalkthrough = (now: number) => {
+      if (!fpState?.active || disposed) {
+        fpRafId = 0;
+        return;
+      }
+      const dtSec = fpLastTime > 0 ? Math.min(0.08, Math.max(0.001, (now - fpLastTime) / 1000)) : 1 / 60;
+      fpLastTime = now;
+
+      const kbForward =
+        (fpKeys.has("KeyW") || fpKeys.has("ArrowUp") ? 1 : 0) -
+        (fpKeys.has("KeyS") || fpKeys.has("ArrowDown") ? 1 : 0);
+      const kbStrafe =
+        (fpKeys.has("KeyD") || fpKeys.has("ArrowRight") ? 1 : 0) -
+        (fpKeys.has("KeyA") || fpKeys.has("ArrowLeft") ? 1 : 0);
+      const kbVert =
+        (fpKeys.has("KeyE") || fpKeys.has("Space") ? 1 : 0) -
+        (fpKeys.has("KeyQ") || fpKeys.has("KeyC") || fpKeys.has("ControlLeft") ? 1 : 0);
+      const kbSprint = fpKeys.has("ShiftLeft") || fpKeys.has("ShiftRight");
+
+      const pads = typeof navigator !== "undefined" && typeof navigator.getGamepads === "function"
+        ? navigator.getGamepads()
+        : [];
+      const gp = sampleGamepads(Array.from(pads ?? []), fpGamepadEdge, {
+        invertY: fpState.invertY,
+        dtSec,
+      });
+      fpGamepadEdge = gp.nextEdgeState;
+
+      let stateChangedHud = false;
+      if (gp.label !== fpState.gamepadLabel) {
+        fpState = { ...fpState, gamepadLabel: gp.label };
+        stateChangedHud = true;
+      }
+      if (gp.toggleModePressed) {
+        fpState = { ...fpState, mode: fpState.mode === "walk" ? "fly" : "walk" };
+        stateChangedHud = true;
+      }
+      if (gp.captureBookmarkPressed) {
+        captureWalkShot();
+      }
+      if (gp.speedUpPressed || gp.speedDownPressed) {
+        const scale = unitsPerMeter(unitsOf(drawing).baseUnit);
+        const factor = gp.speedUpPressed ? 1.25 : 1 / 1.25;
+        fpState = { ...fpState, speed: clamp(fpState.speed * factor, 0.3 * scale, 40 * scale) };
+        stateChangedHud = true;
+      }
+      if (Math.abs(gp.sunDeltaDeg) > 0.01) {
+        const rig = getLightingState();
+        updateLightingState({ sunAzimuth: (rig.sunAzimuth + gp.sunDeltaDeg + 360) % 360 });
+        applyLightingRig();
+      }
+      if (gp.prevBookmarkPressed || gp.nextBookmarkPressed) {
+        const bms = listCameraBookmarks(drawing.id);
+        if (bms.length > 0) {
+          fpBookmarkIndex = gp.nextBookmarkPressed
+            ? (fpBookmarkIndex + 1) % bms.length
+            : (fpBookmarkIndex - 1 + bms.length) % bms.length;
+          const bm = bms[fpBookmarkIndex]!;
+          const dist = Math.max(bm.orbit.halfHeight / Math.tan(((bm.fov || 45) * Math.PI) / 360), 10);
+          const eye = {
+            x: bm.orbit.target.x + Math.cos(bm.orbit.elevation) * Math.sin(bm.orbit.azimuth) * dist,
+            y: bm.orbit.target.y + Math.cos(bm.orbit.elevation) * Math.cos(bm.orbit.azimuth) * dist,
+            z: bm.orbit.target.z + Math.sin(bm.orbit.elevation) * dist,
+          };
+          fpState = createFpWalkState({
+            eye,
+            target: bm.orbit.target,
+            unit: unitsOf(drawing).baseUnit,
+            sceneBounds: lastSceneBounds,
+            mode: fpState.mode,
+          });
+          fpState = { ...fpState, gamepadLabel: gp.label };
+          stateChangedHud = true;
+        }
+      }
+
+      const lookYawDelta = fpPendingLookYaw;
+      const lookPitchDelta = fpPendingLookPitch;
+      fpPendingLookYaw = 0;
+      fpPendingLookPitch = 0;
+
+      const forward = clamp(kbForward + gp.forward, -1, 1);
+      const strafe = clamp(kbStrafe + gp.strafe, -1, 1);
+      const vertical = clamp(kbVert + gp.vertical, -1, 1);
+      const moved =
+        Math.abs(forward) > 1e-4 ||
+        Math.abs(strafe) > 1e-4 ||
+        Math.abs(vertical) > 1e-4 ||
+        Math.abs(lookYawDelta) > 1e-5 ||
+        Math.abs(lookPitchDelta) > 1e-5 ||
+        Math.abs(gp.lookYawRate) > 1e-4 ||
+        Math.abs(gp.lookPitchRate) > 1e-4;
+
+      if (moved) {
+        fpState = stepFpWalkthrough(
+          fpState,
+          {
+            forward,
+            strafe,
+            vertical,
+            lookYawDelta,
+            lookPitchDelta,
+            lookYawRate: gp.lookYawRate,
+            lookPitchRate: gp.lookPitchRate,
+            sprint: kbSprint || gp.sprint,
+          },
+          dtSec,
+          fpObstacles,
+          fpFloors,
+        );
+        if (fpRecorder && recordWalkSample(fpRecorder, fpState, getLightingState().fov || 55)) {
+          stateChangedHud = true;
+        }
+        draw();
+      }
+      if (stateChangedHud) publishWalkHud(fpState);
+      fpRafId = requestAnimationFrame(tickWalkthrough);
+    };
+
+    const startWalkthrough = (requestedMode?: FpWalkMode) => {
+      if (transition) {
+        cancelAnimationFrame(transition);
+        transition = 0;
+      }
+      const { w, h } = size();
+      place(camera, orbit, h > 0 ? w / h : 1);
+      const rig = getLightingState();
+      fpPrevProjection = rig.projection;
+      if (rig.projection !== "perspective") {
+        updateLightingState({ projection: "perspective" });
+        applyLightingRig();
+      }
+      const dist = Math.max(orbit.halfHeight / Math.tan((rig.fov * Math.PI) / 360), 10);
+      const dir = camera.position.clone().sub(orbit.target);
+      if (dir.lengthSq() > 0) dir.normalize();
+      else dir.set(0, -1, 0.3).normalize();
+      const eye = {
+        x: orbit.target.x + dir.x * dist,
+        y: orbit.target.y + dir.y * dist,
+        z: orbit.target.z + dir.z * dist,
+      };
+      const geom = collectWalkGeometry();
+      fpObstacles = geom.boxes;
+      fpFloors = geom.floors;
+      fpRecorder = null;
+      fpState = createFpWalkState({
+        eye,
+        target: { x: orbit.target.x, y: orbit.target.y, z: orbit.target.z },
+        unit: unitsOf(drawing).baseUnit,
+        sceneBounds: lastSceneBounds,
+        mode: requestedMode ?? "walk",
+      });
+      fpKeys.clear();
+      fpPendingLookYaw = 0;
+      fpPendingLookPitch = 0;
+      fpLastTime = 0;
+      syncPerformanceDpr(true);
+      publishWalkHud(fpState);
+      host.focus();
+      draw();
+      if (typeof requestAnimationFrame === "function") {
+        fpRafId = requestAnimationFrame(tickWalkthrough);
+      }
+    };
+
+    walkApiRef.current = {
+      toggle: (mode?: FpWalkMode) => {
+        if (fpState?.active) stopWalkthrough();
+        else startWalkthrough(mode);
+      },
+      stop: stopWalkthrough,
+      setMode: (mode: FpWalkMode) => {
+        if (!fpState?.active) return;
+        fpState = { ...fpState, mode };
+        publishWalkHud(fpState);
+        draw();
+      },
+      toggleCollision: () => {
+        if (!fpState?.active) return;
+        fpState = { ...fpState, collisionEnabled: !fpState.collisionEnabled };
+        publishWalkHud(fpState);
+      },
+      requestLock: () => {
+        try {
+          renderer.domElement.requestPointerLock?.();
+        } catch {
+          // Ignore
+        }
+      },
+      captureShot: captureWalkShot,
+      toggleRecord: () => {
+        if (!fpState?.active) return;
+        if (fpRecorder) {
+          flushWalkRecorder();
+        } else {
+          fpRecorder = createWalkRecorder("WalkPath");
+          recordWalkSample(fpRecorder, fpState, getLightingState().fov || 55, 0, 0);
+        }
+        publishWalkHud(fpState);
+      },
+      jumpLevel: (elevation: number) => {
+        if (!fpState?.active) return;
+        fpState = jumpToFloor(fpState, elevation);
+        publishWalkHud(fpState);
+        draw();
+      },
+    };
+
+    const offWalkthrough = bus.on("view3d:walkthrough", gated((ev) => {
+      if (ev.paneId && ev.paneId !== paneId) return;
+      if (ev.active === false) {
+        stopWalkthrough();
+      } else if (ev.active === true) {
+        if (!fpState?.active) startWalkthrough(ev.mode);
+        else if (ev.mode && fpState.mode !== ev.mode) {
+          fpState = { ...fpState, mode: ev.mode };
+          publishWalkHud(fpState);
+        }
+      } else {
+        if (fpState?.active) stopWalkthrough();
+        else startWalkthrough(ev.mode);
+      }
+    }));
+
+    const onWalkKeyDown = (ev: KeyboardEvent) => {
+      if (!fpState?.active || isImeComposing(ev)) return;
+      if (ev.key === "Escape") {
+        ev.preventDefault();
+        ev.stopPropagation();
+        stopWalkthrough();
+        return;
+      }
+      if (ev.code === "KeyG") {
+        ev.preventDefault();
+        ev.stopPropagation();
+        fpState = { ...fpState, mode: fpState.mode === "walk" ? "fly" : "walk" };
+        publishWalkHud(fpState);
+        return;
+      }
+      if (
+        ev.code === "KeyW" || ev.code === "KeyA" || ev.code === "KeyS" || ev.code === "KeyD" ||
+        ev.code === "KeyQ" || ev.code === "KeyE" || ev.code === "KeyC" ||
+        ev.code === "ArrowUp" || ev.code === "ArrowDown" || ev.code === "ArrowLeft" || ev.code === "ArrowRight" ||
+        ev.code === "Space" || ev.code === "ShiftLeft" || ev.code === "ShiftRight" || ev.code === "ControlLeft"
+      ) {
+        ev.preventDefault();
+        ev.stopPropagation();
+        fpKeys.add(ev.code);
+      }
+    };
+    const onWalkKeyUp = (ev: KeyboardEvent) => {
+      fpKeys.delete(ev.code);
+    };
+    const onPointerLockChange = () => {
+      if (fpState?.active) publishWalkHud(fpState);
+    };
+    const onWindowBlur = () => {
+      fpKeys.clear();
+      fpRightDrag = null;
+    };
+    window.addEventListener("keydown", onWalkKeyDown, true);
+    window.addEventListener("keyup", onWalkKeyUp, true);
+    window.addEventListener("blur", onWindowBlur);
+    document.addEventListener("pointerlockchange", onPointerLockChange);
+
+    let lastPerfMode = useSettingsStore.getState().drafting.performanceMode;
+    const offPerfSetting = useSettingsStore.subscribe((st) => {
+      const next = st.drafting.performanceMode;
+      if (next !== lastPerfMode) {
+        lastPerfMode = next;
+        syncPerformanceDpr(interacting || Boolean(fpState?.active));
+        applyLightingRig();
+        draw();
+      }
+    });
+
     const onKey = (ev: KeyboardEvent) => {
       if (isImeComposing(ev)) return;
       // ⚠ Not while a command runs: there Space is Enter (§4.2), and the gizmo it
@@ -4138,6 +4703,18 @@ export function View3D({
     // until it was clicked, because this was read once at mount).
 
     return () => {
+      if (interactSettleTimer) {
+        clearTimeout(interactSettleTimer);
+        interactSettleTimer = null;
+      }
+      stopWalkthrough();
+      walkApiRef.current = null;
+      offWalkthrough();
+      offPerfSetting();
+      window.removeEventListener("keydown", onWalkKeyDown, true);
+      window.removeEventListener("keyup", onWalkKeyUp, true);
+      window.removeEventListener("blur", onWindowBlur);
+      document.removeEventListener("pointerlockchange", onPointerLockChange);
       if (syncRafId) {
         cancelAnimationFrame(syncRafId);
         syncRafId = 0;
@@ -4207,6 +4784,7 @@ export function View3D({
       xray.dispose();
       lighting.dispose();
       renderer.dispose();
+      (renderer as unknown as { forceContextLoss?: () => void }).forceContextLoss?.();
       renderer.domElement.remove();
       overlay.remove();
     };
@@ -4579,6 +5157,23 @@ export function View3D({
               useSettingsStore.getState().setDrafting({ lightingPreset: id });
             }}
           />
+          <button
+            type="button"
+            data-testid="view3d-walk-btn"
+            title={t("view3d.tip.walkthrough")}
+            onClick={() => walkApiRef.current?.toggle()}
+            style={{
+              font: "600 11px/1.2 ui-sans-serif, system-ui, sans-serif",
+              padding: "4px 6px",
+              borderRadius: 4,
+              border: walkHud.active ? "1px solid var(--accent)" : "1px solid var(--border)",
+              background: walkHud.active ? "var(--accent)" : "var(--hud-control-bg)",
+              color: walkHud.active ? "#ffffff" : "var(--canvas-text)",
+              cursor: "pointer",
+            }}
+          >
+            {walkHud.active ? t("view3d.btn.exitWalk") : t("view3d.btn.walk")}
+          </button>
         </div>
       </div>
       )}
@@ -4622,6 +5217,166 @@ export function View3D({
               useSettingsStore.getState().setDrafting({ lightingPreset: id });
             }}
           />
+          <button
+            type="button"
+            data-testid="view3d-walk-btn"
+            title={t("view3d.tip.walkthrough")}
+            onClick={() => walkApiRef.current?.toggle()}
+            style={{
+              font: "600 11px/1.2 ui-sans-serif, system-ui, sans-serif",
+              padding: "4px 6px",
+              borderRadius: 4,
+              border: walkHud.active ? "1px solid var(--accent)" : "1px solid var(--border)",
+              background: walkHud.active ? "var(--accent)" : "var(--hud-control-bg)",
+              color: walkHud.active ? "#ffffff" : "var(--canvas-text)",
+              cursor: "pointer",
+            }}
+          >
+            {walkHud.active ? t("view3d.btn.exitWalk") : t("view3d.btn.walk")}
+          </button>
+        </div>
+      )}
+      {walkHud.active && (
+        <div
+          data-testid="view3d-walk-hud"
+          style={{
+            position: "absolute",
+            bottom: 12,
+            left: "50%",
+            transform: "translateX(-50%)",
+            display: "flex",
+            alignItems: "center",
+            gap: 8,
+            padding: "6px 10px",
+            borderRadius: 8,
+            background: "var(--hud-bg)",
+            border: "1px solid var(--hud-border)",
+            boxShadow: "var(--hud-shadow)",
+            backdropFilter: "blur(8px)",
+            color: "var(--canvas-text)",
+            fontSize: 11,
+            whiteSpace: "nowrap",
+          }}
+        >
+          <strong>{t("walkthrough.hud.title")}</strong>
+          <button
+            type="button"
+            onClick={() => walkApiRef.current?.setMode(walkHud.mode === "walk" ? "fly" : "walk")}
+            style={{
+              padding: "2px 7px",
+              borderRadius: 4,
+              border: "1px solid var(--border)",
+              background: "var(--hud-control-bg)",
+              color: "var(--canvas-text)",
+              cursor: "pointer",
+              fontSize: 11,
+            }}
+          >
+            {walkHud.mode === "walk" ? t("walkthrough.hud.modeWalk") : t("walkthrough.hud.modeFly")}
+          </button>
+          {walkHud.mode === "walk" && (
+            <button
+              type="button"
+              onClick={() => walkApiRef.current?.toggleCollision()}
+              style={{
+                padding: "2px 7px",
+                borderRadius: 4,
+                border: "1px solid var(--border)",
+                background: walkHud.collision ? "color-mix(in srgb, var(--accent) 20%, transparent)" : "var(--hud-control-bg)",
+                color: "var(--canvas-text)",
+                cursor: "pointer",
+                fontSize: 11,
+              }}
+            >
+              {walkHud.collision ? t("walkthrough.hud.collisionOn") : t("walkthrough.hud.collisionOff")}
+            </button>
+          )}
+          <span style={{ opacity: 0.85 }}>{t("walkthrough.hud.speed", { speed: String(walkHud.speedMps) })}</span>
+          {walkHud.levels.length > 1 && (
+            <span style={{ display: "inline-flex", alignItems: "center", gap: 3 }}>
+              {walkHud.levels.slice(0, 5).map((lvl) => (
+                <button
+                  key={lvl.id}
+                  type="button"
+                  data-testid={"view3d-walk-level-" + lvl.id}
+                  onClick={() => walkApiRef.current?.jumpLevel(lvl.elevation)}
+                  style={{
+                    padding: "2px 6px",
+                    borderRadius: 4,
+                    border: "1px solid var(--border)",
+                    background: "var(--hud-control-bg)",
+                    color: "var(--canvas-text)",
+                    cursor: "pointer",
+                    fontSize: 10.5,
+                  }}
+                >
+                  {lvl.name}
+                </button>
+              ))}
+            </span>
+          )}
+          <button
+            type="button"
+            data-testid="view3d-walk-shot-btn"
+            onClick={() => walkApiRef.current?.captureShot()}
+            style={{
+              padding: "2px 7px",
+              borderRadius: 4,
+              border: "1px solid var(--border)",
+              background: "var(--hud-control-bg)",
+              color: "var(--canvas-text)",
+              cursor: "pointer",
+              fontSize: 11,
+            }}
+          >
+            {t("walkthrough.hud.shot")}
+          </button>
+          <button
+            type="button"
+            data-testid="view3d-walk-rec-btn"
+            onClick={() => walkApiRef.current?.toggleRecord()}
+            style={{
+              padding: "2px 7px",
+              borderRadius: 4,
+              border: walkHud.recording ? "1px solid #ef4444" : "1px solid var(--border)",
+              background: walkHud.recording ? "rgba(239,68,68,0.22)" : "var(--hud-control-bg)",
+              color: "var(--canvas-text)",
+              cursor: "pointer",
+              fontSize: 11,
+            }}
+          >
+            {walkHud.recording
+              ? t("walkthrough.hud.stopRec", { count: String(walkHud.recordedCount) })
+              : t("walkthrough.hud.record")}
+          </button>
+          <span
+            data-testid="view3d-walk-controller"
+            style={{
+              padding: "1px 6px",
+              borderRadius: 4,
+              background: walkHud.gamepadLabel ? "rgba(34,197,94,0.18)" : "rgba(148,163,184,0.16)",
+              color: "var(--canvas-text)",
+            }}
+          >
+            {walkHud.gamepadLabel
+              ? t("walkthrough.hud.gamepad", { name: walkHud.gamepadLabel })
+              : t("walkthrough.hud.wasdHint")}
+          </span>
+          <button
+            type="button"
+            onClick={() => walkApiRef.current?.stop()}
+            style={{
+              padding: "2px 7px",
+              borderRadius: 4,
+              border: "1px solid var(--border)",
+              background: "var(--hud-control-bg)",
+              color: "var(--canvas-text)",
+              cursor: "pointer",
+              fontSize: 11,
+            }}
+          >
+            {t("walkthrough.hud.exit")}
+          </button>
         </div>
       )}
       {documentKindOf(drawing) === "ambd" &&

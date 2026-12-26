@@ -14,6 +14,12 @@ import { serialize } from "../../io/amdr";
 import { documentLabel, newDocument } from "../../state/documents";
 import { useSettingsStore } from "../../state/settingsStore";
 import {
+  getWorksetAssignments,
+  setWorksetAssignments,
+  subscribeWorkspaceStudios,
+  type WorksetAssignmentStatus,
+} from "../../state/workspaceStudiosStore";
+import {
   buildBrowserLoginUrl,
   clearStoredServerSession,
   getStoredServerSession,
@@ -583,6 +589,43 @@ export function CollabPanel({
 
   const openBimWorksets = () => {
     bus.emit("panel:show", "bim");
+  };
+
+  const [wsArea, setWsArea] = useState("");
+  const [wsAssignee, setWsAssignee] = useState("");
+  const [, bumpWs] = useReducer((x: number) => x + 1, 0);
+  useEffect(() => subscribeWorkspaceStudios(drawing, bumpWs), [drawing]);
+  const worksetList = getWorksetAssignments(drawing);
+
+  const addWorksetAssignment = () => {
+    const area = wsArea.trim();
+    const assignee = wsAssignee.trim();
+    if (!area || !assignee) return;
+    setWorksetAssignments(drawing, [
+      ...worksetList,
+      { id: "ws_" + String(Date.now()), area, assignee, status: "checkedOut" },
+    ]);
+    setWsArea("");
+    setWsAssignee("");
+  };
+
+  const cycleWorksetStatus = (id: string) => {
+    const order: Record<WorksetAssignmentStatus, WorksetAssignmentStatus> = {
+      open: "checkedOut",
+      checkedOut: "review",
+      review: "open",
+    };
+    setWorksetAssignments(
+      drawing,
+      worksetList.map((w) => (w.id === id ? { ...w, status: order[w.status] } : w)),
+    );
+  };
+
+  const removeWorksetAssignment = (id: string) => {
+    setWorksetAssignments(
+      drawing,
+      worksetList.filter((w) => w.id !== id),
+    );
   };
 
   const loadInvitesNow = async () => {
@@ -1207,6 +1250,79 @@ export function CollabPanel({
                   {t("collabPanel.bimSetup.openWorksets")}
                 </button>
               </div>
+              {!standalone && (
+                <div data-testid="collab-workset-areas" style={{ display: "flex", flexDirection: "column", gap: 4, marginTop: 6 }}>
+                  <div style={{ fontSize: 11, fontWeight: 600, color: "var(--text-dim)" }}>
+                    {t("collabPanel.worksets.heading")}
+                  </div>
+                  <div className="collab-field-row" style={{ gap: 4 }}>
+                    <input
+                      type="text"
+                      className="field collab-input"
+                      value={wsArea}
+                      placeholder={t("collabPanel.worksets.areaPlaceholder")}
+                      onChange={(e) => setWsArea(e.target.value)}
+                    />
+                    <input
+                      type="text"
+                      className="field collab-input"
+                      value={wsAssignee}
+                      placeholder={t("collabPanel.worksets.ownerPlaceholder")}
+                      onChange={(e) => setWsAssignee(e.target.value)}
+                    />
+                    <button
+                      type="button"
+                      className="collab-btn collab-btn--inline"
+                      onClick={addWorksetAssignment}
+                    >
+                      {t("collabPanel.worksets.assignBtn")}
+                    </button>
+                  </div>
+                  {worksetList.map((w) => (
+                    <div
+                      key={w.id}
+                      style={{
+                        display: "flex",
+                        alignItems: "center",
+                        justifyContent: "space-between",
+                        gap: 6,
+                        fontSize: 11,
+                        padding: "3px 6px",
+                        borderRadius: 4,
+                        border: "1px solid var(--border)",
+                        background: "var(--bg)",
+                      }}
+                    >
+                      <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                        {w.area + " · " + w.assignee}
+                      </span>
+                      <span style={{ display: "inline-flex", gap: 4, alignItems: "center" }}>
+                        <button
+                          type="button"
+                          className="collab-btn collab-btn--inline"
+                          onClick={() => cycleWorksetStatus(w.id)}
+                        >
+                          {t(
+                            w.status === "checkedOut"
+                              ? "collabPanel.worksets.statusOut"
+                              : w.status === "review"
+                                ? "collabPanel.worksets.statusReview"
+                                : "collabPanel.worksets.statusOpen",
+                          )}
+                        </button>
+                        <button
+                          type="button"
+                          className="collab-btn collab-btn--inline"
+                          aria-label={t("dialog.close")}
+                          onClick={() => removeWorksetAssignment(w.id)}
+                        >
+                          ×
+                        </button>
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
 
             <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", fontSize: 11, fontWeight: 600, color: "var(--text-dim)", marginTop: 6 }}>
               <span>{t("collabPanel.space.invitesHeading")}</span>

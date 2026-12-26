@@ -22,7 +22,11 @@ import { makePolyline } from "../../engine/scene/entity";
 import { DEFAULT_UNITS } from "../../engine/units/units";
 import { useSettingsStore } from "../../state/settingsStore";
 
-const settle = () => new Promise((r) => setTimeout(r, 0));
+const waitForPrompt = async (session: CommandSession) => {
+  for (let i = 0; i < 500 && !session.pendingKind; i++) {
+    await new Promise((r) => setTimeout(r, 10));
+  }
+};
 
 describe("POCKETOUT command", () => {
   beforeEach(() => {
@@ -65,7 +69,7 @@ describe("POCKETOUT command", () => {
     const run = session.run(def);
     // tol, toolDia=6, stepover=50%, dir=Inside-out, cutDepth=4, stepDown=2, feed=600
     for (const answer of ["", "6", "50", "Inside-out", "4", "2", "600"]) {
-      await settle();
+      await waitForPrompt(session);
       session.submitText(answer);
     }
     await run;

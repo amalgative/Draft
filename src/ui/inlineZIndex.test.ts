@@ -105,7 +105,7 @@ const REGISTER: Record<string, string> = {
   // ⚠ COMPUTED, not a literal — one per canvas in the stack (1-4). The correct
   // use of an inline z-index, and the reason this file is a register and not a
   // ban.
-  "engine/render/CanvasStack.ts:42": "String(z)",
+  "engine/render/CanvasStack.ts:53": "String(z)",
   // The command line's own internal layering, all beneath `.uisel-popup`'s 300
   // -> 10000 so a dropdown opened from it still covers it. Re-pinned
   // 286/347/462 -> 297/361/476 for the window ceiling's lines above them

@@ -36,9 +36,9 @@ import type { CommandDef } from "./types";
  *
  * ## ⚠ Why the key is derived rather than declared on each command
  *
- * There are **506** of them — `registry.all().length`, counted, not estimated.
- * A `titleKey` field per definition would be 506 edits whose only content is the
- * id restated, and 506 chances to write the wrong one.
+ * There are **508** of them — `registry.all().length`, counted, not estimated.
+ * A `titleKey` field per definition would be 508 edits whose only content is the
+ * id restated, and 508 chances to write the wrong one.
  *
  * ⚠ This said `~304` for one commit. That number was `title:` occurrences under
  * `src/commands/`, which counts menu and ribbon-group titles too. **Enumerate

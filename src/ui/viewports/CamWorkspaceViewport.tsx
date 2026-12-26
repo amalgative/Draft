@@ -50,6 +50,11 @@ import {
   type FdmSliceResult,
 } from "../../engine/cam/fdmPrint";
 import {
+  canUseComputeWorker,
+  sliceFdmAsync,
+  sliceToGcodeAsync,
+} from "../../engine/workers/computeClient";
+import {
   packFdmBuildPlate,
   type FdmPlateLayoutResult,
   type FdmPlateObjectSpec,
@@ -179,12 +184,23 @@ export function CamWorkspaceViewport({
     bus.emit("pane:mode", { documentId: drawing.id, mode: "2d" });
   };
 
-  const handleSlice = () => {
-    const res = sliceDrawingForFdm(drawing, fdm);
+  const applyStudioSlice = (res: FdmSliceResult) => {
     setSlice(res);
     const mid = res.layers.length > 0 ? Math.floor(res.layers.length / 2) : 0;
     setActiveLayerIdx(mid);
     setNotice(t("camStudio.layerScrub", { current: String(mid + 1), total: String(res.layers.length) }));
+  };
+
+  const handleSlice = () => {
+    if (!canUseComputeWorker()) {
+      applyStudioSlice(sliceDrawingForFdm(drawing, fdm));
+      return;
+    }
+    void sliceFdmAsync(drawing, fdm)
+      .then((res) => {
+        applyStudioSlice(res);
+      })
+      .catch(() => {});
   };
 
   const handlePackPlate = () => {
@@ -208,9 +224,18 @@ export function CamWorkspaceViewport({
   };
 
   const handleExportFdmGcode = () => {
-    const res = slice ? sliceToGcode(slice, fdm) : generateFdmGcode(drawing, fdm);
-    downloadFile(exportBaseName(drawing) + ".gcode", res.gcode, "text/plain;charset=utf-8");
-    setNotice(t("camStudio.exportGcode"));
+    if (!canUseComputeWorker() || !slice) {
+      const res = slice ? sliceToGcode(slice, fdm) : generateFdmGcode(drawing, fdm);
+      downloadFile(exportBaseName(drawing) + ".gcode", res.gcode, "text/plain;charset=utf-8");
+      setNotice(t("camStudio.exportGcode"));
+      return;
+    }
+    void sliceToGcodeAsync(slice, fdm)
+      .then((res) => {
+        downloadFile(exportBaseName(drawing) + ".gcode", res.gcode, "text/plain;charset=utf-8");
+        setNotice(t("camStudio.exportGcode"));
+      })
+      .catch(() => {});
   };
 
   const handleExport3mf = () => {

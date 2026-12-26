@@ -11,6 +11,7 @@ import { preselectBlockToEdit } from "../commands/block/blockEditCommands";
 import { snapOverrideMenu } from "../commands/snapOverride";
 import { armOverride, currentOverride } from "../engine/snap/armedOverride";
 import { CanvasStack } from "../engine/render/CanvasStack";
+import { resolvePerformanceProfile } from "../engine/performanceMode";
 import { activeLimits, drawGrid, type GridStyle } from "../engine/render/grid";
 import {
   DEFAULT_STYLE,
@@ -447,7 +448,10 @@ export function DrawingView({
     const host = hostRef.current;
     if (!host) return;
 
-    const stack = new CanvasStack(host);
+    const initPerf = resolvePerformanceProfile(
+      useSettingsStore.getState().drafting.performanceMode,
+    );
+    const stack = new CanvasStack(host, initPerf.maxDpr);
     stackRef.current = stack;
 
     // ⚠⚠ What the pane shows when a drawing is OPENED, and until the drafter
@@ -587,6 +591,8 @@ export function DrawingView({
         }
         const activeBg = cssVar("--canvas-bg", "#14161a");
         const autoStroke = resolveAutoStroke(activeBg);
+        const perfProfile = resolvePerformanceProfile(d.performanceMode);
+        stack.setMaxDpr(perfProfile.maxDpr);
         drawEntities(
           ctx,
           cam,
@@ -609,6 +615,7 @@ export function DrawingView({
             pointStyle: d.pointStyle,
             pointSize: d.pointSize,
             paperUnit: unitsRef.current.baseUnit,
+            ...(perfProfile.minEntityPx2d > 0 ? { minEntityPx: perfProfile.minEntityPx2d } : {}),
             // §9: the same settings again, for the renderer to draw INSIDE the
             // active window. Passed unconditionally — the toggles are inside
             // `parts`, so a drafter with both off gets `drawGrid`'s own early
@@ -1399,6 +1406,7 @@ export function DrawingView({
     const applyView = (
       fn: (cam: CameraState, r: Region) => CameraState,
       how: ViewRecord = "step",
+      skipStatic = false,
     ): void => {
       const { w, h } = stack.cssSize;
       const v = activeVp();
@@ -1457,7 +1465,8 @@ export function DrawingView({
       // What the next SAVE writes — a document setting, never an edit, so the
       // drawing is not marked modified by looking at it (`Drawing.savedView`).
       opening.record(camRef.current, w, h);
-      scheduleAll();
+      if (skipStatic) scheduleOverlay();
+      else scheduleAll();
     };
 
     // --- input -------------------------------------------------------------
@@ -2465,6 +2474,7 @@ export function DrawingView({
     /** The middle-drag in progress, as a history run — see `onPointerMove`. */
     let panSeq = 0;
     let panRun = "pan0";
+    let panBlitTimer: ReturnType<typeof setTimeout> | null = null;
     let lastPresenceSent = 0;
 
     const onPointerMove = (e: PointerEvent) => {
@@ -2482,12 +2492,23 @@ export function DrawingView({
       if (p) {
         const dx = e.clientX - p.x;
         const dy = e.clientY - p.y;
-        // Through the activated viewport when there is one: a middle-drag inside
-        // a §9 window re-aims that window, which is the same gesture the wheel
-        // makes and has to mean the same thing.
-        // ⚠ A RUN with no idle limit: one drag is ONE change to ZOOM Previous,
-        // however long the button is held still mid-drag.
-        applyView((cam) => pan(cam, dx, dy), { id: panRun, idleMs: Infinity });
+        // On dense drawings or Low-Power mode, shift the cached static bitmap
+        // immediately for 60 fps panning and debounce the full vector repaint.
+        const d = useSettingsStore.getState().drafting;
+        const wantBlit =
+          !activeVp() &&
+          (drawing.modelSpace().count >= 400 ||
+            resolvePerformanceProfile(d.performanceMode).tier === "lowPower");
+        const didBlit =
+          wantBlit && stack.blitStatic(dx, dy, cssVar("--canvas-bg", "#14161a"));
+        applyView((cam) => pan(cam, dx, dy), { id: panRun, idleMs: Infinity }, didBlit);
+        if (didBlit) {
+          if (panBlitTimer) clearTimeout(panBlitTimer);
+          panBlitTimer = setTimeout(() => {
+            panBlitTimer = null;
+            scheduleAll();
+          }, 70);
+        }
         panRef.current = { x: e.clientX, y: e.clientY };
       }
       const raw = worldAt(e);
@@ -2596,6 +2617,11 @@ export function DrawingView({
     const endPan = (e: PointerEvent) => {
       if (!panRef.current) return;
       panRef.current = null;
+      if (panBlitTimer) {
+        clearTimeout(panBlitTimer);
+        panBlitTimer = null;
+        scheduleAll();
+      }
       history().endRun();
       if (host.hasPointerCapture(e.pointerId)) host.releasePointerCapture(e.pointerId);
     };
@@ -2755,6 +2781,11 @@ export function DrawingView({
       }
       if (panRef.current) {
         panRef.current = null;
+        if (panBlitTimer) {
+          clearTimeout(panBlitTimer);
+          panBlitTimer = null;
+        }
+        changed = true;
         history().endRun();
       }
       if (realtime?.drag) realtime.drag = null;
@@ -3191,6 +3222,10 @@ export function DrawingView({
       offState();
       offCamPreview();
       offWsTool();
+      if (panBlitTimer) {
+        clearTimeout(panBlitTimer);
+        panBlitTimer = null;
+      }
       if (staticFrame) cancelAnimationFrame(staticFrame);
       if (overlayFrame) cancelAnimationFrame(overlayFrame);
       host.removeEventListener("wheel", onWheel);

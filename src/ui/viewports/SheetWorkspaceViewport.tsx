@@ -56,6 +56,7 @@ import { makeView } from "../../bim/views/view";
 import { makeSchedule } from "../../bim/views/schedule";
 import { revisionSchedule, revisionsOnSheet } from "../../bim/views/revision";
 import { createDetailCalloutAndPlaceOnSheet } from "../../bim/views/detailCalloutFlow";
+import { buildDetailStampEntities, type DetailStampKind } from "../../bim/views/detailStamps";
 import {
   alreadyPlaced,
   makeSheet,
@@ -835,6 +836,21 @@ export function SheetWorkspaceViewport({
     if (res) {
       setSelectedVpId(res.viewport.id);
       notifyBimState(drawing);
+    }
+  };
+
+  const addDetailStamp = (kind: DetailStampKind) => {
+    const ents = buildDetailStampEntities(
+      kind,
+      { x: 0, y: 0 },
+      detailScale * 24,
+      detailScale,
+      () => drawing.nextId(),
+      drawing.activeLayer,
+    );
+    if (ents.length > 0) {
+      drawing.addMany(ents);
+      bus.emit("cli:output", { text: t("sheetStudio.stampAdded", { kind }), kind: "info" });
     }
   };
 
@@ -1623,6 +1639,32 @@ export function SheetWorkspaceViewport({
                   >
                     {t("sheetStudio.addDetailCallout")}
                   </button>
+                  <div style={{ display: "flex", gap: 4, flexWrap: "wrap", marginTop: 2 }}>
+                    <button
+                      type="button"
+                      data-testid="sheet-studio-stamp-breakline"
+                      style={{ ...toolBtn(false), flex: "1 1 0", fontSize: 10, padding: "2px 4px" }}
+                      onClick={() => addDetailStamp("breakline")}
+                    >
+                      {t("sheetStudio.stampBreakline")}
+                    </button>
+                    <button
+                      type="button"
+                      data-testid="sheet-studio-stamp-insulation"
+                      style={{ ...toolBtn(false), flex: "1 1 0", fontSize: 10, padding: "2px 4px" }}
+                      onClick={() => addDetailStamp("insulation")}
+                    >
+                      {t("sheetStudio.stampInsulation")}
+                    </button>
+                    <button
+                      type="button"
+                      data-testid="sheet-studio-stamp-section"
+                      style={{ ...toolBtn(false), flex: "1 1 0", fontSize: 10, padding: "2px 4px" }}
+                      onClick={() => addDetailStamp("sectionMark")}
+                    >
+                      {t("sheetStudio.stampSection")}
+                    </button>
+                  </div>
                 </div>
                 <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 6 }}>
                   <span style={{ fontSize: 10.5, color: "var(--text-dim)" }}>{t("sheetStudio.detailScale")}</span>
@@ -1696,6 +1738,19 @@ export function SheetWorkspaceViewport({
                         notifyBimState(drawing);
                       }}
                     />
+                    <button
+                      type="button"
+                      data-testid="sheet-studio-edit-detail-view"
+                      style={toolBtn(false)}
+                      onClick={() => {
+                        bimState.model.setActiveView(selectedBimView.id);
+                        notifyBimState(drawing);
+                        setDocumentMode(drawing, "bim");
+                        bus.emit("pane:mode", { documentId: drawing.id, mode: "2d" });
+                      }}
+                    >
+                      {t("sheetStudio.editDetailView")}
+                    </button>
                     <button
                       type="button"
                       data-testid="sheet-studio-remove-vp"

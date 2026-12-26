@@ -22,7 +22,11 @@ import { makeCircle } from "../../engine/scene/entity";
 import { DEFAULT_UNITS } from "../../engine/units/units";
 import { useSettingsStore } from "../../state/settingsStore";
 
-const settle = () => new Promise((r) => setTimeout(r, 0));
+const waitForPrompt = async (session: CommandSession) => {
+  for (let i = 0; i < 500 && !session.pendingKind; i++) {
+    await new Promise((r) => setTimeout(r, 10));
+  }
+};
 
 describe("DRILLOUT command", () => {
   beforeEach(() => {
@@ -56,7 +60,7 @@ describe("DRILLOUT command", () => {
 
     const run = session.run(def);
     for (const answer of ["6", "2", "300"]) {
-      await settle();
+      await waitForPrompt(session);
       session.submitText(answer);
     }
     await run;

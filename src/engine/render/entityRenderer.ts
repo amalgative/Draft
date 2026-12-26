@@ -160,6 +160,8 @@ export interface RenderStyle {
   gripStyle?: "hollow" | "filled";
   /** Grip outline thickness in screen px (`GRIPWIDTH`, default 1.5). */
   gripLineWidthPx?: number;
+  /** Optional sub-pixel LOD threshold in screen px (0 or omitted = draw everything). */
+  minEntityPx?: number;
 }
 
 /**
@@ -1080,13 +1082,69 @@ export function drawEntities(
 
   // The space the pane DRAWS, which is the sheet even while §9's activation has
   // made the EDIT space the model — "the sheet stays visible".
+  //
+  // Consecutive-run fast-path batching: adjacent plain 2D solid lines sharing
+  // the same `(color, width)` draw inside one `beginPath()...stroke()` call
+  // without altering draw order or any appearance rule.
+  const minPx = style.minEntityPx ?? 0;
+  let batchOpen = false;
+  let batchColor = "";
+  let batchWidth = -1;
+  const flushLineBatch = () => {
+    if (!batchOpen) return;
+    ctx.stroke();
+    batchOpen = false;
+  };
+
   for (const e of drawing.queryDisplayVisible(view)) {
     if (e.type === "viewport") {
+      flushLineBatch();
       drawViewport(ctx, cam, drawing, e, colors, style);
       continue;
     }
+    if (
+      e.type === "line" &&
+      !e.normal &&
+      !e.thickness &&
+      !e.transparency &&
+      !e.annotative
+    ) {
+      if (minPx > 0) {
+        const dx = Math.abs(e.b.x - e.a.x) * cam.scale;
+        const dy = Math.abs(e.b.y - e.a.y) * cam.scale;
+        if (dx < minPx && dy < minPx) continue;
+      }
+      const l = look(drawing, e, colors, style, cam);
+      if (l.dash.length === 0 && l.transparency === 0) {
+        if (!batchOpen || l.color !== batchColor || l.width !== batchWidth) {
+          flushLineBatch();
+          ctx.strokeStyle = l.color;
+          ctx.lineWidth = l.width;
+          ctx.setLineDash([]);
+          ctx.lineCap = "butt";
+          ctx.lineJoin = "round";
+          ctx.beginPath();
+          batchColor = l.color;
+          batchWidth = l.width;
+          batchOpen = true;
+        }
+        const qa = worldToScreen(cam, e.a.x, e.a.y);
+        const qb = worldToScreen(cam, e.b.x, e.b.y);
+        ctx.moveTo(qa.x, qa.y);
+        ctx.lineTo(qb.x, qb.y);
+        continue;
+      }
+    }
+    flushLineBatch();
+    if (minPx > 0 && e.type !== "text" && e.type !== "point" && e.type !== "xline") {
+      const b = drawing.drawnBounds(e);
+      if ((b.maxX - b.minX) * cam.scale < minPx && (b.maxY - b.minY) * cam.scale < minPx) {
+        continue;
+      }
+    }
     strokeEntity(ctx, cam, drawing, e, colors, style);
   }
+  flushLineBatch();
 
   ctx.restore();
 }

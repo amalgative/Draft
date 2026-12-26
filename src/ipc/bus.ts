@@ -448,6 +448,8 @@ export type AppEvents = {
   "view3d:style": { paneId: string; style: VisualStyle };
   /** Global 3D PBR lighting / sun / shadow rig changed. */
   "view3d:lighting": LightingRigState;
+  /** Toggle or configure interactive first-person walkthrough mode (WASD + Gamepad) in a 3D pane. */
+  "view3d:walkthrough": { paneId?: string; active?: boolean; mode?: "walk" | "fly" };
   /** Apply a viewport configuration (spec.md §16.18). */
   "vports:apply": { count: 1 | 4; arrangement: VportArrangement; onlyIfOpen: boolean };
   /**

@@ -8,7 +8,11 @@ import { makeCircle, makePolyline } from "../../engine/scene/entity";
 import { DEFAULT_UNITS } from "../../engine/units/units";
 import { useSettingsStore } from "../../state/settingsStore";
 
-const settle = () => new Promise((r) => setTimeout(r, 0));
+const waitForPrompt = async (session: CommandSession) => {
+  for (let i = 0; i < 500 && !session.pendingKind; i++) {
+    await new Promise((r) => setTimeout(r, 10));
+  }
+};
 
 describe("CAMPREVIEW command", () => {
   beforeEach(() => {
@@ -51,7 +55,7 @@ describe("CAMPREVIEW command", () => {
 
     // 1. Profile preview
     const runProfile = session.run(def);
-    await settle();
+    await waitForPrompt(session);
     session.submitText("Profile");
     await runProfile;
 
@@ -65,7 +69,7 @@ describe("CAMPREVIEW command", () => {
     // 2. Pocket preview
     const runPocket = session.run(def);
     for (const answer of ["Pocket", "6", "50"]) {
-      await settle();
+      await waitForPrompt(session);
       session.submitText(answer);
     }
     await runPocket;
@@ -78,7 +82,7 @@ describe("CAMPREVIEW command", () => {
 
     // 3. Drill preview
     const runDrill = session.run(def);
-    await settle();
+    await waitForPrompt(session);
     session.submitText("Drill");
     await runDrill;
     const drill = getCamPreview();
@@ -88,7 +92,7 @@ describe("CAMPREVIEW command", () => {
 
     // 4. Clear preview
     const runClear = session.run(def);
-    await settle();
+    await waitForPrompt(session);
     session.submitText("Clear");
     await runClear;
     expect(getCamPreview()).toBeNull();

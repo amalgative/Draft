@@ -13,6 +13,7 @@ import { useEffect, useMemo, useState } from "react";
 import { t } from "../../i18n/t";
 import type { StringKey } from "../../i18n/catalog";
 import { useLanguage } from "../../i18n/useLanguage";
+import { Select } from "../common/Select";
 import type { Drawing } from "../../engine/scene/drawing";
 import type { CommandSession } from "../../commands/session";
 import { bus } from "../../ipc/bus";
@@ -122,6 +123,8 @@ export function SchedulesWorkspaceViewport({
   const [colsOpen, setColsOpen] = useState(false);
   const [selectedRowKey, setSelectedRowKey] = useState<string | null>(null);
   const [editing, setEditing] = useState<{ rowKey: string; field: string; draft: string } | null>(null);
+  const [bulkCol, setBulkCol] = useState<string>("");
+  const [bulkValue, setBulkValue] = useState<string>("");
   const [notice, setNotice] = useState<string | null>(null);
 
   const schedState = getSchedulesStudioState(drawing);
@@ -416,6 +419,30 @@ export function SchedulesWorkspaceViewport({
     setNotice(t("schedulesStudio.renumberMarks"));
   };
 
+  const editableColumns = table.columns.filter((c) => c.editable);
+  const activeBulkCol = editableColumns.some((c) => c.key === bulkCol)
+    ? bulkCol
+    : editableColumns[0]?.key ?? "";
+
+  const handleBulkFill = () => {
+    if (!bimState || !activeBulkCol) return;
+    let updated = 0;
+    for (const row of sortedRows) {
+      if (!row.rawRow) continue;
+      const prevRaw = row.rawRow.cells[activeBulkCol];
+      const nextVal = parseCellInput(bulkValue, prevRaw);
+      if (editScheduleCell(bimState.model, row.rawRow, activeBulkCol, nextVal) === null) {
+        updated += 1;
+      }
+    }
+    if (updated > 0) {
+      notifyBimState(drawing);
+      syncEmitted(drawing, bimState.model, "ScheduleBulkFill");
+      bump((n) => n + 1);
+      setNotice(t("schedulesStudio.bulkFilled", { count: String(updated) }));
+    }
+  };
+
   const rowCountLabel = t("schedulesStudio.rowsCount", { count: String(sortedRows.length) });
 
   return (
@@ -588,6 +615,48 @@ export function SchedulesWorkspaceViewport({
           {t("schedulesStudio.backToModel")}
         </button>
       </div>
+
+      {isBim && editableColumns.length > 0 && (
+        <div
+          data-testid="schedules-studio-bulk-fill"
+          style={{
+            display: "flex",
+            alignItems: "center",
+            gap: 6,
+            padding: "4px 12px",
+            borderBottom: "1px solid var(--border)",
+            background: "var(--bg-elev)",
+            fontSize: 11,
+          }}
+        >
+          <span style={{ color: "var(--text-dim)", fontWeight: 600 }}>{t("schedulesStudio.bulkFillLabel")}</span>
+          <div style={{ width: 132 }}>
+            <Select
+              ariaLabel={t("schedulesStudio.bulkFillColumn")}
+              value={activeBulkCol}
+              options={editableColumns.map((col) => ({ value: col.key, label: col.heading }))}
+              onChange={(val) => setBulkCol(val)}
+            />
+          </div>
+          <input
+            type="text"
+            data-testid="schedules-studio-bulk-value"
+            aria-label={t("schedulesStudio.bulkFillValue")}
+            placeholder={t("schedulesStudio.bulkFillValue")}
+            value={bulkValue}
+            onChange={(e) => setBulkValue(e.target.value)}
+            style={{ ...inputStyle, width: 160 }}
+          />
+          <button
+            type="button"
+            data-testid="schedules-studio-bulk-apply"
+            style={toolBtn(false)}
+            onClick={handleBulkFill}
+          >
+            {t("schedulesStudio.bulkFillApply")}
+          </button>
+        </div>
+      )}
 
       {colsOpen && (
         <div

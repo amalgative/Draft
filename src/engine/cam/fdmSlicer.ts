@@ -2,7 +2,7 @@ import type { Drawing } from "../scene/drawing";
 import { solidFacesOf, type SurfaceEntity } from "../scene/entity";
 import type { Point3 } from "../scene/solid";
 import { meshableSolids } from "../export/meshContent";
-import { FDM_MATERIALS, type FdmPrintSettings } from "./fdmPrint";
+import { FDM_MATERIALS, type FdmPrintSettings } from "./fdmDefaults";
 
 export type FdmInfillPattern = "grid" | "rectilinear" | "gyroid";
 export type FdmToolpathRole = "brim" | "wallOuter" | "wallInner" | "infill" | "support";
@@ -290,83 +290,6 @@ function quantKey(p: Pt2): string {
   return [Math.round(p.x * 1000), Math.round(p.y * 1000)].join(",");
 }
 
-function sliceTrianglesAtZ(tris: readonly Tri3[], z: number): Pt2[][] {
-  const segs: [Pt2, Pt2][] = [];
-  for (const tri of tris) {
-    const pts = [tri.a, tri.b, tri.c];
-    const hits: Pt2[] = [];
-    for (let i = 0; i < 3; i++) {
-      const p0 = pts[i]!;
-      const p1 = pts[(i + 1) % 3]!;
-      const below0 = p0.z < z;
-      const below1 = p1.z < z;
-      if (below0 === below1) continue;
-      const t = (z - p0.z) / (p1.z - p0.z);
-      hits.push({ x: p0.x + (p1.x - p0.x) * t, y: p0.y + (p1.y - p0.y) * t });
-    }
-    if (hits.length === 2) {
-      const a = hits[0]!;
-      const b = hits[1]!;
-      if (Math.hypot(b.x - a.x, b.y - a.y) > 1e-4) segs.push([a, b]);
-    }
-  }
-  if (segs.length === 0) return [];
-
-  // Chain segments into closed loops by quantized endpoint.
-  const adj = new Map<string, number[]>();
-  const addAdj = (k: string, idx: number) => {
-    const list = adj.get(k);
-    if (list) list.push(idx);
-    else adj.set(k, [idx]);
-  };
-  const keys = segs.map(([a, b]) => [quantKey(a), quantKey(b)] as const);
-  for (let i = 0; i < segs.length; i++) {
-    addAdj(keys[i]![0], i);
-    addAdj(keys[i]![1], i);
-  }
-
-  const used = new Uint8Array(segs.length);
-  const loops: Pt2[][] = [];
-  for (let start = 0; start < segs.length; start++) {
-    if (used[start]) continue;
-    used[start] = 1;
-    const loop: Pt2[] = [segs[start]![0], segs[start]![1]];
-    let curKey = keys[start]![1];
-    const startKey = keys[start]![0];
-    let guard = 0;
-    while (curKey !== startKey && guard++ < segs.length + 2) {
-      const neighbors = adj.get(curKey);
-      if (!neighbors) break;
-      let nextIdx = -1;
-      for (const idx of neighbors) {
-        if (!used[idx]) {
-          nextIdx = idx;
-          break;
-        }
-      }
-      if (nextIdx === -1) break;
-      used[nextIdx] = 1;
-      const [ka, kb] = keys[nextIdx]!;
-      const [pa, pb] = segs[nextIdx]!;
-      if (ka === curKey) {
-        loop.push(pb);
-        curKey = kb;
-      } else {
-        loop.push(pa);
-        curKey = ka;
-      }
-    }
-    if (loop.length >= 4 && quantKey(loop[loop.length - 1]!) === quantKey(loop[0]!)) {
-      loop.pop();
-    }
-    if (loop.length >= 3 && Math.abs(signedArea(loop)) > 1e-3) {
-      if (signedArea(loop) < 0) loop.reverse();
-      loops.push(loop);
-    }
-  }
-  return loops;
-}
-
 function signedArea(loop: readonly Pt2[]): number {
   let sum = 0;
   for (let i = 0; i < loop.length; i++) {
@@ -431,25 +354,76 @@ function offsetLoop(loop: readonly Pt2[], dist: number): Pt2[] | null {
   return out;
 }
 
-function pointInLoop(p: Pt2, loop: readonly Pt2[]): boolean {
+interface IndexedLoop {
+  readonly loop: readonly Pt2[];
+  readonly minX: number;
+  readonly minY: number;
+  readonly maxX: number;
+  readonly maxY: number;
+}
+
+function indexLoop(loop: readonly Pt2[]): IndexedLoop {
+  const bb = loopBounds(loop);
+  return { loop, minX: bb.minX, minY: bb.minY, maxX: bb.maxX, maxY: bb.maxY };
+}
+
+function pointInLoopXY(px: number, py: number, loop: readonly Pt2[]): boolean {
   let inside = false;
   for (let i = 0, j = loop.length - 1; i < loop.length; j = i++) {
     const a = loop[i]!;
     const b = loop[j]!;
-    if ((a.y > p.y) !== (b.y > p.y)) {
-      const xInt = ((b.x - a.x) * (p.y - a.y)) / (b.y - a.y) + a.x;
-      if (p.x < xInt) inside = !inside;
+    if ((a.y > py) !== (b.y > py)) {
+      const xInt = ((b.x - a.x) * (py - a.y)) / (b.y - a.y) + a.x;
+      if (px < xInt) inside = !inside;
     }
   }
   return inside;
 }
 
-function pointInLoopsEvenOdd(p: Pt2, loops: readonly (readonly Pt2[])[]): boolean {
+function pointInIndexedLoopsEvenOdd(px: number, py: number, loops: readonly IndexedLoop[]): boolean {
   let inside = false;
-  for (const loop of loops) {
-    if (pointInLoop(p, loop)) inside = !inside;
+  for (let i = 0; i < loops.length; i++) {
+    const il = loops[i]!;
+    if (px < il.minX || px > il.maxX || py < il.minY || py > il.maxY) continue;
+    if (pointInLoopXY(px, py, il.loop)) inside = !inside;
   }
   return inside;
+}
+
+function clusterIndexedLoops(loops: readonly IndexedLoop[]): IndexedLoop[][] {
+  const n = loops.length;
+  if (n <= 1) return n === 0 ? [] : [[loops[0]!]];
+  const parent = new Int32Array(n);
+  for (let i = 0; i < n; i++) parent[i] = i;
+  const find = (x: number): number => {
+    while (parent[x] !== x) {
+      parent[x] = parent[parent[x]!]!;
+      x = parent[x]!;
+    }
+    return x;
+  };
+  for (let i = 0; i < n; i++) {
+    const a = loops[i]!;
+    for (let j = i + 1; j < n; j++) {
+      const b = loops[j]!;
+      if (a.minX <= b.maxX && a.maxX >= b.minX && a.minY <= b.maxY && a.maxY >= b.minY) {
+        const ra = find(i);
+        const rb = find(j);
+        if (ra !== rb) parent[rb] = ra;
+      }
+    }
+  }
+  const map = new Map<number, IndexedLoop[]>();
+  for (let i = 0; i < n; i++) {
+    const r = find(i);
+    let bucket = map.get(r);
+    if (!bucket) {
+      bucket = [];
+      map.set(r, bucket);
+    }
+    bucket.push(loops[i]!);
+  }
+  return [...map.values()];
 }
 
 function emitLoopSegments(loop: readonly Pt2[], role: FdmToolpathRole, out: FdmPathSegment[]): void {
@@ -468,43 +442,75 @@ function segParamIntersection(ax: number, ay: number, bx: number, by: number, cx
   const denom = rx * sy - ry * sx;
   if (Math.abs(denom) < 1e-10) return null;
   const t = ((cx - ax) * sy - (cy - ay) * sx) / denom;
+  if (t < 0 || t > 1) return null;
   const u = ((cx - ax) * ry - (cy - ay) * rx) / denom;
-  if (t >= 0 && t <= 1 && u >= 0 && u <= 1) return t;
+  if (u >= 0 && u <= 1) return t;
   return null;
 }
+
+const CLIP_PARAMS_SCRATCH: number[] = [];
 
 function clipSegmentToLoops(
   x1: number,
   y1: number,
   x2: number,
   y2: number,
-  loops: readonly (readonly Pt2[])[],
+  loops: readonly IndexedLoop[],
   role: FdmToolpathRole,
   out: FdmPathSegment[],
 ): void {
-  const params: number[] = [0, 1];
-  for (const loop of loops) {
-    for (let i = 0; i < loop.length; i++) {
+  const sMinX = x1 < x2 ? x1 : x2;
+  const sMaxX = x1 > x2 ? x1 : x2;
+  const sMinY = y1 < y2 ? y1 : y2;
+  const sMaxY = y1 > y2 ? y1 : y2;
+
+  let anyBoxHit = false;
+  CLIP_PARAMS_SCRATCH.length = 0;
+  for (let li = 0; li < loops.length; li++) {
+    const il = loops[li]!;
+    if (sMaxX < il.minX || sMinX > il.maxX || sMaxY < il.minY || sMinY > il.maxY) continue;
+    anyBoxHit = true;
+    const loop = il.loop;
+    const len = loop.length;
+    for (let i = 0; i < len; i++) {
       const a = loop[i]!;
-      const b = loop[(i + 1) % loop.length]!;
+      const b = loop[(i + 1) % len]!;
+      // Fast edge AABB rejection before division
+      const eMinX = a.x < b.x ? a.x : b.x;
+      const eMaxX = a.x > b.x ? a.x : b.x;
+      if (sMaxX < eMinX || sMinX > eMaxX) continue;
+      const eMinY = a.y < b.y ? a.y : b.y;
+      const eMaxY = a.y > b.y ? a.y : b.y;
+      if (sMaxY < eMinY || sMinY > eMaxY) continue;
       const t = segParamIntersection(x1, y1, x2, y2, a.x, a.y, b.x, b.y);
-      if (t !== null && t > 1e-6 && t < 1 - 1e-6) params.push(t);
+      if (t !== null && t > 1e-6 && t < 1 - 1e-6) CLIP_PARAMS_SCRATCH.push(t);
     }
   }
-  params.sort((a, b) => a - b);
-  for (let i = 0; i + 1 < params.length; i++) {
-    const t0 = params[i]!;
-    const t1 = params[i + 1]!;
+  if (!anyBoxHit) return;
+
+  // Fast path: segment crosses zero edges — test midpoint once without sorting.
+  if (CLIP_PARAMS_SCRATCH.length === 0) {
+    if (pointInIndexedLoopsEvenOdd((x1 + x2) * 0.5, (y1 + y2) * 0.5, loops)) {
+      out.push({ x1, y1, x2, y2, role });
+    }
+    return;
+  }
+
+  CLIP_PARAMS_SCRATCH.push(0, 1);
+  CLIP_PARAMS_SCRATCH.sort((a, b) => a - b);
+  const dx = x2 - x1;
+  const dy = y2 - y1;
+  for (let i = 0; i + 1 < CLIP_PARAMS_SCRATCH.length; i++) {
+    const t0 = CLIP_PARAMS_SCRATCH[i]!;
+    const t1 = CLIP_PARAMS_SCRATCH[i + 1]!;
     if (t1 - t0 < 1e-4) continue;
-    const tm = (t0 + t1) / 2;
-    const mx = x1 + (x2 - x1) * tm;
-    const my = y1 + (y2 - y1) * tm;
-    if (pointInLoopsEvenOdd({ x: mx, y: my }, loops)) {
+    const tm = (t0 + t1) * 0.5;
+    if (pointInIndexedLoopsEvenOdd(x1 + dx * tm, y1 + dy * tm, loops)) {
       out.push({
-        x1: x1 + (x2 - x1) * t0,
-        y1: y1 + (y2 - y1) * t0,
-        x2: x1 + (x2 - x1) * t1,
-        y2: y1 + (y2 - y1) * t1,
+        x1: x1 + dx * t0,
+        y1: y1 + dy * t0,
+        x2: x1 + dx * t1,
+        y2: y1 + dy * t1,
         role,
       });
     }
@@ -515,7 +521,7 @@ function generateDiagonalLines(
   bounds: { minX: number; minY: number; maxX: number; maxY: number },
   spacing: number,
   angleDeg: number,
-  loops: readonly (readonly Pt2[])[],
+  loops: readonly IndexedLoop[],
   out: FdmPathSegment[],
 ): void {
   const sp = Math.max(0.4, spacing);
@@ -540,7 +546,7 @@ function generateGyroidLines(
   bounds: { minX: number; minY: number; maxX: number; maxY: number },
   spacing: number,
   zMm: number,
-  loops: readonly (readonly Pt2[])[],
+  loops: readonly IndexedLoop[],
   out: FdmPathSegment[],
 ): void {
   const sp = Math.max(0.8, spacing);
@@ -553,12 +559,25 @@ function generateGyroidLines(
   const rows = Math.min(180, Math.ceil(d / sp) + 1);
   for (let r = 0; r < rows; r++) {
     const baseY = bounds.minY + r * sp;
+    const rowMinY = baseY - amp;
+    const rowMaxY = baseY + amp;
+    // Skip entire gyroid row if no loop in this cluster overlaps its Y band.
+    let rowHits = false;
+    for (let li = 0; li < loops.length; li++) {
+      const il = loops[li]!;
+      if (rowMaxY >= il.minY && rowMinY <= il.maxY) {
+        rowHits = true;
+        break;
+      }
+    }
+    if (!rowHits) continue;
     const cols = Math.min(180, Math.ceil(w / stepX));
+    const phase = zPhase + r * 0.9;
     let px = bounds.minX;
-    let py = baseY + Math.sin(px * freq + zPhase + r * 0.9) * amp;
+    let py = baseY + Math.sin(px * freq + phase) * amp;
     for (let c = 1; c <= cols; c++) {
       const nx = Math.min(bounds.maxX, bounds.minX + c * stepX);
-      const ny = baseY + Math.sin(nx * freq + zPhase + r * 0.9) * amp;
+      const ny = baseY + Math.sin(nx * freq + phase) * amp;
       clipSegmentToLoops(px, py, nx, ny, loops, "infill", out);
       px = nx;
       py = ny;
@@ -566,47 +585,203 @@ function generateGyroidLines(
   }
 }
 
-function distToLoopEdge(p: Pt2, loop: readonly Pt2[]): number {
-  let minD = Infinity;
+function distToLoopEdgeSq(px: number, py: number, loop: readonly Pt2[]): number {
+  let minD2 = Infinity;
   for (let i = 0; i < loop.length; i++) {
     const a = loop[i]!;
     const b = loop[(i + 1) % loop.length]!;
     const dx = b.x - a.x;
     const dy = b.y - a.y;
     const len2 = dx * dx + dy * dy;
-    const t = len2 > 1e-9 ? Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / len2)) : 0;
-    const d = Math.hypot(p.x - (a.x + dx * t), p.y - (a.y + dy * t));
-    if (d < minD) minD = d;
+    const t = len2 > 1e-9 ? Math.max(0, Math.min(1, ((px - a.x) * dx + (py - a.y) * dy) / len2)) : 0;
+    const ex = px - (a.x + dx * t);
+    const ey = py - (a.y + dy * t);
+    const d2 = ex * ex + ey * ey;
+    if (d2 < minD2) minD2 = d2;
   }
-  return minD;
+  return minD2;
 }
 
-function hasSupportBelow(p: Pt2, lowerLoops: readonly (readonly Pt2[])[], margin: number): boolean {
+function hasSupportBelow(px: number, py: number, lowerLoops: readonly IndexedLoop[], margin: number): boolean {
   if (lowerLoops.length === 0) return false;
-  if (pointInLoopsEvenOdd(p, lowerLoops)) return true;
-  for (const loop of lowerLoops) {
-    if (distToLoopEdge(p, loop) <= margin) return true;
+  if (pointInIndexedLoopsEvenOdd(px, py, lowerLoops)) return true;
+  const m2 = margin * margin;
+  for (let i = 0; i < lowerLoops.length; i++) {
+    const il = lowerLoops[i]!;
+    if (px < il.minX - margin || px > il.maxX + margin || py < il.minY - margin || py > il.maxY + margin) {
+      continue;
+    }
+    if (distToLoopEdgeSq(px, py, il.loop) <= m2) return true;
   }
   return false;
 }
 
-/**
- * Slice the visible 3D solids/surfaces (or closed 2D profiles) in `drawing` into
- * real layered FDM toolpaths with concentric walls, clipped infill, optional brim,
- * and overhang support struts.
- */
-export function sliceDrawingForFdm(
+/** Serializable plate triangle payload suitable for Web Worker transfer. */
+export interface FdmPlatePayload {
+  /** Flat triangle vertex coordinates: `[ax,ay,az, bx,by,bz, cx,cy,cz, ...]` */
+  readonly triCoords: Float32Array;
+  readonly plateItems: readonly FdmPlateItem[];
+  readonly widthMm: number;
+  readonly depthMm: number;
+  readonly heightMm: number;
+  readonly offsetX: number;
+  readonly offsetY: number;
+}
+
+/** Extract & arrange printable solids into a flat transferable payload for worker slicing. */
+export function extractFdmPlatePayload(
   drawing: Drawing | undefined,
   settings: FdmPrintSettings,
-): FdmSliceResult {
+): FdmPlatePayload {
   const rawBodies = extractRawBodies(drawing);
   const arranged = arrangePlate(rawBodies, settings.bedX, settings.bedY, settings.autoArrange);
-  const fitsBed =
-    arranged.widthMm <= settings.bedX &&
-    arranged.depthMm <= settings.bedY &&
-    arranged.heightMm <= settings.bedZ;
+  const triCoords = new Float32Array(arranged.tris.length * 9);
+  for (let i = 0; i < arranged.tris.length; i++) {
+    const t = arranged.tris[i]!;
+    const o = i * 9;
+    triCoords[o] = t.a.x;
+    triCoords[o + 1] = t.a.y;
+    triCoords[o + 2] = t.a.z;
+    triCoords[o + 3] = t.b.x;
+    triCoords[o + 4] = t.b.y;
+    triCoords[o + 5] = t.b.z;
+    triCoords[o + 6] = t.c.x;
+    triCoords[o + 7] = t.c.y;
+    triCoords[o + 8] = t.c.z;
+  }
+  return {
+    triCoords,
+    plateItems: arranged.plateItems,
+    widthMm: arranged.widthMm,
+    depthMm: arranged.depthMm,
+    heightMm: arranged.heightMm,
+    offsetX: arranged.offsetX,
+    offsetY: arranged.offsetY,
+  };
+}
 
-  if (arranged.tris.length === 0 || arranged.heightMm <= 0) {
+function sliceFlatTrianglesAtZ(
+  triCoords: Float32Array,
+  triIndices: readonly number[],
+  z: number,
+): Pt2[][] {
+  const segs: [Pt2, Pt2][] = [];
+  for (let k = 0; k < triIndices.length; k++) {
+    const o = triIndices[k]! * 9;
+    const ax = triCoords[o]!, ay = triCoords[o + 1]!, az = triCoords[o + 2]!;
+    const bx = triCoords[o + 3]!, by = triCoords[o + 4]!, bz = triCoords[o + 5]!;
+    const cx = triCoords[o + 6]!, cy = triCoords[o + 7]!, cz = triCoords[o + 8]!;
+    let hCount = 0;
+    let hx0 = 0, hy0 = 0, hx1 = 0, hy1 = 0;
+    const b0 = az < z;
+    const b1 = bz < z;
+    const b2 = cz < z;
+    if (b0 !== b1) {
+      const t = (z - az) / (bz - az);
+      hx0 = ax + (bx - ax) * t;
+      hy0 = ay + (by - ay) * t;
+      hCount = 1;
+    }
+    if (b1 !== b2) {
+      const t = (z - bz) / (cz - bz);
+      const hx = bx + (cx - bx) * t;
+      const hy = by + (cy - by) * t;
+      if (hCount === 0) {
+        hx0 = hx; hy0 = hy; hCount = 1;
+      } else {
+        hx1 = hx; hy1 = hy; hCount = 2;
+      }
+    }
+    if (b2 !== b0 && hCount < 2) {
+      const t = (z - cz) / (az - cz);
+      const hx = cx + (ax - cx) * t;
+      const hy = cy + (ay - cy) * t;
+      if (hCount === 0) {
+        hx0 = hx; hy0 = hy; hCount = 1;
+      } else {
+        hx1 = hx; hy1 = hy; hCount = 2;
+      }
+    }
+    if (hCount === 2) {
+      const dx = hx1 - hx0;
+      const dy = hy1 - hy0;
+      if (dx * dx + dy * dy > 1e-8) {
+        segs.push([{ x: hx0, y: hy0 }, { x: hx1, y: hy1 }]);
+      }
+    }
+  }
+  if (segs.length === 0) return [];
+
+  const adj = new Map<string, number[]>();
+  const addAdj = (k: string, idx: number) => {
+    const list = adj.get(k);
+    if (list) list.push(idx);
+    else adj.set(k, [idx]);
+  };
+  const keys = segs.map(([a, b]) => [quantKey(a), quantKey(b)] as const);
+  for (let i = 0; i < segs.length; i++) {
+    addAdj(keys[i]![0], i);
+    addAdj(keys[i]![1], i);
+  }
+
+  const used = new Uint8Array(segs.length);
+  const loops: Pt2[][] = [];
+  for (let start = 0; start < segs.length; start++) {
+    if (used[start]) continue;
+    used[start] = 1;
+    const loop: Pt2[] = [segs[start]![0], segs[start]![1]];
+    let curKey = keys[start]![1];
+    const startKey = keys[start]![0];
+    let guard = 0;
+    while (curKey !== startKey && guard++ < segs.length + 2) {
+      const neighbors = adj.get(curKey);
+      if (!neighbors) break;
+      let nextIdx = -1;
+      for (const idx of neighbors) {
+        if (!used[idx]) {
+          nextIdx = idx;
+          break;
+        }
+      }
+      if (nextIdx === -1) break;
+      used[nextIdx] = 1;
+      const [ka, kb] = keys[nextIdx]!;
+      const [pa, pb] = segs[nextIdx]!;
+      if (ka === curKey) {
+        loop.push(pb);
+        curKey = kb;
+      } else {
+        loop.push(pa);
+        curKey = ka;
+      }
+    }
+    if (loop.length >= 4 && quantKey(loop[loop.length - 1]!) === quantKey(loop[0]!)) {
+      loop.pop();
+    }
+    if (loop.length >= 3 && Math.abs(signedArea(loop)) > 1e-3) {
+      if (signedArea(loop) < 0) loop.reverse();
+      loops.push(loop);
+    }
+  }
+  return loops;
+}
+
+/**
+ * Pure-data entry point: slice an already-extracted `FdmPlatePayload` into
+ * layered toolpaths. Safe to call directly inside a Web Worker with zero DOM or
+ * `Drawing` dependencies.
+ */
+export function slicePlatePayloadForFdm(
+  payload: FdmPlatePayload,
+  settings: FdmPrintSettings,
+): FdmSliceResult {
+  const fitsBed =
+    payload.widthMm <= settings.bedX &&
+    payload.depthMm <= settings.bedY &&
+    payload.heightMm <= settings.bedZ;
+
+  const triCount = Math.floor(payload.triCoords.length / 9);
+  if (triCount === 0 || payload.heightMm <= 0) {
     return {
       layers: [],
       plateItems: [],
@@ -624,58 +799,95 @@ export function sliceDrawingForFdm(
   }
 
   const layerH = Math.max(0.05, settings.layerHeightMm);
-  const totalLayers = Math.max(1, Math.min(MAX_PREVIEW_LAYERS, Math.ceil(arranged.heightMm / layerH)));
-  const rawContours: Pt2[][][] = [];
-  for (let i = 0; i < totalLayers; i++) {
-    const zSlice = (i + 0.5) * layerH;
-    rawContours.push(sliceTrianglesAtZ(arranged.tris, zSlice));
+  const totalLayers = Math.max(1, Math.min(MAX_PREVIEW_LAYERS, Math.ceil(payload.heightMm / layerH)));
+
+  // Z-bucket triangles by layer span so each layer only touches intersecting triangles.
+  const layerBuckets: number[][] = Array.from({ length: totalLayers }, () => []);
+  const tc = payload.triCoords;
+  for (let ti = 0; ti < triCount; ti++) {
+    const o = ti * 9;
+    const az = tc[o + 2]!;
+    const bz = tc[o + 5]!;
+    const cz = tc[o + 8]!;
+    const zMin = az < bz ? (az < cz ? az : cz) : (bz < cz ? bz : cz);
+    const zMax = az > bz ? (az > cz ? az : cz) : (bz > cz ? bz : cz);
+    const lStart = Math.max(0, Math.floor(zMin / layerH - 0.5));
+    const lEnd = Math.min(totalLayers - 1, Math.ceil(zMax / layerH - 0.5));
+    for (let li = lStart; li <= lEnd; li++) {
+      layerBuckets[li]!.push(ti);
+    }
   }
 
-  // Overhang support propagation (top-down).
-  const supportMasks: Set<string>[] = Array.from({ length: totalLayers }, () => new Set<string>());
+  const rawContours: IndexedLoop[][] = new Array(totalLayers);
+  for (let i = 0; i < totalLayers; i++) {
+    const zSlice = (i + 0.5) * layerH;
+    const loops = sliceFlatTrianglesAtZ(tc, layerBuckets[i]!, zSlice);
+    rawContours[i] = loops.map(indexLoop);
+  }
+
+  // Overhang support propagation (top-down) using compact typed Uint8Array masks.
+  const globalMinX = payload.plateItems.reduce((m, p) => Math.min(m, p.minX), Infinity);
+  const globalMaxX = payload.plateItems.reduce((m, p) => Math.max(m, p.maxX), -Infinity);
+  const globalMinY = payload.plateItems.reduce((m, p) => Math.min(m, p.minY), Infinity);
+  const globalMaxY = payload.plateItems.reduce((m, p) => Math.max(m, p.maxY), -Infinity);
   const supStep = Math.max(3, settings.nozzleMm * 10);
-  if (settings.supports && totalLayers > 1) {
-    const globalMinX = arranged.plateItems.reduce((m, p) => Math.min(m, p.minX), Infinity);
-    const globalMaxX = arranged.plateItems.reduce((m, p) => Math.max(m, p.maxX), -Infinity);
-    const globalMinY = arranged.plateItems.reduce((m, p) => Math.min(m, p.minY), Infinity);
-    const globalMaxY = arranged.plateItems.reduce((m, p) => Math.max(m, p.maxY), -Infinity);
-    const nx = Math.min(64, Math.max(1, Math.ceil((globalMaxX - globalMinX) / supStep)));
-    const ny = Math.min(64, Math.max(1, Math.ceil((globalMaxY - globalMinY) / supStep)));
+  const nx = Math.min(64, Math.max(1, Math.ceil((globalMaxX - globalMinX) / supStep)));
+  const ny = Math.min(64, Math.max(1, Math.ceil((globalMaxY - globalMinY) / supStep)));
+  const supportMasks: Uint8Array[] | null =
+    settings.supports && totalLayers > 1
+      ? Array.from({ length: totalLayers }, () => new Uint8Array(nx * ny))
+      : null;
+
+  if (supportMasks) {
+    const supMargin = layerH * 1.15;
     for (let i = totalLayers - 1; i >= 1; i--) {
       const upper = rawContours[i]!;
       const lower = rawContours[i - 1]!;
       if (upper.length === 0) continue;
+      const upperMask = supportMasks[i]!;
+      const lowerMask = supportMasks[i - 1]!;
+      // Compute active X/Y bounds for upper loops to skip empty cells rapidly.
+      let uMinX = Infinity, uMaxX = -Infinity, uMinY = Infinity, uMaxY = -Infinity;
+      for (let k = 0; k < upper.length; k++) {
+        const il = upper[k]!;
+        if (il.minX < uMinX) uMinX = il.minX;
+        if (il.maxX > uMaxX) uMaxX = il.maxX;
+        if (il.minY < uMinY) uMinY = il.minY;
+        if (il.maxY > uMaxY) uMaxY = il.maxY;
+      }
       for (let gx = 0; gx < nx; gx++) {
         const px = globalMinX + (gx + 0.5) * supStep;
+        const xInUpper = px >= uMinX && px <= uMaxX;
+        const rowOff = gx * ny;
         for (let gy = 0; gy < ny; gy++) {
+          const idx = rowOff + gy;
+          const neededFromAbove = upperMask[idx] === 1;
           const py = globalMinY + (gy + 0.5) * supStep;
-          const key = `${gx},${gy}`;
-          const pt: Pt2 = { x: px, y: py };
-          const neededFromAbove = supportMasks[i]!.has(key);
-          const insideUpper = pointInLoopsEvenOdd(pt, upper);
-          if ((insideUpper || neededFromAbove) && !hasSupportBelow(pt, lower, layerH * 1.15)) {
-            supportMasks[i - 1]!.add(key);
+          const insideUpper =
+            xInUpper && py >= uMinY && py <= uMaxY && pointInIndexedLoopsEvenOdd(px, py, upper);
+          if ((insideUpper || neededFromAbove) && !hasSupportBelow(px, py, lower, supMargin)) {
+            lowerMask[idx] = 1;
           }
         }
       }
     }
-    supportMasks.forEach((mask, li) => {
-      // Remove cells already inside solid geometry at layer li.
+    for (let li = 0; li < totalLayers; li++) {
       const loops = rawContours[li]!;
-      if (loops.length === 0) return;
-      for (const key of [...mask]) {
-        const [gxS, gyS] = key.split(",");
-        const pt: Pt2 = {
-          x: globalMinX + (Number(gxS) + 0.5) * supStep,
-          y: globalMinY + (Number(gyS) + 0.5) * supStep,
-        };
-        if (pointInLoopsEvenOdd(pt, loops)) mask.delete(key);
+      if (loops.length === 0) continue;
+      const mask = supportMasks[li]!;
+      for (let gx = 0; gx < nx; gx++) {
+        const px = globalMinX + (gx + 0.5) * supStep;
+        const rowOff = gx * ny;
+        for (let gy = 0; gy < ny; gy++) {
+          const idx = rowOff + gy;
+          if (mask[idx] === 1) {
+            const py = globalMinY + (gy + 0.5) * supStep;
+            if (pointInIndexedLoopsEvenOdd(px, py, loops)) mask[idx] = 0;
+          }
+        }
       }
-    });
+    }
   }
-
-  const globalMinX = arranged.plateItems.reduce((m, p) => Math.min(m, p.minX), Infinity);
-  const globalMinY = arranged.plateItems.reduce((m, p) => Math.min(m, p.minY), Infinity);
 
   const layers: FdmSlicedLayer[] = [];
   let totalExtrudeLen = 0;
@@ -688,33 +900,36 @@ export function sliceDrawingForFdm(
 
     // Brim on layer 0.
     if (i === 0 && settings.brim && loops.length > 0) {
-      for (const loop of loops) {
-        if (signedArea(loop) <= 0) continue;
+      for (const il of loops) {
+        if (signedArea(il.loop) <= 0) continue;
         for (let b = 1; b <= 3; b++) {
-          const br = offsetLoop(loop, -b * settings.nozzleMm * 1.1);
+          const br = offsetLoop(il.loop, -b * settings.nozzleMm * 1.1);
           if (br) emitLoopSegments(br, "brim", segs);
         }
       }
     }
 
     // Overhang supports.
-    const supMask = supportMasks[i]!;
-    if (supMask.size > 0) {
-      for (const key of supMask) {
-        const [gxS, gyS] = key.split(",");
-        const cx = globalMinX + (Number(gxS) + 0.5) * supStep;
-        const cy = globalMinY + (Number(gyS) + 0.5) * supStep;
-        const half = supStep * 0.42;
-        segs.push({ x1: cx - half, y1: cy - half, x2: cx + half, y2: cy - half, role: "support" });
-        segs.push({ x1: cx + half, y1: cy - half, x2: cx + half, y2: cy + half, role: "support" });
-        segs.push({ x1: cx + half, y1: cy + half, x2: cx - half, y2: cy + half, role: "support" });
+    if (supportMasks) {
+      const supMask = supportMasks[i]!;
+      const half = supStep * 0.42;
+      for (let gx = 0; gx < nx; gx++) {
+        const rowOff = gx * ny;
+        const cx = globalMinX + (gx + 0.5) * supStep;
+        for (let gy = 0; gy < ny; gy++) {
+          if (supMask[rowOff + gy] !== 1) continue;
+          const cy = globalMinY + (gy + 0.5) * supStep;
+          segs.push({ x1: cx - half, y1: cy - half, x2: cx + half, y2: cy - half, role: "support" });
+          segs.push({ x1: cx + half, y1: cy - half, x2: cx + half, y2: cy + half, role: "support" });
+          segs.push({ x1: cx + half, y1: cy + half, x2: cx - half, y2: cy + half, role: "support" });
+        }
       }
     }
 
     // Concentric walls.
-    const infillBounds: Pt2[][] = [];
-    for (const loop of loops) {
-      const outer = offsetLoop(loop, settings.nozzleMm * 0.5) ?? loop;
+    const infillBounds: IndexedLoop[] = [];
+    for (const il of loops) {
+      const outer = offsetLoop(il.loop, settings.nozzleMm * 0.5) ?? [...il.loop];
       emitLoopSegments(outer, "wallOuter", segs);
       let prev = outer;
       for (let w = 1; w < settings.wallLoops; w++) {
@@ -724,41 +939,46 @@ export function sliceDrawingForFdm(
         prev = inner;
       }
       const fillLoop = offsetLoop(prev, settings.nozzleMm * 0.4);
-      if (fillLoop) infillBounds.push(fillLoop);
+      if (fillLoop) infillBounds.push(indexLoop(fillLoop));
     }
 
-    // Solid bottom/top skins or interior infill.
+    // Solid bottom/top skins or interior infill — computed per independent part cluster!
     if (infillBounds.length > 0) {
-      let minX = Infinity;
-      let minY = Infinity;
-      let maxX = -Infinity;
-      let maxY = -Infinity;
-      for (const l of infillBounds) {
-        const bb = loopBounds(l);
-        if (bb.minX < minX) minX = bb.minX;
-        if (bb.minY < minY) minY = bb.minY;
-        if (bb.maxX > maxX) maxX = bb.maxX;
-        if (bb.maxY > maxY) maxY = bb.maxY;
-      }
-      const bounds = { minX, minY, maxX, maxY };
+      const clusters = clusterIndexedLoops(infillBounds);
       const isSkin = i < 2 || i >= totalLayers - 2;
-      if (isSkin) {
-        generateDiagonalLines(bounds, Math.max(0.4, settings.nozzleMm * 1.15), i % 2 === 0 ? 45 : -45, infillBounds, segs);
-      } else if (settings.infillPct > 0) {
-        const spacing = settings.nozzleMm / Math.max(0.05, Math.min(1, settings.infillPct / 100));
-        if (settings.infillPattern === "grid") {
-          generateDiagonalLines(bounds, spacing * 1.4, 45, infillBounds, segs);
-          generateDiagonalLines(bounds, spacing * 1.4, -45, infillBounds, segs);
-        } else if (settings.infillPattern === "gyroid") {
-          generateGyroidLines(bounds, spacing, zMm, infillBounds, segs);
-        } else {
-          generateDiagonalLines(bounds, spacing, i % 2 === 0 ? 45 : -45, infillBounds, segs);
+      const skinSpacing = Math.max(0.4, settings.nozzleMm * 1.15);
+      const infillSpacing = settings.nozzleMm / Math.max(0.05, Math.min(1, settings.infillPct / 100));
+      for (let ci = 0; ci < clusters.length; ci++) {
+        const cluster = clusters[ci]!;
+        let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+        for (let k = 0; k < cluster.length; k++) {
+          const il = cluster[k]!;
+          if (il.minX < minX) minX = il.minX;
+          if (il.minY < minY) minY = il.minY;
+          if (il.maxX > maxX) maxX = il.maxX;
+          if (il.maxY > maxY) maxY = il.maxY;
+        }
+        const bounds = { minX, minY, maxX, maxY };
+        if (isSkin) {
+          generateDiagonalLines(bounds, skinSpacing, i % 2 === 0 ? 45 : -45, cluster, segs);
+        } else if (settings.infillPct > 0) {
+          if (settings.infillPattern === "grid") {
+            generateDiagonalLines(bounds, infillSpacing * 1.4, 45, cluster, segs);
+            generateDiagonalLines(bounds, infillSpacing * 1.4, -45, cluster, segs);
+          } else if (settings.infillPattern === "gyroid") {
+            generateGyroidLines(bounds, infillSpacing, zMm, cluster, segs);
+          } else {
+            generateDiagonalLines(bounds, infillSpacing, i % 2 === 0 ? 45 : -45, cluster, segs);
+          }
         }
       }
     }
 
-    for (const s of segs) {
-      totalExtrudeLen += Math.hypot(s.x2 - s.x1, s.y2 - s.y1);
+    for (let k = 0; k < segs.length; k++) {
+      const s = segs[k]!;
+      const dx = s.x2 - s.x1;
+      const dy = s.y2 - s.y1;
+      totalExtrudeLen += Math.sqrt(dx * dx + dy * dy);
     }
     totalMoves += segs.length;
     layers.push({ index: i, zMm, segments: segs });
@@ -772,18 +992,31 @@ export function sliceDrawingForFdm(
 
   return {
     layers,
-    plateItems: arranged.plateItems,
-    widthMm: Math.round(arranged.widthMm * 10) / 10,
-    depthMm: Math.round(arranged.depthMm * 10) / 10,
-    heightMm: Math.round(arranged.heightMm * 10) / 10,
+    plateItems: payload.plateItems,
+    widthMm: Math.round(payload.widthMm * 10) / 10,
+    depthMm: Math.round(payload.depthMm * 10) / 10,
+    heightMm: Math.round(payload.heightMm * 10) / 10,
     fitsBed,
     filamentMeters,
     filamentGrams,
     estimatedMinutes,
     totalMoves,
-    bedOffsetX: Math.round(arranged.offsetX * 100) / 100,
-    bedOffsetY: Math.round(arranged.offsetY * 100) / 100,
+    bedOffsetX: Math.round(payload.offsetX * 100) / 100,
+    bedOffsetY: Math.round(payload.offsetY * 100) / 100,
   };
+}
+
+/**
+ * Slice the visible 3D solids/surfaces (or closed 2D profiles) in `drawing` into
+ * real layered FDM toolpaths with concentric walls, clipped infill, optional brim,
+ * and overhang support struts.
+ */
+export function sliceDrawingForFdm(
+  drawing: Drawing | undefined,
+  settings: FdmPrintSettings,
+): FdmSliceResult {
+  const payload = extractFdmPlatePayload(drawing, settings);
+  return slicePlatePayloadForFdm(payload, settings);
 }
 
 const ROLE_TAG: Record<FdmToolpathRole, string> = {
@@ -840,18 +1073,20 @@ export function sliceToGcode(
         lines.push(`;TYPE:${ROLE_TAG[seg.role]}`);
         lastRole = seg.role;
       }
-      const gap = Math.hypot(seg.x1 - lastX, seg.y1 - lastY);
-      if (gap > 0.25) {
+      const gx = seg.x1 - lastX;
+      const gy = seg.y1 - lastY;
+      if (gx * gx + gy * gy > 0.0625) {
         e = r4(e - 0.8);
-        lines.push(`G1 E${e} F2700`);
-        lines.push(`G0 X${r2(seg.x1)} Y${r2(seg.y1)} F6000`);
+        lines.push(`G1 E${e} F2700`, `G0 X${r2(seg.x1)} Y${r2(seg.y1)} F6000`);
         e = r4(e + 0.8);
         lines.push(`G1 E${e} F2700`);
       }
-      const len = Math.hypot(seg.x2 - seg.x1, seg.y2 - seg.y1);
-      if (len <= 1e-4) continue;
-      e = r4(e + len * eFactor);
-      lines.push(["G1", "X" + r2(seg.x2), "Y" + r2(seg.y2), "E" + e, "F" + layerFeed].join(" "));
+      const dx = seg.x2 - seg.x1;
+      const dy = seg.y2 - seg.y1;
+      const lenSq = dx * dx + dy * dy;
+      if (lenSq <= 1e-8) continue;
+      e = r4(e + Math.sqrt(lenSq) * eFactor);
+      lines.push("G1 X" + r2(seg.x2) + " Y" + r2(seg.y2) + " E" + e + " F" + layerFeed);
       lastX = seg.x2;
       lastY = seg.y2;
     }

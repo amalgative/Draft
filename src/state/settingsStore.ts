@@ -18,6 +18,10 @@ import {
   DEFAULT_VISUAL_STYLE,
   type VisualStyle,
 } from "../engine/render3d/visualStyle";
+import {
+  DEFAULT_PERFORMANCE_MODE,
+  type PerformanceMode,
+} from "../engine/performanceMode";
 import { applyLightingPreset, type LightingPresetId } from "../engine/render3d/lightingRig";
 import { setAutoUpdateAssocViewsEnabled } from "../engine/render3d/assocViews";
 import { DEFAULT_ARRANGEMENT, type VportArrangement } from "../engine/render3d/viewports";
@@ -1018,6 +1022,8 @@ export interface DraftingSettings {
   titleblockPresets?: TitleblockPreset[];
   /** Saved Render Studio `.amren` look presets. */
   renderPresets?: RenderPreset[];
+  /** Adaptive graphics/viewport budget for low-power vs workstation hardware. */
+  performanceMode: PerformanceMode;
 }
 
 /** §10.5's three positions. */
@@ -1248,6 +1254,7 @@ export const useSettingsStore = create<SettingsStore>((set) => ({
     bimDefaultPoche: "solid",
     titleblockPresets: [],
     renderPresets: [],
+    performanceMode: DEFAULT_PERFORMANCE_MODE,
   },
   units: { ...DEFAULT_UNITS },
   setTheme: (t) => set((s) => ({ theme: { ...s.theme, ...t } })),

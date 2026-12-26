@@ -59,6 +59,7 @@ export interface CreateLightingOptions {
   readonly getCustomPbrMaterials: () => readonly MeshStandardMaterial[];
   readonly getSceneBounds?: () => BoxBounds3D | null;
   readonly getSolidMeshes?: () => readonly Mesh[];
+  readonly getAllowShadows?: () => boolean;
   readonly onAsyncEnvLoaded?: () => void;
 }
 
@@ -66,6 +67,7 @@ export interface LightingController {
   readonly headlight: DirectionalLight;
   readonly fillLight: DirectionalLight;
   readonly getActiveClipPlanes: () => Plane[];
+  readonly markShadowsDirty: () => void;
   readonly apply: (rig: LightingRigState) => void;
   readonly dispose: () => void;
 }
@@ -502,9 +504,11 @@ export function createLightingController(opts: CreateLightingOptions): LightingC
     hemisphere.color.setHex(rig.hemisphereSky);
     hemisphere.groundColor.setHex(rig.hemisphereGround);
     hemisphere.intensity = rig.hemisphereIntensity;
+    const shadowsAllowed = opts.getAllowShadows ? opts.getAllowShadows() : true;
+    const effectiveShadows = rig.shadowsEnabled && shadowsAllowed;
     headlight.color.setHex(rig.keyColor);
     headlight.intensity = rig.keyIntensity;
-    headlight.castShadow = rig.shadowsEnabled;
+    headlight.castShadow = effectiveShadows;
     headlight.shadow.radius = rig.shadowRadius;
     headlight.shadow.bias = rig.shadowBias;
     headlight.shadow.normalBias = rig.shadowNormalBias;
@@ -515,9 +519,16 @@ export function createLightingController(opts: CreateLightingOptions): LightingC
       m.metalness = rig.defaultMetalness;
     }
     if (renderer.shadowMap) {
-      renderer.shadowMap.enabled = rig.shadowsEnabled;
+      renderer.shadowMap.enabled = effectiveShadows;
+      // Static world-space sun/moon (Daylight, Night, Studio): freeze shadow map
+      // between geometry/lighting edits instead of re-rendering it on every orbit/walk frame.
+      const worldFixedLight = rig.preset !== "draft";
+      renderer.shadowMap.autoUpdate = !worldFixedLight;
+      if (effectiveShadows && worldFixedLight) {
+        renderer.shadowMap.needsUpdate = true;
+      }
     }
-    groundMesh.visible = rig.pbrEnabled && rig.shadowsEnabled && rig.groundPlane;
+    groundMesh.visible = rig.pbrEnabled && effectiveShadows && rig.groundPlane;
     if ("toneMapping" in renderer) {
       const tm =
         rig.toneMapping === "aces"
@@ -653,10 +664,17 @@ export function createLightingController(opts: CreateLightingOptions): LightingC
     pmrem?.dispose();
   };
 
+  const markShadowsDirty = (): void => {
+    if (renderer.shadowMap && renderer.shadowMap.enabled) {
+      renderer.shadowMap.needsUpdate = true;
+    }
+  };
+
   return {
     headlight,
     fillLight,
     getActiveClipPlanes: () => activeClipPlanes,
+    markShadowsDirty,
     apply,
     dispose,
   };

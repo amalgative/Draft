@@ -1,6 +1,7 @@
 import { POINT_STYLES } from "../../engine/render/entityRenderer";
 import { TOOLBAR_SIZES } from "../toolbarIds";
 import { VISUAL_STYLES } from "../../engine/render3d/visualStyle";
+import { PERFORMANCE_MODES } from "../../engine/performanceMode";
 import { LIGHTING_PRESET_IDS } from "../../engine/render3d/lightingRig";
 import { VPORT_ARRANGEMENTS } from "../../engine/render3d/viewports";
 import { RIBBON_ALIGNMENTS, RIBBON_DOCKS, RIBBON_ICON_SIZES } from "../ribbonLayout";
@@ -1076,6 +1077,20 @@ export const SETTINGS_TREE: readonly SettingGroup[] = [
             "3d.vport.reading",
           ]) },
           { key: "viewTransitionMs", label: "View transition", hint: "Milliseconds for an eased camera move. Zero is instant.", labelKey: "3d.viewTransitionMs.label", hintKey: "3d.viewTransitionMs.hint", command: "VIEWTRANS", control: num(0, 5000, 10) },
+          {
+            key: "performanceMode",
+            label: "Performance mode",
+            hint: "Balances pixel ratio, shadows, SSAO, and sub-pixel culling for low-power laptops or full workstation fidelity.",
+            labelKey: "3d.performanceMode.label",
+            hintKey: "3d.performanceMode.hint",
+            command: "PERFMODE",
+            control: choiceKeyed(PERFORMANCE_MODES, [
+              "3d.perfMode.auto",
+              "3d.perfMode.balanced",
+              "3d.perfMode.lowPower",
+              "3d.perfMode.highQuality",
+            ]),
+          },
           { key: "lightingPreset", label: "3D lighting & IBL preset", hint: "Default PBR environment and key/fill lighting preset for 3D viewports.", labelKey: "3d.lightingPreset.label", hintKey: "3d.lightingPreset.hint", command: "LIGHTING", control: choiceKeyed(LIGHTING_PRESET_IDS, [
             "3d.lighting.draft",
             "3d.lighting.studio",

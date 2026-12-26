@@ -21,10 +21,50 @@ export interface InstancedPartition {
 export function adaptiveTessellationTolerance(
   entityCount: number,
   baseTolerance: number,
+  lowPower = false,
 ): number {
-  if (entityCount > 5000) return baseTolerance * 4;
-  if (entityCount > 1000) return baseTolerance * 2;
-  return baseTolerance;
+  const mult = lowPower ? 2 : 1;
+  if (entityCount > 5000) return baseTolerance * 4 * mult;
+  if (entityCount > 1000) return baseTolerance * 2 * mult;
+  if (entityCount > 250 && lowPower) return baseTolerance * 1.5 * mult;
+  return baseTolerance * mult;
+}
+
+export interface MergeableFaceMesh {
+  readonly positions: Float32Array;
+  readonly normals: Float32Array;
+  readonly colors: Float32Array;
+  readonly triangleCount: number;
+}
+
+/**
+ * Merge multiple static `FaceMesh` buffers sharing a material into one contiguous
+ * Float32Array geometry to collapse WebGL draw calls on large BIM/3D models.
+ */
+export function mergeFaceMeshes(meshes: readonly MergeableFaceMesh[]): MergeableFaceMesh | null {
+  let totalFloats = 0;
+  let totalTris = 0;
+  for (let i = 0; i < meshes.length; i++) {
+    const m = meshes[i]!;
+    if (m.triangleCount === 0) continue;
+    totalFloats += m.positions.length;
+    totalTris += m.triangleCount;
+  }
+  if (totalTris === 0) return null;
+  if (meshes.length === 1) return meshes[0]!;
+  const positions = new Float32Array(totalFloats);
+  const normals = new Float32Array(totalFloats);
+  const colors = new Float32Array(totalFloats);
+  let off = 0;
+  for (let i = 0; i < meshes.length; i++) {
+    const m = meshes[i]!;
+    if (m.triangleCount === 0) continue;
+    positions.set(m.positions, off);
+    normals.set(m.normals, off);
+    colors.set(m.colors, off);
+    off += m.positions.length;
+  }
+  return { positions, normals, colors, triangleCount: totalTris };
 }
 
 function solidFingerprint(s: SolidEntity): string | null {

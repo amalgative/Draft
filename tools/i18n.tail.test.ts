@@ -291,8 +291,8 @@ const CLASSIFIER_CASES: readonly [string, number, string, boolean][] = [
   // Second argument to an undo wrapper that is not named `ctx.modify`.
   // ⚠ 316 → 354 on 2026-12-17: PropertiesPanel Drawing Overview card + SSR
   //   useSyncExternalStore snapshot added above it. Re-aimed on this guard's own instruction.
-  // ⚠ 354 → 357 on 2026-12-23: Track C added block/component action imports above it.
-  ["src/ui/panels/PropertiesPanel.tsx", 357, "Change plot style", true],
+  // ⚠ 357 → 417 on 2026-12-26: Wave 17 added live node parameter sliders above it.
+  ["src/ui/panels/PropertiesPanel.tsx", 417, "Change plot style", true],
   // Mid-line `label:` in a single-line return; five siblings bucketed correctly.
   // ⚠ 766 → 767 on 2026-09-07: QDIM added one import line above it. A case
   // pinned to a LINE NUMBER re-aims every time anything is inserted earlier in

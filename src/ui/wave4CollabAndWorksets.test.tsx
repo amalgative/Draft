@@ -54,7 +54,7 @@ describe("Wave 4 Collaboration & BIM Worksets", () => {
     expect(runsWithoutADrawing("panel.collab")).toBe(true);
   });
 
-  it("opens standalone Collaboration modal from StartScreen without a drawing", () => {
+  it("opens standalone Collaboration modal from StartScreen without a drawing", async () => {
     const unserve = serveDocuments(() => {
       const drawing = new Drawing("w4-shell", "Shell");
       const session = new CommandSession(drawing, {
@@ -68,9 +68,17 @@ describe("Wave 4 Collaboration & BIM Worksets", () => {
     const el = mount(<StartScreen />);
     const btn = el.querySelector<HTMLButtonElement>('[data-testid="start-collab-btn"]')!;
     expect(btn).not.toBeNull();
-    act(() => btn.click());
+    await act(async () => {
+      btn.click();
+      await Promise.resolve();
+    });
     const modal = el.querySelector('[data-testid="start-collab-modal"]');
     expect(modal).not.toBeNull();
+    for (let i = 0; i < 100 && !modal!.querySelector('[data-testid="collab-create-space-form"]'); i++) {
+      await act(async () => {
+        await new Promise((r) => setTimeout(r, 15));
+      });
+    }
     expect(modal!.querySelector('[data-testid="collab-create-space-form"]')).not.toBeNull();
     expect(modal!.querySelector('[data-testid="collab-otp-form"]')).not.toBeNull();
     unserve();
