@@ -481,6 +481,7 @@ export function SheetWorkspaceViewport({
   const [busyPdf, setBusyPdf] = useState(false);
   const [cdProgress, setCdProgress] = useState<string | null>(null);
   const [unplacedOpen, setUnplacedOpen] = useState(false);
+  const [stampPreview, setStampPreview] = useState(false);
   const [tbOpen, setTbOpen] = useState(false);
   const [cadTbOpen, setCadTbOpen] = useState(false);
   const [detailScale, setDetailScale] = useState<number>(20);
@@ -1737,6 +1738,35 @@ export function SheetWorkspaceViewport({
                             {dragHud}
                           </div>
                         )}
+                        {stampPreview && (() => {
+                          const revs = revisionsOnSheet(activeBimSheet, bimState.model.clouds(), bimState.model.revisions());
+                          const latestRev = revs[revs.length - 1];
+                          return (
+                            <div
+                              data-testid="sheet-studio-stamp-overlay"
+                              style={{
+                                position: "absolute",
+                                bottom: 16,
+                                right: 16,
+                                padding: "8px 12px",
+                                border: "2px solid #b91c1c",
+                                borderRadius: 4,
+                                background: "rgba(255,255,255,0.88)",
+                                color: "#991b1b",
+                                font: "700 10px/1.35 ui-monospace, SFMono-Regular, Menlo, monospace",
+                                textTransform: "uppercase",
+                                letterSpacing: 0.6,
+                                transform: "rotate(-4deg)",
+                                pointerEvents: "none",
+                                boxShadow: "0 2px 8px rgba(0,0,0,0.12)",
+                              }}
+                            >
+                              <div>{activeBimSheet.number} · {latestRev ? `REV ${latestRev.number}` : "DRAFT"}</div>
+                              <div>{latestRev ? latestRev.date : new Date().toISOString().slice(0, 10)}</div>
+                              {latestRev?.description && <div style={{ maxWidth: 180, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{latestRev.description}</div>}
+                            </div>
+                          );
+                        })()}
                       </div>
                     );
                   })()
@@ -1788,6 +1818,8 @@ export function SheetWorkspaceViewport({
                 ) : null}
               </div>
               {isBim && bimState && activeBimSheet && (() => {
+                const viewIds = new Set(activeBimSheet.viewports.map((v) => v.viewId));
+                const cloudsOnSheet = bimState.model.clouds().filter((c) => viewIds.has(c.viewId));
                 const revs = revisionsOnSheet(activeBimSheet, bimState.model.clouds(), bimState.model.revisions());
                 const summary = revs.length > 0 ? revisionSchedule(revs) : "—";
                 return (
@@ -1796,6 +1828,7 @@ export function SheetWorkspaceViewport({
                     style={{
                       display: "flex",
                       alignItems: "center",
+                      justifyContent: "space-between",
                       gap: 8,
                       padding: "4px 10px",
                       borderRadius: 4,
@@ -1804,8 +1837,33 @@ export function SheetWorkspaceViewport({
                       fontSize: 11,
                     }}
                   >
-                    <strong style={{ color: "var(--text-dim)" }}>{t("sheetStudio.revisionsHeading")}</strong>
-                    <span>{summary}</span>
+                    <div style={{ display: "flex", alignItems: "center", gap: 8, minWidth: 0 }}>
+                      <strong style={{ color: "var(--text-dim)" }}>{t("sheetStudio.revisionsHeading")}</strong>
+                      <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{summary}</span>
+                      {cloudsOnSheet.length > 0 && (
+                        <span
+                          style={{
+                            padding: "1px 6px",
+                            borderRadius: 10,
+                            border: "1px solid var(--border)",
+                            color: "var(--text-dim)",
+                            fontSize: 10,
+                            whiteSpace: "nowrap",
+                          }}
+                        >
+                          {t("sheetStudio.linkedIssues", { count: String(cloudsOnSheet.length) })}
+                        </span>
+                      )}
+                    </div>
+                    <button
+                      type="button"
+                      data-testid="sheet-studio-stamp-preview"
+                      aria-pressed={stampPreview}
+                      style={{ ...toolBtn(stampPreview), padding: "2px 8px", fontSize: 10 }}
+                      onClick={() => setStampPreview((v) => !v)}
+                    >
+                      {t("sheetStudio.stampPreview")}
+                    </button>
                   </div>
                 );
               })()}

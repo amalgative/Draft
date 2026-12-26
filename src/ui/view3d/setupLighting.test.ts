@@ -1,4 +1,15 @@
-import { Color, EquirectangularReflectionMapping, Scene, Texture, type WebGLRenderer } from "three";
+import {
+  Color,
+  CubeReflectionMapping,
+  CubeTexture,
+  CubeUVReflectionMapping,
+  EquirectangularReflectionMapping,
+  OrthographicCamera,
+  PerspectiveCamera,
+  Scene,
+  Texture,
+  type WebGLRenderer,
+} from "three";
 import { describe, expect, it } from "vitest";
 import {
   DEFAULT_CLIP_PLANE,
@@ -7,7 +18,12 @@ import {
   LIGHTING_PRESETS,
   type LightingRigState,
 } from "../../engine/render3d/lightingRig";
-import { createLightingController } from "./setupLighting";
+import {
+  createLightingController,
+  fitShadowCameraParams,
+  guardOrthographicBackground,
+  isSkyboxBackgroundTexture,
+} from "./setupLighting";
 
 function makeRig(patch: Partial<LightingRigState> = {}): LightingRigState {
   return {
@@ -75,6 +91,71 @@ describe("setupLighting — orthographic skybox cube guard", () => {
 
     controller.apply(makeRig({ backdropMode: "gradient", backdropTopColor: 0x112233, backdropColor: 0xddeeff }));
     expect(scene.background).toBeDefined();
+    controller.dispose();
+  });
+
+  it("detects skybox background textures and guards orthographic cameras against stale cube/equirectangular backgrounds", () => {
+    const equirect = new Texture();
+    equirect.mapping = EquirectangularReflectionMapping;
+    const cubeUv = new Texture();
+    cubeUv.mapping = CubeUVReflectionMapping;
+    const cubeRef = new Texture();
+    cubeRef.mapping = CubeReflectionMapping;
+    const cubeTex = new CubeTexture();
+    const uvPlane = new Texture();
+
+    expect(isSkyboxBackgroundTexture(equirect)).toBe(true);
+    expect(isSkyboxBackgroundTexture(cubeUv)).toBe(true);
+    expect(isSkyboxBackgroundTexture(cubeRef)).toBe(true);
+    expect(isSkyboxBackgroundTexture(cubeTex)).toBe(true);
+    expect(isSkyboxBackgroundTexture(uvPlane)).toBe(false);
+    expect(isSkyboxBackgroundTexture(new Color(0xffffff))).toBe(false);
+
+    const scene = new Scene();
+    const ortho = new OrthographicCamera();
+    const persp = new PerspectiveCamera();
+
+    // Perspective camera keeps the skybox texture untouched.
+    scene.background = equirect;
+    expect(guardOrthographicBackground(scene, persp, 0xf8fafc)).toBe(false);
+    expect(scene.background).toBe(equirect);
+
+    // Orthographic camera strips stale skybox textures to a flat background Color.
+    for (const tex of [equirect, cubeUv, cubeRef, cubeTex]) {
+      scene.background = tex;
+      expect(guardOrthographicBackground(scene, ortho, 0xf8fafc)).toBe(true);
+      expect(scene.background).toBeInstanceOf(Color);
+      expect((scene.background as unknown as Color).getHex()).toBe(0xf8fafc);
+    }
+
+    // Standard UV gradient textures are unaffected under orthographic projection.
+    scene.background = uvPlane;
+    expect(guardOrthographicBackground(scene, ortho, 0xf8fafc)).toBe(false);
+    expect(scene.background).toBe(uvPlane);
+  });
+
+  it("fits directional shadow camera bounds to scene extents and sets Z-up skybox rotation", () => {
+    const empty = fitShadowCameraParams(null);
+    expect(empty.halfExtent).toBe(25);
+    expect(empty.far).toBe(500);
+
+    const large = fitShadowCameraParams({
+      minX: 0,
+      minY: 0,
+      minZ: 0,
+      maxX: 1000,
+      maxY: 1000,
+      maxZ: 400,
+    });
+    expect(large.halfExtent).toBeGreaterThan(800);
+    expect(large.far).toBeGreaterThan(large.halfExtent * 4);
+    expect(large.center).toEqual([500, 500, 200]);
+
+    const { scene, controller } = makeController(0xf8fafc);
+    controller.apply(makeRig({ envRotationDeg: 90 }));
+    expect(scene.backgroundRotation.x).toBeCloseTo(Math.PI / 2, 5);
+    expect(scene.backgroundRotation.y).toBeCloseTo(Math.PI / 2, 5);
+    expect(scene.environmentRotation.x).toBeCloseTo(Math.PI / 2, 5);
     controller.dispose();
   });
 });

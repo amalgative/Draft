@@ -5,8 +5,11 @@ import {
   Box3,
   Box3Helper,
   BoxGeometry,
+  type Camera,
   CanvasTexture,
   Color,
+  CubeReflectionMapping,
+  CubeUVReflectionMapping,
   DirectionalLight,
   DoubleSide,
   EquirectangularReflectionMapping,
@@ -34,11 +37,109 @@ import {
   ShadowMaterial,
   SpotLight,
   SRGBColorSpace,
+  Texture,
   TextureLoader,
   Vector3,
   type WebGLRenderer,
   type WebGLRenderTarget,
 } from "three";
+
+/**
+ * True when `bg` is a texture mapping that causes Three.js `WebGLBackground`
+ * to render its internal `BoxGeometry(1, 1, 1)` skybox mesh. Under an
+ * `OrthographicCamera`, that unit cube has no perspective divide and draws as
+ * a literal 1×1×1 box in the center of the viewport.
+ */
+export function isSkyboxBackgroundTexture(bg: unknown): boolean {
+  if (!(bg instanceof Texture)) return false;
+  const anyTex = bg as Texture & { isCubeTexture?: boolean };
+  return (
+    Boolean(anyTex.isCubeTexture) ||
+    bg.mapping === EquirectangularReflectionMapping ||
+    bg.mapping === CubeReflectionMapping ||
+    bg.mapping === CubeUVReflectionMapping
+  );
+}
+
+/**
+ * Safety invariant called right before rendering: if the active camera is not
+ * perspective and `scene.background` is still a cube/equirectangular skybox
+ * texture (e.g. stale state from another pane or a projection transition),
+ * replace it with a plain background `Color` so the 1×1×1 skybox cube never renders.
+ */
+/**
+ * Compute orthographic shadow-camera extents from scene bounds so directional
+ * shadows cover the whole model instead of Three.js's default [-5, 5] box.
+ */
+export function fitShadowCameraParams(bounds: BoxBounds3D | null): {
+  readonly halfExtent: number;
+  readonly near: number;
+  readonly far: number;
+  readonly center: readonly [number, number, number];
+} {
+  if (!bounds) {
+    return { halfExtent: 25, near: 0.1, far: 500, center: [0, 0, 0] };
+  }
+  const sx = Math.max(0, bounds.maxX - bounds.minX);
+  const sy = Math.max(0, bounds.maxY - bounds.minY);
+  const sz = Math.max(0, bounds.maxZ - bounds.minZ);
+  const cx = (bounds.minX + bounds.maxX) / 2;
+  const cy = (bounds.minY + bounds.maxY) / 2;
+  const cz = (bounds.minZ + bounds.maxZ) / 2;
+  const radius = Math.max(10, 0.5 * Math.hypot(sx, sy, sz) * 1.15);
+  return {
+    halfExtent: radius,
+    near: 0.1,
+    far: Math.max(500, radius * 8),
+    center: [cx, cy, cz],
+  };
+}
+
+const DEFAULT_SHADOW_MAP_SIZE = 1024;
+
+function syncDirectionalShadowCamera(
+  light: DirectionalLight,
+  bounds: BoxBounds3D | null,
+  mapSize = DEFAULT_SHADOW_MAP_SIZE,
+): void {
+  const shadow = light.shadow;
+  if (!shadow) return;
+  const params = fitShadowCameraParams(bounds);
+  const cam = shadow.camera;
+  if (cam) {
+    cam.left = -params.halfExtent;
+    cam.right = params.halfExtent;
+    cam.top = params.halfExtent;
+    cam.bottom = -params.halfExtent;
+    cam.near = params.near;
+    cam.far = params.far;
+    if (typeof cam.updateProjectionMatrix === "function") {
+      cam.updateProjectionMatrix();
+    }
+  }
+  if (shadow.mapSize && (shadow.mapSize.x !== mapSize || shadow.mapSize.y !== mapSize)) {
+    shadow.mapSize.set(mapSize, mapSize);
+    if (shadow.map) {
+      shadow.map.dispose();
+      shadow.map = null;
+    }
+  }
+}
+
+export function guardOrthographicBackground(
+  scene: Scene,
+  camera: Camera,
+  fallbackBgHex: number,
+): boolean {
+  if ((camera as Camera & { isPerspectiveCamera?: boolean }).isPerspectiveCamera) {
+    return false;
+  }
+  if (!isSkyboxBackgroundTexture(scene.background)) {
+    return false;
+  }
+  scene.background = new Color(fallbackBgHex);
+  return true;
+}
 import {
   clipPlaneVector,
   iblPaletteForPreset,
@@ -130,6 +231,7 @@ export function createLightingController(opts: CreateLightingOptions): LightingC
   };
 
   const sectionPlane = new Plane(new Vector3(0, 0, -1), 0);
+  let lastShadowMapSize = DEFAULT_SHADOW_MAP_SIZE;
   const boxPlanes: Plane[] = [
     new Plane(),
     new Plane(),
@@ -512,6 +614,10 @@ export function createLightingController(opts: CreateLightingOptions): LightingC
     headlight.shadow.radius = rig.shadowRadius;
     headlight.shadow.bias = rig.shadowBias;
     headlight.shadow.normalBias = rig.shadowNormalBias;
+    const shadowBounds = opts.getSceneBounds?.() ?? null;
+    const desiredMapSize = rig.shadowMapSize ?? DEFAULT_SHADOW_MAP_SIZE;
+    lastShadowMapSize = desiredMapSize;
+    syncDirectionalShadowCamera(headlight, shadowBounds, desiredMapSize);
     fillLight.color.setHex(rig.fillColor);
     fillLight.intensity = rig.fillIntensity;
     for (const m of opts.getBasePbrMaterials()) {
@@ -563,11 +669,13 @@ export function createLightingController(opts: CreateLightingOptions): LightingC
       }
     }
     const envRad = (rig.envRotationDeg * Math.PI) / 180;
+    // Draft is Z-up while Three.js equirectangular/PMREM skyboxes are Y-up:
+    // Rx(PI/2) * Ry(envRad) maps world +Z to skybox zenith +Y and spins azimuth horizontally.
     if ("environmentRotation" in scene && scene.environmentRotation) {
-      scene.environmentRotation.y = envRad;
+      scene.environmentRotation.set(Math.PI / 2, envRad, 0, "XYZ");
     }
     if ("backgroundRotation" in scene && scene.backgroundRotation) {
-      scene.backgroundRotation.y = envRad;
+      scene.backgroundRotation.set(Math.PI / 2, envRad, 0, "XYZ");
     }
     const isPersp = rig.projection === "perspective";
     if (rig.backdropMode === "solid") {
@@ -665,6 +773,11 @@ export function createLightingController(opts: CreateLightingOptions): LightingC
   };
 
   const markShadowsDirty = (): void => {
+    syncDirectionalShadowCamera(
+      headlight,
+      opts.getSceneBounds?.() ?? null,
+      lastShadowMapSize,
+    );
     if (renderer.shadowMap && renderer.shadowMap.enabled) {
       renderer.shadowMap.needsUpdate = true;
     }

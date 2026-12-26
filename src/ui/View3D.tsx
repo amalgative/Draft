@@ -58,12 +58,15 @@ import {
   fpForwardVector,
   fpStateToCameraBookmark,
   jumpToFloor,
+  moveWalkKeyframe,
   projectMinimapPose,
   projectMinimapRects,
   recordWalkSample,
+  removeWalkKeyframe,
   sampleGamepads,
   sampleWalkPath,
   stepFpWalkthrough,
+  triggerGamepadRumble,
   unitsPerMeter,
   type FpWalkMode,
   type FpWalkState,
@@ -72,6 +75,7 @@ import {
   type MinimapRect,
   type WalkFloorSurface,
   type WalkPathRecorder,
+  type WalkPlaybackMode,
   type WalkSettings,
 } from "../engine/render3d/fpWalkthrough";
 import { listCameraBookmarks, saveCameraBookmark, type CameraBookmark } from "../engine/render3d/cameraBookmarks";
@@ -92,11 +96,13 @@ import {
   LIGHTING_PRESET_IDS,
   lightingPresetLabel,
   resolveUvTransform,
+  SHADOW_MAP_SIZES,
   subscribeLightingState,
   sunDirectionFromAngles,
   updateLightingState,
   updateSceneLight,
   type LightingPresetId,
+  type ShadowMapSize,
 } from "../engine/render3d/lightingRig";
 import {
   applySectionBoxHandleDrag,
@@ -108,7 +114,7 @@ import {
   spotLightConeSegments,
   type SectionBoxAxis,
 } from "../engine/render3d/renderGizmos";
-import { createLightingController } from "./view3d/setupLighting";
+import { createLightingController, guardOrthographicBackground } from "./view3d/setupLighting";
 import { computeAspectCropRect, compositionGuideSegments } from "../engine/render3d/compositionGuides";
 import {
   extractPbrProps,
@@ -564,6 +570,8 @@ export function View3D({
   const [walkSettings, setWalkSettings] = useState<WalkSettings>(DEFAULT_WALK_SETTINGS);
   const walkSettingsRef = useRef<WalkSettings>(DEFAULT_WALK_SETTINGS);
   walkSettingsRef.current = walkSettings;
+  const [walkKeyframes, setWalkKeyframes] = useState<{ id: string; name: string; durationSec: number }[]>([]);
+  const walkDurationsRef = useRef<Record<string, number>>({});
   const [perfBadge, setPerfBadge] = useState<{ fps: number; drawCalls: number } | null>(null);
   const [showLowPowerHint, setShowLowPowerHint] = useState(false);
   const fpsMonitorRef = useRef<SustainedFpsMonitor>(new SustainedFpsMonitor());
@@ -579,6 +587,9 @@ export function View3D({
     togglePlay: () => void;
     exportFrames: () => Promise<void>;
     jumpLevel: (elevation: number) => void;
+    syncKeyframes: () => void;
+    moveKeyframe: (index: number, dir: -1 | 1) => void;
+    removeKeyframe: (index: number) => void;
   } | null>(null);
 
   useEffect(() => {
@@ -1267,8 +1278,11 @@ export function View3D({
       depthWrite: false,
     });
 
+    let lastAppliedLighting = getLightingState();
     const applyLightingRig = () => {
-      lighting.apply(getLightingState());
+      const rig = getLightingState();
+      lastAppliedLighting = rig;
+      lighting.apply(rig);
     };
 
     let solidMesh: Mesh | null = null;
@@ -1712,6 +1726,16 @@ export function View3D({
         perspCamera.clearViewOffset();
       }
       const activeCam = fpState?.active ? perspCamera : activeCamera();
+      // Sync global lighting state if it changed while this pane was inactive
+      // (so background panes never hold a stale projection/backdrop), and guard
+      // against Three.js WebGLBackground's 1x1x1 skybox cube in orthographic view.
+      if (getLightingState() !== lastAppliedLighting) {
+        applyLightingRig();
+      }
+      if (guardOrthographicBackground(scene, activeCam, resolveBgNum())) {
+        applyLightingRig();
+        guardOrthographicBackground(scene, activeCam, resolveBgNum());
+      }
       const perfProfile = resolvePerformanceProfile(
         useSettingsStore.getState().drafting.performanceMode,
         interacting || Boolean(fpState?.active),
@@ -4332,6 +4356,17 @@ export function View3D({
       bus.emit("cli:output", { text: t("walkthrough.echo.shotSaved", { name: label }), kind: "info" });
     };
 
+    const syncKeyframeUi = () => {
+      const source = fpLastRecorded.length > 0 ? fpLastRecorded : listCameraBookmarks(drawing.id);
+      setWalkKeyframes(
+        source.map((bm) => ({
+          id: bm.name,
+          name: bm.name,
+          durationSec: walkDurationsRef.current[bm.name] ?? 2.2,
+        })),
+      );
+    };
+
     const flushWalkRecorder = () => {
       if (!fpRecorder) return;
       const saved = fpRecorder.frames;
@@ -4341,6 +4376,7 @@ export function View3D({
         saveCameraBookmark(drawing.id, saved[i]!);
       }
       if (saved.length > 0) {
+        syncKeyframeUi();
         bus.emit("cli:output", {
           text: t("walkthrough.echo.pathSaved", { count: String(saved.length) }),
           kind: "info",
@@ -4404,7 +4440,14 @@ export function View3D({
           return;
         }
         const elapsedSec = Math.max(0, (now - fpPlayStart) / 1000);
-        const frame = sampleWalkPath(source, elapsedSec);
+        const segDurs = source.slice(0, -1).map((bm) => walkDurationsRef.current[bm.name] ?? 2.2);
+        const frame = sampleWalkPath(
+          source,
+          elapsedSec,
+          2.2,
+          walkSettingsRef.current.playbackMode,
+          segDurs,
+        );
         if (!frame) {
           stopWalkPlayback();
           publishWalkHud(fpState);
@@ -4495,7 +4538,10 @@ export function View3D({
       const pads = typeof navigator !== "undefined" && typeof navigator.getGamepads === "function"
         ? navigator.getGamepads()
         : [];
-      const gp = sampleGamepads(Array.from(pads ?? []), fpGamepadEdge, {
+      const padList = Array.from(pads ?? []);
+      const activePad = padList.find((g): g is Gamepad => Boolean(g && g.connected)) ?? null;
+      const gp = sampleGamepads(padList, fpGamepadEdge, {
+        deadzone: walkSettingsRef.current.deadzone,
         invertY: fpState.invertY || walkSettingsRef.current.invertY,
         dtSec,
       });
@@ -4508,10 +4554,12 @@ export function View3D({
       }
       if (gp.toggleModePressed) {
         fpState = { ...fpState, mode: fpState.mode === "walk" ? "fly" : "walk" };
+        if (walkSettingsRef.current.rumbleEnabled) triggerGamepadRumble(activePad, 0.25, 65);
         stateChangedHud = true;
       }
       if (gp.captureBookmarkPressed) {
         captureWalkShot();
+        if (walkSettingsRef.current.rumbleEnabled) triggerGamepadRumble(activePad, 0.4, 90);
       }
       if (gp.speedUpPressed || gp.speedDownPressed) {
         const scale = unitsPerMeter(unitsOf(drawing).baseUnit);
@@ -4750,6 +4798,17 @@ export function View3D({
         fpState = jumpToFloor(fpState, elevation);
         publishWalkHud(fpState);
         draw();
+      },
+      syncKeyframes: syncKeyframeUi,
+      moveKeyframe: (index: number, dir: -1 | 1) => {
+        const base = fpLastRecorded.length > 0 ? fpLastRecorded : listCameraBookmarks(drawing.id);
+        fpLastRecorded = moveWalkKeyframe(base, index, dir);
+        syncKeyframeUi();
+      },
+      removeKeyframe: (index: number) => {
+        const base = fpLastRecorded.length > 0 ? fpLastRecorded : listCameraBookmarks(drawing.id);
+        fpLastRecorded = removeWalkKeyframe(base, index);
+        syncKeyframeUi();
       },
     };
 
@@ -5032,12 +5091,16 @@ export function View3D({
     initPaneStyle(paneId, defaultStyle),
   );
   const [lightingPreset, setLightingPreset] = useState<LightingPresetId>(() => getLightingState().preset);
+  const [aoEnabled, setAoEnabled] = useState<boolean>(() => getLightingState().aoEnabled);
+  const [shadowMapSize, setShadowMapSize] = useState<ShadowMapSize>(() => getLightingState().shadowMapSize ?? 1024);
   useEffect(() => {
     const gated = activeDocumentOnly(drawing.id, activeDocumentId);
     return bus.on(
       "view3d:lighting",
       gated((rig) => {
         setLightingPreset(rig.preset);
+        setAoEnabled(rig.aoEnabled);
+        setShadowMapSize(rig.shadowMapSize ?? 1024);
       }),
     );
   }, [drawing.id]);
@@ -5361,6 +5424,34 @@ export function View3D({
               useSettingsStore.getState().setDrafting({ lightingPreset: id });
             }}
           />
+          <div style={{ display: "flex", gap: 3 }}>
+            <button
+              type="button"
+              data-testid="view3d-ao-btn"
+              title={t("view3d.tip.ao")}
+              aria-pressed={aoEnabled}
+              onClick={() => updateLightingState({ aoEnabled: !aoEnabled })}
+              style={{
+                flex: "0 0 auto",
+                font: "600 10px/1.2 ui-sans-serif, system-ui, sans-serif",
+                padding: "3px 6px",
+                borderRadius: 4,
+                border: aoEnabled ? "1px solid var(--accent)" : "1px solid var(--border)",
+                background: aoEnabled ? "var(--accent)" : "var(--hud-control-bg)",
+                color: aoEnabled ? "#ffffff" : "var(--canvas-text)",
+                cursor: "pointer",
+              }}
+            >
+              {t("view3d.btn.ao")}
+            </button>
+            <Select
+              ariaLabel={t("view3d.aria.shadowRes")}
+              className="vs-sel"
+              value={String(shadowMapSize)}
+              options={SHADOW_MAP_SIZES.map((sz) => ({ value: String(sz), label: `${sz}px` }))}
+              onChange={(v: string) => updateLightingState({ shadowMapSize: Number(v) as ShadowMapSize })}
+            />
+          </div>
           <button
             type="button"
             data-testid="view3d-walk-btn"
@@ -5421,6 +5512,34 @@ export function View3D({
               useSettingsStore.getState().setDrafting({ lightingPreset: id });
             }}
           />
+          <div style={{ display: "flex", gap: 3 }}>
+            <button
+              type="button"
+              data-testid="view3d-ao-btn"
+              title={t("view3d.tip.ao")}
+              aria-pressed={aoEnabled}
+              onClick={() => updateLightingState({ aoEnabled: !aoEnabled })}
+              style={{
+                flex: "0 0 auto",
+                font: "600 10px/1.2 ui-sans-serif, system-ui, sans-serif",
+                padding: "3px 6px",
+                borderRadius: 4,
+                border: aoEnabled ? "1px solid var(--accent)" : "1px solid var(--border)",
+                background: aoEnabled ? "var(--accent)" : "var(--hud-control-bg)",
+                color: aoEnabled ? "#ffffff" : "var(--canvas-text)",
+                cursor: "pointer",
+              }}
+            >
+              {t("view3d.btn.ao")}
+            </button>
+            <Select
+              ariaLabel={t("view3d.aria.shadowRes")}
+              className="vs-sel"
+              value={String(shadowMapSize)}
+              options={SHADOW_MAP_SIZES.map((sz) => ({ value: String(sz), label: `${sz}px` }))}
+              onChange={(v: string) => updateLightingState({ shadowMapSize: Number(v) as ShadowMapSize })}
+            />
+          </div>
           <button
             type="button"
             data-testid="view3d-walk-btn"
@@ -5589,7 +5708,13 @@ export function View3D({
             type="button"
             data-testid="view3d-walk-settings-btn"
             aria-expanded={walkSettingsOpen}
-            onClick={() => setWalkSettingsOpen((v) => !v)}
+            onClick={() =>
+              setWalkSettingsOpen((v) => {
+                const next = !v;
+                if (next) walkApiRef.current?.syncKeyframes();
+                return next;
+              })
+            }
             style={{
               padding: "2px 7px",
               borderRadius: 4,
@@ -5684,6 +5809,69 @@ export function View3D({
             />
             <span>{t("walkthrough.settings.invertY")}</span>
           </label>
+          <label style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+            <span>{t("walkthrough.settings.deadzone", { value: walkSettings.deadzone.toFixed(2) })}</span>
+            <input
+              type="range"
+              min={0.04}
+              max={0.35}
+              step={0.01}
+              value={walkSettings.deadzone}
+              onChange={(e) => setWalkSettings((s) => ({ ...s, deadzone: Number(e.target.value) }))}
+            />
+          </label>
+          <label style={{ display: "inline-flex", alignItems: "center", gap: 6, cursor: "pointer" }}>
+            <input
+              type="checkbox"
+              checked={walkSettings.rumbleEnabled}
+              onChange={(e) => setWalkSettings((s) => ({ ...s, rumbleEnabled: e.target.checked }))}
+            />
+            <span>{t("walkthrough.settings.rumble")}</span>
+          </label>
+          <label style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+            <span>{t("walkthrough.settings.playbackMode")}</span>
+            <Select
+              ariaLabel={t("walkthrough.settings.playbackMode")}
+              value={walkSettings.playbackMode}
+              options={[
+                { value: "once", label: t("walkthrough.settings.modeOnce") },
+                { value: "loop", label: t("walkthrough.settings.modeLoop") },
+                { value: "pingpong", label: t("walkthrough.settings.modePingPong") },
+              ]}
+              onChange={(v: string) => setWalkSettings((s) => ({ ...s, playbackMode: v as WalkPlaybackMode }))}
+            />
+          </label>
+          {walkKeyframes.length > 0 && (
+            <div
+              data-testid="view3d-walk-keyframes"
+              style={{ borderTop: "1px solid var(--border)", paddingTop: 4, maxHeight: 110, overflowY: "auto", display: "flex", flexDirection: "column", gap: 3 }}
+            >
+              <div style={{ fontSize: 10, fontWeight: 600, opacity: 0.85 }}>
+                {t("walkthrough.settings.keyframes", { count: String(walkKeyframes.length) })}
+              </div>
+              {walkKeyframes.slice(0, 12).map((kf, idx) => (
+                <div key={kf.id} style={{ display: "flex", alignItems: "center", gap: 4, fontSize: 10 }}>
+                  <span style={{ flex: 1, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{kf.name}</span>
+                  <input
+                    type="number"
+                    min={0.3}
+                    max={20}
+                    step={0.5}
+                    value={kf.durationSec}
+                    onChange={(e) => {
+                      const d = Math.max(0.3, Math.min(20, Number(e.target.value) || 2.2));
+                      walkDurationsRef.current[kf.id] = d;
+                      setWalkKeyframes((prev) => prev.map((it) => (it.id === kf.id ? { ...it, durationSec: d } : it)));
+                    }}
+                    style={{ width: 42, fontSize: 10, padding: "1px 3px" }}
+                  />
+                  <button type="button" onClick={() => walkApiRef.current?.moveKeyframe(idx, -1)} style={{ fontSize: 9, padding: "0 3px", cursor: "pointer" }}>↑</button>
+                  <button type="button" onClick={() => walkApiRef.current?.moveKeyframe(idx, 1)} style={{ fontSize: 9, padding: "0 3px", cursor: "pointer" }}>↓</button>
+                  <button type="button" onClick={() => walkApiRef.current?.removeKeyframe(idx)} style={{ fontSize: 9, padding: "0 3px", cursor: "pointer" }}>×</button>
+                </div>
+              ))}
+            </div>
+          )}
           <div style={{ fontSize: 10, opacity: 0.78, borderTop: "1px solid var(--border)", paddingTop: 4 }}>
             {t("walkthrough.settings.legend")}
           </div>

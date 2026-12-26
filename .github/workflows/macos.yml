@@ -42,7 +42,7 @@ jobs:
   build:
     name: build .app and .dmg (unsigned, ${{ matrix.arch }})
     if: github.repository == 'amalgative/Draft' || github.event_name == 'workflow_dispatch'
-    runs-on: macos-15
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 45
     strategy:
       fail-fast: false
@@ -50,8 +50,10 @@ jobs:
         include:
           - arch: aarch64
             target: aarch64-apple-darwin
+            runner: macos-26
           - arch: x64
             target: x86_64-apple-darwin
+            runner: macos-15-intel
 
     steps:
       - uses: actions/checkout@v5

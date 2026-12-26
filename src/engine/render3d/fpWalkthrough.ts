@@ -512,18 +512,73 @@ export function stepFpWalkthrough(
   };
 }
 
-/** User-adjustable Walkthrough 3.0 navigation feel settings. */
+/** Playback looping behavior for recorded Walkthrough paths. */
+export type WalkPlaybackMode = "once" | "loop" | "pingpong";
+
+/** User-adjustable Walkthrough 3.0+ navigation feel & controller settings. */
 export interface WalkSettings {
   readonly speedMultiplier: number;
   readonly lookSensitivity: number;
   readonly invertY: boolean;
+  readonly deadzone: number;
+  readonly rumbleEnabled: boolean;
+  readonly playbackMode: WalkPlaybackMode;
 }
 
 export const DEFAULT_WALK_SETTINGS: WalkSettings = {
   speedMultiplier: 1.0,
   lookSensitivity: 1.0,
   invertY: false,
+  deadzone: DEFAULT_DEADZONE,
+  rumbleEnabled: true,
+  playbackMode: "once",
 };
+
+/** Reorder a keyframe one slot earlier (`-1`) or later (`+1`), returning a new array. */
+export function moveWalkKeyframe<T>(frames: readonly T[], index: number, dir: -1 | 1): T[] {
+  const target = index + dir;
+  if (index < 0 || index >= frames.length || target < 0 || target >= frames.length) {
+    return frames.slice();
+  }
+  const next = frames.slice();
+  const tmp = next[index]!;
+  next[index] = next[target]!;
+  next[target] = tmp;
+  return next;
+}
+
+/** Delete a keyframe by index, returning a new array. */
+export function removeWalkKeyframe<T>(frames: readonly T[], index: number): T[] {
+  if (index < 0 || index >= frames.length) return frames.slice();
+  return frames.filter((_, i) => i !== index);
+}
+
+/** Safe optional haptic pulse on controllers supporting `vibrationActuator`. */
+export function triggerGamepadRumble(
+  gamepad: Gamepad | null | undefined,
+  strength = 0.25,
+  durationMs = 80,
+): void {
+  if (!gamepad) return;
+  const act = (gamepad as Gamepad & {
+    vibrationActuator?: {
+      playEffect?: (
+        type: string,
+        params: { duration: number; strongMagnitude: number; weakMagnitude: number },
+      ) => Promise<unknown>;
+    };
+  }).vibrationActuator;
+  if (act && typeof act.playEffect === "function") {
+    const mag = Math.max(0, Math.min(1, strength));
+    void act
+      .playEffect("dual-rumble", {
+        duration: Math.max(20, Math.min(500, durationMs)),
+        strongMagnitude: mag,
+        weakMagnitude: mag * 0.6,
+      })
+      .catch(() => {});
+  }
+}
 
 /** Interpolated camera frame produced during smooth spline path playback. */
 export interface WalkPlaybackFrame {
@@ -533,26 +588,54 @@ export interface WalkPlaybackFrame {
   readonly done: boolean;
 }
 
-/** Smoothly sample a recorded `CameraBookmark[]` path using smoothstep easing. */
+/**
+ * Smoothly sample a recorded `CameraBookmark[]` path using smoothstep easing,
+ * optional per-segment durations, and `once | loop | pingpong` playback modes.
+ */
 export function sampleWalkPath(
   frames: readonly CameraBookmark[],
   elapsedSec: number,
   secPerSegment = 2.2,
+  playbackMode: WalkPlaybackMode = "once",
+  segmentDurations?: readonly number[],
 ): WalkPlaybackFrame | null {
   if (frames.length === 0) return null;
   if (frames.length === 1) {
     const f = frames[0]!;
     return { orbit: { ...f.orbit, target: { ...f.orbit.target } }, fov: f.fov || 55, progress: 1, done: true };
   }
-  const segDur = Math.max(0.25, secPerSegment);
   const segCount = frames.length - 1;
-  const totalDur = segCount * segDur;
-  const clamped = Math.max(0, Math.min(totalDur, elapsedSec));
-  const done = elapsedSec >= totalDur;
-  const rawIdx = clamped / segDur;
-  const i0 = Math.min(segCount - 1, Math.floor(rawIdx));
+  const durs = Array.from({ length: segCount }, (_, i) =>
+    Math.max(0.25, segmentDurations?.[i] ?? secPerSegment),
+  );
+  const totalDur = durs.reduce((s, d) => s + d, 0);
+  const rawElapsed = Math.max(0, elapsedSec);
+  let eff = rawElapsed;
+  let done = false;
+  if (playbackMode === "loop" && totalDur > 0) {
+    eff = rawElapsed % totalDur;
+  } else if (playbackMode === "pingpong" && totalDur > 0) {
+    const cycle = totalDur * 2;
+    const mod = rawElapsed % cycle;
+    eff = mod <= totalDur ? mod : cycle - mod;
+  } else {
+    eff = Math.min(totalDur, rawElapsed);
+    done = rawElapsed >= totalDur;
+  }
+
+  let acc = 0;
+  let i0 = segCount - 1;
+  let localT = 1;
+  for (let i = 0; i < segCount; i++) {
+    const d = durs[i]!;
+    if (eff <= acc + d || i === segCount - 1) {
+      i0 = i;
+      localT = Math.max(0, Math.min(1, (eff - acc) / d));
+      break;
+    }
+    acc += d;
+  }
   const i1 = i0 + 1;
-  const localT = Math.max(0, Math.min(1, rawIdx - i0));
   const s = localT * localT * (3 - 2 * localT);
   const a = frames[i0]!;
   const b = frames[i1]!;
@@ -571,7 +654,7 @@ export function sampleWalkPath(
       },
     },
     fov: lerp(a.fov || 55, b.fov || 55),
-    progress: totalDur > 0 ? clamped / totalDur : 1,
+    progress: totalDur > 0 ? eff / totalDur : 1,
     done,
   };
 }

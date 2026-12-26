@@ -6,6 +6,7 @@ import {
 } from "../../engine/render3d/lightingRig";
 import type { CameraBookmark, CameraBookmarkOrbit } from "../../engine/render3d/cameraBookmarks";
 import type { RenderCaptureOptions } from "../../engine/render3d/renderCapture";
+import { guardOrthographicBackground } from "./setupLighting";
 import {
   Color,
   EdgesGeometry,
@@ -152,7 +153,11 @@ export async function capture3DViewportPng(
     renderer.setSize(renderW, renderH, false);
     const capAspect = renderH > 0 ? renderW / renderH : 1;
     placeCameras(capAspect);
-    renderer.render(scene, activeCamera());
+    const capCam = activeCamera();
+    if (guardOrthographicBackground(scene, capCam, 0xffffff)) {
+      backgroundModified = true;
+    }
+    renderer.render(scene, capCam);
 
     let outCanvas: HTMLCanvasElement = renderer.domElement;
     if (ss > 1 && typeof document !== "undefined") {

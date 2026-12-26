@@ -18,6 +18,27 @@ Versions are `X.Y.Z` with a channel suffix: **B**eta, **RC**, **R**elease.
 
 ---
 
+## 0.9.31 — 2026-12-26
+### Added
+
+- **3D AO & Shadow Resolution Controls:** compact **`AO`** toggle button and **`512px / 1024px / 2048px`** shadow map resolution selector directly in the 3D viewport HUD alongside the lighting preset picker.
+- **Walkthrough Keyframes Editor & Controller Tuning:** reorder (`↑` / `↓`), delete (`×`), and set per-stop durations inside the Walkthrough **`Settings`** popover, plus **`Once` / `Loop` / `Ping-pong`** playback modes, analog stick **deadzone** slider (`0.04`–`0.35`), and optional **controller rumble** toggle.
+- **Sheet Studio Revision Cloud Count & Stamp Preview:** revision bar now displays linked revision cloud counts for the active sheet alongside a one-click **`Stamp Preview`** overlay rendering a drafting approval/revision stamp directly over the live sheet canvas.
+
+### Changed
+
+- **21-Locale Parity:** added `12` keys for Wave 24 → **`9,892` catalogue keys** (`0` missing across all 21 locales).
+
+### Fixed
+
+- **Orthographic 1×1×1 Skybox Cube Guard:** added `isSkyboxBackgroundTexture` and `guardOrthographicBackground` guards before rendering in both `View3D` and offscreen capture (`capture3d`), and synced stale global lighting rig state across mounted background 3D panes so Three.js's internal unit skybox cube can never appear in orthographic views.
+- **Z-Up Skybox Alignment & Dynamic Shadow Frustum:** rotated Three.js equirectangular/PMREM skybox and environment maps to match Draft's Z-up world (`Rx(π/2) · Ry(azimuth)`), and fitted directional shadow camera extents to actual scene bounds with a `1024×1024` default map instead of Three.js's default `[-5, 5]` / `512×512` frustum.
+- **macOS Release CI Runner Split:** moved [macos.yml](.github/workflows/macos.yml) to native per-arch runner pools (`aarch64` → `macos-26`, `x64` → `macos-15-intel`) to avoid the 15-minute runner queue timeout hit on `macos-15`.
+
+### Removed
+
+---
+
 ## 0.9.30 — 2026-12-26
 ### Added
 

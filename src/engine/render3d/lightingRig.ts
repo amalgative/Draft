@@ -166,6 +166,9 @@ export const DEFAULT_CLIP_PLANE: ClipPlaneState = {
   flipped: false,
 };
 
+export type ShadowMapSize = 512 | 1024 | 2048;
+export const SHADOW_MAP_SIZES: readonly ShadowMapSize[] = [512, 1024, 2048];
+
 export interface LightingRigState {
   readonly preset: LightingPresetId;
   readonly pbrEnabled: boolean;
@@ -173,6 +176,7 @@ export interface LightingRigState {
   readonly shadowRadius: number;
   readonly shadowBias: number;
   readonly shadowNormalBias: number;
+  readonly shadowMapSize?: ShadowMapSize;
   readonly iblEnabled: boolean;
   readonly iblIntensity: number;
   readonly environmentBackground: boolean;
@@ -233,6 +237,7 @@ const STUDIO_PHASE2_DEFAULTS = {
   backdropTopColor: 0x0f172a,
   aoEnabled: false,
   aoIntensity: 0.85,
+  shadowMapSize: 1024 as ShadowMapSize,
   sceneLights: [] as readonly SceneLightSpec[],
   showGizmos: true,
   uvScale: 1,
@@ -668,6 +673,7 @@ export function applyLightingPreset(preset: LightingPresetId): LightingRigState 
     backdropTopColor: currentState.backdropTopColor,
     aoEnabled: currentState.aoEnabled,
     aoIntensity: currentState.aoIntensity,
+    shadowMapSize: currentState.shadowMapSize ?? 1024,
     sceneLights: currentState.sceneLights,
     showGizmos: currentState.showGizmos,
     uvScale: currentState.uvScale,
