@@ -114,6 +114,7 @@ import {
   computeBimPlacementGhost,
   cyclePlacementFlip,
   getPlacementOptions,
+  updatePlacementOptions,
 } from "./state/placementOptions";
 import { FLIP_FACING_PARAMETER, FLIP_HAND_PARAMETER } from "./element/opening";
 import { notifyBimState } from "./state/bimDocumentStore";
@@ -598,7 +599,7 @@ const bimCanvasHooks: BimCanvasHooks = {
       },
     };
   },
-  getBimContextActions(drawing, selectedEntityIds) {
+  getBimContextActions(drawing, selectedEntityIds, session) {
     const state = getBimState(drawing);
     if (!state || selectedEntityIds.size === 0) return [];
     const space = drawing.modelSpace();
@@ -612,11 +613,28 @@ const bimCanvasHooks: BimCanvasHooks = {
     if (elIds.size === 0) return [];
     const first = state.model.element([...elIds][0]!);
     if (!first) return [];
+    const createSimilarDef = session ? registry.get(`bim.${first.category}`) : undefined;
     const actions = [
+      ...(session && createSimilarDef
+        ? [
+            {
+              id: "bim.ctx.createSimilar",
+              label: `${t("bim.createViewModal.createBtn")} ${first.category}`,
+              separatorBefore: true,
+              run: () => {
+                updatePlacementOptions({
+                  typeId: first.typeId,
+                  levelId: first.level ?? "",
+                });
+                void session.run(createSimilarDef).catch(() => {});
+              },
+            },
+          ]
+        : []),
       {
         id: "bim.ctx.editType",
         label: t("bim.ctx.editType"),
-        separatorBefore: true,
+        separatorBefore: !(session && createSimilarDef),
         run: () => bus.emit("dialog:bimAssembly", { category: first.category, typeId: first.typeId }),
       },
       {
@@ -637,13 +655,24 @@ const bimCanvasHooks: BimCanvasHooks = {
         },
       },
       {
+        id: "bim.ctx.assignSpec",
+        label: t("specStudio.assignSpec"),
+        run: () => bus.emit("dialog:bimSpecAssign", undefined),
+      },
+      {
+        id: "bim.ctx.tagAll",
+        label: t("bim.quickDialogs.applyTags"),
+        run: () => bus.emit("dialog:bimTagAll", undefined),
+      },
+      {
         id: "bim.ctx.copyToLevels",
         label: t("bim.ctx.copyToLevels"),
         run: () => bus.emit("dialog:bimCopyLevels", { elementIds: [...elIds] }),
       },
     ];
     if (first.category === "door" || first.category === "window") {
-      actions.splice(1, 0, {
+      const insertAt = actions.findIndex((a) => a.id === "bim.ctx.editType") + 1;
+      actions.splice(insertAt, 0, {
         id: "bim.ctx.flipSwing",
         label: t("bim.ctx.flipSwing"),
         run: () => {

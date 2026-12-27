@@ -358,6 +358,38 @@ export function BimViewsPanel({ drawing, session }: { drawing: Drawing; session?
         >
           {t("bim.viewTemplates.editBtn")}
         </button>
+        <button
+          type="button"
+          data-testid="bim-views-levels-btn"
+          style={{ ...actionBtn, flex: "1 1 auto", whiteSpace: "nowrap" }}
+          onClick={() => bus.emit("dialog:bimLevels", undefined)}
+        >
+          {t("bim.levelsModal.title")}
+        </button>
+        <button
+          type="button"
+          data-testid="bim-views-create-view-btn"
+          style={{ ...actionBtn, flex: "1 1 auto", whiteSpace: "nowrap" }}
+          onClick={() => bus.emit("dialog:bimCreateView", { kind: "plan" })}
+        >
+          {t("bim.createViewModal.title")}
+        </button>
+        <button
+          type="button"
+          data-testid="bim-views-phasing-btn"
+          style={{ ...actionBtn, flex: "1 1 auto", whiteSpace: "nowrap" }}
+          onClick={() => bus.emit("dialog:bimPhasing", undefined)}
+        >
+          {t("bim.phasingModal.title")}
+        </button>
+        <button
+          type="button"
+          data-testid="bim-views-export-btn"
+          style={{ ...actionBtn, flex: "1 1 auto", whiteSpace: "nowrap" }}
+          onClick={() => bus.emit("dialog:bimExport", { tab: "publish" })}
+        >
+          {t("bim.exportModal.title")}
+        </button>
       </div>
 
       {/* Quick Underlay Ghost Level picker for active Plan views */}

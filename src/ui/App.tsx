@@ -2952,7 +2952,7 @@ function Workspace({
       <BlockEditBanner drawing={drawing} session={session} />
       {(documentKindOf(drawing) === "ambd" || Boolean(getBimCanvasHooks()?.isFamilyEditTab?.(drawing.id))) && (
         <Suspense fallback={null}>
-          <LazyBimViewportChrome drawing={drawing} />
+          <LazyBimViewportChrome drawing={drawing} session={session} />
         </Suspense>
       )}
       {sunVisualOpen && (

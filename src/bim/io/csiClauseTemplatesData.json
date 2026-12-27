@@ -324,5 +324,220 @@
       "Shop Drawings",
       "Warranty"
     ]
+  },
+  {
+    "code": "01 33 00",
+    "division": "01",
+    "title": "Submittal Procedures",
+    "keynote": "01.33",
+    "general": "Section establishes administrative and procedural requirements for shop drawings, product data, samples, and closeout submittals.",
+    "products": "Electronic PDF submittals bookmarked by CSI section number with clearly marked options and deviations.",
+    "execution": "Submit prior to procurement; allow scheduled review period before fabrication or delivery.",
+    "submittals": [
+      "Product Data"
+    ]
+  },
+  {
+    "code": "01 50 00",
+    "division": "01",
+    "title": "Temporary Facilities and Controls",
+    "keynote": "01.50",
+    "general": "Section covers temporary utilities, site fencing, dust barriers, and construction access controls.",
+    "products": "Chain-link perimeter fencing, temporary power panels with GFCI protection, and portable fire extinguishers.",
+    "execution": "Maintain clean, safe access routes and restore disturbed areas upon removal.",
+    "submittals": [
+      "Shop Drawings"
+    ]
+  },
+  {
+    "code": "02 41 19",
+    "division": "02",
+    "title": "Selective Demolition",
+    "keynote": "02.41",
+    "general": "Section includes selective interior and exterior demolition, utility disconnect, and debris removal.",
+    "products": "Dust-containment partitions, protective floor coverings, and salvage crating for owner-retained items.",
+    "execution": "Verify utility shutoffs prior to cutting; protect adjacent finishes and recycle eligible materials.",
+    "submittals": [
+      "Shop Drawings",
+      "Test Reports"
+    ]
+  },
+  {
+    "code": "07 42 13",
+    "division": "07",
+    "title": "Metal Wall Panels",
+    "keynote": "07.42",
+    "general": "Section includes insulated and rainscreen architectural metal wall panels, sub-framing, and trims.",
+    "products": "24-gauge PVDF-coated architectural metal panels over continuous exterior rigid insulation.",
+    "execution": "Install plumb with concealed fasteners, thermal breaks, and continuous flashing at openings.",
+    "submittals": [
+      "Shop Drawings",
+      "Samples",
+      "Warranty"
+    ]
+  },
+  {
+    "code": "08 80 00",
+    "division": "08",
+    "title": "Glazing",
+    "keynote": "08.80",
+    "general": "Section includes interior and exterior glass, mirrors, glazing sealants, and setting blocks.",
+    "products": "Tempered and laminated safety glazing per code; low-E insulated glazing units.",
+    "execution": "Clean glazing pockets; set glass on neoprene blocks with uniform edge clearance and continuous seal.",
+    "submittals": [
+      "Product Data",
+      "Samples",
+      "Warranty"
+    ]
+  },
+  {
+    "code": "09 64 00",
+    "division": "09",
+    "title": "Wood Flooring",
+    "keynote": "09.64",
+    "general": "Section includes solid and engineered hardwood strip and plank flooring systems.",
+    "products": "FSC-certified engineered white oak planks with low-VOC urethane finish.",
+    "execution": "Acclimate flooring to interior humidity; check slab moisture prior to adhesive or nailed installation.",
+    "submittals": [
+      "Product Data",
+      "Samples",
+      "Warranty"
+    ]
+  },
+  {
+    "code": "09 68 13",
+    "division": "09",
+    "title": "Tile Carpeting",
+    "keynote": "09.68",
+    "general": "Section includes modular commercial carpet tile, transitions, and low-VOC adhesives.",
+    "products": "Solution-dyed nylon modular carpet tile, 24 x 24 in, Class I flammability rating.",
+    "execution": "Prepare substrate flat and dry; install quarter-turned or monolithic with releasable adhesive.",
+    "submittals": [
+      "Product Data",
+      "Samples",
+      "Warranty"
+    ]
+  },
+  {
+    "code": "10 28 00",
+    "division": "10",
+    "title": "Toilet, Bath, and Laundry Accessories",
+    "keynote": "10.28",
+    "general": "Section includes commercial grab bars, mirrors, dispensers, and waste receptacles.",
+    "products": "Type 304 satin stainless steel accessories meeting ADA mounting and strength criteria.",
+    "execution": "Fasten into solid blocking at verified accessibility heights; confirm smooth operation.",
+    "submittals": [
+      "Product Data",
+      "Shop Drawings"
+    ]
+  },
+  {
+    "code": "11 40 00",
+    "division": "11",
+    "title": "Foodservice Equipment",
+    "keynote": "11.40",
+    "general": "Section includes commercial kitchen appliances, stainless steel tables, hoods, and sinks.",
+    "products": "NSF-certified stainless steel commercial equipment coordinated with MEP rough-ins.",
+    "execution": "Set level, seal wall joints with food-grade silicone, and perform start-up testing.",
+    "submittals": [
+      "Shop Drawings",
+      "Product Data",
+      "Warranty"
+    ]
+  },
+  {
+    "code": "14 21 00",
+    "division": "14",
+    "title": "Electric Traction Elevators",
+    "keynote": "14.21",
+    "general": "Section includes machine-room-less electric traction passenger and service elevators.",
+    "products": "Energy-regenerative traction hoist system with stainless steel cab finishes and emergency phone.",
+    "execution": "Verify hoistway plumbness and pit clearances; complete state/local load and safety inspection.",
+    "submittals": [
+      "Shop Drawings",
+      "Product Data",
+      "Test Reports",
+      "Warranty"
+    ]
+  },
+  {
+    "code": "21 13 13",
+    "division": "21",
+    "title": "Wet-Pipe Sprinkler Systems",
+    "keynote": "21.13",
+    "general": "Section includes NFPA 13 wet-pipe automatic fire sprinkler piping, heads, valves, and alarms.",
+    "products": "Schedule 40/10 steel piping with grooved couplings and quick-response UL-listed sprinklers.",
+    "execution": "Hydrostatically test system at 200 psi for 2 hours and coordinate head locations with ceiling grid.",
+    "submittals": [
+      "Shop Drawings",
+      "Product Data",
+      "Test Reports"
+    ]
+  },
+  {
+    "code": "26 05 00",
+    "division": "26",
+    "title": "Common Work Results for Electrical",
+    "keynote": "26.05",
+    "general": "Section includes electrical raceways, conductors, grounding, bonding, and identification.",
+    "products": "EMT conduit, copper THHN/THWN-2 conductors, and engraved phenolic panel labels.",
+    "execution": "Install raceways parallel or perpendicular to building lines; test insulation resistance and continuity.",
+    "submittals": [
+      "Product Data",
+      "Test Reports"
+    ]
+  },
+  {
+    "code": "27 15 00",
+    "division": "27",
+    "title": "Communications Horizontal Cabling",
+    "keynote": "27.15",
+    "general": "Section includes structured Cat 6A data cabling, jacks, patch panels, and cable trays.",
+    "products": "Plenum-rated Cat 6A UTP cabling, modular jacks, and 48-port rack-mounted patch panels.",
+    "execution": "Maintain bend radius and pathway fill limits; certify every drop with fluke test reports.",
+    "submittals": [
+      "Product Data",
+      "Test Reports",
+      "Warranty"
+    ]
+  },
+  {
+    "code": "28 31 00",
+    "division": "28",
+    "title": "Fire Detection and Alarm",
+    "keynote": "28.31",
+    "general": "Section includes addressable fire alarm control panel, smoke detectors, pull stations, and strobes.",
+    "products": "UL 864 addressable fire alarm system compliant with NFPA 72.",
+    "execution": "Install wiring in dedicated pathways; perform full 100% device acceptance testing with AHJ.",
+    "submittals": [
+      "Shop Drawings",
+      "Product Data",
+      "Test Reports"
+    ]
+  },
+  {
+    "code": "31 20 00",
+    "division": "31",
+    "title": "Earth Moving",
+    "keynote": "31.20",
+    "general": "Section includes site clearing, excavation, structural fill, compaction, and rough grading.",
+    "products": "Engineered granular structural fill and geotextile separation fabric per geotechnical report.",
+    "execution": "Place fill in maximum 8 in lifts and compact to minimum 95% modified Proctor density.",
+    "submittals": [
+      "Test Reports"
+    ]
+  },
+  {
+    "code": "32 12 16",
+    "division": "32",
+    "title": "Asphalt Paving",
+    "keynote": "32.12",
+    "general": "Section includes aggregate base course, hot-mix asphalt paving, and pavement markings.",
+    "products": "Crushed aggregate base; DOT-approved hot-mix asphalt wearing and binder courses.",
+    "execution": "Proof-roll subgrade; place and roll asphalt to specified thickness and positive drainage slope.",
+    "submittals": [
+      "Product Data",
+      "Test Reports"
+    ]
   }
 ]

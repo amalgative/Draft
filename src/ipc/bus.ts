@@ -154,6 +154,22 @@ export type AppEvents = {
   "dialog:bimCopyLevels": { elementIds?: string[] } | undefined;
   /** Open the Visual BIM Sheet Composer modal. */
   "dialog:bimSheetComposer": { sheetId?: string } | undefined;
+  /** Open the BIM Levels & Datums Manager modal. */
+  "dialog:bimLevels": void;
+  /** Open the BIM Create View modal. */
+  "dialog:bimCreateView":
+    | { kind?: "plan" | "rcp" | "framing" | "threeD" | "section" | "elevation" | "callout" | "legend" }
+    | undefined;
+  /** Open the BIM Phasing & Design Options modal. */
+  "dialog:bimPhasing": void;
+  /** Open the BIM Publish / IFC Export modal. */
+  "dialog:bimExport": { tab?: "publish" | "ifc" } | undefined;
+  /** Open the BIM Tag All Categories modal. */
+  "dialog:bimTagAll": void;
+  /** Open the BIM Quick Spec / Keynote Assign modal. */
+  "dialog:bimSpecAssign": void;
+  /** Open the BIM New Sheet / Place View modal. */
+  "dialog:bimSheetCreate": void;
   /** Dock layout changed (panel added/removed/moved). */
   "layout:changed": void;
   /** A line for the command line's execution log (spec.md §10.4). */

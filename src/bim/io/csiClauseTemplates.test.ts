@@ -9,8 +9,8 @@ import {
 import { AMSPEC_FORMAT, AMSPEC_SCHEMA_VERSION, type SpecDocument } from "./amspec";
 
 describe("CSI clause templates & submittal log", () => {
-  it("provides 24 curated real CSI MasterFormat sections with 3-part clauses and submittals", () => {
-    expect(CSI_CATALOG_PRESETS.length).toBe(24);
+  it("provides 40 curated real CSI MasterFormat sections with 3-part clauses and submittals", () => {
+    expect(CSI_CATALOG_PRESETS.length).toBe(40);
     expect(STANDARD_SUBMITTAL_CHIPS.length).toBeGreaterThanOrEqual(6);
     for (const preset of CSI_CATALOG_PRESETS) {
       expect(preset.code).toMatch(/^\d{2}\s\d{2}\s\d{2}$/);

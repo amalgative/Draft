@@ -22,6 +22,7 @@ import {
   splitWallAtPoint,
   trimWallsToCorner,
 } from "../element/directEdit";
+import { getBimToolOptions, updateBimToolOptions } from "../state/placementOptions";
 import { finishBimSync, requireBimState } from "./bimContext";
 
 function distPointToSeg(p: Point, a: Point, b: Point): number {
@@ -260,9 +261,10 @@ export const bimOffsetCommand: CommandDef = {
 
     const distRes = await ctx.getValue({
       prompt: t("bim.modify.prompt.offsetDistance"),
-      defaultValue: 1000,
+      defaultValue: getBimToolOptions().offsetDistanceMm,
     });
     if (distRes.kind !== "value" || Math.abs(distRes.value) < 10) return;
+    updateBimToolOptions({ offsetDistanceMm: Math.abs(distRes.value) });
 
     const side = await ctx.getPoint({ prompt: t("bim.modify.prompt.pickOffsetSide") });
     if (side.kind !== "point") return;
@@ -302,7 +304,13 @@ export const bimMirrorCommand: CommandDef = {
     });
     if (b.kind !== "point") return;
 
-    const res = mirrorBimElements(state.model, elIds, a.point, b.point, true);
+    const res = mirrorBimElements(
+      state.model,
+      elIds,
+      a.point,
+      b.point,
+      getBimToolOptions().mirrorCopy,
+    );
     if (!res.ok) {
       ctx.echo(t("bim.modify.refuse.mirrorFailed"), "error");
       return;

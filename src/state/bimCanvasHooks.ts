@@ -6,6 +6,7 @@
 
 import type { Point } from "../engine/geometry/vec";
 import type { Drawing } from "../engine/scene/drawing";
+import type { CommandSession } from "../commands/session";
 
 export interface BimInferenceResult {
   readonly point: Point;
@@ -102,6 +103,7 @@ export interface BimCanvasHooks {
   getBimContextActions?(
     drawing: Drawing,
     selectedEntityIds: ReadonlySet<string>,
+    session?: CommandSession | null,
   ): BimContextAction[];
   getSelectedBimBadge?(
     drawing: Drawing,

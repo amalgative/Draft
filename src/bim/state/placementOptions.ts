@@ -180,6 +180,40 @@ export function endPlacementTool(): void {
   notify();
 }
 
+export interface BimToolOptions {
+  readonly offsetDistanceMm: number;
+  readonly mirrorCopy: boolean;
+  readonly gridSequence: "auto" | "number" | "letter";
+  readonly gridBubbleStart: boolean;
+  readonly gridBubbleEnd: boolean;
+}
+
+const DEFAULT_TOOL_OPTIONS: BimToolOptions = {
+  offsetDistanceMm: 1000,
+  mirrorCopy: true,
+  gridSequence: "auto",
+  gridBubbleStart: true,
+  gridBubbleEnd: true,
+};
+
+let currentToolOptions: BimToolOptions = { ...DEFAULT_TOOL_OPTIONS };
+const toolOptListeners = new Set<() => void>();
+
+export function getBimToolOptions(): BimToolOptions {
+  return currentToolOptions;
+}
+
+export function subscribeBimToolOptions(fn: () => void): () => void {
+  toolOptListeners.add(fn);
+  return () => toolOptListeners.delete(fn);
+}
+
+export function updateBimToolOptions(patch: Partial<BimToolOptions>): BimToolOptions {
+  currentToolOptions = { ...currentToolOptions, ...patch };
+  for (const fn of toolOptListeners) fn();
+  return currentToolOptions;
+}
+
 /** Cycle hand/facing during door/window placement, or rotate 90° during component placement. */
 export function cyclePlacementFlip(): boolean {
   if (current.activeTool === "component") {

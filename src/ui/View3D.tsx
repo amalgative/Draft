@@ -6170,7 +6170,7 @@ export function View3D({
             ...(drawing.selected.size > 0
               ? [
                   ...(documentKindOf(drawing) === "ambd"
-                    ? (getBimCanvasHooks()?.getBimContextActions?.(drawing, drawing.selected) ?? []).map(
+                    ? (getBimCanvasHooks()?.getBimContextActions?.(drawing, drawing.selected, session) ?? []).map(
                         (act) => ({
                           label: act.label,
                           separatorBefore: act.separatorBefore,

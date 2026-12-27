@@ -2,6 +2,7 @@ import { t } from "../../i18n/t";
 import type { CommandDef } from "../../commands/types";
 import { levelAbove, sortedByElevation, type Level } from "../element/datum/level";
 import { nextGridName, type Grid } from "../element/datum/grid";
+import { getBimToolOptions } from "../state/placementOptions";
 import { finishBimSync, requireBimState } from "./bimContext";
 
 function suggestedElevation(levels: readonly Level[]): number {
@@ -86,7 +87,13 @@ export const bimGridCommand: CommandDef = {
       return;
     }
 
-    const sequence = Math.abs(dy) > Math.abs(dx) ? "number" : "letter";
+    const toolOpts = getBimToolOptions();
+    const sequence =
+      toolOpts.gridSequence === "auto"
+        ? Math.abs(dy) > Math.abs(dx)
+          ? "number"
+          : "letter"
+        : toolOpts.gridSequence;
     const existing = m.grids().filter((g) => g.sequence === sequence).map((g) => g.name);
     const grid: Grid = {
       id: m.mint(),
@@ -94,8 +101,8 @@ export const bimGridCommand: CommandDef = {
       sequence,
       start: { ...p1.point },
       end: { ...p2.point },
-      bubbleStart: true,
-      bubbleEnd: true,
+      bubbleStart: toolOpts.gridBubbleStart,
+      bubbleEnd: toolOpts.gridBubbleEnd,
       bottomLevelId: null,
       topLevelId: null,
     };

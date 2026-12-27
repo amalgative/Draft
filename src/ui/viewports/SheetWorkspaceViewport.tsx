@@ -485,6 +485,7 @@ export function SheetWorkspaceViewport({
   const [tbOpen, setTbOpen] = useState(false);
   const [cadTbOpen, setCadTbOpen] = useState(false);
   const [detailScale, setDetailScale] = useState<number>(20);
+  const [scheduleCat, setScheduleCat] = useState<"door" | "window" | "room" | "wall" | "column">("door");
   const [snapToMargins, setSnapToMargins] = useState<boolean>(true);
   const [snapGuides, setSnapGuides] = useState<{ readonly x?: number; readonly y?: number } | null>(null);
   const [dragHud, setDragHud] = useState<string | null>(null);
@@ -857,8 +858,22 @@ export function SheetWorkspaceViewport({
     if (!bimState || !activeBimSheet) return;
     const model = bimState.model;
     const count = model.views().filter((v) => v.type === "schedule").length + 1;
-    const v = makeView(model.mint(), "Door Schedule " + count, "schedule");
-    v.schedule = makeSchedule("door", ["mark", "type", "level", "width", "height"]);
+    const fieldsByCat: Record<typeof scheduleCat, string[]> = {
+      door: ["mark", "type", "level", "width", "height"],
+      window: ["mark", "type", "level", "width", "height", "sillHeight"],
+      room: ["number", "name", "level"],
+      wall: ["type", "level", "thickness", "height", "structural"],
+      column: ["type", "level", "width", "depth", "structural"],
+    };
+    const catLabelMap: Record<typeof scheduleCat, string> = {
+      door: t("bim.schedule.category.doors"),
+      window: t("bim.schedule.category.windows"),
+      room: t("bim.schedule.category.rooms"),
+      wall: t("bim.schedule.category.walls"),
+      column: t("bim.schedule.category.structure"),
+    };
+    const v = makeView(model.mint(), catLabelMap[scheduleCat] + " " + count, "schedule");
+    v.schedule = makeSchedule(scheduleCat, fieldsByCat[scheduleCat]);
     model.addView(v);
     placeBimView(v.id);
   };
@@ -1129,6 +1144,16 @@ export function SheetWorkspaceViewport({
         >
           {t("sheetStudio.newSheet")}
         </button>
+        {isBim && (
+          <button
+            type="button"
+            data-testid="sheet-studio-new-dialog"
+            style={toolBtn(false)}
+            onClick={() => bus.emit("dialog:bimSheetCreate", undefined)}
+          >
+            {t("bim.quickDialogs.newSheetTitle")}
+          </button>
+        )}
         <div style={{ flex: 1 }} />
         <button
           type="button"
@@ -1174,6 +1199,16 @@ export function SheetWorkspaceViewport({
             onClick={() => void handlePublishPdf().catch(() => {})}
           >
             {t("sheetStudio.publishPdf")}
+          </button>
+        )}
+        {isBim && (
+          <button
+            type="button"
+            data-testid="sheet-studio-export-dialog"
+            style={toolBtn(false)}
+            onClick={() => bus.emit("dialog:bimExport", { tab: "publish" })}
+          >
+            {t("bim.exportModal.title")}
           </button>
         )}
         <button
@@ -1909,6 +1944,20 @@ export function SheetWorkspaceViewport({
                   >
                     {t("sheetStudio.newElevation")}
                   </button>
+                  <div style={{ width: 120, minWidth: 100 }}>
+                    <Select
+                      ariaLabel={t("sheetStudio.addSchedule")}
+                      value={scheduleCat}
+                      options={[
+                        { value: "door", label: t("bim.schedule.category.doors") },
+                        { value: "window", label: t("bim.schedule.category.windows") },
+                        { value: "room", label: t("bim.schedule.category.rooms") },
+                        { value: "wall", label: t("bim.schedule.category.walls") },
+                        { value: "column", label: t("bim.schedule.category.structure") },
+                      ]}
+                      onChange={(v) => setScheduleCat(v as typeof scheduleCat)}
+                    />
+                  </div>
                   <button
                     type="button"
                     data-testid="sheet-studio-add-schedule"

@@ -9,17 +9,24 @@ import { t } from "../../i18n/t";
 import { useLanguage } from "../../i18n/useLanguage";
 import { bus } from "../../ipc/bus";
 import type { Drawing } from "../../engine/scene/drawing";
+import type { CommandSession } from "../../commands/session";
 import { useModalFocus } from "../../ui/common/modalFocus";
 import { ModalPortal } from "../../ui/common/ModalPortal";
 import { copyElementsToLevels } from "../element/multiStorey";
 import { syncEmitted } from "../element/sync";
 import { getBimState, notifyBimState } from "../state/bimDocumentStore";
 import { BimAssemblyModal } from "./BimAssemblyModal";
+import { BimCreateViewModal, type CreateViewChoice } from "./BimCreateViewModal";
+import { BimExportModal } from "./BimExportModal";
 import { BimFamilyEditorModal } from "./BimFamilyEditorModal";
 import { BimFamilyEditBanner } from "./BimFamilyEditBanner";
+import { BimLevelsModal } from "./BimLevelsModal";
+import { BimPhasingModal } from "./BimPhasingModal";
 import { BimPlacementBar } from "./BimPlacementBar";
+import { BimSheetCreateModal, BimSpecAssignModal, BimTagAllModal } from "./BimQuickDialogs";
 import { BimSheetComposerModal } from "./BimSheetComposerModal";
 import { BimSheetTabBanner } from "./BimSheetTabBanner";
+import { BimToolOptionsBar } from "./BimToolOptionsBar";
 import { NewBimWizardModal } from "./NewBimWizardModal";
 
 function CopyToLevelsModal({
@@ -142,7 +149,13 @@ function CopyToLevelsModal({
   );
 }
 
-export default function BimViewportChrome({ drawing }: { drawing: Drawing }) {
+export default function BimViewportChrome({
+  drawing,
+  session = null,
+}: {
+  drawing: Drawing;
+  session?: CommandSession | null;
+}) {
   const [assemblyOpen, setAssemblyOpen] = useState<{ category?: string; typeId?: string } | null>(
     null,
   );
@@ -150,6 +163,13 @@ export default function BimViewportChrome({ drawing }: { drawing: Drawing }) {
   const [wizardOpen, setWizardOpen] = useState(false);
   const [copyLevelsIds, setCopyLevelsIds] = useState<string[] | null>(null);
   const [sheetComposer, setSheetComposer] = useState<{ sheetId?: string } | null>(null);
+  const [levelsOpen, setLevelsOpen] = useState(false);
+  const [createViewOpen, setCreateViewOpen] = useState<{ kind?: CreateViewChoice } | null>(null);
+  const [phasingOpen, setPhasingOpen] = useState(false);
+  const [exportOpen, setExportOpen] = useState<{ tab?: "publish" | "ifc" } | null>(null);
+  const [tagAllOpen, setTagAllOpen] = useState(false);
+  const [specAssignOpen, setSpecAssignOpen] = useState(false);
+  const [sheetCreateOpen, setSheetCreateOpen] = useState(false);
 
   useEffect(() => {
     const u1 = bus.on("dialog:bimAssembly", (p) => setAssemblyOpen(p ?? {}));
@@ -157,12 +177,26 @@ export default function BimViewportChrome({ drawing }: { drawing: Drawing }) {
     const u3 = bus.on("dialog:bimProjectSetup", () => setWizardOpen(true));
     const u4 = bus.on("dialog:bimCopyLevels", (p) => setCopyLevelsIds(p?.elementIds ?? []));
     const u5 = bus.on("dialog:bimSheetComposer", (p) => setSheetComposer(p ?? {}));
+    const u6 = bus.on("dialog:bimLevels", () => setLevelsOpen(true));
+    const u7 = bus.on("dialog:bimCreateView", (p) => setCreateViewOpen(p ?? {}));
+    const u8 = bus.on("dialog:bimPhasing", () => setPhasingOpen(true));
+    const u9 = bus.on("dialog:bimExport", (p) => setExportOpen(p ?? {}));
+    const u10 = bus.on("dialog:bimTagAll", () => setTagAllOpen(true));
+    const u11 = bus.on("dialog:bimSpecAssign", () => setSpecAssignOpen(true));
+    const u12 = bus.on("dialog:bimSheetCreate", () => setSheetCreateOpen(true));
     return () => {
       u1();
       u2();
       u3();
       u4();
       u5();
+      u6();
+      u7();
+      u8();
+      u9();
+      u10();
+      u11();
+      u12();
     };
   }, []);
 
@@ -171,6 +205,7 @@ export default function BimViewportChrome({ drawing }: { drawing: Drawing }) {
       <BimFamilyEditBanner drawing={drawing} />
       <BimSheetTabBanner drawing={drawing} />
       <BimPlacementBar drawing={drawing} />
+      <BimToolOptionsBar drawing={drawing} session={session} />
       <BimAssemblyModal
         open={assemblyOpen !== null}
         drawing={drawing}
@@ -201,6 +236,24 @@ export default function BimViewportChrome({ drawing }: { drawing: Drawing }) {
         initialSheetId={sheetComposer?.sheetId}
         onClose={() => setSheetComposer(null)}
       />
+      <BimLevelsModal open={levelsOpen} drawing={drawing} onClose={() => setLevelsOpen(false)} />
+      <BimCreateViewModal
+        open={createViewOpen !== null}
+        drawing={drawing}
+        initialKind={createViewOpen?.kind ?? "plan"}
+        onClose={() => setCreateViewOpen(null)}
+      />
+      <BimPhasingModal open={phasingOpen} drawing={drawing} onClose={() => setPhasingOpen(false)} />
+      <BimExportModal
+        open={exportOpen !== null}
+        drawing={drawing}
+        session={session}
+        initialTab={exportOpen?.tab ?? "publish"}
+        onClose={() => setExportOpen(null)}
+      />
+      <BimTagAllModal open={tagAllOpen} drawing={drawing} onClose={() => setTagAllOpen(false)} />
+      <BimSpecAssignModal open={specAssignOpen} drawing={drawing} onClose={() => setSpecAssignOpen(false)} />
+      <BimSheetCreateModal open={sheetCreateOpen} drawing={drawing} onClose={() => setSheetCreateOpen(false)} />
     </>
   );
 }

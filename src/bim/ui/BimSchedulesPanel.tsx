@@ -465,6 +465,22 @@ export function BimSchedulesPanel({ drawing }: { drawing: Drawing }) {
           >
             {t("schedulesStudio.openStudio")}
           </button>
+          <button
+            type="button"
+            data-testid="bim-schedules-assign-spec"
+            style={{ ...actionBtn, flex: "1 1 auto", whiteSpace: "nowrap" }}
+            onClick={() => bus.emit("dialog:bimSpecAssign", undefined)}
+          >
+            {t("specStudio.assignSpec")}
+          </button>
+          <button
+            type="button"
+            data-testid="bim-schedules-new-sheet"
+            style={{ ...actionBtn, flex: "1 1 auto", whiteSpace: "nowrap" }}
+            onClick={() => bus.emit("dialog:bimSheetCreate", undefined)}
+          >
+            {t("bim.quickDialogs.newSheetTitle")}
+          </button>
           {(preset.id === "doors" || preset.id === "windows") && (
             <>
               <button

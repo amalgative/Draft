@@ -3410,7 +3410,7 @@ export function DrawingView({
               },
             })),
             ...(documentKindOf(drawing) === "ambd" && drawing.selected.size > 0
-              ? (getBimCanvasHooks()?.getBimContextActions?.(drawing, drawing.selected) ?? []).map(
+              ? (getBimCanvasHooks()?.getBimContextActions?.(drawing, drawing.selected, session) ?? []).map(
                   (act) => ({
                     label: act.label,
                     separatorBefore: act.separatorBefore,

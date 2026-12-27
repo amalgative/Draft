@@ -18,6 +18,28 @@ Versions are `X.Y.Z` with a channel suffix: **B**eta, **RC**, **R**elease.
 
 ---
 
+## 0.9.32 — 2026-12-26
+### Added
+
+- **Specs Studio v3 Workflow:** redesigned [SpecWorkspaceViewport](src/ui/viewports/SpecWorkspaceViewport.tsx) with drag-and-drop material assignment, a dedicated **`Linked`** tab, quick filter chips, a consolidated export menu, `/` search focus, and `Ctrl/Cmd+Shift+N` shortcut to add sections.
+- **Multi-Select Add Spec Sections Modal (40 CSI Presets):** expanded the CSI clause template library from 24 to **40 presets** across divisions `00`–`33` with a new multi-select **`+ Add Sections`** modal, inline **`+`** division triggers, custom section entry, and a **Model Gaps** tab flagging unassigned scene materials.
+- **Dialog-First BIM Managers & Quick Launchers:** added dedicated interactive modals for **Levels & Datums**, **Create View**, **Phasing & Design Options**, **Publish & IFC Exchange**, **New Sheet & Place View** (with A0–A4 paper size, duplicate sheet number guard, and optional open in Sheets Studio), **Tag All**, and **Assign Spec**, plus quick manager launch buttons across `BimViewsPanel`, `BimElementInspector`, `SheetWorkspaceViewport`, `SchedulesWorkspaceViewport`, and `BimSchedulesPanel`.
+- **Interactive BIM Tool Options Bar & Right-Click Context Menu:** upgraded `BimToolOptionsBar` with a one-click **Modify tool switcher** (`Trim`, `Split`, `Align`, `Match`, `Offset`, `Mirror`), contextual quick-manager buttons, `Esc` cancel, and **live inline options** (Offset distance presets & input, Mirror Copy toggle, Grid numbering sequence & Start/End bubble toggles). Extended both 2D and 3D BIM canvas right-click menus with **`Create Similar`**, **`Assign Spec`**, and **`Tag All`**, and added a schedule category picker (`Door` / `Window` / `Room` / `Wall` / `Column`) when placing schedules directly from Sheets Studio.
+
+### Changed
+
+- **Dialog-First Ribbon & Menu Routing:** routed non-placement BIM commands from UI chrome through their interactive modals or dedicated studio viewports while keeping typed command-line invocation unchanged.
+- **21-Locale Parity:** added `52` keys across Spec Studio v3 and BIM dialog-first workflows → **`9,944` catalogue keys** (`0` missing across all 21 locales).
+
+### Fixed
+
+- **Spec Material Locate Action:** fixed `locate-mat` inside Spec Studio to check `entity.material` instead of a nonexistent `materialId` field.
+- **BIM Inspector `Create Similar` & `session` Prop:** destructured `session` in `BimElementInspector` and read `element.level` cleanly when launching placement commands.
+
+### Removed
+
+---
+
 ## 0.9.31 — 2026-12-26
 ### Added
 

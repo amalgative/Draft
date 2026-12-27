@@ -12,7 +12,9 @@ import {
 import type { Drawing } from "../../engine/scene/drawing";
 import { entityBounds, type Entity } from "../../engine/scene/entity";
 import { bus } from "../../ipc/bus";
+import { registry } from "../../commands/registry";
 import type { CommandSession } from "../../commands/session";
+import { updatePlacementOptions } from "../state/placementOptions";
 import { detach, isGenerated } from "../../engine/scene/generated";
 import { ModifyEntitiesCommand } from "../../engine/commands/entityCommands";
 import { historyFor } from "../../engine/commands/historyFor";
@@ -235,6 +237,7 @@ function ParamNumberInput({
 
 export function BimElementInspector({
   drawing,
+  session,
 }: {
   drawing: Drawing;
   session?: CommandSession;
@@ -322,6 +325,40 @@ export function BimElementInspector({
             fontSize: 11,
           }}
         />
+        <div
+          data-testid="bim-inspector-quick-managers"
+          style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 4 }}
+        >
+          {(
+            [
+              ["levels", "bim.levelsModal.title", () => bus.emit("dialog:bimLevels", undefined)],
+              ["view", "bim.createViewModal.title", () => bus.emit("dialog:bimCreateView", { kind: "plan" })],
+              ["phasing", "bim.phasingModal.title", () => bus.emit("dialog:bimPhasing", undefined)],
+              ["export", "bim.exportModal.title", () => bus.emit("dialog:bimExport", { tab: "publish" })],
+            ] as const
+          ).map(([id, labelKey, onClick]) => (
+            <button
+              key={id}
+              type="button"
+              data-testid={`bim-inspector-quick-${id}`}
+              onClick={onClick}
+              style={{
+                padding: "4px 6px",
+                borderRadius: 3,
+                border: "1px solid var(--border)",
+                background: "var(--bg)",
+                color: "var(--text)",
+                fontSize: 10,
+                cursor: "pointer",
+                overflow: "hidden",
+                textOverflow: "ellipsis",
+                whiteSpace: "nowrap",
+              }}
+            >
+              {t(labelKey)}
+            </button>
+          ))}
+        </div>
         {activeView && activeView.filterIds.includes("filter:isolate") && (
           <button
             type="button"
@@ -990,6 +1027,69 @@ export function BimElementInspector({
           }}
         >
           {t("bim.ctx.copyToLevels")}
+        </button>
+      </div>
+      <div style={{ display: "flex", gap: 4, marginBottom: 6, flexWrap: "wrap" }}>
+        {session && registry.get(`bim.${first.category}`) && (
+          <button
+            type="button"
+            data-testid="bim-inspector-create-similar-btn"
+            onClick={() => {
+              updatePlacementOptions({
+                typeId: first.typeId,
+                levelId: first.level ?? "",
+              });
+              const def = registry.get(`bim.${first.category}`);
+              if (def) void session.run(def).catch(() => {});
+            }}
+            style={{
+              flex: "1 1 auto",
+              padding: "3px 6px",
+              borderRadius: 3,
+              border: "1px solid var(--accent)",
+              background: "color-mix(in srgb, var(--accent) 12%, transparent)",
+              color: "var(--accent)",
+              fontSize: 10.5,
+              fontWeight: 600,
+              cursor: "pointer",
+            }}
+          >
+            {t("bim.createViewModal.createBtn") + " " + first.category}
+          </button>
+        )}
+        <button
+          type="button"
+          data-testid="bim-inspector-assign-spec-btn"
+          onClick={() => bus.emit("dialog:bimSpecAssign", undefined)}
+          style={{
+            flex: "1 1 auto",
+            padding: "3px 6px",
+            borderRadius: 3,
+            border: "1px solid var(--border)",
+            background: "var(--bg)",
+            color: "var(--text)",
+            fontSize: 10.5,
+            cursor: "pointer",
+          }}
+        >
+          {t("specStudio.assignSpec")}
+        </button>
+        <button
+          type="button"
+          data-testid="bim-inspector-tag-all-btn"
+          onClick={() => bus.emit("dialog:bimTagAll", undefined)}
+          style={{
+            flex: "1 1 auto",
+            padding: "3px 6px",
+            borderRadius: 3,
+            border: "1px solid var(--border)",
+            background: "var(--bg)",
+            color: "var(--text)",
+            fontSize: 10.5,
+            cursor: "pointer",
+          }}
+        >
+          {t("bim.quickDialogs.applyTags")}
         </button>
       </div>
       <div style={{ display: "grid", gridTemplateColumns: "82px 1fr", gap: "4px 8px", alignItems: "center" }}>

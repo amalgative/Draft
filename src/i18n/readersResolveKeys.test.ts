@@ -124,6 +124,14 @@ const CANONICAL_BY_RULING = new Map([
    */
   ["updater/ui/UpdatePanel.tsx:292", "{d.label}"],
   ["updater/ui/UpdatePanel.tsx:311", "{d.label}"],
+  // CSI MasterFormat specification titles and user-authored spec item names are
+  // canonical document data stored inside `.amspec.json`, not UI chrome keys.
+  ["bim/ui/AddSpecSectionsModal.tsx:385", "{p.title}"],
+  ["bim/ui/AddSpecSectionsModal.tsx:401", "{previewPreset.title}"],
+  ["bim/ui/BimQuickDialogs.tsx:287", "{it.title}"],
+  ["ui/viewports/SpecWorkspaceViewport.tsx:1133", "{item.title}"],
+  ["ui/viewports/SpecWorkspaceViewport.tsx:1392", "{o.label}"],
+  ["ui/viewports/SpecWorkspaceViewport.tsx:1472", "{activeItem.title}"],
 ]);
 
 /**

@@ -525,6 +525,26 @@ export function SchedulesWorkspaceViewport({
         {isBim && (
           <button
             type="button"
+            data-testid="schedules-studio-assign-spec"
+            style={toolBtn(false)}
+            onClick={() => bus.emit("dialog:bimSpecAssign", undefined)}
+          >
+            {t("specStudio.assignSpec")}
+          </button>
+        )}
+        {isBim && (
+          <button
+            type="button"
+            data-testid="schedules-studio-tag-all"
+            style={toolBtn(false)}
+            onClick={() => bus.emit("dialog:bimTagAll", undefined)}
+          >
+            {t("bim.quickDialogs.applyTags")}
+          </button>
+        )}
+        {isBim && (
+          <button
+            type="button"
             data-testid="schedules-studio-cobie"
             style={toolBtn(false)}
             onClick={() => {
