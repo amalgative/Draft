@@ -9995,4 +9995,10 @@ export const OVERLAY: LanguageOverlay = {
   "bim.specAssign.categoryTab": "Per categoria",
   "bim.specAssign.applyCategory": "Assegna a {category}: {count}",
   "bim.toolOptions.applyOffset": "Applica",
+  "bim.wizard.projectName": "Nome progetto",
+  "bim.wizard.projectNumber": "Numero progetto",
+  "bim.wizard.floorHeightFt": "Altezza di interpiano (ft)",
+  "bim.wizard.gridSpacingFt": "Passo griglia (ft)",
+  "bim.wizard.head.project": "Progetto",
+  "bim.wizard.head.building": "Edificio e griglie",
 };

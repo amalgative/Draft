@@ -9961,4 +9961,10 @@ export const OVERLAY: LanguageOverlay = {
   "bim.specAssign.categoryTab": "Efter kategori",
   "bim.specAssign.applyCategory": "Tildel til {category}: {count}",
   "bim.toolOptions.applyOffset": "Anvend",
+  "bim.wizard.projectName": "Projektnavn",
+  "bim.wizard.projectNumber": "Projektnummer",
+  "bim.wizard.floorHeightFt": "Etagehøjde (ft)",
+  "bim.wizard.gridSpacingFt": "Modulafstand (ft)",
+  "bim.wizard.head.project": "Projekt",
+  "bim.wizard.head.building": "Bygning og modulnet",
 };

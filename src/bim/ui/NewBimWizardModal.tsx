@@ -4,10 +4,14 @@
  * and initial Plan / Elevation / Section views.
  */
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { t } from "../../i18n/t";
 import { useLanguage } from "../../i18n/useLanguage";
 import type { Drawing } from "../../engine/scene/drawing";
+import { withPrecisionDefaults, type BaseUnit, type LengthType } from "../../engine/units/units";
+import { isImperialUnit } from "../../commands/file/newBimOptions";
+import { setUnitsOf, unitsOf } from "../../state/documents";
+import { precisionDefaults, useSettingsStore } from "../../state/settingsStore";
 import { useModalFocus } from "../../ui/common/modalFocus";
 import { ModalPortal } from "../../ui/common/ModalPortal";
 import { Select } from "../../ui/common/Select";
@@ -20,6 +24,12 @@ import {
 import { syncEmitted } from "../element/sync";
 import { getBimState, notifyBimState } from "../state/bimDocumentStore";
 
+const MM_PER_FOOT = 304.8;
+
+function mmToFt(mm: number): number {
+  return Math.round((mm / MM_PER_FOOT) * 10) / 10;
+}
+
 export interface NewBimWizardModalProps {
   readonly open: boolean;
   readonly drawing: Drawing;
@@ -31,15 +41,49 @@ export function NewBimWizardModal({ open, drawing, onClose }: NewBimWizardModalP
   const modalRef = useRef<HTMLDivElement>(null);
   useModalFocus(modalRef, { open });
   const [spec, setSpec] = useState<BimProjectSetupSpec>(DEFAULT_BIM_PROJECT_SETUP);
+  const [projectName, setProjectName] = useState("");
+  const [projectNumber, setProjectNumber] = useState("");
+  const [lengthType, setLengthType] = useState<LengthType>(() => unitsOf(drawing).lengthType);
+  const [baseUnit, setBaseUnit] = useState<BaseUnit>(() => unitsOf(drawing).baseUnit);
+
+  useEffect(() => {
+    if (!open) return;
+    const current = getBimState(drawing);
+    const u = unitsOf(drawing);
+    setLengthType(u.lengthType);
+    setBaseUnit(u.baseUnit);
+    if (current) {
+      setProjectName(current.model.project.name);
+      setProjectNumber(current.model.project.number);
+      setSpec((prev) => ({
+        ...prev,
+        pocheStyle: current.model.project.cutPocheDefault === "hatch" ? "hatch" : "solid",
+        trueNorthDeg: current.model.project.sharedCoordinates?.trueNorthDeg ?? prev.trueNorthDeg,
+      }));
+    }
+  }, [open, drawing]);
 
   const state = getBimState(drawing);
   if (!open || !state) return null;
+
+  const imperial = isImperialUnit(baseUnit);
 
   const update = <K extends keyof BimProjectSetupSpec>(key: K, val: BimProjectSetupSpec[K]) => {
     setSpec((prev) => ({ ...prev, [key]: val }));
   };
 
   const handleApply = () => {
+    const trimmedName = projectName.trim();
+    const trimmedNumber = projectNumber.trim();
+    state.model.project.name = trimmedName;
+    state.model.project.number = trimmedNumber;
+    if (trimmedName) drawing.name = trimmedName;
+    const nextUnits = withPrecisionDefaults(
+      { ...unitsOf(drawing), lengthType, baseUnit },
+      precisionDefaults(),
+    );
+    setUnitsOf(drawing, nextUnits);
+    useSettingsStore.getState().setUnits(nextUnits);
     applyBimProjectSetup(state.model, spec);
     syncEmitted(drawing, state.model, t("bim.wizard.applyAction"));
     notifyBimState(drawing);
@@ -94,6 +138,67 @@ export function NewBimWizardModal({ open, drawing, onClose }: NewBimWizardModalP
 
         <div style={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: 10 }}>
           <label style={{ display: "flex", flexDirection: "column", gap: 3 }}>
+            <span style={{ fontSize: 11, color: "var(--text-dim)" }}>{t("bim.wizard.projectName")}</span>
+            <input
+              type="text"
+              data-testid="bim-wizard-project-name"
+              value={projectName}
+              onChange={(e) => setProjectName(e.target.value)}
+              style={{ background: "var(--bg)", color: "var(--text)", border: "1px solid var(--border)", borderRadius: 4, padding: "4px 6px" }}
+            />
+          </label>
+          <label style={{ display: "flex", flexDirection: "column", gap: 3 }}>
+            <span style={{ fontSize: 11, color: "var(--text-dim)" }}>{t("bim.wizard.projectNumber")}</span>
+            <input
+              type="text"
+              data-testid="bim-wizard-project-number"
+              value={projectNumber}
+              onChange={(e) => setProjectNumber(e.target.value)}
+              style={{ background: "var(--bg)", color: "var(--text)", border: "1px solid var(--border)", borderRadius: 4, padding: "4px 6px" }}
+            />
+          </label>
+          <div style={{ display: "flex", flexDirection: "column", gap: 3 }}>
+            <span style={{ fontSize: 11, color: "var(--text-dim)" }}>{t("units.prompt.lengthFormat")}</span>
+            <Select
+              ariaLabel={t("units.prompt.lengthFormat")}
+              value={lengthType}
+              options={[
+                { value: "decimal", label: t("units.format.decimal") },
+                { value: "architectural", label: t("units.format.architectural") },
+                { value: "engineering", label: t("units.format.engineering") },
+                { value: "fractional", label: t("units.format.fractional") },
+              ]}
+              onChange={(v) => setLengthType(v as LengthType)}
+            />
+          </div>
+          <div style={{ display: "flex", flexDirection: "column", gap: 3 }}>
+            <span style={{ fontSize: 11, color: "var(--text-dim)" }}>{t("units.prompt.baseUnit")}</span>
+            <Select
+              ariaLabel={t("units.prompt.baseUnit")}
+              value={baseUnit}
+              options={[
+                { value: "inches", label: t("units.base.inches") },
+                { value: "feet", label: t("units.base.feet") },
+                { value: "millimeters", label: t("units.base.millimeters") },
+                { value: "centimeters", label: t("units.base.centimeters") },
+                { value: "meters", label: t("units.base.meters") },
+              ]}
+              onChange={(v) => {
+                const next = v as BaseUnit;
+                setBaseUnit(next);
+                const metric =
+                  next === "millimeters" || next === "centimeters" || next === "meters";
+                setLengthType((prev) =>
+                  metric && (prev === "architectural" || prev === "engineering")
+                    ? "decimal"
+                    : !metric && prev === "decimal"
+                      ? "architectural"
+                      : prev,
+                );
+              }}
+            />
+          </div>
+          <label style={{ display: "flex", flexDirection: "column", gap: 3 }}>
             <span style={{ fontSize: 11, color: "var(--text-dim)" }}>{t("bim.wizard.stories")}</span>
             <input
               type="number"
@@ -106,15 +211,22 @@ export function NewBimWizardModal({ open, drawing, onClose }: NewBimWizardModalP
             />
           </label>
           <label style={{ display: "flex", flexDirection: "column", gap: 3 }}>
-            <span style={{ fontSize: 11, color: "var(--text-dim)" }}>{t("bim.wizard.floorHeight")}</span>
+            <span style={{ fontSize: 11, color: "var(--text-dim)" }}>
+              {imperial ? t("bim.wizard.floorHeightFt") : t("bim.wizard.floorHeight")}
+            </span>
             <input
               type="number"
               data-testid="bim-wizard-f2f"
-              min={2200}
-              max={8000}
-              step={100}
-              value={spec.floorToFloorMm}
-              onChange={(e) => update("floorToFloorMm", Math.max(2200, Number(e.target.value) || 3200))}
+              min={imperial ? 7 : 2200}
+              max={imperial ? 26 : 8000}
+              step={imperial ? 0.5 : 100}
+              value={imperial ? mmToFt(spec.floorToFloorMm) : spec.floorToFloorMm}
+              onChange={(e) => {
+                const v = Number(e.target.value);
+                if (!Number.isFinite(v) || v <= 0) return;
+                const mm = imperial ? Math.round(v * MM_PER_FOOT) : Math.round(v);
+                update("floorToFloorMm", Math.max(2200, Math.min(8000, mm)));
+              }}
               style={{ background: "var(--bg)", color: "var(--text)", border: "1px solid var(--border)", borderRadius: 4, padding: "4px 6px" }}
             />
           </label>
@@ -141,14 +253,21 @@ export function NewBimWizardModal({ open, drawing, onClose }: NewBimWizardModalP
             />
           </label>
           <label style={{ display: "flex", flexDirection: "column", gap: 3 }}>
-            <span style={{ fontSize: 11, color: "var(--text-dim)" }}>{t("bim.wizard.gridSpacing")}</span>
+            <span style={{ fontSize: 11, color: "var(--text-dim)" }}>
+              {imperial ? t("bim.wizard.gridSpacingFt") : t("bim.wizard.gridSpacing")}
+            </span>
             <input
               type="number"
-              min={1500}
-              max={20000}
-              step={500}
-              value={spec.gridSpacingMm}
-              onChange={(e) => update("gridSpacingMm", Math.max(1500, Number(e.target.value) || 5000))}
+              min={imperial ? 5 : 1500}
+              max={imperial ? 65 : 20000}
+              step={imperial ? 1 : 500}
+              value={imperial ? mmToFt(spec.gridSpacingMm) : spec.gridSpacingMm}
+              onChange={(e) => {
+                const v = Number(e.target.value);
+                if (!Number.isFinite(v) || v <= 0) return;
+                const mm = imperial ? Math.round(v * MM_PER_FOOT) : Math.round(v);
+                update("gridSpacingMm", Math.max(1500, Math.min(20000, mm)));
+              }}
               style={{ background: "var(--bg)", color: "var(--text)", border: "1px solid var(--border)", borderRadius: 4, padding: "4px 6px" }}
             />
           </label>

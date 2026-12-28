@@ -9961,4 +9961,10 @@ export const OVERLAY: LanguageOverlay = {
   "bim.specAssign.categoryTab": "依類別",
   "bim.specAssign.applyCategory": "指定至 {category}：{count}",
   "bim.toolOptions.applyOffset": "套用",
+  "bim.wizard.projectName": "專案名稱",
+  "bim.wizard.projectNumber": "專案編號",
+  "bim.wizard.floorHeightFt": "樓層高度 (ft)",
+  "bim.wizard.gridSpacingFt": "格線間距 (ft)",
+  "bim.wizard.head.project": "專案",
+  "bim.wizard.head.building": "建築與格線",
 };

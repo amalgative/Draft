@@ -14,6 +14,7 @@ import {
   type DraftDocument,
 } from "../../state/documents";
 import { initNewBimDocument, initSampleBimDocument } from "../loader";
+import { useSettingsStore } from "../../state/settingsStore";
 import { newBimModel } from "../state/bimDocumentStore";
 import { applyBimProjectSetup, DEFAULT_BIM_PROJECT_SETUP } from "../element/multiStorey";
 import {
@@ -51,14 +52,30 @@ afterEach(() => {
 });
 
 describe("Phase 10A — Live QA regression fixes", () => {
-  it("initNewBimDocument defaults to decimal millimeters", async () => {
+  it("initNewBimDocument follows user unit-system preference instead of hardcoding millimeters", async () => {
     serveFixture();
-    const d = new Drawing("new-bim", "New BIM");
-    d.setLayers(defaultLayers());
-    await initNewBimDocument(d);
-    const u = unitsOf(d);
-    expect(u.baseUnit).toBe("millimeters");
-    expect(u.lengthType).toBe("decimal");
+    const prev = useSettingsStore.getState().drafting;
+    try {
+      useSettingsStore.setState({
+        drafting: { ...prev, language: "en-US", defaultUnitSystem: "auto" },
+      });
+      const dImp = new Drawing("new-bim-imp", "New BIM Imp");
+      dImp.setLayers(defaultLayers());
+      await initNewBimDocument(dImp);
+      expect(unitsOf(dImp).baseUnit).toBe("inches");
+      expect(unitsOf(dImp).lengthType).toBe("architectural");
+
+      useSettingsStore.setState({
+        drafting: { ...prev, language: "en-US", defaultUnitSystem: "metric" },
+      });
+      const dMet = new Drawing("new-bim-met", "New BIM Met");
+      dMet.setLayers(defaultLayers());
+      await initNewBimDocument(dMet);
+      expect(unitsOf(dMet).baseUnit).toBe("millimeters");
+      expect(unitsOf(dMet).lengthType).toBe("decimal");
+    } finally {
+      useSettingsStore.setState({ drafting: prev });
+    }
   });
 
   it("applyBimProjectSetup produces strictly unique level names on a fresh model", () => {

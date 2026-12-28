@@ -47,6 +47,8 @@ import { applySavedCustomOverlays } from "../i18n/customOverlay";
 import { isImeComposing } from "./ime";
 import { draftHost } from "../licensing/draftHost";
 import { NewFileDialog } from "./NewFileDialog";
+import { NewBimDialog } from "./NewBimDialog";
+import { NewSystemDialog } from "./NewSystemDialog";
 import { FirstBootDialog } from "./FirstBootDialog";
 const DesignCenterDialog = lazy(() =>
   import("./DesignCenterDialog").then((m) => ({ default: m.DesignCenterDialog })),
@@ -3227,6 +3229,8 @@ export default function App() {
           is accepted. Mounting a second one here would replace that listener
           (`serveFileDialog` keeps ONE) and unmount it with the app. */}
       <NewFileDialog />
+      <NewBimDialog />
+      <NewSystemDialog />
       <FirstBootDialog />
       <Suspense fallback={null}>
         <DesignCenterDialog />

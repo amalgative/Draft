@@ -15335,6 +15335,12 @@ export const CATALOG = {
   "bim.specAssign.categoryTab": "By Category",
   "bim.specAssign.applyCategory": "Assign to {category}: {count}",
   "bim.toolOptions.applyOffset": "Apply",
+  "bim.wizard.projectName": "Project Name",
+  "bim.wizard.projectNumber": "Project Number",
+  "bim.wizard.floorHeightFt": "Floor-to-Floor (ft)",
+  "bim.wizard.gridSpacingFt": "Grid Spacing (ft)",
+  "bim.wizard.head.project": "Project",
+  "bim.wizard.head.building": "Building & Grids",
 } as const;
 
 export type StringKey = keyof typeof CATALOG;

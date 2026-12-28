@@ -9961,4 +9961,10 @@ export const OVERLAY: LanguageOverlay = {
   "bim.specAssign.categoryTab": "Kategoriye Göre",
   "bim.specAssign.applyCategory": "{category} kategorisine ata: {count}",
   "bim.toolOptions.applyOffset": "Uygula",
+  "bim.wizard.projectName": "Proje Adı",
+  "bim.wizard.projectNumber": "Proje Numarası",
+  "bim.wizard.floorHeightFt": "Kat Yüksekliği (ft)",
+  "bim.wizard.gridSpacingFt": "Aks Aralığı (ft)",
+  "bim.wizard.head.project": "Proje",
+  "bim.wizard.head.building": "Bina ve Akslar",
 };

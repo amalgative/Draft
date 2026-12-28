@@ -155,6 +155,10 @@ export function setPendingNewMode(mode: WorkspaceModeId | null): void {
   pendingNewMode = mode;
 }
 
+export function getPendingNewMode(): WorkspaceModeId | null {
+  return pendingNewMode;
+}
+
 export function modeOf(drawing: Drawing): WorkspaceModeId {
   return ownMode.get(drawing) ?? defaultModeForDocKind(documentKindOf(drawing));
 }

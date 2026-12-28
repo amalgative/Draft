@@ -1,10 +1,14 @@
 import { t } from "../i18n/t";
+import type { StringKey } from "../i18n/catalog";
+import { useLanguage } from "../i18n/useLanguage";
 import { useEffect, useRef, useState } from "react";
 import { useModalFocus } from "./common/modalFocus";
 import { Select } from "./common/Select";
 import { serveNewFile } from "./newFileRequest";
 import { requestFilePath } from "./common/fileDialogRequest";
 import { useSettingsStore } from "../state/settingsStore";
+import { getPendingNewMode, setPendingNewMode } from "../state/documents";
+import { workspaceMode, type WorkspaceModeId } from "../engine/workspaceModes";
 import {
   defaultNewFileOptions,
   describeNewFile,
@@ -28,7 +32,9 @@ import { resolveTemplatesFolder } from "../commands/file/ensureShippedTemplates"
  * learns to dread.
  */
 export function NewFileDialog() {
+  useLanguage();
   const [open, setOpen] = useState(false);
+  const [targetMode, setTargetMode] = useState<WorkspaceModeId | null>(null);
   const [options, setOptions] = useState<NewFileOptions>(() => {
     const d = useSettingsStore.getState().drafting;
     return defaultNewFileOptions(d.language, d.defaultUnitSystem);
@@ -43,6 +49,7 @@ export function NewFileDialog() {
         // and branch would apply them to a drawing nobody meant them for.
         const d = useSettingsStore.getState().drafting;
         setOptions(defaultNewFileOptions(d.language, d.defaultUnitSystem));
+        setTargetMode(getPendingNewMode());
         setOpen(true);
       }),
     [],
@@ -59,8 +66,10 @@ export function NewFileDialog() {
 
   const problem = newFileProblem(options);
   const finish = (o: NewFileOptions | null) => {
+    if (!o) setPendingNewMode(null);
     resolveRef.current?.(o);
     resolveRef.current = null;
+    setTargetMode(null);
     setOpen(false);
   };
   const set = <K extends keyof NewFileOptions>(key: K, value: NewFileOptions[K]) =>
@@ -104,8 +113,23 @@ export function NewFileDialog() {
           finish(options);
         }}
       >
-        <header className="modal-head">
+        <header className="modal-head" style={{ display: "flex", alignItems: "center", gap: 8 }}>
           <strong>{t("newFile.title")}</strong>
+          {targetMode && targetMode !== "drafting" && (
+            <span
+              data-testid="new-file-mode-badge"
+              style={{
+                fontSize: 10.5,
+                fontWeight: 600,
+                padding: "2px 7px",
+                borderRadius: 4,
+                border: "1px solid var(--accent)",
+                color: "var(--accent)",
+              }}
+            >
+              {t(workspaceMode(targetMode).labelKey as StringKey)}
+            </span>
+          )}
         </header>
 
         <div className="modal-body newfile-body">

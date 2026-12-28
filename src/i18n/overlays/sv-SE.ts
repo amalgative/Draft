@@ -9961,4 +9961,10 @@ export const OVERLAY: LanguageOverlay = {
   "bim.specAssign.categoryTab": "Efter kategori",
   "bim.specAssign.applyCategory": "Tilldela till {category}: {count}",
   "bim.toolOptions.applyOffset": "Tillämpa",
+  "bim.wizard.projectName": "Projektnamn",
+  "bim.wizard.projectNumber": "Projektnummer",
+  "bim.wizard.floorHeightFt": "Våningshöjd (ft)",
+  "bim.wizard.gridSpacingFt": "Stomlinjeavstånd (ft)",
+  "bim.wizard.head.project": "Projekt",
+  "bim.wizard.head.building": "Byggnad och stomlinjer",
 };

@@ -18,6 +18,27 @@ Versions are `X.Y.Z` with a channel suffix: **B**eta, **RC**, **R**elease.
 
 ---
 
+## 0.9.34 — 2026-12-28
+### Added
+
+- **Startup Dialogs Across All Project Surfaces:**
+  - **`NewBimDialog` (`.ambd`):** launching BIM from the Start Screen, File menu, or Workspace Switcher now opens a dedicated startup dialog matching `NewFileDialog` for project name/number, length format & base unit (respecting user locale/unit-system defaults instead of hardcoding metric), story count, floor-to-floor height (`ft`/`mm` live toggle), structural grid counts & spacing, pochè style, starter kit, true north, and basement option.
+  - **`NewSystemDialog` (`.amsys`):** `File → New System Definition` now opens a startup dialog with live name/category validation and unit selection while keeping headless CLI prompting intact.
+  - **`NewFileDialog` Mode Badge:** displays the target workspace mode (`CAM`, `3D Modeling`, `Sheets`, `Render`, `Specs`, etc.) when starting non-drafting `.amdr` workflows and clears pending mode on Cancel.
+  - **In-Project `Project Setup…` Sync:** updated `NewBimWizardModal` with Project Name, Project Number, Length Format, Base Unit, and dynamic `ft`/`mm` floor/grid inputs initialized from the active model.
+
+### Changed
+
+- **21-Locale Parity:** added `6` keys for BIM project setup fields (`9,960` → **`9,966` catalogue keys**, `0` missing across all 21 locales).
+
+### Fixed
+
+- **BIM Default Units:** fixed `initNewBimDocument` so new BIM models inherit the chosen startup-dialog units (or user locale/unit-system preference) instead of always defaulting to millimeters.
+
+### Removed
+
+---
+
 ## 0.9.33 — 2026-12-28
 ### Added
 

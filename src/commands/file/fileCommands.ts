@@ -41,7 +41,10 @@ import {
   newDocument,
   setActiveDocument,
   setDocumentMode,
+  setPendingNewMode,
 } from "../../state/documents";
+import { defaultNewBimOptions } from "./newBimOptions";
+import { hasNewBimServer, requestNewBim } from "../../ui/newBimRequest";
 import { allowDiscard } from "./closeGuard";
 import { idHoldingPath } from "./pathIdentity";
 import {
@@ -1378,13 +1381,24 @@ export const newBimCommand: CommandDef = {
   title: "New Building Model",
   aliases: ["newbim"],
   async run(ctx) {
+    let options;
+    if (hasNewBimServer()) {
+      options = await requestNewBim();
+      if (!options) {
+        setPendingNewMode(null);
+        return;
+      }
+    } else {
+      const d = useSettingsStore.getState().drafting;
+      options = defaultNewBimOptions(d.language, d.defaultUnitSystem);
+    }
     const { initNewBimDocument } = await import("../../bim/loader");
-    const doc = newDocument();
+    const doc = newDocument(options.projectName.trim() || undefined);
     if (!doc) {
       ctx.echo(t("file.refuse.openNeedsWindow"), "error");
       return;
     }
-    await initNewBimDocument(doc.drawing);
+    await initNewBimDocument(doc.drawing, options);
     setDocumentMode(doc.drawing, "bim");
     ctx.echo(t("bim.echo.newModel"));
   },

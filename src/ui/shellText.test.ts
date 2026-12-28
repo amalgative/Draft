@@ -310,7 +310,8 @@ describe("⚠⚠ the raw category is never rendered", () => {
         for (const m of line.matchAll(
           /(?:aria-label|title|placeholder)=\{([^}]*\.category\b[^}]*)\}?/g,
         )) {
-          if (!m[1].includes("categoryTitle")) {
+          const exprWithoutStrings = m[1].replace(/"[^"]*"|'[^']*'/g, "");
+          if (/\.\bcategory\b/.test(exprWithoutStrings) && !m[1].includes("categoryTitle")) {
             offenders.push(`${f.name}:${i + 1} ${line.trim()}`);
           }
         }

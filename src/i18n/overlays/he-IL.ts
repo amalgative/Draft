@@ -9961,4 +9961,10 @@ export const OVERLAY: LanguageOverlay = {
   "bim.specAssign.categoryTab": "לפי קטגוריה",
   "bim.specAssign.applyCategory": "שייך ל-{category}: {count}",
   "bim.toolOptions.applyOffset": "החל",
+  "bim.wizard.projectName": "שם פרויקט",
+  "bim.wizard.projectNumber": "מספר פרויקט",
+  "bim.wizard.floorHeightFt": "גובה קומה לקומה (ft)",
+  "bim.wizard.gridSpacingFt": "מרווח רשת (ft)",
+  "bim.wizard.head.project": "פרויקט",
+  "bim.wizard.head.building": "מבנה ורשתות",
 };

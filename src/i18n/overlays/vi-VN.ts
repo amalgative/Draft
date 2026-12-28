@@ -9961,4 +9961,10 @@ export const OVERLAY: LanguageOverlay = {
   "bim.specAssign.categoryTab": "Theo danh mục",
   "bim.specAssign.applyCategory": "Gán cho {category}: {count}",
   "bim.toolOptions.applyOffset": "Áp dụng",
+  "bim.wizard.projectName": "Tên dự án",
+  "bim.wizard.projectNumber": "Số hiệu dự án",
+  "bim.wizard.floorHeightFt": "Chiều cao tầng (ft)",
+  "bim.wizard.gridSpacingFt": "Khoảng cách lưới (ft)",
+  "bim.wizard.head.project": "Dự án",
+  "bim.wizard.head.building": "Công trình & Lưới",
 };

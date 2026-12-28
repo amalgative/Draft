@@ -9995,4 +9995,10 @@ export const OVERLAY: LanguageOverlay = {
   "bim.specAssign.categoryTab": "Per categorie",
   "bim.specAssign.applyCategory": "Toewijzen aan {category}: {count}",
   "bim.toolOptions.applyOffset": "Toepassen",
+  "bim.wizard.projectName": "Projectnaam",
+  "bim.wizard.projectNumber": "Projectnummer",
+  "bim.wizard.floorHeightFt": "Verdiepingshoogte (ft)",
+  "bim.wizard.gridSpacingFt": "Stramienmaat (ft)",
+  "bim.wizard.head.project": "Project",
+  "bim.wizard.head.building": "Gebouw & stramienen",
 };

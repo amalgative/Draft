@@ -24,6 +24,11 @@ import { registry } from "../commands/registryCore";
 import { registerGeneratedEraseHook } from "../commands/modify/erase";
 import { registerExtraBindings } from "../commands/settings/keybindCommand";
 import { registerDocumentKindDetector, setUnitsOf, unitsOf } from "../state/documents";
+import { precisionDefaults, useSettingsStore } from "../state/settingsStore";
+import { defaultDrawingUnitsFor } from "../engine/units/unitSystem";
+import { withPrecisionDefaults } from "../engine/units/units";
+import { applyBimProjectSetup } from "./element/multiStorey";
+import type { NewBimOptions } from "../commands/file/newBimOptions";
 import { registerBimCanvasHooks, type BimCanvasHooks, type BimGestureHandle } from "../state/bimCanvasHooks";
 import { collectDocumentStudios, restoreDocumentStudios } from "../state/documentStudiosPersistence";
 import type { CommandContext, CommandDef } from "../commands/types";
@@ -833,19 +838,53 @@ export async function runBimCommand(id: string, ctx: CommandContext): Promise<vo
 }
 
 /** Initialize a brand-new `.ambd` BIM document onto an empty Draft `Drawing`. */
-export async function initNewBimDocument(drawing: Drawing): Promise<void> {
+export async function initNewBimDocument(
+  drawing: Drawing,
+  options?: NewBimOptions,
+): Promise<void> {
   await loadBimWorkspace();
-  setUnitsOf(drawing, {
-    ...unitsOf(drawing),
-    baseUnit: "millimeters",
-    lengthType: "decimal",
-  });
+  const d = useSettingsStore.getState().drafting;
+  const fallbackUnits = defaultDrawingUnitsFor(d.language, d.defaultUnitSystem);
+  const lengthType = options?.lengthType ?? fallbackUnits.lengthType;
+  const baseUnit = options?.baseUnit ?? fallbackUnits.baseUnit;
+  const nextUnits = withPrecisionDefaults(
+    { ...unitsOf(drawing), lengthType, baseUnit },
+    precisionDefaults(),
+  );
+  setUnitsOf(drawing, nextUnits);
+  useSettingsStore.getState().setUnits(nextUnits);
+
   const model = newBimModel();
-  const ground = model.levels()[0];
-  if (ground) {
-    const view = makeView(model.mint(), `${ground.name} Plan`, "plan", ground.id);
-    model.addView(view);
-    model.setActiveView(view.id);
+  if (options) {
+    const projectName = options.projectName.trim();
+    const projectNumber = options.projectNumber.trim();
+    if (projectName) {
+      model.project.name = projectName;
+      drawing.name = projectName;
+    }
+    if (projectNumber) {
+      model.project.number = projectNumber;
+    }
+    applyBimProjectSetup(model, {
+      stories: options.stories,
+      floorToFloorMm: options.floorToFloorMm,
+      basementEnabled: options.basementEnabled,
+      gridXCount: options.gridXCount,
+      gridYCount: options.gridYCount,
+      gridSpacingMm: options.gridSpacingMm,
+      pocheStyle: options.pocheStyle,
+      latitudeDeg: 37.77,
+      trueNorthDeg: options.trueNorthDeg,
+      starterKit: options.starterKit,
+    });
+  }
+  if (!model.activeView()) {
+    const ground = model.levels()[0];
+    if (ground) {
+      const view = makeView(model.mint(), `${ground.name} Plan`, "plan", ground.id);
+      model.addView(view);
+      model.setActiveView(view.id);
+    }
   }
   setBimState(drawing, model);
   syncEmitted(drawing, model, "New BIM Model");

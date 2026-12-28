@@ -1,6 +1,9 @@
 import { t, tPlural } from "../../i18n/t";
 import type { CommandContext, CommandDef } from "../types";
-import { newDocument } from "../../state/documents";
+import { newDocument, setUnitsOf, unitsOf } from "../../state/documents";
+import { precisionDefaults, useSettingsStore } from "../../state/settingsStore";
+import { withPrecisionDefaults, type BaseUnit, type LengthType } from "../../engine/units/units";
+import { hasNewSystemServer, requestNewSystem } from "../../ui/newSystemRequest";
 import { historyFor } from "../../engine/commands/historyFor";
 import { SystemEditCommand } from "../../engine/commands/systemCommands";
 import {
@@ -25,12 +28,12 @@ import {
  */
 
 /** Why a name cannot be a system's — the command's own rule, not §1's. */
-function nameProblem(v: string): string | null {
+export function nameProblem(v: string): string | null {
   return v.trim() ? null : t("system.validate.needsName");
 }
 
 /** §1's one validation of `category`: not empty. Phrased here; decided in the leaf. */
-function categoryText(v: string): string | null {
+export function categoryText(v: string): string | null {
   return categoryProblem(v) === "empty" ? t("system.validate.needsCategory") : null;
 }
 
@@ -61,21 +64,52 @@ export const newSystemCommand: CommandDef = {
   aliases: ["newsystem"],
 
   async run(ctx) {
-    const name = await ctx.getString({ prompt: t("system.prompt.name"), validate: nameProblem });
-    if (name.kind !== "string") return;
-    const category = await ctx.getString({ prompt: t("system.prompt.category"), validate: categoryText });
-    if (category.kind !== "string") return;
+    let rawName: string;
+    let rawCategory: string;
+    let pickedUnits: { lengthType: LengthType; baseUnit: BaseUnit } | null = null;
+    if (hasNewSystemServer()) {
+      const picked = await requestNewSystem();
+      if (!picked) return;
+      const np = nameProblem(picked.name);
+      if (np) {
+        ctx.echo(np, "error");
+        return;
+      }
+      const cp = categoryText(picked.category);
+      if (cp) {
+        ctx.echo(cp, "error");
+        return;
+      }
+      rawName = picked.name;
+      rawCategory = picked.category;
+      pickedUnits = { lengthType: picked.lengthType, baseUnit: picked.baseUnit };
+    } else {
+      const name = await ctx.getString({ prompt: t("system.prompt.name"), validate: nameProblem });
+      if (name.kind !== "string") return;
+      const category = await ctx.getString({ prompt: t("system.prompt.category"), validate: categoryText });
+      if (category.kind !== "string") return;
+      rawName = name.value;
+      rawCategory = category.value;
+    }
 
-    const doc = newDocument(name.value.trim());
+    const doc = newDocument(rawName.trim());
     if (!doc) {
       ctx.echo(t("system.refuse.newNeedsWindow"), "error");
       return;
     }
     const { drawing, session } = doc;
+    if (pickedUnits) {
+      const nextUnits = withPrecisionDefaults(
+        { ...unitsOf(drawing), lengthType: pickedUnits.lengthType, baseUnit: pickedUnits.baseUnit },
+        precisionDefaults(),
+      );
+      setUnitsOf(drawing, nextUnits);
+      useSettingsStore.getState().setUnits(nextUnits);
+    }
     const def = newSystemDefinition({
       id: mintSystemId(),
-      name: name.value.trim(),
-      category: category.value.trim(),
+      name: rawName.trim(),
+      category: rawCategory.trim(),
     });
     /**
      * ⚠ The drawing takes the system's NAME, so the tab and SAVE's default file

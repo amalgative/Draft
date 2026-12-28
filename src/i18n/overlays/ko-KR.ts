@@ -9961,4 +9961,10 @@ export const OVERLAY: LanguageOverlay = {
   "bim.specAssign.categoryTab": "카테고리별",
   "bim.specAssign.applyCategory": "{category}에 지정: {count}",
   "bim.toolOptions.applyOffset": "적용",
+  "bim.wizard.projectName": "프로젝트명",
+  "bim.wizard.projectNumber": "프로젝트 번호",
+  "bim.wizard.floorHeightFt": "층고 (ft)",
+  "bim.wizard.gridSpacingFt": "그리드 간격 (ft)",
+  "bim.wizard.head.project": "프로젝트",
+  "bim.wizard.head.building": "건물 및 그리드",
 };

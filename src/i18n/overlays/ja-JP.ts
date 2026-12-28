@@ -9961,4 +9961,10 @@ export const OVERLAY: LanguageOverlay = {
   "bim.specAssign.categoryTab": "カテゴリ別",
   "bim.specAssign.applyCategory": "{category} に割り当て: {count}",
   "bim.toolOptions.applyOffset": "適用",
+  "bim.wizard.projectName": "プロジェクト名",
+  "bim.wizard.projectNumber": "プロジェクト番号",
+  "bim.wizard.floorHeightFt": "階高 (ft)",
+  "bim.wizard.gridSpacingFt": "通芯間隔 (ft)",
+  "bim.wizard.head.project": "プロジェクト",
+  "bim.wizard.head.building": "建物と通芯",
 };

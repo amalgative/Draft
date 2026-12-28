@@ -9961,4 +9961,10 @@ export const OVERLAY: LanguageOverlay = {
   "bim.specAssign.categoryTab": "श्रेणी के अनुसार",
   "bim.specAssign.applyCategory": "{category} को असाइन करें: {count}",
   "bim.toolOptions.applyOffset": "लागू करें",
+  "bim.wizard.projectName": "प्रोजेक्ट नाम",
+  "bim.wizard.projectNumber": "प्रोजेक्ट संख्या",
+  "bim.wizard.floorHeightFt": "फ़र्श-से-फ़र्श ऊँचाई (ft)",
+  "bim.wizard.gridSpacingFt": "ग्रिड अंतराल (ft)",
+  "bim.wizard.head.project": "प्रोजेक्ट",
+  "bim.wizard.head.building": "भवन और ग्रिड",
 };

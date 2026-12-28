@@ -9961,4 +9961,10 @@ export const OVERLAY: LanguageOverlay = {
   "bim.specAssign.categoryTab": "Etter kategori",
   "bim.specAssign.applyCategory": "Tilordne til {category}: {count}",
   "bim.toolOptions.applyOffset": "Bruk",
+  "bim.wizard.projectName": "Prosjektnavn",
+  "bim.wizard.projectNumber": "Prosjektnummer",
+  "bim.wizard.floorHeightFt": "Etasjehøyde (ft)",
+  "bim.wizard.gridSpacingFt": "Akseavstand (ft)",
+  "bim.wizard.head.project": "Prosjekt",
+  "bim.wizard.head.building": "Bygning og akser",
 };

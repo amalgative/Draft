@@ -9961,4 +9961,10 @@ export const OVERLAY: LanguageOverlay = {
   "bim.specAssign.categoryTab": "حسب الفئة",
   "bim.specAssign.applyCategory": "تعيين إلى {category}: {count}",
   "bim.toolOptions.applyOffset": "تطبيق",
+  "bim.wizard.projectName": "اسم المشروع",
+  "bim.wizard.projectNumber": "رقم المشروع",
+  "bim.wizard.floorHeightFt": "ارتفاع الطابق (ft)",
+  "bim.wizard.gridSpacingFt": "تباعد الشبكة (ft)",
+  "bim.wizard.head.project": "المشروع",
+  "bim.wizard.head.building": "المبنى والشبكات",
 };
