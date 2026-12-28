@@ -29,6 +29,7 @@ export const DIALOG_FIRST_COMMANDS: Readonly<Record<string, string>> = {
   "bim.ifcOut": "dialog:bimExport",
   "bim.ifcIn": "dialog:bimExport",
   "bim.phase": "dialog:bimPhasing",
+  "bim.demolish": "dialog:bimPhasing",
   "bim.designOption": "dialog:bimPhasing",
   "bim.tagAll": "dialog:bimTagAll",
   "bim.specAssign": "dialog:bimSpecAssign",
@@ -123,9 +124,14 @@ export function dispatchUiCommand(commandId: string, session: CommandSession): v
       }
       break;
     case "bim.sheet":
+      if (bus.hasListeners("dialog:bimSheetCreate")) {
+        bus.emit("dialog:bimSheetCreate", { mode: "new" });
+        return;
+      }
+      break;
     case "bim.place":
       if (bus.hasListeners("dialog:bimSheetCreate")) {
-        bus.emit("dialog:bimSheetCreate", undefined);
+        bus.emit("dialog:bimSheetCreate", { mode: "place" });
         return;
       }
       break;
@@ -144,6 +150,7 @@ export function dispatchUiCommand(commandId: string, session: CommandSession): v
       }
       break;
     case "bim.phase":
+    case "bim.demolish":
     case "bim.designOption":
       if (bus.hasListeners("dialog:bimPhasing")) {
         bus.emit("dialog:bimPhasing", undefined);

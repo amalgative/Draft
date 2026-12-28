@@ -15319,6 +15319,22 @@ export const CATALOG = {
   "coordStudio.batchOwnerPlaceholder": "Assign filtered clashes to…",
   "coordStudio.batchAssignBtn": "Assign Owner",
   "coordStudio.batchAssigned": "Assigned {count} clashes to {owner}.",
+  "bim.viewKind.plan": "Floor Plan",
+  "bim.viewKind.rcp": "Reflected Ceiling Plan",
+  "bim.viewKind.framing": "Framing Plan",
+  "bim.viewKind.threeD": "3D View",
+  "bim.viewKind.section": "Section",
+  "bim.viewKind.elevation": "Elevation",
+  "bim.viewKind.callout": "Detail / Callout",
+  "bim.viewKind.legend": "Legend / Drafting View",
+  "bim.createViewModal.placeOnSheet": "Place on sheet (optional)",
+  "bim.gridOpt.auto": "Auto",
+  "bim.gridOpt.start": "Start",
+  "bim.gridOpt.end": "End",
+  "bim.specAssign.selectionTab": "Selection",
+  "bim.specAssign.categoryTab": "By Category",
+  "bim.specAssign.applyCategory": "Assign to {category}: {count}",
+  "bim.toolOptions.applyOffset": "Apply",
 } as const;
 
 export type StringKey = keyof typeof CATALOG;

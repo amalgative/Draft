@@ -207,14 +207,14 @@ const REGISTER: Record<string, string> = {
   "bim/ui/BimSheetComposerModal.tsx:326": "920",
   // Dialog-first BIM manager modals and Add Spec Sections modal sit above docked
   // panels (300), floating windows (400), and banners (860), below chooser (10000).
-  "bim/ui/AddSpecSectionsModal.tsx:260": "1000",
-  "bim/ui/BimCreateViewModal.tsx:190": "1000",
+  "bim/ui/AddSpecSectionsModal.tsx:261": "1000",
+  "bim/ui/BimCreateViewModal.tsx:236": "1000",
   "bim/ui/BimExportModal.tsx:210": "1000",
-  "bim/ui/BimLevelsModal.tsx:196": "1000",
+  "bim/ui/BimLevelsModal.tsx:232": "1000",
   "bim/ui/BimPhasingModal.tsx:242": "1000",
-  "bim/ui/BimQuickDialogs.tsx:306": "1000",
+  "bim/ui/BimQuickDialogs.tsx:471": "1000",
   // Floating BIM tool options bar sits above the 2D canvas, below floating palettes.
-  "bim/ui/BimToolOptionsBar.tsx:100": "60",
+  "bim/ui/BimToolOptionsBar.tsx:129": "60",
   // Spec Studio export dropdown popover sits above the viewport body.
   "ui/viewports/SpecWorkspaceViewport.tsx:776": "50",
 };

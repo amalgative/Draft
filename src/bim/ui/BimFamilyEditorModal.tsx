@@ -10,6 +10,7 @@ import { useLanguage } from "../../i18n/useLanguage";
 import type { Drawing } from "../../engine/scene/drawing";
 import { useModalFocus } from "../../ui/common/modalFocus";
 import { ModalPortal } from "../../ui/common/ModalPortal";
+import { Select } from "../../ui/common/Select";
 import { FAMILY_DISCIPLINES, type FamilyDiscipline } from "../element/family";
 import {
   createDefaultCustomFamily,
@@ -318,17 +319,11 @@ export function BimFamilyEditorModal({
             <span style={{ fontSize: 10.5, color: "var(--text-dim)" }}>
               {t("bim.familyEditor.discipline")}
             </span>
-            <select
+            <Select
               value={discipline}
-              onChange={(e) => setDiscipline(e.target.value as FamilyDiscipline)}
-              style={{ background: "var(--bg)", color: "var(--text)", border: "1px solid var(--border)", borderRadius: 4, padding: "4px 6px" }}
-            >
-              {FAMILY_DISCIPLINES.map((d) => (
-                <option key={d} value={d}>
-                  {d}
-                </option>
-              ))}
-            </select>
+              options={FAMILY_DISCIPLINES.map((d) => ({ value: d, label: d }))}
+              onChange={(v) => setDiscipline(v as FamilyDiscipline)}
+            />
           </label>
           <label style={{ display: "flex", flexDirection: "column", gap: 2 }}>
             <span style={{ fontSize: 10.5, color: "var(--text-dim)" }}>

@@ -261,10 +261,10 @@ export const bimOffsetCommand: CommandDef = {
 
     const distRes = await ctx.getValue({
       prompt: t("bim.modify.prompt.offsetDistance"),
-      defaultValue: getBimToolOptions().offsetDistanceMm,
+      defaultValue: getBimToolOptions(ctx.drawing.id).offsetDistanceMm,
     });
     if (distRes.kind !== "value" || Math.abs(distRes.value) < 10) return;
-    updateBimToolOptions({ offsetDistanceMm: Math.abs(distRes.value) });
+    updateBimToolOptions({ offsetDistanceMm: Math.abs(distRes.value) }, ctx.drawing.id);
 
     const side = await ctx.getPoint({ prompt: t("bim.modify.prompt.pickOffsetSide") });
     if (side.kind !== "point") return;
@@ -309,7 +309,7 @@ export const bimMirrorCommand: CommandDef = {
       elIds,
       a.point,
       b.point,
-      getBimToolOptions().mirrorCopy,
+      getBimToolOptions(ctx.drawing.id).mirrorCopy,
     );
     if (!res.ok) {
       ctx.echo(t("bim.modify.refuse.mirrorFailed"), "error");

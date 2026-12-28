@@ -12,12 +12,15 @@ import { ensureBimState } from "../state/bimDocumentStore";
 import { getBimToolOptions, updateBimToolOptions } from "../state/placementOptions";
 import { syncEmitted } from "../element/sync";
 import { makeSheet } from "../views/sheet";
+import { makeView } from "../views/view";
+import { PHASE_DEMOLISHED_PARAMETER } from "../element/phase";
 import { getBimCanvasHooks } from "../../state/bimCanvasHooks";
+import { SheetWorkspaceViewport } from "../../ui/viewports/SheetWorkspaceViewport";
 import { AddSpecSectionsModal } from "./AddSpecSectionsModal";
 import { BimLevelsModal } from "./BimLevelsModal";
 import { BimCreateViewModal } from "./BimCreateViewModal";
 import { BimPhasingModal } from "./BimPhasingModal";
-import { BimSheetCreateModal } from "./BimQuickDialogs";
+import { BimSheetCreateModal, BimSpecAssignModal } from "./BimQuickDialogs";
 import { BimViewsPanel } from "./BimViewsPanel";
 import { BimElementInspector } from "./BimElementInspector";
 import { BimToolOptionsBar } from "./BimToolOptionsBar";
@@ -42,6 +45,20 @@ function click(el: Element | null) {
   expect(el).not.toBeNull();
   act(() => {
     (el as HTMLElement).click();
+  });
+}
+
+function pickSelectOption(container: Element | null, optionLabel: string) {
+  const trigger = container?.querySelector('button[role="combobox"]') as HTMLElement | null;
+  expect(trigger).not.toBeNull();
+  act(() => {
+    trigger!.click();
+  });
+  const opts = [...document.body.querySelectorAll('[role="option"]')];
+  const target = opts.find((o) => o.textContent?.trim() === optionLabel);
+  expect(target).toBeDefined();
+  act(() => {
+    target!.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true }));
   });
 }
 
@@ -229,22 +246,43 @@ describe("Phase 1-5: AddSpecSectionsModal & BIM dialog-first routing", () => {
     expect(getBimToolOptions().mirrorCopy).toBe(false);
     mirBar.cleanup();
 
-    // 3. Grid sequence & bubbles
+    // 3. Grid sequence & bubbles (via themed Select combobox) + Space shortcut
     const grBar = mountEl(
       <BimToolOptionsBar
         drawing={drawing}
         session={{ activeCommand: { id: "bim.grid" }, cancel: () => {} } as unknown as CommandSession}
       />,
     );
-    const seqSel = grBar.host.querySelector('[data-testid="bim-tool-opt-grid-seq"]') as HTMLSelectElement;
-    act(() => {
-      seqSel.value = "letter";
-      seqSel.dispatchEvent(new Event("change", { bubbles: true }));
-    });
+    pickSelectOption(grBar.host.querySelector('[data-testid="bim-tool-opt-grid-seq"]'), "A, B, C");
     click(grBar.host.querySelector('[data-testid="bim-tool-opt-grid-bubble-end"]'));
-    expect(getBimToolOptions().gridSequence).toBe("letter");
-    expect(getBimToolOptions().gridBubbleEnd).toBe(false);
+    expect(getBimToolOptions(drawing.id).gridSequence).toBe("letter");
+    expect(getBimToolOptions(drawing.id).gridBubbleEnd).toBe(false);
+    // Space cycles bubbles when focus is on the canvas (not on a button/input)
+    (document.activeElement as HTMLElement | null)?.blur();
+    act(() => {
+      window.dispatchEvent(new KeyboardEvent("keydown", { code: "Space", bubbles: true }));
+    });
+    expect(getBimToolOptions(drawing.id).gridBubbleStart).toBe(false);
+    expect(getBimToolOptions(drawing.id).gridBubbleEnd).toBe(true);
     grBar.cleanup();
+
+    // 3b. Apply offset button submits current offset value to session
+    let submitted = "";
+    const offApplyBar = mountEl(
+      <BimToolOptionsBar
+        drawing={drawing}
+        session={{
+          activeCommand: { id: "bim.offset" },
+          cancel: () => {},
+          submitText: (txt: string) => {
+            submitted = txt;
+          },
+        } as unknown as CommandSession}
+      />,
+    );
+    click(offApplyBar.host.querySelector('[data-testid="bim-tool-opt-offset-apply"]'));
+    expect(submitted).toBe("500");
+    offApplyBar.cleanup();
 
     // 4. BIM right-click context menu actions (Create Similar, Assign Spec, Tag All)
     const { loadBimWorkspace } = await import("../loader");
@@ -280,16 +318,12 @@ describe("Phase 1-5: AddSpecSectionsModal & BIM dialog-first routing", () => {
     expect(actionIds).toContain("bim.ctx.selectSameType");
     expect(actionIds).toContain("bim.ctx.copyToLevels");
 
-    // 5. BimSheetCreateModal size selector + Open Sheets Studio + duplicate guard
+    // 5. BimSheetCreateModal size selector (themed Select) + Open Sheets Studio + duplicate guard
     st.model.addSheet(makeSheet(st.model.mint(), "A101", "Existing"));
     const modes: string[] = [];
     const offMode = bus.on("pane:mode", (p) => modes.push(p.mode));
     const sh = mountEl(<BimSheetCreateModal open drawing={drawing} onClose={() => {}} />);
-    const sizeSel = document.body.querySelector('[data-testid="bim-sheet-create-size"]') as HTMLSelectElement;
-    act(() => {
-      sizeSel.value = "A3";
-      sizeSel.dispatchEvent(new Event("change", { bubbles: true }));
-    });
+    pickSelectOption(document.body.querySelector('[data-testid="bim-sheet-create-size"]'), "A3");
     const numInput = document.body.querySelector('[data-testid="bim-sheet-create-num"]') as HTMLInputElement;
     // Duplicate A101 should disable confirm
     act(() => {
@@ -311,5 +345,176 @@ describe("Phase 1-5: AddSpecSectionsModal & BIM dialog-first routing", () => {
     expect(created).toBeDefined();
     expect(st.model.titleblock(created!.titleblockId!)?.size).toBe("A3");
     expect(modes).toEqual(["sheets"]);
+
+    // 6. BimCreateViewModal optional Place on Sheet
+    const cvSheet = mountEl(<BimCreateViewModal open drawing={drawing} initialKind="plan" onClose={() => {}} />);
+    pickSelectOption(document.body.querySelector('[data-testid="bim-create-view-sheet"]'), "A109 — Sheet 2");
+    click(document.body.querySelector('[data-testid="bim-create-view-confirm"]'));
+    cvSheet.cleanup();
+    expect(created!.viewports.length).toBe(1);
+
+    // 7. BimSpecAssignModal By Category bulk assignment
+    const specItemId = "spec:bulk-wall";
+    st.model.setSpec({
+      format: "amalgative-spec",
+      schemaVersion: 1,
+      classification: "csi-masterformat",
+      project: { name: "Test", number: "100" },
+      items: [
+        {
+          id: specItemId,
+          code: "09 29 00",
+          division: "09",
+          title: "Gypsum Board",
+          keynote: "K9",
+          status: "active",
+          mode: "outline",
+          metadata: { submittals: [] },
+          outlineNotes: "",
+        },
+      ],
+    });
+    const sa = mountEl(<BimSpecAssignModal open drawing={drawing} onClose={() => {}} />);
+    click(document.body.querySelector('[data-testid="bim-spec-assign-tab-category"]'));
+    click(document.body.querySelector('[data-testid="bim-spec-assign-item-09-29-00"]'));
+    sa.cleanup();
+    expect(st.model.type(wallTypeId)?.values.specItemId).toBe(specItemId);
+  });
+
+  it("supports inline level rename/story toggle, place-view mode, dim mode pills, demolish ctx, and sheet drag/rename", async () => {
+    resetDocuments();
+    const drawing = new Drawing("bim-cli-elim", "BimCliElim");
+    const st = ensureBimState(drawing);
+    const fakeSession = {
+      activeCommand: null,
+      dispose: () => {},
+      run: async () => {},
+      cancel: () => {},
+    } as unknown as CommandSession;
+    addDocument({ drawing, session: fakeSession });
+
+    // 1. Routing for bim.place ({ mode: "place" }) and bim.demolish (dialog:bimPhasing)
+    const routed: string[] = [];
+    const offs = [
+      bus.on("dialog:bimSheetCreate", (p) => routed.push("sheet:" + (p?.mode ?? "none"))),
+      bus.on("dialog:bimPhasing", () => routed.push("phasing")),
+    ];
+    dispatchUiCommand("bim.place", fakeSession);
+    dispatchUiCommand("bim.demolish", fakeSession);
+    for (const off of offs) off();
+    expect(routed).toEqual(["sheet:place", "phasing"]);
+
+    // 2. BimLevelsModal inline rename & story toggle
+    const lvl0 = st.model.levels()[0]!;
+    const lv = mountEl(<BimLevelsModal open drawing={drawing} onClose={() => {}} />);
+    const nameInput = document.body.querySelector(`[data-testid="bim-level-name-${lvl0.id}"]`) as HTMLInputElement;
+    expect(nameInput).not.toBeNull();
+    act(() => {
+      const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value")!.set!;
+      nameInput.focus();
+      setter.call(nameInput, "Ground Floor");
+      nameInput.dispatchEvent(new Event("input", { bubbles: true }));
+      nameInput.blur();
+    });
+    expect(st.model.level(lvl0.id)?.name).toBe("Ground Floor");
+    const storyCb = document.body.querySelector(`[data-testid="bim-level-story-${lvl0.id}"]`) as HTMLInputElement;
+    click(storyCb);
+    expect(st.model.level(lvl0.id)?.story).toBe(false);
+    lv.cleanup();
+
+    // 3. BimSheetCreateModal initialMode="place" places an unplaced view onto an existing sheet
+    const s1 = makeSheet(st.model.mint(), "A101", "Plans");
+    const s2 = makeSheet(st.model.mint(), "A102", "Details");
+    st.model.addSheet(s1);
+    st.model.addSheet(s2);
+    const vNew = makeView(st.model.mint(), "East Elevation", "elevation");
+    st.model.addView(vNew);
+    const pm = mountEl(
+      <BimSheetCreateModal open drawing={drawing} initialMode="place" onClose={() => {}} />,
+    );
+    expect(document.body.querySelector('[data-testid="bim-sheet-place-target"]')).not.toBeNull();
+    pickSelectOption(document.body.querySelector('[data-testid="bim-sheet-place-view"]'), "East Elevation (1:100)");
+    click(document.body.querySelector('[data-testid="bim-sheet-create-confirm"]'));
+    pm.cleanup();
+    expect(st.model.sheet(s1.id)?.viewports.some((vp) => vp.viewId === vNew.id)).toBe(true);
+
+    // 4. BimToolOptionsBar bim.dim inline mode pills
+    const submitted: string[] = [];
+    const dimBar = mountEl(
+      <BimToolOptionsBar
+        drawing={drawing}
+        session={{
+          activeCommand: { id: "bim.dim" },
+          cancel: () => {},
+          submitText: (txt: string) => submitted.push(txt),
+        } as unknown as CommandSession}
+      />,
+    );
+    click(dimBar.host.querySelector('[data-testid="bim-dim-mode-chain"]'));
+    click(dimBar.host.querySelector('[data-testid="bim-dim-mode-grid"]'));
+    click(dimBar.host.querySelector('[data-testid="bim-dim-mode-face"]'));
+    click(dimBar.host.querySelector('[data-testid="bim-dim-mode-eq"]'));
+    dimBar.cleanup();
+    expect(submitted).toEqual(["Chain", "Grid", "Face", "Eq"]);
+
+    // 5. getBimContextActions exposes bim.ctx.demolish when phases exist
+    const { loadBimWorkspace } = await import("../loader");
+    await loadBimWorkspace();
+    const phaseId = st.model.mint();
+    st.model.addPhase({ id: phaseId, name: "New Construction", order: 0 });
+    const wtId = st.model.mint();
+    st.model.addType({ id: wtId, category: "wall", name: "Part", parameters: [], values: { thickness: 150 } });
+    const wid = st.model.mint();
+    st.model.addElement({
+      id: wid,
+      category: "wall",
+      typeId: wtId,
+      host: { kind: "level", id: lvl0.id },
+      level: lvl0.id,
+      location: { kind: "line", start: { x: 0, y: 0 }, end: { x: 3000, y: 0 } },
+      parameters: {},
+    });
+    syncEmitted(drawing, st.model, "AddWall");
+    const ent = [...drawing.modelSpace().all()].find((e) => e.generatedBy === "element:" + wid);
+    expect(ent).toBeDefined();
+    const ctxActs = getBimCanvasHooks()?.getBimContextActions?.(drawing, new Set([ent!.id]), fakeSession) ?? [];
+    const demoAct = ctxActs.find((a) => a.id === "bim.ctx.demolish");
+    expect(demoAct).toBeDefined();
+    demoAct!.run();
+    expect(st.model.element(wid)?.parameters[PHASE_DEMOLISHED_PARAMETER]).toBe(phaseId);
+
+    // 6. SheetWorkspaceViewport drag-reorder swaps sheet numbers & double-click renames
+    const sw = mountEl(<SheetWorkspaceViewport drawing={drawing} session={fakeSession} />);
+    const nav1 = sw.host.querySelector(`[data-testid="sheet-studio-nav-${s1.id}"]`) as HTMLElement;
+    const nav2 = sw.host.querySelector(`[data-testid="sheet-studio-nav-${s2.id}"]`) as HTMLElement;
+    expect(nav1).not.toBeNull();
+    expect(nav2).not.toBeNull();
+    act(() => {
+      nav1.dispatchEvent(new Event("dragstart", { bubbles: true, cancelable: true }));
+    });
+    act(() => {
+      nav2.dispatchEvent(new Event("dragover", { bubbles: true, cancelable: true }));
+    });
+    act(() => {
+      nav2.dispatchEvent(new Event("drop", { bubbles: true, cancelable: true }));
+    });
+    expect(st.model.sheet(s1.id)?.number).toBe("A102");
+    expect(st.model.sheet(s2.id)?.number).toBe("A101");
+
+    const labelDiv = sw.host.querySelector(`[data-testid="sheet-studio-nav-${s1.id}"] > div`);
+    act(() => {
+      labelDiv!.dispatchEvent(new MouseEvent("dblclick", { bubbles: true, cancelable: true }));
+    });
+    const renameInput = sw.host.querySelector(`[data-testid="sheet-studio-rename-name-${s1.id}"]`) as HTMLInputElement;
+    expect(renameInput).not.toBeNull();
+    act(() => {
+      const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value")!.set!;
+      setter.call(renameInput, "Renamed Sheet");
+      renameInput.dispatchEvent(new Event("input", { bubbles: true }));
+      renameInput.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    });
+    expect(st.model.sheet(s1.id)?.name).toBe("Renamed Sheet");
+    sw.cleanup();
+    resetDocuments();
   });
 });

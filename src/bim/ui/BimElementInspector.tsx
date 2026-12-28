@@ -2137,21 +2137,18 @@ export function BimElementInspector({
           </div>
           <label style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 6, fontSize: 11 }}>
             <span>{t("bim.mep.system")}</span>
-            <select
-              value={String(first.parameters[MEP_SYSTEM_PARAMETER] ?? "supply_air")}
-              onChange={(e) => {
-                first.parameters = { ...first.parameters, [MEP_SYSTEM_PARAMETER]: e.target.value };
-                notifyBimState(drawing);
-                syncEmitted(drawing, state.model, t("bim.mep.inspectorHeading"));
-              }}
-              style={{ background: "var(--bg)", color: "var(--text)", border: "1px solid var(--border)", borderRadius: 3, padding: "2px 4px", fontSize: 11 }}
-            >
-              {BIM_MEP_SYSTEMS.map((sys) => (
-                <option key={sys} value={sys}>
-                  {sys}
-                </option>
-              ))}
-            </select>
+            <div style={{ minWidth: 120 }}>
+              <Select
+                ariaLabel={t("bim.mep.system")}
+                value={String(first.parameters[MEP_SYSTEM_PARAMETER] ?? "supply_air")}
+                options={BIM_MEP_SYSTEMS.map((sys) => ({ value: sys, label: sys }))}
+                onChange={(next) => {
+                  first.parameters = { ...first.parameters, [MEP_SYSTEM_PARAMETER]: next };
+                  notifyBimState(drawing);
+                  syncEmitted(drawing, state.model, t("bim.mep.inspectorHeading"));
+                }}
+              />
+            </div>
           </label>
           <label style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 6, fontSize: 11 }}>
             <span>{t("bim.mep.elevation")}</span>

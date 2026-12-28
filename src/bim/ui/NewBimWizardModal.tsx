@@ -10,6 +10,7 @@ import { useLanguage } from "../../i18n/useLanguage";
 import type { Drawing } from "../../engine/scene/drawing";
 import { useModalFocus } from "../../ui/common/modalFocus";
 import { ModalPortal } from "../../ui/common/ModalPortal";
+import { Select } from "../../ui/common/Select";
 import {
   applyBimProjectSetup,
   DEFAULT_BIM_PROJECT_SETUP,
@@ -153,26 +154,28 @@ export function NewBimWizardModal({ open, drawing, onClose }: NewBimWizardModalP
           </label>
           <label style={{ display: "flex", flexDirection: "column", gap: 3 }}>
             <span style={{ fontSize: 11, color: "var(--text-dim)" }}>{t("bim.wizard.pocheStyle")}</span>
-            <select
+            <Select
+              ariaLabel={t("bim.wizard.pocheStyle")}
               value={spec.pocheStyle}
-              onChange={(e) => update("pocheStyle", e.target.value as "solid" | "hatch")}
-              style={{ background: "var(--bg)", color: "var(--text)", border: "1px solid var(--border)", borderRadius: 4, padding: "4px 6px" }}
-            >
-              <option value="solid">{t("bim.wizard.pocheSolid")}</option>
-              <option value="hatch">{t("bim.wizard.pocheHatch")}</option>
-            </select>
+              options={[
+                { value: "solid", label: t("bim.wizard.pocheSolid") },
+                { value: "hatch", label: t("bim.wizard.pocheHatch") },
+              ]}
+              onChange={(v) => update("pocheStyle", v as "solid" | "hatch")}
+            />
           </label>
           <label style={{ display: "flex", flexDirection: "column", gap: 3 }}>
             <span style={{ fontSize: 11, color: "var(--text-dim)" }}>{t("bim.wizard.starterKit")}</span>
-            <select
+            <Select
+              ariaLabel={t("bim.wizard.starterKit")}
               value={spec.starterKit}
-              onChange={(e) => update("starterKit", e.target.value as BimStarterKit)}
-              style={{ background: "var(--bg)", color: "var(--text)", border: "1px solid var(--border)", borderRadius: 4, padding: "4px 6px" }}
-            >
-              <option value="architectural">{t("bim.wizard.kitArch")}</option>
-              <option value="structural">{t("bim.wizard.kitStruct")}</option>
-              <option value="minimal">{t("bim.wizard.kitMinimal")}</option>
-            </select>
+              options={[
+                { value: "architectural", label: t("bim.wizard.kitArch") },
+                { value: "structural", label: t("bim.wizard.kitStruct") },
+                { value: "minimal", label: t("bim.wizard.kitMinimal") },
+              ]}
+              onChange={(v) => update("starterKit", v as BimStarterKit)}
+            />
           </label>
           <label style={{ display: "flex", flexDirection: "column", gap: 3 }}>
             <span style={{ fontSize: 11, color: "var(--text-dim)" }}>{t("bim.wizard.trueNorth")}</span>

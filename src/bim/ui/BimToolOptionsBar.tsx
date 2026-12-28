@@ -12,6 +12,7 @@ import type { StringKey } from "../../i18n/catalog";
 import { useLanguage } from "../../i18n/useLanguage";
 import { bus } from "../../ipc/bus";
 import { registry } from "../../commands/registry";
+import { Select } from "../../ui/common/Select";
 import type { Drawing } from "../../engine/scene/drawing";
 import type { CommandSession } from "../../commands/session";
 import { getBimState } from "../state/bimDocumentStore";
@@ -58,7 +59,7 @@ export function BimToolOptionsBar({
 }) {
   useLanguage();
   const [activeId, setActiveId] = useState<string | null>(null);
-  const [toolOpts, setToolOpts] = useState(() => getBimToolOptions());
+  const [toolOpts, setToolOpts] = useState(() => getBimToolOptions(drawing.id));
 
   useEffect(() => {
     const sync = () => {
@@ -69,7 +70,35 @@ export function BimToolOptionsBar({
     return bus.on("session:state", sync);
   }, [session]);
 
-  useEffect(() => subscribeBimToolOptions(() => setToolOpts(getBimToolOptions())), []);
+  useEffect(() => {
+    setToolOpts(getBimToolOptions(drawing.id));
+    return subscribeBimToolOptions(() => setToolOpts(getBimToolOptions(drawing.id)));
+  }, [drawing.id]);
+
+  useEffect(() => {
+    if (activeId !== "bim.mirror" && activeId !== "bim.grid") return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.code !== "Space" || e.repeat) return;
+      const el = document.activeElement;
+      if (el && (el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.tagName === "BUTTON")) return;
+      e.preventDefault();
+      if (activeId === "bim.mirror") {
+        const cur = getBimToolOptions(drawing.id);
+        updateBimToolOptions({ mirrorCopy: !cur.mirrorCopy }, drawing.id);
+      } else {
+        const cur = getBimToolOptions(drawing.id);
+        if (cur.gridBubbleStart && cur.gridBubbleEnd) {
+          updateBimToolOptions({ gridBubbleStart: true, gridBubbleEnd: false }, drawing.id);
+        } else if (cur.gridBubbleStart) {
+          updateBimToolOptions({ gridBubbleStart: false, gridBubbleEnd: true }, drawing.id);
+        } else {
+          updateBimToolOptions({ gridBubbleStart: true, gridBubbleEnd: true }, drawing.id);
+        }
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [activeId, drawing.id]);
 
   if (!activeId || !getBimState(drawing)) return null;
   const hintKey = TOOL_HINTS[activeId];
@@ -151,7 +180,7 @@ export function BimToolOptionsBar({
               step={50}
               onChange={(e) => {
                 const v = Number(e.target.value);
-                if (Number.isFinite(v) && v >= 10) updateBimToolOptions({ offsetDistanceMm: v });
+                if (Number.isFinite(v) && v >= 10) updateBimToolOptions({ offsetDistanceMm: v }, drawing.id);
               }}
               style={inlineNumInput}
             />
@@ -168,11 +197,21 @@ export function BimToolOptionsBar({
                 borderColor: toolOpts.offsetDistanceMm === mm ? "var(--accent)" : "var(--border)",
                 color: toolOpts.offsetDistanceMm === mm ? "var(--accent)" : "var(--text)",
               }}
-              onClick={() => updateBimToolOptions({ offsetDistanceMm: mm })}
+              onClick={() => updateBimToolOptions({ offsetDistanceMm: mm }, drawing.id)}
             >
               {mm}
             </button>
           ))}
+          {session && (
+            <button
+              type="button"
+              data-testid="bim-tool-opt-offset-apply"
+              style={{ ...miniBtn, borderColor: "var(--accent)", color: "var(--accent)" }}
+              onClick={() => session.submitText?.(String(toolOpts.offsetDistanceMm))}
+            >
+              {t("bim.toolOptions.applyOffset")}
+            </button>
+          )}
         </div>
       )}
       {activeId === "bim.mirror" && (
@@ -181,52 +220,47 @@ export function BimToolOptionsBar({
             type="checkbox"
             data-testid="bim-tool-opt-mirror-copy"
             checked={toolOpts.mirrorCopy}
-            onChange={(e) => updateBimToolOptions({ mirrorCopy: e.target.checked })}
+            onChange={(e) => updateBimToolOptions({ mirrorCopy: e.target.checked }, drawing.id)}
           />
           {t("cmd.modify.copy.title")}
         </label>
       )}
       {activeId === "bim.grid" && (
         <div data-testid="bim-tool-opt-grid-group" style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
-          <select
-            data-testid="bim-tool-opt-grid-seq"
-            aria-label={t("bim.levelsModal.title")}
-            value={toolOpts.gridSequence}
-            onChange={(e) =>
-              updateBimToolOptions({
-                gridSequence: e.target.value as "auto" | "number" | "letter",
-              })
-            }
-            style={{
-              padding: "2px 4px",
-              borderRadius: 3,
-              border: "1px solid var(--border)",
-              background: "var(--bg)",
-              color: "var(--text)",
-              fontSize: 10,
-            }}
-          >
-            <option value="auto">Auto</option>
-            <option value="number">1, 2, 3</option>
-            <option value="letter">A, B, C</option>
-          </select>
+          <span data-testid="bim-tool-opt-grid-seq" style={{ minWidth: 74 }}>
+            <Select
+              ariaLabel={t("bim.levelsModal.title")}
+              value={toolOpts.gridSequence}
+              options={[
+                { value: "auto", label: t("bim.gridOpt.auto") },
+                { value: "number", label: [1, 2, 3].join(", ") },
+                { value: "letter", label: ["A", "B", "C"].join(", ") },
+              ]}
+              onChange={(v) =>
+                updateBimToolOptions(
+                  { gridSequence: v as "auto" | "number" | "letter" },
+                  drawing.id,
+                )
+              }
+            />
+          </span>
           <label style={{ display: "inline-flex", alignItems: "center", gap: 3, fontSize: 10, cursor: "pointer" }}>
             <input
               type="checkbox"
               data-testid="bim-tool-opt-grid-bubble-start"
               checked={toolOpts.gridBubbleStart}
-              onChange={(e) => updateBimToolOptions({ gridBubbleStart: e.target.checked })}
+              onChange={(e) => updateBimToolOptions({ gridBubbleStart: e.target.checked }, drawing.id)}
             />
-            Start
+            {t("bim.gridOpt.start")}
           </label>
           <label style={{ display: "inline-flex", alignItems: "center", gap: 3, fontSize: 10, cursor: "pointer" }}>
             <input
               type="checkbox"
               data-testid="bim-tool-opt-grid-bubble-end"
               checked={toolOpts.gridBubbleEnd}
-              onChange={(e) => updateBimToolOptions({ gridBubbleEnd: e.target.checked })}
+              onChange={(e) => updateBimToolOptions({ gridBubbleEnd: e.target.checked }, drawing.id)}
             />
-            End
+            {t("bim.gridOpt.end")}
           </label>
         </div>
       )}
@@ -239,6 +273,28 @@ export function BimToolOptionsBar({
         >
           {t("bim.levelsModal.title")}
         </button>
+      )}
+      {activeId === "bim.dim" && session && (
+        <div data-testid="bim-dim-mode-group" style={{ display: "inline-flex", gap: 3 }}>
+          {(
+            [
+              ["chain", "bim.placement.chain", "Chain"],
+              ["grid", "cmd.bim.grid.title", "Grid"],
+              ["face", "bim.placement.tool.wall", "Face"],
+              ["eq", "bim.dim.eqBtn", "Eq"],
+            ] as const
+          ).map(([id, labelKey, modeText]) => (
+            <button
+              key={id}
+              type="button"
+              data-testid={"bim-dim-mode-" + id}
+              style={miniBtn}
+              onClick={() => session.submitText?.(modeText)}
+            >
+              {t(labelKey)}
+            </button>
+          ))}
+        </div>
       )}
       {activeId === "bim.dim" && (
         <button

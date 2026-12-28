@@ -6,12 +6,15 @@
 
 import { useEffect, useRef, useState } from "react";
 import { t } from "../../i18n/t";
+import type { StringKey } from "../../i18n/catalog";
 import { useLanguage } from "../../i18n/useLanguage";
 import type { Drawing } from "../../engine/scene/drawing";
 import { useModalFocus } from "../../ui/common/modalFocus";
 import { ModalPortal } from "../../ui/common/ModalPortal";
+import { Select } from "../../ui/common/Select";
 import { makeView, type ViewType } from "../views/view";
 import { sortedByElevation } from "../element/datum/level";
+import { nextViewportPlacement, autoArrangeSheetViewports } from "../views/sheetComposer";
 import { syncEmitted } from "../element/sync";
 import { getBimState, notifyBimState } from "../state/bimDocumentStore";
 
@@ -36,6 +39,17 @@ const KIND_TO_VIEW: Record<CreateViewChoice, ViewType> = {
   legend: "draftingView",
 };
 
+const KIND_OPTIONS: readonly { readonly value: CreateViewChoice; readonly labelKey: StringKey }[] = [
+  { value: "plan", labelKey: "bim.viewKind.plan" },
+  { value: "rcp", labelKey: "bim.viewKind.rcp" },
+  { value: "framing", labelKey: "bim.viewKind.framing" },
+  { value: "threeD", labelKey: "bim.viewKind.threeD" },
+  { value: "section", labelKey: "bim.viewKind.section" },
+  { value: "elevation", labelKey: "bim.viewKind.elevation" },
+  { value: "callout", labelKey: "bim.viewKind.callout" },
+  { value: "legend", labelKey: "bim.viewKind.legend" },
+];
+
 const SCALES = [10, 20, 25, 50, 100, 200] as const;
 
 export function BimCreateViewModal({
@@ -56,6 +70,7 @@ export function BimCreateViewModal({
   const [name, setName] = useState("");
   const [levelId, setLevelId] = useState("");
   const [scale, setScale] = useState<number>(100);
+  const [placeSheetId, setPlaceSheetId] = useState("");
   const [activate, setActivate] = useState(true);
 
   useEffect(() => {
@@ -76,12 +91,14 @@ export function BimCreateViewModal({
             : `${initialKind.toUpperCase()} ${count}`,
     );
     setScale(initialKind === "callout" ? 20 : 100);
+    setPlaceSheetId("");
   }, [open, initialKind, drawing]);
 
   if (!open) return null;
   const state = getBimState(drawing);
   if (!state) return null;
   const levels = sortedByElevation(state.model.levels());
+  const sheets = state.model.sheets();
 
   const handleCreate = () => {
     const clean = name.trim() || [t("bim.createViewModal.kind"), String(state.model.views().length + 1)].join(" ");
@@ -93,6 +110,21 @@ export function BimCreateViewModal({
     );
     v.scale = scale;
     state.model.addView(v);
+    if (placeSheetId) {
+      const sheet = state.model.sheet(placeSheetId);
+      if (sheet) {
+        const slot = nextViewportPlacement(state.model, sheet);
+        sheet.viewports.push({
+          id: state.model.mint(),
+          viewId: v.id,
+          at: slot.at,
+          widthMm: slot.widthMm,
+          heightMm: slot.heightMm,
+          showTitle: true,
+        });
+        autoArrangeSheetViewports(state.model, sheet);
+      }
+    }
     if (activate) state.model.setActiveView(v.id);
     syncEmitted(drawing, state.model, "BIM View");
     notifyBimState(drawing);
@@ -116,24 +148,17 @@ export function BimCreateViewModal({
             <button type="button" onClick={onClose} style={ghostBtn}>×</button>
           </div>
           <div style={{ padding: 14, display: "flex", flexDirection: "column", gap: 10, fontSize: 12 }}>
-            <label style={col}>
+            <div style={col}>
               <span style={lbl}>{t("bim.createViewModal.kind")}</span>
-              <select
-                data-testid="bim-create-view-kind"
-                value={kind}
-                onChange={(e) => setKind(e.target.value as CreateViewChoice)}
-                style={inputStyle}
-              >
-                <option value="plan">Floor Plan</option>
-                <option value="rcp">Reflected Ceiling Plan</option>
-                <option value="framing">Framing Plan</option>
-                <option value="threeD">3D View</option>
-                <option value="section">Section</option>
-                <option value="elevation">Elevation</option>
-                <option value="callout">Detail / Callout</option>
-                <option value="legend">Legend / Drafting View</option>
-              </select>
-            </label>
+              <span data-testid="bim-create-view-kind">
+                <Select
+                  ariaLabel={t("bim.createViewModal.kind")}
+                  value={kind}
+                  options={KIND_OPTIONS.map((o) => ({ value: o.value, label: t(o.labelKey) }))}
+                  onChange={(v) => setKind(v as CreateViewChoice)}
+                />
+              </span>
+            </div>
             <label style={col}>
               <span style={lbl}>{t("bim.prompt.viewName")}</span>
               <input
@@ -145,23 +170,44 @@ export function BimCreateViewModal({
               />
             </label>
             {(kind === "plan" || kind === "rcp" || kind === "framing") && levels.length > 0 && (
-              <label style={col}>
+              <div style={col}>
                 <span style={lbl}>{t("bim.metric.levels")}</span>
-                <select value={levelId} onChange={(e) => setLevelId(e.target.value)} style={inputStyle}>
-                  {levels.map((l) => (
-                    <option key={l.id} value={l.id}>{l.name + " (" + Math.round(l.elevation) + " mm)"}</option>
-                  ))}
-                </select>
-              </label>
+                <Select
+                  ariaLabel={t("bim.metric.levels")}
+                  value={levelId}
+                  options={levels.map((l) => ({
+                    value: l.id,
+                    label: l.name + " (" + Math.round(l.elevation) + " mm)",
+                  }))}
+                  onChange={(v) => setLevelId(v)}
+                />
+              </div>
             )}
-            <label style={col}>
+            <div style={col}>
               <span style={lbl}>{t("bim.views.scale")}</span>
-              <select value={scale} onChange={(e) => setScale(Number(e.target.value))} style={inputStyle}>
-                {SCALES.map((s) => (
-                  <option key={s} value={s}>{`1:${s}`}</option>
-                ))}
-              </select>
-            </label>
+              <Select
+                ariaLabel={t("bim.views.scale")}
+                value={String(scale)}
+                options={SCALES.map((s) => ({ value: String(s), label: [1, s].join(":") }))}
+                onChange={(v) => setScale(Number(v))}
+              />
+            </div>
+            {sheets.length > 0 && (
+              <div style={col}>
+                <span style={lbl}>{t("bim.createViewModal.placeOnSheet")}</span>
+                <span data-testid="bim-create-view-sheet">
+                  <Select
+                    ariaLabel={t("bim.createViewModal.placeOnSheet")}
+                    value={placeSheetId}
+                    options={[
+                      { value: "", label: t("bim.quickDialogs.noView") },
+                      ...sheets.map((sh) => ({ value: sh.id, label: sh.number + " — " + sh.name })),
+                    ]}
+                    onChange={(v) => setPlaceSheetId(v)}
+                  />
+                </span>
+              </div>
+            )}
             <label style={{ display: "inline-flex", alignItems: "center", gap: 6, cursor: "pointer", fontSize: 11.5 }}>
               <input type="checkbox" checked={activate} onChange={(e) => setActivate(e.target.checked)} />
               {t("bim.createViewModal.openAfter")}

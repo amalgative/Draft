@@ -84,6 +84,20 @@ export function BimLevelsModal({
     commit("Level");
   };
 
+  const handleRename = (lvl: Level, raw: string, input: HTMLInputElement) => {
+    const next = raw.trim();
+    if (!next || next === lvl.name) {
+      input.value = lvl.name;
+      return;
+    }
+    const updated = model.updateLevel(lvl.id, { name: next });
+    if (!updated) {
+      input.value = lvl.name;
+      return;
+    }
+    commit("Level");
+  };
+
   return (
     <ModalPortal onEscape={onClose}>
       <div
@@ -117,18 +131,40 @@ export function BimLevelsModal({
                   fontSize: 11.5,
                 }}
               >
-                <span style={{ fontWeight: 600, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-                  {lvl.name}
-                </span>
+                <input
+                  key={lvl.id + ":" + lvl.name}
+                  type="text"
+                  data-testid={"bim-level-name-" + lvl.id}
+                  aria-label={t("bim.prompt.levelName")}
+                  defaultValue={lvl.name}
+                  onBlur={(e) => handleRename(lvl, e.currentTarget.value, e.currentTarget)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") e.currentTarget.blur();
+                    if (e.key === "Escape") {
+                      e.currentTarget.value = lvl.name;
+                      e.currentTarget.blur();
+                    }
+                  }}
+                  style={{ ...inputStyle, fontWeight: 600, minWidth: 0 }}
+                />
                 <input
                   type="number"
                   value={lvl.elevation}
                   onChange={(e) => handleUpdateElev(lvl.id, e.target.value)}
                   style={inputStyle}
                 />
-                <span style={{ fontSize: 10, color: "var(--text-dim)" }}>
-                  {lvl.story ? t("bim.levelsModal.story") : "Datum"}
-                </span>
+                <label style={{ display: "inline-flex", alignItems: "center", gap: 4, fontSize: 10.5, color: "var(--text-dim)", cursor: "pointer" }}>
+                  <input
+                    type="checkbox"
+                    data-testid={"bim-level-story-" + lvl.id}
+                    checked={lvl.story}
+                    onChange={(e) => {
+                      model.updateLevel(lvl.id, { story: e.target.checked });
+                      commit("Level");
+                    }}
+                  />
+                  {t("bim.levelsModal.story")}
+                </label>
                 <button
                   type="button"
                   style={ghostBtn}

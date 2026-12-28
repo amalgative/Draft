@@ -491,6 +491,11 @@ export function SheetWorkspaceViewport({
   const [dragHud, setDragHud] = useState<string | null>(null);
   const [bimDrag, setBimDrag] = useState<BimDragState | null>(null);
   const [cadDrag, setCadDrag] = useState<CadDragState | null>(null);
+  const [dragSheetId, setDragSheetId] = useState<string | null>(null);
+  const [dragOverSheetId, setDragOverSheetId] = useState<string | null>(null);
+  const [renamingId, setRenamingId] = useState<string | null>(null);
+  const [renameNum, setRenameNum] = useState("");
+  const [renameName, setRenameName] = useState("");
   const svgRef = useRef<SVGSVGElement>(null);
 
   const { subView, activeId } = getSheetsStudioState(drawing);
@@ -749,6 +754,42 @@ export function SheetWorkspaceViewport({
       return;
     }
     historyFor(drawing).execute(new ReorderLayoutCommand(drawing, id, targetIdx));
+  };
+
+  const handleReorderSheet = (srcId: string, dstId: string) => {
+    if (!srcId || srcId === dstId) return;
+    if (isBim && bimState) {
+      const srcSheet = bimState.model.sheet(srcId);
+      const dstSheet = bimState.model.sheet(dstId);
+      if (!srcSheet || !dstSheet) return;
+      const tmp = srcSheet.number;
+      srcSheet.number = dstSheet.number;
+      dstSheet.number = tmp;
+      notifyBimState(drawing);
+      return;
+    }
+    const targetIdx = listIds.indexOf(dstId);
+    if (targetIdx >= 0) {
+      historyFor(drawing).execute(new ReorderLayoutCommand(drawing, srcId, targetIdx));
+    }
+  };
+
+  const commitSheetRename = (sh: Sheet) => {
+    if (!bimState) {
+      setRenamingId(null);
+      return;
+    }
+    const nextNum = renameNum.trim();
+    const nextName = renameName.trim();
+    const dup =
+      nextNum.length > 0 &&
+      bimSheets.some((item) => item.id !== sh.id && item.number.toLowerCase() === nextNum.toLowerCase());
+    if (nextNum && !dup) {
+      sh.number = nextNum;
+      sh.name = nextName || nextNum;
+      notifyBimState(drawing);
+    }
+    setRenamingId(null);
   };
 
   const handleStep = (delta: -1 | 1) => {
@@ -1278,24 +1319,113 @@ export function SheetWorkspaceViewport({
           {isBim
             ? bimSheets.map((sh, idx) => {
                 const isSel = sh.id === resolvedActiveId;
+                const isRenaming = renamingId === sh.id;
+                const isDropTarget = dragOverSheetId === sh.id;
                 return (
                   <div
                     key={sh.id}
                     data-testid={"sheet-studio-nav-" + sh.id}
+                    draggable={listIds.length > 1 && !isRenaming}
+                    onDragStart={(e) => {
+                      setDragSheetId(sh.id);
+                      e.dataTransfer?.setData("text/plain", sh.id);
+                    }}
+                    onDragOver={(e) => {
+                      if (!dragSheetId || dragSheetId === sh.id) return;
+                      e.preventDefault();
+                      setDragOverSheetId(sh.id);
+                    }}
+                    onDragLeave={() => {
+                      if (dragOverSheetId === sh.id) setDragOverSheetId(null);
+                    }}
+                    onDrop={(e) => {
+                      e.preventDefault();
+                      const srcId = dragSheetId || e.dataTransfer?.getData("text/plain");
+                      setDragSheetId(null);
+                      setDragOverSheetId(null);
+                      if (srcId) handleReorderSheet(srcId, sh.id);
+                    }}
+                    onDragEnd={() => {
+                      setDragSheetId(null);
+                      setDragOverSheetId(null);
+                    }}
                     onClick={() => {
                       setActiveId(sh.id);
                       setSelectedVpId(null);
                     }}
                     onDoubleClick={() => {
+                      if (isRenaming) return;
                       setActiveId(sh.id);
                       setSubView("sheet");
                     }}
-                    style={navBtn(isSel)}
+                    style={{
+                      ...navBtn(isSel),
+                      ...(isDropTarget ? { borderColor: "var(--accent)", boxShadow: "0 0 0 1px var(--accent)" } : {}),
+                      cursor: listIds.length > 1 && !isRenaming ? "grab" : "pointer",
+                    }}
                   >
-                    <div style={{ fontWeight: 600, fontSize: 11.5 }}>{sh.number}</div>
-                    <div style={{ fontSize: 11, color: "var(--text-dim)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-                      {sh.name}
-                    </div>
+                    {isRenaming ? (
+                      <div
+                        style={{ display: "flex", flexDirection: "column", gap: 3 }}
+                        onClick={(e) => e.stopPropagation()}
+                        onDoubleClick={(e) => e.stopPropagation()}
+                      >
+                        <input
+                          type="text"
+                          autoFocus
+                          data-testid={"sheet-studio-rename-num-" + sh.id}
+                          aria-label={t("bim.sheetComposer.sheetNumber")}
+                          value={renameNum}
+                          onChange={(e) => setRenameNum(e.target.value)}
+                          onKeyDown={(e) => {
+                            if (e.key === "Enter") commitSheetRename(sh);
+                            else if (e.key === "Escape") setRenamingId(null);
+                          }}
+                          style={{
+                            padding: "2px 4px",
+                            fontSize: 11,
+                            borderRadius: 3,
+                            border: "1px solid var(--accent)",
+                            background: "var(--bg)",
+                            color: "var(--text)",
+                          }}
+                        />
+                        <input
+                          type="text"
+                          data-testid={"sheet-studio-rename-name-" + sh.id}
+                          aria-label={t("bim.sheetComposer.sheetName")}
+                          value={renameName}
+                          onChange={(e) => setRenameName(e.target.value)}
+                          onBlur={() => commitSheetRename(sh)}
+                          onKeyDown={(e) => {
+                            if (e.key === "Enter") commitSheetRename(sh);
+                            else if (e.key === "Escape") setRenamingId(null);
+                          }}
+                          style={{
+                            padding: "2px 4px",
+                            fontSize: 11,
+                            borderRadius: 3,
+                            border: "1px solid var(--border)",
+                            background: "var(--bg)",
+                            color: "var(--text)",
+                          }}
+                        />
+                      </div>
+                    ) : (
+                      <div
+                        onDoubleClick={(e) => {
+                          e.stopPropagation();
+                          setRenamingId(sh.id);
+                          setRenameNum(sh.number);
+                          setRenameName(sh.name);
+                        }}
+                      >
+                        <div style={{ fontWeight: 600, fontSize: 11.5 }}>{sh.number}</div>
+                        <div style={{ fontSize: 11, color: "var(--text-dim)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                          {sh.name}
+                        </div>
+                      </div>
+                    )}
                     <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
                       <span style={{ fontSize: 10, color: "var(--text-dim)" }}>
                         {t("sheetStudio.viewportsCount", { count: String(sh.viewports.length) })}
@@ -1308,10 +1438,35 @@ export function SheetWorkspaceViewport({
             : cadLayouts.map((ly, idx) => {
                 const isSel = ly.id === resolvedActiveId;
                 const vpCount = [...ly.space.all()].filter((e) => e.type === "viewport").length;
+                const isDropTarget = dragOverSheetId === ly.id;
                 return (
                   <div
                     key={ly.id}
                     data-testid={"sheet-studio-nav-" + ly.id}
+                    draggable={listIds.length > 1}
+                    onDragStart={(e) => {
+                      setDragSheetId(ly.id);
+                      e.dataTransfer?.setData("text/plain", ly.id);
+                    }}
+                    onDragOver={(e) => {
+                      if (!dragSheetId || dragSheetId === ly.id) return;
+                      e.preventDefault();
+                      setDragOverSheetId(ly.id);
+                    }}
+                    onDragLeave={() => {
+                      if (dragOverSheetId === ly.id) setDragOverSheetId(null);
+                    }}
+                    onDrop={(e) => {
+                      e.preventDefault();
+                      const srcId = dragSheetId || e.dataTransfer?.getData("text/plain");
+                      setDragSheetId(null);
+                      setDragOverSheetId(null);
+                      if (srcId) handleReorderSheet(srcId, ly.id);
+                    }}
+                    onDragEnd={() => {
+                      setDragSheetId(null);
+                      setDragOverSheetId(null);
+                    }}
                     onClick={() => {
                       setActiveId(ly.id);
                       setSelectedVpId(null);
@@ -1320,7 +1475,11 @@ export function SheetWorkspaceViewport({
                       setActiveId(ly.id);
                       setSubView("sheet");
                     }}
-                    style={navBtn(isSel)}
+                    style={{
+                      ...navBtn(isSel),
+                      ...(isDropTarget ? { borderColor: "var(--accent)", boxShadow: "0 0 0 1px var(--accent)" } : {}),
+                      cursor: listIds.length > 1 ? "grab" : "pointer",
+                    }}
                   >
                     <div style={{ fontWeight: 600, fontSize: 11.5 }}>{ly.name}</div>
                     <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
@@ -1425,11 +1584,36 @@ export function SheetWorkspaceViewport({
                   ? bimSheets.map((sh) => {
                       const prev = buildSheetPreview(bimState.model, sh);
                       const isSel = sh.id === resolvedActiveId;
+                      const isDropTarget = dragOverSheetId === sh.id;
                       return (
                         <button
                           key={sh.id}
                           type="button"
                           data-testid={"sheet-studio-card-" + sh.id}
+                          draggable={listIds.length > 1}
+                          onDragStart={(e) => {
+                            setDragSheetId(sh.id);
+                            e.dataTransfer?.setData("text/plain", sh.id);
+                          }}
+                          onDragOver={(e) => {
+                            if (!dragSheetId || dragSheetId === sh.id) return;
+                            e.preventDefault();
+                            setDragOverSheetId(sh.id);
+                          }}
+                          onDragLeave={() => {
+                            if (dragOverSheetId === sh.id) setDragOverSheetId(null);
+                          }}
+                          onDrop={(e) => {
+                            e.preventDefault();
+                            const srcId = dragSheetId || e.dataTransfer?.getData("text/plain");
+                            setDragSheetId(null);
+                            setDragOverSheetId(null);
+                            if (srcId) handleReorderSheet(srcId, sh.id);
+                          }}
+                          onDragEnd={() => {
+                            setDragSheetId(null);
+                            setDragOverSheetId(null);
+                          }}
                           onClick={() => {
                             setActiveId(sh.id);
                             setSubView("sheet");
@@ -1440,10 +1624,14 @@ export function SheetWorkspaceViewport({
                             gap: 8,
                             padding: 10,
                             borderRadius: 6,
-                            border: isSel ? "2px solid var(--accent)" : "1px solid var(--border)",
+                            border: isDropTarget
+                              ? "2px solid var(--accent)"
+                              : isSel
+                                ? "2px solid var(--accent)"
+                                : "1px solid var(--border)",
                             background: "var(--bg-panel)",
                             color: "var(--text)",
-                            cursor: "pointer",
+                            cursor: listIds.length > 1 ? "grab" : "pointer",
                             textAlign: "left",
                           }}
                         >
@@ -1463,11 +1651,36 @@ export function SheetWorkspaceViewport({
                       const paper = ly.paper;
                       const vpCount = [...ly.space.all()].filter((e) => e.type === "viewport").length;
                       const isSel = ly.id === resolvedActiveId;
+                      const isDropTarget = dragOverSheetId === ly.id;
                       return (
                         <button
                           key={ly.id}
                           type="button"
                           data-testid={"sheet-studio-card-" + ly.id}
+                          draggable={listIds.length > 1}
+                          onDragStart={(e) => {
+                            setDragSheetId(ly.id);
+                            e.dataTransfer?.setData("text/plain", ly.id);
+                          }}
+                          onDragOver={(e) => {
+                            if (!dragSheetId || dragSheetId === ly.id) return;
+                            e.preventDefault();
+                            setDragOverSheetId(ly.id);
+                          }}
+                          onDragLeave={() => {
+                            if (dragOverSheetId === ly.id) setDragOverSheetId(null);
+                          }}
+                          onDrop={(e) => {
+                            e.preventDefault();
+                            const srcId = dragSheetId || e.dataTransfer?.getData("text/plain");
+                            setDragSheetId(null);
+                            setDragOverSheetId(null);
+                            if (srcId) handleReorderSheet(srcId, ly.id);
+                          }}
+                          onDragEnd={() => {
+                            setDragSheetId(null);
+                            setDragOverSheetId(null);
+                          }}
                           onClick={() => {
                             setActiveId(ly.id);
                             setSubView("sheet");
@@ -1478,10 +1691,14 @@ export function SheetWorkspaceViewport({
                             gap: 8,
                             padding: 10,
                             borderRadius: 6,
-                            border: isSel ? "2px solid var(--accent)" : "1px solid var(--border)",
+                            border: isDropTarget
+                              ? "2px solid var(--accent)"
+                              : isSel
+                                ? "2px solid var(--accent)"
+                                : "1px solid var(--border)",
                             background: "var(--bg-panel)",
                             color: "var(--text)",
-                            cursor: "pointer",
+                            cursor: listIds.length > 1 ? "grab" : "pointer",
                             textAlign: "left",
                           }}
                         >

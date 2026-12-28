@@ -118,6 +118,8 @@ export function BimViewsPanel({ drawing, session }: { drawing: Drawing; session?
   const [tbOpen, setTbOpen] = useState(false);
   const [publishPoche, setPublishPoche] = useState<"" | PocheStyle>("");
   const [tagCategory, setTagCategory] = useState<string>("all");
+  const [dragSheetId, setDragSheetId] = useState<string | null>(null);
+  const [dragOverSheetId, setDragOverSheetId] = useState<string | null>(null);
   const [publishingSet, setPublishingSet] = useState(false);
   const [presetId, setPresetId] = useState<AssemblyPresetId>("ext-insulated-masonry");
   const [presetNotice, setPresetNotice] = useState<string | null>(null);
@@ -2324,14 +2326,47 @@ export function BimViewsPanel({ drawing, session }: { drawing: Drawing; session?
         sheets.map((s) => (
           <div
             key={s.id}
+            data-testid={`bim-sheet-card-${s.id}`}
+            draggable={sheets.length > 1}
+            onDragStart={(e) => {
+              setDragSheetId(s.id);
+              e.dataTransfer?.setData("text/plain", s.id);
+            }}
+            onDragOver={(e) => {
+              if (!dragSheetId || dragSheetId === s.id) return;
+              e.preventDefault();
+              setDragOverSheetId(s.id);
+            }}
+            onDragLeave={() => {
+              if (dragOverSheetId === s.id) setDragOverSheetId(null);
+            }}
+            onDrop={(e) => {
+              e.preventDefault();
+              const srcId = dragSheetId || e.dataTransfer?.getData("text/plain");
+              setDragSheetId(null);
+              setDragOverSheetId(null);
+              if (!srcId || srcId === s.id) return;
+              const srcSheet = state.model.sheet(srcId);
+              const dstSheet = state.model.sheet(s.id);
+              if (!srcSheet || !dstSheet) return;
+              const tmp = srcSheet.number;
+              srcSheet.number = dstSheet.number;
+              dstSheet.number = tmp;
+              notifyBimState(drawing);
+            }}
+            onDragEnd={() => {
+              setDragSheetId(null);
+              setDragOverSheetId(null);
+            }}
             style={{
               padding: "6px 8px",
               borderRadius: 3,
-              border: "1px solid var(--border)",
+              border: dragOverSheetId === s.id ? "1px solid var(--accent)" : "1px solid var(--border)",
               background: "var(--bg-panel)",
               display: "flex",
               flexDirection: "column",
               gap: 4,
+              cursor: sheets.length > 1 ? "grab" : "default",
             }}
           >
             <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 4 }}>

@@ -169,7 +169,7 @@ export type AppEvents = {
   /** Open the BIM Quick Spec / Keynote Assign modal. */
   "dialog:bimSpecAssign": void;
   /** Open the BIM New Sheet / Place View modal. */
-  "dialog:bimSheetCreate": void;
+  "dialog:bimSheetCreate": { mode?: "new" | "place" } | undefined;
   /** Dock layout changed (panel added/removed/moved). */
   "layout:changed": void;
   /** A line for the command line's execution log (spec.md §10.4). */

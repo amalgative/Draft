@@ -10,8 +10,10 @@ import { useLanguage } from "../../i18n/useLanguage";
 import type { Drawing } from "../../engine/scene/drawing";
 import { useModalFocus } from "../../ui/common/modalFocus";
 import { ModalPortal } from "../../ui/common/ModalPortal";
+import { Select } from "../../ui/common/Select";
 import { bus } from "../../ipc/bus";
-import { makeSheet, TITLEBLOCK_FIELDS, type SheetSize } from "../views/sheet";
+import { alreadyPlaced, makeSheet, TITLEBLOCK_FIELDS, type SheetSize } from "../views/sheet";
+import { autoArrangeSheetViewports, nextViewportPlacement } from "../views/sheetComposer";
 import { tagAllInView } from "../views/dimTools";
 import { assignSpecToType } from "../element/specLink";
 import { elementOfEmitted } from "../element/solve";
@@ -25,45 +27,87 @@ const SHEET_SIZE_OPTIONS: readonly SheetSize[] = ["A0", "A1", "A2", "A3", "A4"];
 export function BimSheetCreateModal({
   open,
   drawing,
+  initialMode = "new",
   onClose,
 }: {
   open: boolean;
   drawing: Drawing;
+  initialMode?: "new" | "place";
   onClose: () => void;
 }) {
   useLanguage();
   const modalRef = useRef<HTMLDivElement>(null);
   useModalFocus(modalRef, { open });
+  const [mode, setMode] = useState<"new" | "place">(initialMode);
   const [number, setNumber] = useState("A101");
   const [name, setName] = useState("");
   const [paperSize, setPaperSize] = useState<SheetSize>("A1");
   const [placeViewId, setPlaceViewId] = useState("");
+  const [targetSheetId, setTargetSheetId] = useState("");
   const [openStudio, setOpenStudio] = useState(true);
 
   useEffect(() => {
     if (!open) return;
     const st = getBimState(drawing);
-    const existingNums = new Set((st?.model.sheets() ?? []).map((s) => s.number.toLowerCase()));
-    let n = (st?.model.sheets().length ?? 0) + 1;
-    while (existingNums.has(`a10${n}`)) n += 1;
-    setNumber(`A10${n}`);
-    setName(`${t("bim.sheets.defaultTitle")} ${n}`);
+    const sheets = st?.model.sheets() ?? [];
+    const existingNums = new Set(sheets.map((s) => s.number.toLowerCase()));
+    let n = sheets.length + 1;
+    while (existingNums.has("a10" + n)) n += 1;
+    setNumber("A10" + n);
+    setName([t("bim.sheets.defaultTitle"), String(n)].join(" "));
     setPaperSize(st?.model.titleblocks()[0]?.size ?? "A1");
-    setPlaceViewId(st?.model.activeView()?.id ?? st?.model.views()[0]?.id ?? "");
-  }, [open, drawing]);
+    const nextMode = initialMode === "place" && sheets.length > 0 ? "place" : "new";
+    setMode(nextMode);
+    setTargetSheetId(sheets[0]?.id ?? "");
+    const allViews = st?.model.views() ?? [];
+    const unplaced = st ? allViews.filter((v) => !alreadyPlaced(st.model.sheets(), v.id)) : allViews;
+    const activeV = st?.model.activeView();
+    if (nextMode === "place") {
+      const pick =
+        (activeV && unplaced.some((v) => v.id === activeV.id) ? activeV.id : unplaced[0]?.id) ?? "";
+      setPlaceViewId(pick);
+    } else {
+      setPlaceViewId(activeV?.id ?? allViews[0]?.id ?? "");
+    }
+  }, [open, drawing, initialMode]);
 
   if (!open) return null;
   const state = getBimState(drawing);
   if (!state) return null;
   const views = state.model.views();
+  const sheets = state.model.sheets();
   const trimmedNum = number.trim();
   const isDuplicate =
     trimmedNum.length > 0 &&
-    state.model.sheets().some((s) => s.number.toLowerCase() === trimmedNum.toLowerCase());
+    sheets.some((s) => s.number.toLowerCase() === trimmedNum.toLowerCase());
+  const effectiveMode: "new" | "place" = mode === "place" && sheets.length > 0 ? "place" : "new";
+  const resolvedTargetSheet = sheets.find((s) => s.id === targetSheetId) ?? sheets[0];
+  const unplacedViews = views.filter((v) => !alreadyPlaced(sheets, v.id));
 
-  const handleCreate = () => {
-    if (!trimmedNum || isDuplicate) return;
+  const handleConfirm = () => {
     const model = state.model;
+    if (effectiveMode === "place") {
+      if (!resolvedTargetSheet || !placeViewId) return;
+      if (alreadyPlaced(sheets, placeViewId)) return;
+      const slot = nextViewportPlacement(model, resolvedTargetSheet);
+      resolvedTargetSheet.viewports.push({
+        id: model.mint(),
+        viewId: placeViewId,
+        at: slot.at,
+        widthMm: slot.widthMm,
+        heightMm: slot.heightMm,
+        showTitle: true,
+      });
+      autoArrangeSheetViewports(model, resolvedTargetSheet);
+      syncEmitted(drawing, model, "Place View");
+      notifyBimState(drawing);
+      if (openStudio && bus.hasListeners("pane:mode")) {
+        bus.emit("pane:mode", { documentId: drawing.id, mode: "sheets" });
+      }
+      onClose();
+      return;
+    }
+    if (!trimmedNum || isDuplicate) return;
     let tb = model.titleblocks().find((item) => item.size === paperSize);
     if (!tb) {
       tb = {
@@ -93,37 +137,111 @@ export function BimSheetCreateModal({
     onClose();
   };
 
+  const confirmDisabled =
+    effectiveMode === "place"
+      ? !resolvedTargetSheet || !placeViewId || Boolean(alreadyPlaced(sheets, placeViewId))
+      : !trimmedNum || isDuplicate;
+
   return (
     <ModalPortal onEscape={onClose}>
       <div ref={modalRef} data-testid="bim-sheet-create-modal" role="dialog" aria-modal="true" onClick={onClose} style={backdropStyle}>
         <div onClick={(e) => e.stopPropagation()} style={cardStyle}>
           <div style={headerStyle}>
-            <strong style={{ fontSize: 13 }}>{t("bim.quickDialogs.newSheetTitle")}</strong>
+            <strong style={{ fontSize: 13 }}>
+              {effectiveMode === "place" ? t("cmd.bim.place.title") : t("bim.quickDialogs.newSheetTitle")}
+            </strong>
             <button type="button" onClick={onClose} style={ghostBtn}>×</button>
           </div>
           <div style={{ padding: 14, display: "flex", flexDirection: "column", gap: 8, fontSize: 12 }}>
-            <input type="text" data-testid="bim-sheet-create-num" value={number} onChange={(e) => setNumber(e.target.value)} placeholder={t("bim.prompt.sheetNumber")} style={{ ...inputStyle, borderColor: isDuplicate ? "var(--danger, #e06c75)" : "var(--border)" }} />
-            <input type="text" value={name} onChange={(e) => setName(e.target.value)} placeholder={t("bim.sheetComposer.sheetName")} style={inputStyle} />
-            <label style={{ display: "flex", flexDirection: "column", gap: 3, fontSize: 11, color: "var(--text-dim)" }}>
-              {t("bim.sheetComposer.paperSize")}
-              <select
-                data-testid="bim-sheet-create-size"
-                value={paperSize}
-                onChange={(e) => setPaperSize(e.target.value as SheetSize)}
-                style={inputStyle}
-              >
-                {SHEET_SIZE_OPTIONS.map((sz) => (
-                  <option key={sz} value={sz}>{sz}</option>
-                ))}
-              </select>
-            </label>
-            {views.length > 0 && (
-              <select value={placeViewId} onChange={(e) => setPlaceViewId(e.target.value)} style={inputStyle}>
-                <option value="">{t("bim.quickDialogs.noView")}</option>
-                {views.map((v) => (
-                  <option key={v.id} value={v.id}>{`${v.name} (1:${v.scale})`}</option>
-                ))}
-              </select>
+            {sheets.length > 0 && (
+              <div style={{ display: "flex", gap: 4 }}>
+                <button
+                  type="button"
+                  data-testid="bim-sheet-tab-new"
+                  aria-pressed={effectiveMode === "new"}
+                  onClick={() => setMode("new")}
+                  style={effectiveMode === "new" ? primaryBtn : ghostBtn}
+                >
+                  {t("bim.sheets.newSheet")}
+                </button>
+                <button
+                  type="button"
+                  data-testid="bim-sheet-tab-place"
+                  aria-pressed={effectiveMode === "place"}
+                  onClick={() => {
+                    setMode("place");
+                    if (!targetSheetId && sheets[0]) setTargetSheetId(sheets[0].id);
+                    if (!unplacedViews.some((v) => v.id === placeViewId)) {
+                      setPlaceViewId(unplacedViews[0]?.id ?? "");
+                    }
+                  }}
+                  style={effectiveMode === "place" ? primaryBtn : ghostBtn}
+                >
+                  {t("cmd.bim.place.title")}
+                </button>
+              </div>
+            )}
+            {effectiveMode === "place" ? (
+              <>
+                <div style={{ display: "flex", flexDirection: "column", gap: 3, fontSize: 11, color: "var(--text-dim)" }}>
+                  <span>{t("bim.sheets.heading")}</span>
+                  <span data-testid="bim-sheet-place-target">
+                    <Select
+                      ariaLabel={t("bim.sheets.heading")}
+                      value={resolvedTargetSheet?.id ?? ""}
+                      options={sheets.map((s) => ({ value: s.id, label: s.number + " — " + s.name }))}
+                      onChange={(v) => setTargetSheetId(v)}
+                    />
+                  </span>
+                </div>
+                <div style={{ display: "flex", flexDirection: "column", gap: 3, fontSize: 11, color: "var(--text-dim)" }}>
+                  <span>{t("bim.sheetComposer.unplacedViews", { count: String(unplacedViews.length) })}</span>
+                  <span data-testid="bim-sheet-place-view">
+                    <Select
+                      ariaLabel={t("cmd.bim.place.title")}
+                      value={placeViewId}
+                      options={views.map((v) => {
+                        const used = alreadyPlaced(sheets, v.id);
+                        return {
+                          value: v.id,
+                          label: used
+                            ? v.name + " (" + used.number + ")"
+                            : v.name + " (1:" + v.scale + ")",
+                          disabled: Boolean(used),
+                        };
+                      })}
+                      onChange={(v) => setPlaceViewId(v)}
+                    />
+                  </span>
+                </div>
+              </>
+            ) : (
+              <>
+                <input type="text" data-testid="bim-sheet-create-num" value={number} onChange={(e) => setNumber(e.target.value)} placeholder={t("bim.prompt.sheetNumber")} style={{ ...inputStyle, borderColor: isDuplicate ? "var(--danger, #e06c75)" : "var(--border)" }} />
+                <input type="text" value={name} onChange={(e) => setName(e.target.value)} placeholder={t("bim.sheetComposer.sheetName")} style={inputStyle} />
+                <div style={{ display: "flex", flexDirection: "column", gap: 3, fontSize: 11, color: "var(--text-dim)" }}>
+                  <span>{t("bim.sheetComposer.paperSize")}</span>
+                  <span data-testid="bim-sheet-create-size">
+                    <Select
+                      ariaLabel={t("bim.sheetComposer.paperSize")}
+                      value={paperSize}
+                      options={SHEET_SIZE_OPTIONS.map((sz) => ({ value: sz, label: sz }))}
+                      onChange={(v) => setPaperSize(v as SheetSize)}
+                    />
+                  </span>
+                </div>
+                {views.length > 0 && (
+                  <Select
+                    ariaLabel={t("bim.quickDialogs.newSheetTitle")}
+                    value={placeViewId}
+                    options={[
+                      { value: "", label: t("bim.quickDialogs.noView") },
+                      ...views.map((v) => ({ value: v.id, label: v.name + " (1:" + v.scale + ")" })),
+                    ]}
+                    onChange={(v) => setPlaceViewId(v)}
+                  />
+                )}
+              </>
             )}
             <label style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 11, color: "var(--text-dim)", cursor: "pointer" }}>
               <input
@@ -137,8 +255,8 @@ export function BimSheetCreateModal({
           </div>
           <div style={footerStyle}>
             <button type="button" onClick={onClose} style={ghostBtn}>{t("bim.assembly.close")}</button>
-            <button type="button" data-testid="bim-sheet-create-confirm" disabled={!trimmedNum || isDuplicate} onClick={handleCreate} style={primaryBtn}>
-              {t("bim.createViewModal.createBtn")}
+            <button type="button" data-testid="bim-sheet-create-confirm" disabled={confirmDisabled} onClick={handleConfirm} style={primaryBtn}>
+              {effectiveMode === "place" ? t("bim.sheetComposer.placeBtn") : t("bim.createViewModal.createBtn")}
             </button>
           </div>
         </div>
@@ -227,6 +345,8 @@ export function BimSpecAssignModal({
   const modalRef = useRef<HTMLDivElement>(null);
   useModalFocus(modalRef, { open });
   const [search, setSearch] = useState("");
+  const [mode, setMode] = useState<"selection" | "category">("selection");
+  const [targetCat, setTargetCat] = useState<Category>("wall");
 
   if (!open) return null;
   const state = getBimState(drawing);
@@ -236,16 +356,25 @@ export function BimSpecAssignModal({
   const items = (specDoc?.items ?? []).filter(
     (it) => !q || it.code.toLowerCase().includes(q) || it.title.toLowerCase().includes(q),
   );
+  const categories = [...new Set(state.model.types().map((ty) => ty.category))];
+  const resolvedCat = categories.includes(targetCat) ? targetCat : (categories[0] ?? "wall");
+  const catTypeCount = state.model.types().filter((ty) => ty.category === resolvedCat).length;
 
-  const assignToSelection = (specId: string) => {
-    const seen = new Set<string>();
-    for (const eid of drawing.selected) {
-      const ent = drawing.get(eid);
-      const bimId = ent ? elementOfEmitted(ent) : null;
-      const el = bimId ? state.model.element(bimId) : undefined;
-      if (el && !seen.has(el.typeId)) {
-        seen.add(el.typeId);
-        assignSpecToType(state.model, el.typeId, specId);
+  const assignSpec = (specId: string) => {
+    if (mode === "category") {
+      for (const ty of state.model.types()) {
+        if (ty.category === resolvedCat) assignSpecToType(state.model, ty.id, specId);
+      }
+    } else {
+      const seen = new Set<string>();
+      for (const eid of drawing.selected) {
+        const ent = drawing.get(eid);
+        const bimId = ent ? elementOfEmitted(ent) : null;
+        const el = bimId ? state.model.element(bimId) : undefined;
+        if (el && !seen.has(el.typeId)) {
+          seen.add(el.typeId);
+          assignSpecToType(state.model, el.typeId, specId);
+        }
       }
     }
     syncEmitted(drawing, state.model, "AssignSpec");
@@ -262,13 +391,49 @@ export function BimSpecAssignModal({
             <button type="button" onClick={onClose} style={ghostBtn}>×</button>
           </div>
           <div style={{ padding: 12, display: "flex", flexDirection: "column", gap: 8 }}>
+            <div style={{ display: "flex", gap: 4 }}>
+              <button
+                type="button"
+                data-testid="bim-spec-assign-tab-selection"
+                aria-pressed={mode === "selection"}
+                onClick={() => setMode("selection")}
+                style={mode === "selection" ? primaryBtn : ghostBtn}
+              >
+                {t("bim.specAssign.selectionTab")}
+              </button>
+              <button
+                type="button"
+                data-testid="bim-spec-assign-tab-category"
+                aria-pressed={mode === "category"}
+                onClick={() => setMode("category")}
+                style={mode === "category" ? primaryBtn : ghostBtn}
+              >
+                {t("bim.specAssign.categoryTab")}
+              </button>
+            </div>
+            {mode === "category" && categories.length > 0 && (
+              <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                <div style={{ flex: 1 }}>
+                  <Select
+                    ariaLabel={t("bim.specAssign.categoryTab")}
+                    value={resolvedCat}
+                    options={categories.map((c) => ({ value: c, label: c }))}
+                    onChange={(v) => setTargetCat(v as Category)}
+                  />
+                </div>
+                <span style={{ fontSize: 10.5, color: "var(--text-dim)" }}>
+                  {t("bim.specAssign.applyCategory", { category: resolvedCat, count: String(catTypeCount) })}
+                </span>
+              </div>
+            )}
             <input type="text" placeholder={t("specsPanel.filterPlaceholder")} value={search} onChange={(e) => setSearch(e.target.value)} style={inputStyle} />
             <div style={{ maxHeight: 260, overflowY: "auto", display: "flex", flexDirection: "column", gap: 4 }}>
               {items.map((it) => (
                 <button
                   key={it.id}
                   type="button"
-                  onClick={() => assignToSelection(it.id)}
+                  data-testid={"bim-spec-assign-item-" + it.code.replace(/\s+/g, "-")}
+                  onClick={() => assignSpec(it.id)}
                   style={{
                     display: "flex",
                     alignItems: "center",

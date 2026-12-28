@@ -16,6 +16,7 @@ import { useLanguage } from "../../i18n/useLanguage";
 import type { Drawing } from "../../engine/scene/drawing";
 import { useModalFocus } from "../../ui/common/modalFocus";
 import { ModalPortal } from "../../ui/common/ModalPortal";
+import { Select } from "../../ui/common/Select";
 import {
   divisionFromCode,
   type SpecAuthoringMode,
@@ -335,19 +336,20 @@ export function AddSpecSectionsModal({
                       onChange={(e) => setSearch(e.target.value)}
                       style={{ ...inputStyle, flex: 1 }}
                     />
-                    <select
-                      aria-label={t("specsPanel.divisionFilter")}
-                      value={divFilter}
-                      onChange={(e) => setDivFilter(e.target.value)}
-                      style={{ ...inputStyle, maxWidth: 185 }}
-                    >
-                      <option value="all">{t("specsPanel.allDivisions")}</option>
-                      {divisions.map((d) => (
-                        <option key={d} value={d}>
-                          {`${d} — ${divisionTitle(d)}`}
-                        </option>
-                      ))}
-                    </select>
+                    <div style={{ minWidth: 150, maxWidth: 185 }}>
+                      <Select
+                        ariaLabel={t("specsPanel.divisionFilter")}
+                        value={divFilter}
+                        options={[
+                          { value: "all", label: t("specsPanel.allDivisions") },
+                          ...divisions.map((d) => ({
+                            value: d,
+                            label: [d, divisionTitle(d)].join(" — "),
+                          })),
+                        ]}
+                        onChange={(v) => setDivFilter(v)}
+                      />
+                    </div>
                   </div>
                   <div style={{ flex: 1, overflowY: "auto", padding: 8, display: "flex", flexDirection: "column", gap: 4 }}>
                     {filteredPresets.map((p) => {
@@ -465,14 +467,15 @@ export function AddSpecSectionsModal({
                 </label>
                 <label style={fieldCol}>
                   <span style={fieldLabel}>{t("bim.spec.field.mode")}</span>
-                  <select
+                  <Select
+                    ariaLabel={t("bim.spec.field.mode")}
                     value={customMode}
-                    onChange={(e) => setCustomMode(e.target.value as SpecAuthoringMode)}
-                    style={inputStyle}
-                  >
-                    <option value="threePart">{t("bim.spec.mode.threePart")}</option>
-                    <option value="outline">{t("bim.spec.mode.outline")}</option>
-                  </select>
+                    options={[
+                      { value: "threePart", label: t("bim.spec.mode.threePart") },
+                      { value: "outline", label: t("bim.spec.mode.outline") },
+                    ]}
+                    onChange={(v) => setCustomMode(v as SpecAuthoringMode)}
+                  />
                 </label>
                 <div style={fieldCol}>
                   <span style={fieldLabel}>{t("specEditor.submittalPlaceholder")}</span>

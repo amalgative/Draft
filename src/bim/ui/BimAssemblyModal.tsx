@@ -12,6 +12,7 @@ import { useLanguage } from "../../i18n/useLanguage";
 import type { Drawing } from "../../engine/scene/drawing";
 import { useModalFocus } from "../../ui/common/modalFocus";
 import { ModalPortal } from "../../ui/common/ModalPortal";
+import { Select } from "../../ui/common/Select";
 import type { Category } from "../element/category";
 import { ARCHITECTURAL_ASSEMBLY_PRESETS } from "../element/assemblyPresets";
 import {
@@ -585,10 +586,11 @@ export function BimAssemblyModal({
                             alignItems: "center",
                           }}
                         >
-                          <select
+                          <Select
                             value={layer.function}
-                            onChange={(e) => {
-                              const fn = e.target.value as LayerFunction;
+                            options={LAYER_FUNCTIONS.map((fn) => ({ value: fn, label: fn }))}
+                            onChange={(v) => {
+                              const fn = v as LayerFunction;
                               setLayers((prev) =>
                                 prev.map((it, i) =>
                                   i === idx
@@ -597,49 +599,25 @@ export function BimAssemblyModal({
                                 ),
                               );
                             }}
-                            style={{
-                              background: "var(--bg)",
-                              color: "var(--text)",
-                              border: "1px solid var(--border)",
-                              borderRadius: 3,
-                              padding: "2px 4px",
-                              fontSize: 11,
-                            }}
-                          >
-                            {LAYER_FUNCTIONS.map((fn) => (
-                              <option key={fn} value={fn}>
-                                {fn}
-                              </option>
-                            ))}
-                          </select>
-                          <select
+                          />
+                          <Select
                             value={
                               MATERIAL_CHOICES.includes(layer.material)
                                 ? layer.material
-                                : MATERIAL_CHOICES[0]
+                                : MATERIAL_CHOICES[0]!
                             }
-                            onChange={(e) =>
+                            options={MATERIAL_CHOICES.map((m) => ({
+                              value: m,
+                              label: m.replace("bim-mat:", ""),
+                            }))}
+                            onChange={(v) =>
                               setLayers((prev) =>
                                 prev.map((it, i) =>
-                                  i === idx ? { ...it, material: e.target.value } : it,
+                                  i === idx ? { ...it, material: v } : it,
                                 ),
                               )
                             }
-                            style={{
-                              background: "var(--bg)",
-                              color: "var(--text)",
-                              border: "1px solid var(--border)",
-                              borderRadius: 3,
-                              padding: "2px 4px",
-                              fontSize: 11,
-                            }}
-                          >
-                            {MATERIAL_CHOICES.map((m) => (
-                              <option key={m} value={m}>
-                                {m.replace("bim-mat:", "")}
-                              </option>
-                            ))}
-                          </select>
+                          />
                           <input
                             type="number"
                             min={1}
@@ -814,23 +792,14 @@ export function BimAssemblyModal({
                       <span style={{ fontSize: 10.5, color: "var(--text-dim)" }}>
                         {t("bim.assembly.material")}
                       </span>
-                      <select
+                      <Select
                         value={material}
-                        onChange={(e) => setMaterial(e.target.value)}
-                        style={{
-                          background: "var(--bg)",
-                          color: "var(--text)",
-                          border: "1px solid var(--border)",
-                          borderRadius: 4,
-                          padding: "4px 6px",
-                        }}
-                      >
-                        {MATERIAL_CHOICES.map((m) => (
-                          <option key={m} value={m}>
-                            {m.replace("bim-mat:", "")}
-                          </option>
-                        ))}
-                      </select>
+                        options={MATERIAL_CHOICES.map((m) => ({
+                          value: m,
+                          label: m.replace("bim-mat:", ""),
+                        }))}
+                        onChange={(v) => setMaterial(v)}
+                      />
                     </label>
                   </div>
                 )}

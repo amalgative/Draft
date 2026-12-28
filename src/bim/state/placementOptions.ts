@@ -197,9 +197,11 @@ const DEFAULT_TOOL_OPTIONS: BimToolOptions = {
 };
 
 let currentToolOptions: BimToolOptions = { ...DEFAULT_TOOL_OPTIONS };
+const toolOptByDoc = new Map<string, BimToolOptions>();
 const toolOptListeners = new Set<() => void>();
 
-export function getBimToolOptions(): BimToolOptions {
+export function getBimToolOptions(docId?: string): BimToolOptions {
+  if (docId) return toolOptByDoc.get(docId) ?? currentToolOptions;
   return currentToolOptions;
 }
 
@@ -208,10 +210,16 @@ export function subscribeBimToolOptions(fn: () => void): () => void {
   return () => toolOptListeners.delete(fn);
 }
 
-export function updateBimToolOptions(patch: Partial<BimToolOptions>): BimToolOptions {
-  currentToolOptions = { ...currentToolOptions, ...patch };
+export function updateBimToolOptions(
+  patch: Partial<BimToolOptions>,
+  docId?: string,
+): BimToolOptions {
+  const base = docId ? (toolOptByDoc.get(docId) ?? currentToolOptions) : currentToolOptions;
+  const next = { ...base, ...patch };
+  currentToolOptions = next;
+  if (docId) toolOptByDoc.set(docId, next);
   for (const fn of toolOptListeners) fn();
-  return currentToolOptions;
+  return next;
 }
 
 /** Cycle hand/facing during door/window placement, or rotate 90° during component placement. */

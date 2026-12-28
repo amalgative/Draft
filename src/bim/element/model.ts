@@ -262,6 +262,32 @@ export class ElementModel {
     this.levelsById.set(id, { ...cur, elevation });
     return { previousElevation: prev, newElevation: elevation };
   }
+  updateLevel(
+    id: LevelId,
+    patch: Partial<Pick<Level, "name" | "elevation" | "story" | "generatesPlan">>,
+  ): Level | null {
+    const cur = this.levelsById.get(id);
+    if (!cur) return null;
+    const nextName = patch.name !== undefined ? patch.name.trim() : cur.name;
+    if (!nextName) return null;
+    if (
+      nextName.toLowerCase() !== cur.name.toLowerCase() &&
+      [...this.levelsById.values()].some((l) => l.id !== id && l.name.toLowerCase() === nextName.toLowerCase())
+    ) {
+      return null;
+    }
+    const nextElev = patch.elevation !== undefined ? patch.elevation : cur.elevation;
+    if (!Number.isFinite(nextElev)) return null;
+    const updated: Level = {
+      ...cur,
+      name: nextName,
+      elevation: nextElev,
+      story: patch.story ?? cur.story,
+      generatesPlan: patch.generatesPlan ?? cur.generatesPlan,
+    };
+    this.levelsById.set(id, updated);
+    return updated;
+  }
   level(id: LevelId): Level | undefined {
     return this.levelsById.get(id);
   }

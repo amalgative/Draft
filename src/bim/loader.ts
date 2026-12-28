@@ -35,6 +35,7 @@ import { elementOfEmitted } from "./element/solve";
 import { syncEmitted } from "./element/sync";
 import { buildFamilyFromEntities } from "./element/familyCanvas";
 import { FAMILY_ID_PARAMETER } from "./element/family";
+import { PHASE_DEMOLISHED_PARAMETER } from "./element/phase";
 import {
   familyEditFor,
   openFamilyInCanvasTab,
@@ -721,6 +722,24 @@ const bimCanvasHooks: BimCanvasHooks = {
           state.model.addCustomFamily(def);
           notifyBimState(drawing);
           openFamilyInCanvasTab(drawing, def.id);
+        },
+      });
+    }
+    if (state.model.phases().length > 0) {
+      actions.push({
+        id: "bim.ctx.demolish",
+        label: t("bim.phasingModal.demolishSelected"),
+        run: () => {
+          const phases = state.model.phases();
+          const lastPhase = phases[phases.length - 1];
+          if (!lastPhase) return;
+          for (const id of elIds) {
+            const el = state.model.element(id);
+            if (!el) continue;
+            el.parameters = { ...el.parameters, [PHASE_DEMOLISHED_PARAMETER]: lastPhase.id };
+          }
+          syncEmitted(drawing, state.model, t("bim.phasingModal.demolishSelected"));
+          notifyBimState(drawing);
         },
       });
     }

@@ -87,7 +87,7 @@ export const bimGridCommand: CommandDef = {
       return;
     }
 
-    const toolOpts = getBimToolOptions();
+    const toolOpts = getBimToolOptions(ctx.drawing.id);
     const sequence =
       toolOpts.gridSequence === "auto"
         ? Math.abs(dy) > Math.abs(dx)

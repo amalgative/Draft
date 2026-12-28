@@ -21,7 +21,7 @@ import { describe, expect, it } from "vitest";
  * component. Read with `import.meta.glob(?raw)` because `tsconfig.json` has no
  * `@types/node`, so `node:fs` fails `tsc` while passing vitest.
  */
-const SOURCES = import.meta.glob("../**/*.tsx", {
+const SOURCES = import.meta.glob(["../**/*.tsx", "../../bim/**/*.tsx"], {
   query: "?raw",
   import: "default",
   eager: true,

@@ -18,6 +18,28 @@ Versions are `X.Y.Z` with a channel suffix: **B**eta, **RC**, **R**elease.
 
 ---
 
+## 0.9.33 — 2026-12-28
+### Added
+
+- **Themed `<Select>` Parity Across BIM UIs:** replaced all 20 remaining native `<select>` dropdowns across `BimPlacementBar`, `BimAssemblyModal`, `BimFamilyEditorModal`, `NewBimWizardModal`, `AddSpecSectionsModal`, `BimCreateViewModal`, `BimQuickDialogs`, `BimToolOptionsBar`, and `BimElementInspector` with Draft's themeable `<Select>` component, and extended `nativeSelect.test.ts` to cover `src/bim/`.
+- **Inline BIM Workflow & Dialog-First Upgrades:**
+  - **`BimToolOptionsBar`:** per-document remembered options, `Space` shortcut to toggle Mirror **Copy** or cycle Grid Bubbles, one-click **`Apply`** button for Offset distance, and inline mode pills (`Chain`, `Grid`, `Wall`, `EQ`) for `bim.dim`.
+  - **`BimCreateViewModal` & `BimSheetCreateModal`:** optional **Place on sheet** picker when creating a view, and a **`Place View on Sheet`** tab (`bim.place`) for placing unplaced views onto existing sheets with auto-arrange.
+  - **`BimSpecAssignModal`:** **`Selection` | `By Category`** tabs for bulk-assigning a specification section across all types in a BIM category.
+  - **`BimLevelsModal`:** inline level **rename** and clickable **Story** toggle backed by `ElementModel.updateLevel`.
+  - **`Demolish Selected`:** routed `bim.demolish` through the Phasing modal and added **`Demolish Selected`** directly to the BIM right-click context menu when phases exist.
+- **Sheet Drag-Reorder & Inline Rename:** drag-and-drop sheet reordering (swapping sheet numbers in issue order for BIM sheets and reordering CAD layouts) in both `BimViewsPanel` and `SheetWorkspaceViewport` (left rail and grid cards), plus double-click inline sheet number/name rename on the Sheets Studio left rail.
+
+### Changed
+
+- **21-Locale Parity:** added `16` keys for BIM view kinds, grid options, spec assignment modes, place-on-sheet, and offset apply (`9,944` → **`9,960` catalogue keys**, `0` missing across all 21 locales).
+
+### Fixed
+
+### Removed
+
+---
+
 ## 0.9.32 — 2026-12-26
 ### Added
 

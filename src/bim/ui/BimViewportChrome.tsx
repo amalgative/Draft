@@ -169,7 +169,7 @@ export default function BimViewportChrome({
   const [exportOpen, setExportOpen] = useState<{ tab?: "publish" | "ifc" } | null>(null);
   const [tagAllOpen, setTagAllOpen] = useState(false);
   const [specAssignOpen, setSpecAssignOpen] = useState(false);
-  const [sheetCreateOpen, setSheetCreateOpen] = useState(false);
+  const [sheetCreate, setSheetCreate] = useState<{ mode?: "new" | "place" } | null>(null);
 
   useEffect(() => {
     const u1 = bus.on("dialog:bimAssembly", (p) => setAssemblyOpen(p ?? {}));
@@ -183,7 +183,7 @@ export default function BimViewportChrome({
     const u9 = bus.on("dialog:bimExport", (p) => setExportOpen(p ?? {}));
     const u10 = bus.on("dialog:bimTagAll", () => setTagAllOpen(true));
     const u11 = bus.on("dialog:bimSpecAssign", () => setSpecAssignOpen(true));
-    const u12 = bus.on("dialog:bimSheetCreate", () => setSheetCreateOpen(true));
+    const u12 = bus.on("dialog:bimSheetCreate", (p) => setSheetCreate(p ?? {}));
     return () => {
       u1();
       u2();
@@ -253,7 +253,12 @@ export default function BimViewportChrome({
       />
       <BimTagAllModal open={tagAllOpen} drawing={drawing} onClose={() => setTagAllOpen(false)} />
       <BimSpecAssignModal open={specAssignOpen} drawing={drawing} onClose={() => setSpecAssignOpen(false)} />
-      <BimSheetCreateModal open={sheetCreateOpen} drawing={drawing} onClose={() => setSheetCreateOpen(false)} />
+      <BimSheetCreateModal
+        open={sheetCreate !== null}
+        drawing={drawing}
+        initialMode={sheetCreate?.mode ?? "new"}
+        onClose={() => setSheetCreate(null)}
+      />
     </>
   );
 }

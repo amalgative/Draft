@@ -10,6 +10,7 @@ import type { StringKey } from "../../i18n/catalog";
 import { useLanguage } from "../../i18n/useLanguage";
 import type { Drawing } from "../../engine/scene/drawing";
 import { bus } from "../../ipc/bus";
+import { Select } from "../../ui/common/Select";
 import { getBimState, subscribeBimState } from "../state/bimDocumentStore";
 import {
   cyclePlacementFlip,
@@ -118,41 +119,28 @@ export function BimPlacementBar({ drawing }: { drawing: Drawing }) {
 
       <label style={{ display: "flex", alignItems: "center", gap: 4 }}>
         <span style={{ color: "var(--text-dim)" }}>{t("bim.placement.type")}</span>
-        <select
-          data-testid="bim-placement-type"
-          value={opts.typeId}
-          onChange={(e) => {
-            const nextId = e.target.value;
-            const ty = model.type(nextId);
-            updatePlacementOptions({
-              typeId: nextId,
-              ...(typeof ty?.values.width === "number" ? { widthMm: ty.values.width } : {}),
-              ...(typeof ty?.values.height === "number"
-                ? isOpening
-                  ? { openingHeightMm: ty.values.height }
-                  : { heightMm: ty.values.height }
-                : {}),
-              ...(typeof ty?.values.sillHeight === "number"
-                ? { sillHeightMm: ty.values.sillHeight }
-                : {}),
-            });
-          }}
-          style={{
-            background: "var(--bg)",
-            color: "var(--text)",
-            border: "1px solid var(--border)",
-            borderRadius: 3,
-            padding: "2px 4px",
-            fontSize: 11,
-            maxWidth: 160,
-          }}
-        >
-          {types.map((ty) => (
-            <option key={ty.id} value={ty.id}>
-              {ty.name}
-            </option>
-          ))}
-        </select>
+        <span data-testid="bim-placement-type" style={{ minWidth: 120, maxWidth: 185 }}>
+          <Select
+            ariaLabel={t("bim.placement.type")}
+            value={opts.typeId}
+            options={types.map((ty) => ({ value: ty.id, label: ty.name }))}
+            onChange={(nextId) => {
+              const ty = model.type(nextId);
+              updatePlacementOptions({
+                typeId: nextId,
+                ...(typeof ty?.values.width === "number" ? { widthMm: ty.values.width } : {}),
+                ...(typeof ty?.values.height === "number"
+                  ? isOpening
+                    ? { openingHeightMm: ty.values.height }
+                    : { heightMm: ty.values.height }
+                  : {}),
+                ...(typeof ty?.values.sillHeight === "number"
+                  ? { sillHeightMm: ty.values.sillHeight }
+                  : {}),
+              });
+            }}
+          />
+        </span>
       </label>
 
       <button
@@ -180,25 +168,14 @@ export function BimPlacementBar({ drawing }: { drawing: Drawing }) {
       {!isOpening && levels.length > 0 && (
         <label style={{ display: "flex", alignItems: "center", gap: 4 }}>
           <span style={{ color: "var(--text-dim)" }}>{t("bim.placement.level")}</span>
-          <select
-            data-testid="bim-placement-level"
-            value={opts.levelId}
-            onChange={(e) => updatePlacementOptions({ levelId: e.target.value })}
-            style={{
-              background: "var(--bg)",
-              color: "var(--text)",
-              border: "1px solid var(--border)",
-              borderRadius: 3,
-              padding: "2px 4px",
-              fontSize: 11,
-            }}
-          >
-            {levels.map((l) => (
-              <option key={l.id} value={l.id}>
-                {l.name}
-              </option>
-            ))}
-          </select>
+          <span data-testid="bim-placement-level" style={{ minWidth: 96 }}>
+            <Select
+              ariaLabel={t("bim.placement.level")}
+              value={opts.levelId}
+              options={levels.map((l) => ({ value: l.id, label: l.name }))}
+              onChange={(next) => updatePlacementOptions({ levelId: next })}
+            />
+          </span>
         </label>
       )}
 
@@ -228,25 +205,14 @@ export function BimPlacementBar({ drawing }: { drawing: Drawing }) {
           </label>
           <label style={{ display: "flex", alignItems: "center", gap: 4 }}>
             <span style={{ color: "var(--text-dim)" }}>{t("bim.placement.locationLine")}</span>
-            <select
-              data-testid="bim-placement-alignment"
-              value={opts.alignment}
-              onChange={(e) => updatePlacementOptions({ alignment: e.target.value as WallAlignment })}
-              style={{
-                background: "var(--bg)",
-                color: "var(--text)",
-                border: "1px solid var(--border)",
-                borderRadius: 3,
-                padding: "2px 4px",
-                fontSize: 11,
-              }}
-            >
-              {WALL_ALIGNMENTS.map((al) => (
-                <option key={al} value={al}>
-                  {t(ALIGNMENT_LABELS[al])}
-                </option>
-              ))}
-            </select>
+            <span data-testid="bim-placement-alignment" style={{ minWidth: 130 }}>
+              <Select
+                ariaLabel={t("bim.placement.locationLine")}
+                value={opts.alignment}
+                options={WALL_ALIGNMENTS.map((al) => ({ value: al, label: t(ALIGNMENT_LABELS[al]) }))}
+                onChange={(next) => updatePlacementOptions({ alignment: next as WallAlignment })}
+              />
+            </span>
           </label>
           <label style={{ display: "flex", alignItems: "center", gap: 4 }}>
             <span style={{ color: "var(--text-dim)" }}>{t("bim.placement.offset")}</span>
@@ -376,24 +342,19 @@ export function BimPlacementBar({ drawing }: { drawing: Drawing }) {
       {isSlab && (
         <label style={{ display: "flex", alignItems: "center", gap: 4 }}>
           <span style={{ color: "var(--text-dim)" }}>{t("bim.placement.boundaryMode")}</span>
-          <select
-            data-testid="bim-placement-boundary-mode"
-            value={opts.slabBoundaryMode}
-            onChange={(e) =>
-              updatePlacementOptions({ slabBoundaryMode: e.target.value as "sketch" | "pickWalls" })
-            }
-            style={{
-              background: "var(--bg)",
-              color: "var(--text)",
-              border: "1px solid var(--border)",
-              borderRadius: 3,
-              padding: "2px 4px",
-              fontSize: 11,
-            }}
-          >
-            <option value="sketch">{t("bim.placement.boundarySketch")}</option>
-            <option value="pickWalls">{t("bim.placement.boundaryPickWalls")}</option>
-          </select>
+          <span data-testid="bim-placement-boundary-mode" style={{ minWidth: 110 }}>
+            <Select
+              ariaLabel={t("bim.placement.boundaryMode")}
+              value={opts.slabBoundaryMode}
+              options={[
+                { value: "sketch", label: t("bim.placement.boundarySketch") },
+                { value: "pickWalls", label: t("bim.placement.boundaryPickWalls") },
+              ]}
+              onChange={(next) =>
+                updatePlacementOptions({ slabBoundaryMode: next as "sketch" | "pickWalls" })
+              }
+            />
+          </span>
         </label>
       )}
 
@@ -495,18 +456,14 @@ export function BimPlacementBar({ drawing }: { drawing: Drawing }) {
 
       {isComponent && (
         <>
-          <select
-            data-testid="bim-placement-family"
-            value={opts.componentFamilyId}
-            onChange={(e) => updatePlacementOptions({ componentFamilyId: e.target.value })}
-            style={{ background: "var(--bg)", color: "var(--text)", border: "1px solid var(--border)", borderRadius: 3, padding: "2px 4px", fontSize: 11, maxWidth: 160 }}
-          >
-            {allFamilies.map((f) => (
-              <option key={f.id} value={f.id}>
-                {f.name}
-              </option>
-            ))}
-          </select>
+          <span data-testid="bim-placement-family" style={{ minWidth: 110, maxWidth: 165 }}>
+            <Select
+              ariaLabel={t("bim.placement.tool.component")}
+              value={opts.componentFamilyId}
+              options={allFamilies.map((f) => ({ value: f.id, label: f.name }))}
+              onChange={(next) => updatePlacementOptions({ componentFamilyId: next })}
+            />
+          </span>
           <button
             type="button"
             data-testid="bim-placement-rotate"
