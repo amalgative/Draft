@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { registry } from "../commands/registry";
 import { useLanguage } from "../i18n/useLanguage";
 import { useAvailability } from "./useAvailability";
@@ -204,7 +204,13 @@ function measurePanel(p: HTMLElement, vertical: boolean): MeasuredPanel {
   return { fixed: extent - content, items, floor };
 }
 
-export function Ribbon({ session }: { session: CommandSession }) {
+export function Ribbon({
+  session,
+  trailing,
+}: {
+  session: CommandSession;
+  trailing?: ReactNode;
+}) {
   const dock = useSettingsStore((st) => st.drafting.ribbonDock);
   const vertical = isVertical(dock);
   const iconSize = useSettingsStore((st) => st.drafting.ribbonIconSize);
@@ -956,6 +962,7 @@ export function Ribbon({ session }: { session: CommandSession }) {
             })}
           </div>
         )}
+        {!vertical && trailing}
         <button
           type="button"
           className="ribbon-collapse"

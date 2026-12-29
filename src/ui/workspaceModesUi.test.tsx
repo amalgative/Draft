@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { StartScreen } from "./StartScreen";
-import { WorkspaceModeBar } from "./WorkspaceModeBar";
+import { WorkspaceModeBar, workspaceModeBarHost } from "./WorkspaceModeBar";
 import { Ribbon } from "./Ribbon";
 import { Drawing } from "../engine/scene/drawing";
 import { CommandSession } from "../commands/session";
@@ -154,5 +154,90 @@ describe("Workflow modes on StartScreen, WorkspaceModeBar, and Ribbon", () => {
     )!;
     act(() => onBtn.click());
     expect(tabsText()).toEqual(COMMAND_CATEGORIES.map(categoryTitle));
+  });
+
+  it("tucks WorkspaceModeBar into top-docked ribbon tabs when no in-window menu strip is needed", () => {
+    expect(
+      workspaceModeBarHost({
+        showMenuBar: true,
+        nativeMenuBar: true,
+        railAtTop: false,
+        showRibbon: true,
+        ribbonDock: "top",
+      }),
+    ).toBe("ribbon");
+
+    expect(
+      workspaceModeBarHost({
+        showMenuBar: false,
+        nativeMenuBar: false,
+        railAtTop: false,
+        showRibbon: true,
+        ribbonDock: "top",
+      }),
+    ).toBe("ribbon");
+
+    expect(
+      workspaceModeBarHost({
+        showMenuBar: true,
+        nativeMenuBar: false,
+        railAtTop: false,
+        showRibbon: true,
+        ribbonDock: "top",
+      }),
+    ).toBe("menubar");
+
+    expect(
+      workspaceModeBarHost({
+        showMenuBar: true,
+        nativeMenuBar: true,
+        railAtTop: true,
+        showRibbon: true,
+        ribbonDock: "top",
+      }),
+    ).toBe("menubar");
+
+    expect(
+      workspaceModeBarHost({
+        showMenuBar: true,
+        nativeMenuBar: true,
+        railAtTop: false,
+        showRibbon: false,
+        ribbonDock: "top",
+      }),
+    ).toBe("menubar");
+
+    for (const dock of ["left", "right", "bottom"]) {
+      expect(
+        workspaceModeBarHost({
+          showMenuBar: true,
+          nativeMenuBar: true,
+          railAtTop: false,
+          showRibbon: true,
+          ribbonDock: dock,
+        }),
+      ).toBe("menubar");
+    }
+  });
+
+  it("renders trailing WorkspaceModeBar inside .ribbon-tabs immediately before .ribbon-collapse", () => {
+    const drawing = new Drawing("doc-rb", "RibbonHost");
+    const session = new CommandSession(drawing, {
+      onRepaint: () => {},
+      onPromptChange: () => {},
+      onEcho: () => {},
+    });
+    addDocument({ drawing, session });
+
+    const el = mount(<Ribbon session={session} trailing={<WorkspaceModeBar />} />);
+    const tabsRow = el.querySelector(".ribbon-tabs");
+    const switcher = el.querySelector('[data-testid="workspace-mode-trigger"]')?.closest(".workspace-mode-bar");
+    const collapseBtn = el.querySelector(".ribbon-collapse");
+
+    expect(tabsRow).not.toBeNull();
+    expect(switcher).not.toBeNull();
+    expect(collapseBtn).not.toBeNull();
+    expect(tabsRow!.contains(switcher!)).toBe(true);
+    expect(switcher!.nextElementSibling).toBe(collapseBtn);
   });
 });

@@ -7673,6 +7673,21 @@ legend > .menu-chord {
   font-size: 10.5px;
 }
 
+/* Compact workspace switcher when tucked into the top-docked ribbon tab row
+   (macOS native menu bar or hidden menu bar). */
+.ribbon-tabs .workspace-mode-bar {
+  align-self: center;
+  padding: 0 2px;
+  margin-inline-start: 4px;
+  margin-inline-end: 2px;
+}
+
+.ribbon-tabs .workspace-mode-trigger {
+  height: calc(19px * var(--ui-scale));
+  padding: 0 8px;
+  font-size: calc(11px * var(--ui-scale));
+}
+
 /* Context-sensitive selection action strip in the Ribbon tab bar */
 .ribbon-context-strip {
   display: inline-flex;

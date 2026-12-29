@@ -18,6 +18,19 @@ Versions are `X.Y.Z` with a channel suffix: **B**eta, **RC**, **R**elease.
 
 ---
 
+## 0.9.36 — 2026-12-28
+### Added
+
+### Changed
+
+- **Compact macOS Header Layout:** when macOS draws the native menu bar (or the in-window menu bar is hidden and the activity bar is not at Top) with a top-docked ribbon, the workspace mode dropdown now moves down into the ribbon tab row so the empty top strip collapses and frees vertical screen space.
+
+### Fixed
+
+### Removed
+
+---
+
 ## 0.9.35 — 2026-12-28
 ### Added
 

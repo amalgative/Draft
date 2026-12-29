@@ -20,8 +20,32 @@ import {
   subscribeWorkspaceMode,
 } from "../state/documents";
 
+export type WorkspaceModeBarHost = "menubar" | "ribbon";
+
 /**
- * Compact workflow switcher dropdown in the top shell strip.
+ * Decide whether the workspace switcher lives in the top menu bar strip or
+ * tucks into the trailing end of the top-docked ribbon tab row. When the OS
+ * draws the menu bar (macOS) or the in-window menu bar is hidden — and the
+ * activity bar is not hosted at Top — moving the switcher down lets the empty
+ * top strip collapse and frees vertical screen space.
+ */
+export function workspaceModeBarHost(opts: {
+  showMenuBar: boolean;
+  nativeMenuBar: boolean;
+  railAtTop: boolean;
+  showRibbon: boolean;
+  ribbonDock: string;
+}): WorkspaceModeBarHost {
+  const topStripHasOtherContent = (opts.showMenuBar && !opts.nativeMenuBar) || opts.railAtTop;
+  if (!topStripHasOtherContent && opts.showRibbon && opts.ribbonDock === "top") {
+    return "ribbon";
+  }
+  return "menubar";
+}
+
+/**
+ * Compact workflow switcher dropdown in the top shell strip (or ribbon tab row
+ * when no in-window menu bar strip is needed).
  * Reads `availableWorkspaceModes()` and switches the active document's
  * workflow mode without reloading the drawing or altering undo history.
  */

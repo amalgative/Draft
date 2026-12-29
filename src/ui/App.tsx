@@ -131,7 +131,8 @@ const LazyRenderPanel = lazy(() =>
 import { showCurrentBarForMode, workspaceMode, type WorkspaceModeId } from "../engine/workspaceModes";
 import { syncModePanels } from "./shell/modePanels";
 import { SPLIT_3D_PANEL_ID, syncModeViewport } from "./shell/modeViewport";
-import { WorkspaceModeBar } from "./WorkspaceModeBar";
+import { WorkspaceModeBar, workspaceModeBarHost } from "./WorkspaceModeBar";
+import { useNativeMenuBar } from "./nativeMenu";
 import { CommandSession } from "../commands/session";
 import { registry } from "../commands/registry";
 import { carriesFiles, droppedFrom, handDropped } from "./fileDrop";
@@ -316,6 +317,14 @@ function Workspace({
   const drafting = useSettingsStore((s) => s.drafting);
   /** fix/124: where the activity bar is drawn — `null` while it is turned off (`railHost`). */
   const railAt = railHost(drafting.showActivityBar, drafting.activityBarPosition, drafting.showMenuBar);
+  const nativeBar = useNativeMenuBar();
+  const modeBarHost = workspaceModeBarHost({
+    showMenuBar: drafting.showMenuBar,
+    nativeMenuBar: nativeBar,
+    railAtTop: railAt === "menubar" || railAt === "strip",
+    showRibbon: drafting.showRibbon,
+    ribbonDock: drafting.ribbonDock,
+  });
   const setDrafting = useSettingsStore((s) => s.setDrafting);
   const toggleOrtho = useSettingsStore((s) => s.toggleOrtho);
   const togglePolar = useSettingsStore((s) => s.togglePolar);
@@ -2605,7 +2614,12 @@ function Workspace({
 
   // Built once and placed once, so the four slots below cannot drift into four
   // slightly different ribbons.
-  const ribbon = drafting.showRibbon ? <Ribbon session={session} /> : null;
+  const ribbon = drafting.showRibbon ? (
+    <Ribbon
+      session={session}
+      trailing={modeBarHost === "ribbon" ? <WorkspaceModeBar /> : undefined}
+    />
+  ) : null;
   // §11.6's properties bar, built once and placed into one of four slots below —
   // the same shape as `ribbon` directly above, and for the same reason.
   // ⚠ The SESSION travels with it since §11.6c: the running command decides
@@ -2692,14 +2706,14 @@ function Workspace({
         <MenuBar
           session={session}
           middle={railAt === "menubar" ? railRow : undefined}
-          trailing={<WorkspaceModeBar />}
+          trailing={modeBarHost === "menubar" ? <WorkspaceModeBar /> : undefined}
         />
-      ) : (
+      ) : railAt === "strip" || modeBarHost === "menubar" ? (
         <div className="menubar rail-strip">
           {railAt === "strip" ? railRow : <span className="menubar-spacer" />}
-          <WorkspaceModeBar />
+          {modeBarHost === "menubar" && <WorkspaceModeBar />}
         </div>
-      )}
+      ) : null}
       {/*
         ⚠ Rendered in `Workspace` because the listener that opens it is here.
         Putting the state in one component and the dialog in another is what the
