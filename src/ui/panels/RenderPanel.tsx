@@ -97,6 +97,8 @@ const RESOLUTIONS: readonly { readonly id: string; readonly label: string; reado
   { id: "fhd", label: "FullHD (1920×1080)", w: 1920, h: 1080 },
   { id: "qhd", label: "QHD (2560×1440)", w: 2560, h: 1440 },
   { id: "4k", label: "4K (3840×2160)", w: 3840, h: 2160 },
+  { id: "8k", label: "8K (7680×4320)", w: 7680, h: 4320 },
+  { id: "16k", label: "16K (15360×8640)", w: 15360, h: 8640 },
 ];
 
 const RENDER_ACTIONS: readonly { readonly id: string; readonly key: StringKey }[] = [

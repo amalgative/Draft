@@ -11,6 +11,15 @@ import { useLanguage } from "../../i18n/useLanguage";
 import type { Drawing } from "../../engine/scene/drawing";
 import { bus } from "../../ipc/bus";
 import { Select } from "../../ui/common/Select";
+import { unitsOf } from "../../state/documents";
+import { useSettingsStore } from "../../state/settingsStore";
+import {
+  displayNumberToMm,
+  isImperialUnit,
+  mmToDisplayNumber,
+  replaceUnitParen,
+  type BimDisplayUnit,
+} from "../../commands/file/newBimOptions";
 import { getBimState, subscribeBimState } from "../state/bimDocumentStore";
 import {
   cyclePlacementFlip,
@@ -48,25 +57,144 @@ const ALIGNMENT_LABELS: Readonly<Record<WallAlignment, StringKey>> = {
   coreFaceInterior: "bim.placement.align.coreInt",
 };
 
+function PlacementLengthInput({
+  valueMm,
+  unit,
+  minMm,
+  maxMm,
+  step,
+  fallbackMm,
+  width = 62,
+  testId,
+  onCommitMm,
+}: {
+  valueMm: number;
+  unit: BimDisplayUnit;
+  minMm: number;
+  maxMm?: number;
+  step: number;
+  fallbackMm: number;
+  width?: number;
+  testId?: string;
+  onCommitMm: (nextMm: number) => void;
+}) {
+  const displayVal = mmToDisplayNumber(valueMm, unit);
+  const [draft, setDraft] = useState(() => String(displayVal));
+
+  useEffect(() => {
+    setDraft((prev) => {
+      const parsed = Number(prev.trim());
+      if (prev.trim() !== "" && Number.isFinite(parsed) && parsed === displayVal) return prev;
+      return String(displayVal);
+    });
+  }, [displayVal, unit]);
+
+  const minDisplay = mmToDisplayNumber(minMm, unit);
+  const maxDisplay = maxMm !== undefined ? mmToDisplayNumber(maxMm, unit) : undefined;
+
+  return (
+    <input
+      type="number"
+      data-testid={testId}
+      min={minDisplay}
+      max={maxDisplay}
+      step={step}
+      value={draft}
+      onChange={(e) => {
+        const raw = e.target.value;
+        setDraft(raw);
+        if (raw.trim() === "") return;
+        const parsed = Number(raw);
+        if (!Number.isFinite(parsed)) return;
+        const rawMm = displayNumberToMm(parsed, unit);
+        const clamped = Math.max(minMm, maxMm !== undefined ? Math.min(maxMm, rawMm) : rawMm);
+        onCommitMm(clamped);
+      }}
+      onBlur={() => {
+        const parsed = Number(draft.trim());
+        if (draft.trim() === "" || !Number.isFinite(parsed)) {
+          setDraft(String(mmToDisplayNumber(valueMm, unit)));
+          return;
+        }
+        const rawMm = displayNumberToMm(parsed, unit);
+        const clamped = Math.max(minMm, maxMm !== undefined ? Math.min(maxMm, rawMm) : rawMm);
+        if (clamped !== rawMm) {
+          onCommitMm(clamped);
+          setDraft(String(mmToDisplayNumber(clamped, unit)));
+        } else if (clamped < minMm) {
+          onCommitMm(fallbackMm);
+          setDraft(String(mmToDisplayNumber(fallbackMm, unit)));
+        }
+      }}
+      style={{
+        width,
+        background: "var(--bg)",
+        color: "var(--text)",
+        border: "1px solid var(--border)",
+        borderRadius: 3,
+        padding: "2px 4px",
+        fontSize: 11,
+      }}
+    />
+  );
+}
+
 export function BimPlacementBar({ drawing }: { drawing: Drawing }) {
   useLanguage();
+  useSettingsStore((s) => s.units.baseUnit);
   const [opts, setOpts] = useState(getPlacementOptions);
   const [, setTick] = useState(0);
 
   useEffect(() => {
     const u1 = subscribePlacementOptions(() => setOpts({ ...getPlacementOptions() }));
     const u2 = subscribeBimState(drawing, () => setTick((n) => n + 1));
+    const u3 = drawing.subscribe(() => setTick((n) => n + 1));
     return () => {
       u1();
       u2();
+      u3();
     };
   }, [drawing]);
+
+  useEffect(() => {
+    if (
+      opts.activeTool !== "door" &&
+      opts.activeTool !== "window" &&
+      opts.activeTool !== "opening" &&
+      opts.activeTool !== "component"
+    ) {
+      return;
+    }
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.code !== "Space" || e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
+      const el = document.activeElement as HTMLElement | null;
+      if (
+        el &&
+        (el.tagName === "INPUT" ||
+          el.tagName === "TEXTAREA" ||
+          el.tagName === "SELECT" ||
+          el.tagName === "BUTTON" ||
+          el.isContentEditable)
+      ) {
+        return;
+      }
+      e.preventDefault();
+      cyclePlacementFlip();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [opts.activeTool]);
 
   if (!opts.activeTool) return null;
   const state = getBimState(drawing);
   if (!state) return null;
 
   const model = state.model;
+  const imperial = isImperialUnit(unitsOf(drawing).baseUnit);
+  const largeUnit: BimDisplayUnit = imperial ? "ft" : "mm";
+  const smallUnit: BimDisplayUnit = imperial ? "in" : "mm";
+  const flipCue = opts.flipHand && opts.flipFacing ? " ↔↕" : opts.flipHand ? " ↔" : opts.flipFacing ? " ↕" : "";
+  const isFlipped = opts.flipHand || opts.flipFacing;
   const types = model.types().filter((ty) => ty.category === opts.activeTool);
   const levels = model.levels().slice().sort((a, b) => a.elevation - b.elevation);
   const isWall = opts.activeTool === "wall";
@@ -182,25 +310,16 @@ export function BimPlacementBar({ drawing }: { drawing: Drawing }) {
       {isWall && (
         <>
           <label style={{ display: "flex", alignItems: "center", gap: 4 }}>
-            <span style={{ color: "var(--text-dim)" }}>{t("bim.placement.height")}</span>
-            <input
-              type="number"
-              data-testid="bim-placement-height"
-              min={100}
-              step={100}
-              value={opts.heightMm}
-              onChange={(e) =>
-                updatePlacementOptions({ heightMm: Math.max(100, Number(e.target.value) || 3000) })
-              }
-              style={{
-                width: 62,
-                background: "var(--bg)",
-                color: "var(--text)",
-                border: "1px solid var(--border)",
-                borderRadius: 3,
-                padding: "2px 4px",
-                fontSize: 11,
-              }}
+            <span style={{ color: "var(--text-dim)" }}>{replaceUnitParen(t("bim.placement.height"), largeUnit)}</span>
+            <PlacementLengthInput
+              testId="bim-placement-height"
+              valueMm={opts.heightMm}
+              unit={largeUnit}
+              minMm={100}
+              step={imperial ? 0.5 : 100}
+              fallbackMm={3000}
+              width={62}
+              onCommitMm={(heightMm) => updatePlacementOptions({ heightMm })}
             />
           </label>
           <label style={{ display: "flex", alignItems: "center", gap: 4 }}>
@@ -215,22 +334,16 @@ export function BimPlacementBar({ drawing }: { drawing: Drawing }) {
             </span>
           </label>
           <label style={{ display: "flex", alignItems: "center", gap: 4 }}>
-            <span style={{ color: "var(--text-dim)" }}>{t("bim.placement.offset")}</span>
-            <input
-              type="number"
-              data-testid="bim-placement-offset"
-              step={50}
-              value={opts.offsetMm}
-              onChange={(e) => updatePlacementOptions({ offsetMm: Number(e.target.value) || 0 })}
-              style={{
-                width: 54,
-                background: "var(--bg)",
-                color: "var(--text)",
-                border: "1px solid var(--border)",
-                borderRadius: 3,
-                padding: "2px 4px",
-                fontSize: 11,
-              }}
+            <span style={{ color: "var(--text-dim)" }}>{`${t("bim.placement.offset")} (${smallUnit})`}</span>
+            <PlacementLengthInput
+              testId="bim-placement-offset"
+              valueMm={opts.offsetMm}
+              unit={smallUnit}
+              minMm={-100000}
+              step={imperial ? 1 : 50}
+              fallbackMm={0}
+              width={54}
+              onCommitMm={(offsetMm) => updatePlacementOptions({ offsetMm })}
             />
           </label>
           <label style={{ display: "flex", alignItems: "center", gap: 3, cursor: "pointer" }}>
@@ -248,93 +361,63 @@ export function BimPlacementBar({ drawing }: { drawing: Drawing }) {
       {isOpening && (
         <>
           <label style={{ display: "flex", alignItems: "center", gap: 4 }}>
-            <span style={{ color: "var(--text-dim)" }}>{t("bim.placement.width")}</span>
-            <input
-              type="number"
-              data-testid="bim-placement-width"
-              min={200}
-              step={50}
-              value={opts.widthMm}
-              onChange={(e) =>
-                updatePlacementOptions({ widthMm: Math.max(200, Number(e.target.value) || 900) })
-              }
-              style={{
-                width: 56,
-                background: "var(--bg)",
-                color: "var(--text)",
-                border: "1px solid var(--border)",
-                borderRadius: 3,
-                padding: "2px 4px",
-                fontSize: 11,
-              }}
+            <span style={{ color: "var(--text-dim)" }}>{replaceUnitParen(t("bim.placement.width"), smallUnit)}</span>
+            <PlacementLengthInput
+              testId="bim-placement-width"
+              valueMm={opts.widthMm}
+              unit={smallUnit}
+              minMm={200}
+              step={imperial ? 1 : 50}
+              fallbackMm={900}
+              width={56}
+              onCommitMm={(widthMm) => updatePlacementOptions({ widthMm })}
             />
           </label>
           <label style={{ display: "flex", alignItems: "center", gap: 4 }}>
-            <span style={{ color: "var(--text-dim)" }}>{t("bim.placement.height")}</span>
-            <input
-              type="number"
-              data-testid="bim-placement-opening-height"
-              min={300}
-              step={50}
-              value={opts.openingHeightMm}
-              onChange={(e) =>
-                updatePlacementOptions({
-                  openingHeightMm: Math.max(300, Number(e.target.value) || 2100),
-                })
-              }
-              style={{
-                width: 56,
-                background: "var(--bg)",
-                color: "var(--text)",
-                border: "1px solid var(--border)",
-                borderRadius: 3,
-                padding: "2px 4px",
-                fontSize: 11,
-              }}
+            <span style={{ color: "var(--text-dim)" }}>{replaceUnitParen(t("bim.placement.height"), smallUnit)}</span>
+            <PlacementLengthInput
+              testId="bim-placement-opening-height"
+              valueMm={opts.openingHeightMm}
+              unit={smallUnit}
+              minMm={300}
+              step={imperial ? 1 : 50}
+              fallbackMm={2100}
+              width={56}
+              onCommitMm={(openingHeightMm) => updatePlacementOptions({ openingHeightMm })}
             />
           </label>
           {opts.activeTool !== "door" && (
             <label style={{ display: "flex", alignItems: "center", gap: 4 }}>
-              <span style={{ color: "var(--text-dim)" }}>{t("bim.placement.sill")}</span>
-              <input
-                type="number"
-                data-testid="bim-placement-sill"
-                min={0}
-                step={50}
-                value={opts.sillHeightMm}
-                onChange={(e) =>
-                  updatePlacementOptions({
-                    sillHeightMm: Math.max(0, Number(e.target.value) || 0),
-                  })
-                }
-                style={{
-                  width: 54,
-                  background: "var(--bg)",
-                  color: "var(--text)",
-                  border: "1px solid var(--border)",
-                  borderRadius: 3,
-                  padding: "2px 4px",
-                  fontSize: 11,
-                }}
+              <span style={{ color: "var(--text-dim)" }}>{replaceUnitParen(t("bim.placement.sill"), smallUnit)}</span>
+              <PlacementLengthInput
+                testId="bim-placement-sill"
+                valueMm={opts.sillHeightMm}
+                unit={smallUnit}
+                minMm={0}
+                step={imperial ? 1 : 50}
+                fallbackMm={0}
+                width={54}
+                onCommitMm={(sillHeightMm) => updatePlacementOptions({ sillHeightMm })}
               />
             </label>
           )}
           <button
             type="button"
             data-testid="bim-placement-flip"
+            data-flip-state={[opts.flipHand ? "1" : "0", opts.flipFacing ? "1" : "0"].join("")}
             onClick={() => cyclePlacementFlip()}
             title={t("bim.placement.flipHint")}
             style={{
               padding: "2px 7px",
               fontSize: 10.5,
               borderRadius: 3,
-              border: "1px solid var(--border)",
+              border: `1px solid ${isFlipped ? "var(--accent)" : "var(--border)"}`,
               background: "var(--bg)",
-              color: "var(--text)",
+              color: isFlipped ? "var(--accent)" : "var(--text)",
               cursor: "pointer",
             }}
           >
-            {t("bim.placement.flip")}
+            {`${t("bim.placement.flip")}${flipCue}`}
           </button>
         </>
       )}
@@ -383,25 +466,17 @@ export function BimPlacementBar({ drawing }: { drawing: Drawing }) {
             />
           </label>
           <label style={{ display: "flex", alignItems: "center", gap: 4 }}>
-            <span style={{ color: "var(--text-dim)" }}>{t("bim.placement.roofOverhang")}</span>
-            <input
-              type="number"
-              min={0}
-              max={2000}
-              step={50}
-              value={opts.roofOverhangMm}
-              onChange={(e) =>
-                updatePlacementOptions({ roofOverhangMm: Math.max(0, Number(e.target.value) || 0) })
-              }
-              style={{
-                width: 54,
-                background: "var(--bg)",
-                color: "var(--text)",
-                border: "1px solid var(--border)",
-                borderRadius: 3,
-                padding: "2px 4px",
-                fontSize: 11,
-              }}
+            <span style={{ color: "var(--text-dim)" }}>{replaceUnitParen(t("bim.placement.roofOverhang"), smallUnit)}</span>
+            <PlacementLengthInput
+              testId="bim-placement-roof-overhang"
+              valueMm={opts.roofOverhangMm}
+              unit={smallUnit}
+              minMm={0}
+              maxMm={2000}
+              step={imperial ? 2 : 50}
+              fallbackMm={0}
+              width={54}
+              onCommitMm={(roofOverhangMm) => updatePlacementOptions({ roofOverhangMm })}
             />
           </label>
         </>
@@ -410,29 +485,29 @@ export function BimPlacementBar({ drawing }: { drawing: Drawing }) {
       {isStair && (
         <>
           <label style={{ display: "flex", alignItems: "center", gap: 4 }}>
-            <span style={{ color: "var(--text-dim)" }}>{t("bim.placement.width")}</span>
-            <input
-              type="number"
-              min={700}
-              step={50}
-              value={opts.stairWidthMm}
-              onChange={(e) =>
-                updatePlacementOptions({ stairWidthMm: Math.max(700, Number(e.target.value) || 1100) })
-              }
-              style={{ width: 56, background: "var(--bg)", color: "var(--text)", border: "1px solid var(--border)", borderRadius: 3, padding: "2px 4px", fontSize: 11 }}
+            <span style={{ color: "var(--text-dim)" }}>{replaceUnitParen(t("bim.placement.width"), smallUnit)}</span>
+            <PlacementLengthInput
+              testId="bim-placement-stair-width"
+              valueMm={opts.stairWidthMm}
+              unit={smallUnit}
+              minMm={700}
+              step={imperial ? 1 : 50}
+              fallbackMm={1100}
+              width={56}
+              onCommitMm={(stairWidthMm) => updatePlacementOptions({ stairWidthMm })}
             />
           </label>
           <label style={{ display: "flex", alignItems: "center", gap: 4 }}>
-            <span style={{ color: "var(--text-dim)" }}>{t("bim.placement.tread")}</span>
-            <input
-              type="number"
-              min={220}
-              step={10}
-              value={opts.stairTreadMm}
-              onChange={(e) =>
-                updatePlacementOptions({ stairTreadMm: Math.max(220, Number(e.target.value) || 280) })
-              }
-              style={{ width: 50, background: "var(--bg)", color: "var(--text)", border: "1px solid var(--border)", borderRadius: 3, padding: "2px 4px", fontSize: 11 }}
+            <span style={{ color: "var(--text-dim)" }}>{replaceUnitParen(t("bim.placement.tread"), smallUnit)}</span>
+            <PlacementLengthInput
+              testId="bim-placement-stair-tread"
+              valueMm={opts.stairTreadMm}
+              unit={smallUnit}
+              minMm={220}
+              step={imperial ? 0.5 : 10}
+              fallbackMm={280}
+              width={50}
+              onCommitMm={(stairTreadMm) => updatePlacementOptions({ stairTreadMm })}
             />
           </label>
         </>
@@ -440,16 +515,16 @@ export function BimPlacementBar({ drawing }: { drawing: Drawing }) {
 
       {isCurtain && (
         <label style={{ display: "flex", alignItems: "center", gap: 4 }}>
-          <span style={{ color: "var(--text-dim)" }}>{t("bim.placement.curtainSpacing")}</span>
-          <input
-            type="number"
-            min={300}
-            step={100}
-            value={opts.curtainSpacingMm}
-            onChange={(e) =>
-              updatePlacementOptions({ curtainSpacingMm: Math.max(300, Number(e.target.value) || 1500) })
-            }
-            style={{ width: 58, background: "var(--bg)", color: "var(--text)", border: "1px solid var(--border)", borderRadius: 3, padding: "2px 4px", fontSize: 11 }}
+          <span style={{ color: "var(--text-dim)" }}>{replaceUnitParen(t("bim.placement.curtainSpacing"), largeUnit)}</span>
+          <PlacementLengthInput
+            testId="bim-placement-curtain-spacing"
+            valueMm={opts.curtainSpacingMm}
+            unit={largeUnit}
+            minMm={300}
+            step={imperial ? 0.5 : 100}
+            fallbackMm={1500}
+            width={58}
+            onCommitMm={(curtainSpacingMm) => updatePlacementOptions({ curtainSpacingMm })}
           />
         </label>
       )}

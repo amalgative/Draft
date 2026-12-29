@@ -94,6 +94,9 @@ export interface RenderStudioState {
   readonly resId: string;
   readonly turntableDeg: number;
   readonly lighting?: LightingRigState;
+  readonly pathTraceSamples?: number;
+  readonly pathTraceBounces?: number;
+  readonly pathTraceDenoise?: boolean;
 }
 
 export interface ScheduleFilterPreset {

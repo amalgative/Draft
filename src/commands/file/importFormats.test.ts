@@ -29,6 +29,7 @@ describe("the importable formats are data", () => {
       "DWF",
       "DWG",
       "DXF",
+      "FBX",
       "GLTF",
       /**
        * ⚠⚠ **`IFC` ARRIVED 2026-09-19, and `sniff` had named it since the
@@ -56,6 +57,7 @@ describe("the importable formats are data", () => {
       "STEP",
       "STL",
       "SVG",
+      "USD",
     ]);
   });
 
@@ -85,6 +87,10 @@ describe("the importable formats are data", () => {
     expect(importFormatFor("igs")?.label).toBe("IGES");
     expect(importFormatFor("IGES")?.label).toBe("IGES");
     expect(importFormatFor("3mf")?.label).toBe("3MF");
+    expect(importFormatFor("usd")?.label).toBe("USD");
+    expect(importFormatFor("usda")?.label).toBe("USD");
+    expect(importFormatFor("usdc")?.label).toBe("USD");
+    expect(importFormatFor("usdz")?.label).toBe("USD");
   });
 
   it("⚠ answers NOTHING for a format it cannot read", () => {

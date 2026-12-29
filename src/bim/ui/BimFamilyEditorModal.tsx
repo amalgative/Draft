@@ -11,6 +11,15 @@ import type { Drawing } from "../../engine/scene/drawing";
 import { useModalFocus } from "../../ui/common/modalFocus";
 import { ModalPortal } from "../../ui/common/ModalPortal";
 import { Select } from "../../ui/common/Select";
+import { unitsOf } from "../../state/documents";
+import { useSettingsStore } from "../../state/settingsStore";
+import {
+  displayNumberToMm,
+  isImperialUnit,
+  mmToDisplayNumber,
+  replaceUnitParen,
+  type BimDisplayUnit,
+} from "../../commands/file/newBimOptions";
 import { FAMILY_DISCIPLINES, type FamilyDiscipline } from "../element/family";
 import {
   createDefaultCustomFamily,
@@ -30,6 +39,73 @@ export interface BimFamilyEditorModalProps {
   readonly onClose: () => void;
 }
 
+function FamilyLengthInput({
+  valueMm,
+  unit,
+  minMm,
+  step,
+  testId,
+  title,
+  compact = false,
+  onCommitMm,
+}: {
+  valueMm: number;
+  unit: BimDisplayUnit;
+  minMm: number;
+  step: number;
+  testId?: string;
+  title?: string;
+  compact?: boolean;
+  onCommitMm: (nextMm: number) => void;
+}) {
+  const displayVal = mmToDisplayNumber(valueMm, unit);
+  const [draft, setDraft] = useState(() => String(displayVal));
+
+  useEffect(() => {
+    setDraft((prev) => {
+      const parsed = Number(prev.trim());
+      if (prev.trim() !== "" && Number.isFinite(parsed) && parsed === displayVal) return prev;
+      return String(displayVal);
+    });
+  }, [displayVal, unit]);
+
+  return (
+    <input
+      type="number"
+      data-testid={testId}
+      title={title}
+      min={mmToDisplayNumber(minMm, unit)}
+      step={step}
+      value={draft}
+      onChange={(e) => {
+        const raw = e.target.value;
+        setDraft(raw);
+        if (raw.trim() === "") return;
+        const parsed = Number(raw);
+        if (!Number.isFinite(parsed)) return;
+        onCommitMm(Math.max(minMm, displayNumberToMm(parsed, unit)));
+      }}
+      onBlur={() => {
+        const parsed = Number(draft.trim());
+        if (draft.trim() === "" || !Number.isFinite(parsed)) {
+          setDraft(String(mmToDisplayNumber(valueMm, unit)));
+          return;
+        }
+        const clamped = Math.max(minMm, displayNumberToMm(parsed, unit));
+        setDraft(String(mmToDisplayNumber(clamped, unit)));
+      }}
+      style={{
+        background: "var(--bg)",
+        color: "var(--text)",
+        border: "1px solid var(--border)",
+        borderRadius: compact ? 3 : 4,
+        padding: compact ? "2px 4px" : "4px 6px",
+        fontSize: compact ? 11 : undefined,
+      }}
+    />
+  );
+}
+
 export function BimFamilyEditorModal({
   open,
   drawing,
@@ -37,10 +113,13 @@ export function BimFamilyEditorModal({
   onClose,
 }: BimFamilyEditorModalProps) {
   useLanguage();
+  useSettingsStore((s) => s.units.baseUnit);
   const modalRef = useRef<HTMLDivElement>(null);
   useModalFocus(modalRef, { open });
   const state = getBimState(drawing);
   const model = state?.model;
+  const imperial = isImperialUnit(unitsOf(drawing).baseUnit);
+  const unit: BimDisplayUnit = imperial ? "in" : "mm";
 
   const [familyId, setFamilyId] = useState("custom-family-1");
   const [name, setName] = useState(() => t("bim.familyEditor.name"));
@@ -69,13 +148,14 @@ export function BimFamilyEditorModal({
       setSymbolic(existing.symbolic2D.map((p) => ({ ...p })));
     } else {
       const id = ["amfam", String(model.customFamilies().length + 1)].join("-");
+      const defImp = isImperialUnit(unitsOf(drawing).baseUnit);
       const def = createDefaultCustomFamily(
         id,
         [t("bim.familyEditor.name"), String(model.customFamilies().length + 1)].join(" "),
         "furniture",
-        1000,
-        600,
-        800,
+        defImp ? 914.4 : 1000,
+        defImp ? 609.6 : 600,
+        defImp ? 762 : 800,
         "IfcFurnishingElement",
       );
       setFamilyId(def.id);
@@ -337,41 +417,41 @@ export function BimFamilyEditorModal({
           </label>
           <label style={{ display: "flex", flexDirection: "column", gap: 2 }}>
             <span style={{ fontSize: 10.5, color: "var(--text-dim)" }}>
-              {t("bim.placement.width")}
+              {replaceUnitParen(t("bim.placement.width"), unit)}
             </span>
-            <input
-              type="number"
-              min={50}
-              step={50}
-              value={widthMm}
-              onChange={(e) => setWidthMm(Math.max(50, Number(e.target.value) || 500))}
-              style={{ background: "var(--bg)", color: "var(--text)", border: "1px solid var(--border)", borderRadius: 4, padding: "4px 6px" }}
+            <FamilyLengthInput
+              testId="bim-family-width"
+              valueMm={widthMm}
+              unit={unit}
+              minMm={50}
+              step={imperial ? 1 : 50}
+              onCommitMm={setWidthMm}
             />
           </label>
           <label style={{ display: "flex", flexDirection: "column", gap: 2 }}>
             <span style={{ fontSize: 10.5, color: "var(--text-dim)" }}>
-              {t("bim.assembly.depth")}
+              {replaceUnitParen(t("bim.assembly.depth"), unit)}
             </span>
-            <input
-              type="number"
-              min={50}
-              step={50}
-              value={depthMm}
-              onChange={(e) => setDepthMm(Math.max(50, Number(e.target.value) || 500))}
-              style={{ background: "var(--bg)", color: "var(--text)", border: "1px solid var(--border)", borderRadius: 4, padding: "4px 6px" }}
+            <FamilyLengthInput
+              testId="bim-family-depth"
+              valueMm={depthMm}
+              unit={unit}
+              minMm={50}
+              step={imperial ? 1 : 50}
+              onCommitMm={setDepthMm}
             />
           </label>
           <label style={{ display: "flex", flexDirection: "column", gap: 2 }}>
             <span style={{ fontSize: 10.5, color: "var(--text-dim)" }}>
-              {t("bim.placement.height")}
+              {replaceUnitParen(t("bim.placement.height"), unit)}
             </span>
-            <input
-              type="number"
-              min={50}
-              step={50}
-              value={heightMm}
-              onChange={(e) => setHeightMm(Math.max(50, Number(e.target.value) || 800))}
-              style={{ background: "var(--bg)", color: "var(--text)", border: "1px solid var(--border)", borderRadius: 4, padding: "4px 6px" }}
+            <FamilyLengthInput
+              testId="bim-family-height"
+              valueMm={heightMm}
+              unit={unit}
+              minMm={50}
+              step={imperial ? 1 : 50}
+              onCommitMm={setHeightMm}
             />
           </label>
         </div>
@@ -411,6 +491,24 @@ export function BimFamilyEditorModal({
               </button>
             </div>
           </div>
+          {solids.length > 0 && (
+            <div
+              style={{
+                display: "grid",
+                gridTemplateColumns: "68px repeat(4, minmax(0, 1fr)) 28px",
+                gap: 4,
+                fontSize: 10,
+                color: "var(--text-dim)",
+              }}
+            >
+              <span />
+              <span>{`W (${unit})`}</span>
+              <span>{`D / R (${unit})`}</span>
+              <span>{`H (${unit})`}</span>
+              <span>{`Z (${unit})`}</span>
+              <span />
+            </div>
+          )}
           {solids.map((s, idx) => (
             <div
               key={idx}
@@ -424,113 +522,112 @@ export function BimFamilyEditorModal({
               <span style={{ fontSize: 11, color: "var(--text-dim)" }}>{s.kind}</span>
               {s.kind === "box" ? (
                 <>
-                  <input
-                    type="number"
-                    value={s.width}
+                  <FamilyLengthInput
+                    testId={`bim-family-solid-${idx}-w`}
                     title="W"
-                    onChange={(e) =>
+                    valueMm={s.width}
+                    unit={unit}
+                    minMm={10}
+                    step={imperial ? 0.5 : 25}
+                    compact
+                    onCommitMm={(width) =>
                       setSolids((prev) =>
-                        prev.map((it, i) =>
-                          i === idx && it.kind === "box"
-                            ? { ...it, width: Math.max(10, Number(e.target.value) || 10) }
-                            : it,
-                        ),
+                        prev.map((it, i) => (i === idx && it.kind === "box" ? { ...it, width } : it)),
                       )
                     }
-                    style={{ background: "var(--bg)", color: "var(--text)", border: "1px solid var(--border)", borderRadius: 3, padding: "2px 4px", fontSize: 11 }}
                   />
-                  <input
-                    type="number"
-                    value={s.depth}
+                  <FamilyLengthInput
+                    testId={`bim-family-solid-${idx}-d`}
                     title="D"
-                    onChange={(e) =>
+                    valueMm={s.depth}
+                    unit={unit}
+                    minMm={10}
+                    step={imperial ? 0.5 : 25}
+                    compact
+                    onCommitMm={(depth) =>
                       setSolids((prev) =>
-                        prev.map((it, i) =>
-                          i === idx && it.kind === "box"
-                            ? { ...it, depth: Math.max(10, Number(e.target.value) || 10) }
-                            : it,
-                        ),
+                        prev.map((it, i) => (i === idx && it.kind === "box" ? { ...it, depth } : it)),
                       )
                     }
-                    style={{ background: "var(--bg)", color: "var(--text)", border: "1px solid var(--border)", borderRadius: 3, padding: "2px 4px", fontSize: 11 }}
                   />
-                  <input
-                    type="number"
-                    value={s.height}
+                  <FamilyLengthInput
+                    testId={`bim-family-solid-${idx}-h`}
                     title="H"
-                    onChange={(e) =>
+                    valueMm={s.height}
+                    unit={unit}
+                    minMm={10}
+                    step={imperial ? 0.5 : 25}
+                    compact
+                    onCommitMm={(height) =>
                       setSolids((prev) =>
-                        prev.map((it, i) =>
-                          i === idx && it.kind === "box"
-                            ? { ...it, height: Math.max(10, Number(e.target.value) || 10) }
-                            : it,
-                        ),
+                        prev.map((it, i) => (i === idx && it.kind === "box" ? { ...it, height } : it)),
                       )
                     }
-                    style={{ background: "var(--bg)", color: "var(--text)", border: "1px solid var(--border)", borderRadius: 3, padding: "2px 4px", fontSize: 11 }}
                   />
-                  <input
-                    type="number"
-                    value={s.z}
+                  <FamilyLengthInput
+                    testId={`bim-family-solid-${idx}-z`}
                     title="Z"
-                    onChange={(e) =>
+                    valueMm={s.z}
+                    unit={unit}
+                    minMm={-10000}
+                    step={imperial ? 0.5 : 25}
+                    compact
+                    onCommitMm={(z) =>
                       setSolids((prev) =>
-                        prev.map((it, i) =>
-                          i === idx && it.kind === "box"
-                            ? { ...it, z: Number(e.target.value) || 0 }
-                            : it,
-                        ),
+                        prev.map((it, i) => (i === idx && it.kind === "box" ? { ...it, z } : it)),
                       )
                     }
-                    style={{ background: "var(--bg)", color: "var(--text)", border: "1px solid var(--border)", borderRadius: 3, padding: "2px 4px", fontSize: 11 }}
                   />
                 </>
               ) : s.kind === "cylinder" ? (
                 <>
-                  <input
-                    type="number"
-                    value={s.radius}
+                  <FamilyLengthInput
+                    testId={`bim-family-solid-${idx}-r`}
                     title="R"
-                    onChange={(e) =>
+                    valueMm={s.radius}
+                    unit={unit}
+                    minMm={10}
+                    step={imperial ? 0.5 : 25}
+                    compact
+                    onCommitMm={(radius) =>
                       setSolids((prev) =>
                         prev.map((it, i) =>
-                          i === idx && it.kind === "cylinder"
-                            ? { ...it, radius: Math.max(10, Number(e.target.value) || 10) }
-                            : it,
+                          i === idx && it.kind === "cylinder" ? { ...it, radius } : it,
                         ),
                       )
                     }
-                    style={{ background: "var(--bg)", color: "var(--text)", border: "1px solid var(--border)", borderRadius: 3, padding: "2px 4px", fontSize: 11 }}
                   />
-                  <input
-                    type="number"
-                    value={s.height}
+                  <FamilyLengthInput
+                    testId={`bim-family-solid-${idx}-h`}
                     title="H"
-                    onChange={(e) =>
+                    valueMm={s.height}
+                    unit={unit}
+                    minMm={10}
+                    step={imperial ? 0.5 : 25}
+                    compact
+                    onCommitMm={(height) =>
                       setSolids((prev) =>
                         prev.map((it, i) =>
-                          i === idx && it.kind === "cylinder"
-                            ? { ...it, height: Math.max(10, Number(e.target.value) || 10) }
-                            : it,
+                          i === idx && it.kind === "cylinder" ? { ...it, height } : it,
                         ),
                       )
                     }
-                    style={{ background: "var(--bg)", color: "var(--text)", border: "1px solid var(--border)", borderRadius: 3, padding: "2px 4px", fontSize: 11 }}
                   />
-                  <input
-                    type="number"
-                    value={s.z}
+                  <FamilyLengthInput
+                    testId={`bim-family-solid-${idx}-z`}
                     title="Z"
-                    onChange={(e) =>
+                    valueMm={s.z}
+                    unit={unit}
+                    minMm={-10000}
+                    step={imperial ? 0.5 : 25}
+                    compact
+                    onCommitMm={(z) =>
                       setSolids((prev) =>
                         prev.map((it, i) =>
-                          i === idx && it.kind === "cylinder"
-                            ? { ...it, z: Number(e.target.value) || 0 }
-                            : it,
+                          i === idx && it.kind === "cylinder" ? { ...it, z } : it,
                         ),
                       )
                     }
-                    style={{ background: "var(--bg)", color: "var(--text)", border: "1px solid var(--border)", borderRadius: 3, padding: "2px 4px", fontSize: 11 }}
                   />
                   <span />
                 </>

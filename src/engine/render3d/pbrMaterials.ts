@@ -18,6 +18,11 @@ export const PROCEDURAL_TEXTURE_IDS = [
   "tile",
   "fabric",
   "noise",
+  "terrazzo",
+  "plaster",
+  "asphalt",
+  "slate",
+  "granite",
 ] as const;
 
 export type ProceduralTextureId = (typeof PROCEDURAL_TEXTURE_IDS)[number];
@@ -33,6 +38,16 @@ export const MATERIAL_PRESET_NAMES = [
   "Marble",
   "CeramicTile",
   "Fabric",
+  "WalnutWood",
+  "Limestone",
+  "Granite",
+  "Terrazzo",
+  "Plaster",
+  "Asphalt",
+  "BlackSteel",
+  "Brass",
+  "FrostedGlass",
+  "Slate",
 ] as const;
 
 export type MaterialPresetName = (typeof MATERIAL_PRESET_NAMES)[number];
@@ -405,6 +420,80 @@ export function generateProceduralTextureData(
         b = v;
         h = 75 + n * 150;
         rough = 100 + n * 120;
+      } else if (kind === "terrazzo") {
+        const baseN = periodicFbm(nx, ny, 8, 8, 2);
+        r = 216 + baseN * 14;
+        g = 212 + baseN * 14;
+        b = 204 + baseN * 14;
+        h = 148;
+        rough = 58 + baseN * 24;
+        // Deterministic mineral chips
+        const cell = 8;
+        const gx = Math.floor(nx * cell);
+        const gy = Math.floor(ny * cell);
+        const fx = (nx * cell) % 1 - 0.5;
+        const fy = (ny * cell) % 1 - 0.5;
+        const rad = Math.hypot(fx + (hash2d(gx, gy) - 0.5) * 0.35, fy + (hash2d(gy + 11, gx + 3) - 0.5) * 0.35);
+        const chipSize = 0.16 + hash2d(gx + 5, gy + 9) * 0.18;
+        if (rad < chipSize) {
+          const pick = hash2d(gx * 3, gy * 5);
+          if (pick < 0.33) {
+            r = 82; g = 86; b = 92; rough = 42; h = 156;
+          } else if (pick < 0.66) {
+            r = 164; g = 132; b = 104; rough = 46; h = 154;
+          } else {
+            r = 236; g = 234; b = 228; rough = 38; h = 158;
+          }
+        }
+      } else if (kind === "plaster") {
+        const trowel = periodicFbm(nx, ny, 4, 4, 3);
+        const fine = periodicNoise(nx, ny, 24, 24);
+        const shade = trowel * 0.72 + fine * 0.28;
+        r = 212 + shade * 28;
+        g = 207 + shade * 27;
+        b = 198 + shade * 25;
+        h = 104 + shade * 68;
+        rough = 195 + (1 - shade) * 38;
+      } else if (kind === "asphalt") {
+        const macro = periodicFbm(nx, ny, 6, 6, 3);
+        const grit = hash2d(x, y);
+        const speck = grit > 0.86 ? 34 : 0;
+        const c = 44 + macro * 26 + grit * 20 + speck;
+        r = c;
+        g = c + 1;
+        b = c + 3;
+        h = 60 + grit * 140;
+        rough = 212 + (1 - macro) * 36;
+      } else if (kind === "slate") {
+        const rows = 6;
+        const cols = 3;
+        const row = Math.floor(ny * rows);
+        const ry = (ny * rows) % 1;
+        const cx = (nx * cols + (row % 2) * 0.5) % cols;
+        const colIdx = Math.floor(cx);
+        const rx = cx % 1;
+        const seam = ry < 0.04 || rx < 0.03;
+        const grain = periodicFbm(nx + colIdx * 0.19, ny + row * 0.13, 8, 16, 3);
+        const tone = hash2d(row, colIdx) * 18;
+        if (seam) {
+          r = 34; g = 37; b = 42; h = 42; rough = 220;
+        } else {
+          r = 58 + grain * 26 + tone;
+          g = 63 + grain * 27 + tone;
+          b = 71 + grain * 29 + tone;
+          h = 98 + grain * 102;
+          rough = 132 + (1 - grain) * 62;
+        }
+      } else if (kind === "granite") {
+        const n1 = periodicFbm(nx, ny, 10, 10, 3);
+        const mica = hash2d(x, y);
+        const speck = mica > 0.72 ? 52 : mica < 0.24 ? -44 : 0;
+        const baseC = 118 + n1 * 48 + speck;
+        r = baseC + 2;
+        g = baseC;
+        b = baseC - 2;
+        h = 96 + n1 * 64 + (mica - 0.5) * 38;
+        rough = 52 + (1 - n1) * 58;
       } else {
         const cx = Math.floor(nx * 4);
         const cy = Math.floor(ny * 4);
@@ -547,6 +636,42 @@ export function makePresetMaterial(preset: MaterialPresetName, id: string): Mate
     case "Fabric":
       return base("Fabric", color(0.45, 0.48, 0.54), 0.0, 0.88, {
         textures: makePresetTextures("fabric"),
+      });
+    case "WalnutWood":
+      return base("WalnutWood", color(0.36, 0.24, 0.16), 0.0, 0.46, {
+        textures: makePresetTextures("wood"),
+      });
+    case "Limestone":
+      return base("Limestone", color(0.84, 0.81, 0.74), 0.0, 0.78, {
+        textures: makePresetTextures("plaster"),
+      });
+    case "Granite":
+      return base("Granite", color(0.49, 0.48, 0.47), 0.0, 0.34, {
+        textures: makePresetTextures("granite"),
+      });
+    case "Terrazzo":
+      return base("Terrazzo", color(0.85, 0.84, 0.8), 0.0, 0.24, {
+        textures: makePresetTextures("terrazzo"),
+      });
+    case "Plaster":
+      return base("Plaster", color(0.89, 0.87, 0.83), 0.0, 0.86, {
+        textures: makePresetTextures("plaster"),
+      });
+    case "Asphalt":
+      return base("Asphalt", color(0.22, 0.23, 0.24), 0.0, 0.92, {
+        textures: makePresetTextures("asphalt"),
+      });
+    case "BlackSteel":
+      return base("BlackSteel", color(0.14, 0.15, 0.17), 0.92, 0.34, {
+        textures: makePresetTextures("brushed"),
+      });
+    case "Brass":
+      return base("Brass", color(0.83, 0.68, 0.34), 0.96, 0.24);
+    case "FrostedGlass":
+      return base("FrostedGlass", color(0.82, 0.9, 0.94), 0.02, 0.36, { opacity: 0.45 });
+    case "Slate":
+      return base("Slate", color(0.28, 0.31, 0.35), 0.0, 0.62, {
+        textures: makePresetTextures("slate"),
       });
   }
 }

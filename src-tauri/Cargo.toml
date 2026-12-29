@@ -1,6 +1,6 @@
 [package]
 name = "amalgative-draft"
-version = "0.9.36"
+version = "0.9.38"
 description = "Amalgative Draft — 2D/3D drafting"
 # ⚠⚠ The EMAIL is load-bearing: this becomes the Debian package's Maintainer
 # field, and `bundle.publisher` in tauri.conf.json does NOT override it — the
@@ -37,6 +37,15 @@ tauri-plugin-process = "2"
 # session address is MALFORMED (2.5 warns instead); an absent or unreachable bus
 # is handled, and Draft then starts as a second instance, as before the plugin.
 tauri-plugin-single-instance = "~2.4.1"
+# Stage 2 native hardware-accelerated ray tracing (Vulkan VK_KHR_ray_query on
+# Windows/Linux for NVIDIA RTX / AMD RDNA / Intel Arc; Metal Ray Tracing on macOS
+# Apple Silicon). No DX12/GLES/WebGPU backends to minimize transitive crates.
+wgpu = { version = "31.0.1", default-features = false, features = ["std", "vulkan", "metal", "wgsl"] }
+pollster = "1.0.3"
+bytemuck = { version = "1", features = ["derive"] }
+# Already in Cargo.lock (0.8.9); used by optix_denoiser.rs to dynamically load
+# the user's installed NVIDIA OptiX/CUDA driver libraries at runtime.
+libloading = "0.8"
 
 # ⚠⚠ **macOS and Windows only: the installed fonts** (`commands/system_fonts.rs`).
 # Linux resolves fonts through fontconfig on purpose — WebKitGTK draws the canvas

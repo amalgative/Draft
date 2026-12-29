@@ -709,6 +709,8 @@ export async function doorForOpen(
     case "obj":
     case "gltf":
     case "glb":
+    case "usd":
+    case "fbx":
     case "ply":
     case "dwf":
     case "dwfx":

@@ -3,6 +3,7 @@ import { meshFaces } from "../engine/scene/solid";
 import { planOfBody } from "../engine/scene/boolean";
 import type { Point3 } from "../engine/geometry/plane";
 import { DEFAULT_APPEARANCE, type SolidEntity } from "../engine/scene/entity";
+import type { Material } from "../engine/scene/material";
 import { Reader } from "./convert/reader";
 
 /**
@@ -89,6 +90,8 @@ export interface MeshBodyRead {
   mesh: MeshCache;
   /** Triangles in this body. `mesh.tris.length / 3`, stated so nothing derives it twice. */
   triangles: number;
+  /** Optional Draft material id attached to this body (e.g. from glTF/USD/FBX). */
+  materialId?: string;
 }
 
 /**
@@ -175,6 +178,7 @@ export type MeshLoss =
 export interface MeshBodies {
   readonly bodies: readonly MeshBodyRead[];
   readonly report: MeshImportReport;
+  readonly materials?: readonly Material[];
 }
 
 /**
@@ -618,7 +622,11 @@ export function openEdgesOf(mesh: MeshCache): number {
 }
 
 /** Total the per-body figures and drop the bodies that hold nothing. */
-export function finalizeMeshBodies(bodies: MeshBodyRead[], report: ReturnType<typeof emptyMeshReport>): MeshOutcome {
+export function finalizeMeshBodies(
+  bodies: MeshBodyRead[],
+  report: ReturnType<typeof emptyMeshReport>,
+  materials?: readonly Material[],
+): MeshOutcome {
   /**
    * ⚠⚠ **A BODY WITH NO TRIANGLES IS NOT A BODY** — `stepImport.ts`'s rule, and
    * it is load-bearing here for a reason that file did not have: a `.obj` with
@@ -646,7 +654,14 @@ export function finalizeMeshBodies(bodies: MeshBodyRead[], report: ReturnType<ty
   if (report.triangles > 0) {
     report.lost.push({ kind: "parametric" }, { kind: "noUnits" });
   }
-  return { ok: true, value: { bodies: kept, report } };
+  return {
+    ok: true,
+    value: {
+      bodies: kept,
+      report,
+      ...(materials && materials.length > 0 ? { materials } : {}),
+    },
+  };
 }
 
 const finish = finalizeMeshBodies;
@@ -888,6 +903,7 @@ export function meshEntitiesFor(
       type: "solid",
       layerId,
       ...DEFAULT_APPEARANCE,
+      ...(b.materialId ? { material: b.materialId } : {}),
       at: { x: 0, y: 0 },
       rotation: 0,
       primitive,

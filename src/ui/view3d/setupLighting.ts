@@ -193,6 +193,7 @@ export function createLightingController(opts: CreateLightingOptions): LightingC
   groundMesh.visible = false;
   groundMesh.renderOrder = -1;
   groundMesh.position.set(0, 0, -0.05);
+  groundMesh.userData.noPathTrace = true;
   const sceneLightsGroup = new Group();
   scene.add(ambient, headlight, hemisphere, fillLight, groundMesh, sceneLightsGroup);
 

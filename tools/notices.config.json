@@ -173,6 +173,11 @@
       "source": "the Apache License 2.0 verbatim from apache.org/licenses/LICENSE-2.0.txt, the Apache-2.0 branch of its Zlib OR Apache-2.0 OR MIT, which needs no project copyright line: github.com/madsmtm/objc2 LICENSE.md at 7b1abfd (the commit its .cargo_vcs_info.json records) names the licences and links them but carries no licence text and no copyright line; the crate ships no licence file",
       "read": "2026-10-13"
     },
+    "objc2-metal@0.3.2": {
+      "textFile": "tools/notices-texts/canonical/Apache-2.0.txt",
+      "source": "the Apache License 2.0 verbatim from apache.org/licenses/LICENSE-2.0.txt, the Apache-2.0 branch of its Zlib OR Apache-2.0 OR MIT, which needs no project copyright line: github.com/madsmtm/objc2 LICENSE.md at 7b1abfd (the commit its .cargo_vcs_info.json records) names the licences and links them but carries no licence text and no copyright line; the crate ships no licence file",
+      "read": "2026-12-29"
+    },
     "objc2-osa-kit@0.3.2": {
       "textFile": "tools/notices-texts/canonical/Apache-2.0.txt",
       "source": "the Apache License 2.0 verbatim from apache.org/licenses/LICENSE-2.0.txt, the Apache-2.0 branch of its Zlib OR Apache-2.0 OR MIT, which needs no project copyright line: github.com/madsmtm/objc2 LICENSE.md at 7b1abfd (the commit its .cargo_vcs_info.json records) names the licences and links them but carries no licence text and no copyright line; the crate ships no licence file",
@@ -202,6 +207,16 @@
       "textFile": "tools/notices-texts/canonical/MIT.spdx-3.29.0.txt",
       "source": "the canonical SPDX MIT text (spdx/license-list-data v3.29.0, text/MIT.txt), copyright line left as SPDX gives it because the project states none: github.com/madsmtm/objc2 LICENSE.md at 8852b42 (the commit its .cargo_vcs_info.json records) names the licences and links them but carries no licence text and no copyright line; the crate ships no licence file",
       "read": "2026-10-13"
+    },
+    "profiling@1.0.18": {
+      "textFile": "tools/notices-texts/canonical/Apache-2.0.txt",
+      "source": "the Apache License 2.0 verbatim from apache.org/licenses/LICENSE-2.0.txt, the Apache-2.0 branch of its MIT OR Apache-2.0, which needs no project copyright line: github.com/aclysma/profiling at 8271551 (the commit its .cargo_vcs_info.json records); the crate is published from that repository's profiling/ directory and ships no licence file",
+      "read": "2026-12-29"
+    },
+    "spirv@0.4.0+sdk-1.4.341.0": {
+      "textFile": "tools/notices-texts/canonical/Apache-2.0.txt",
+      "source": "the Apache License 2.0 verbatim from apache.org/licenses/LICENSE-2.0.txt, its declared Apache-2.0 licence, which needs no project copyright line: github.com/gfx-rs/rspirv at 8afc3d0 (the commit its .cargo_vcs_info.json records); the crate is published from that repository's spirv/ directory and ships no licence file",
+      "read": "2026-12-29"
     },
     "r-efi@5.3.0": {
       "textFile": "tools/notices-texts/r-efi/r-efi@97b55be/AUTHORS",

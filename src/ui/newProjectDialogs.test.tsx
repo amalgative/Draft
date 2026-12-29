@@ -140,7 +140,11 @@ describe("NewBimDialog startup dialog", () => {
     cleanups.push(mounted.cleanup);
 
     const echoes: string[] = [];
-    const runPromise = newBimCommand.run(contextFor(first, echoes));
+    let runPromise!: Promise<void>;
+    await act(async () => {
+      runPromise = newBimCommand.run(contextFor(first, echoes));
+      await Promise.resolve();
+    });
     await flushUi();
 
     const dialog = document.body.querySelector('[data-testid="new-bim-dialog"]');
@@ -180,6 +184,11 @@ describe("NewBimDialog startup dialog", () => {
     // Level 1, Level 2, Level 3, Roof
     expect(bim!.model.levels().length).toBeGreaterThanOrEqual(4);
     expect(bim!.model.grids().length).toBeGreaterThan(0);
+    // Imperial starter types
+    const typeNames = bim!.model.types().map((t) => t.name);
+    expect(typeNames).toContain("Concrete Slab 8in");
+    expect(typeNames).toContain('Interior Flush 3\'-0" × 7\'-0"');
+    expect(typeNames).toContain('Double Glazed 5\'-0" × 4\'-6"');
   });
 
   it("defaults to Metric when user preference is metric", async () => {
@@ -190,7 +199,11 @@ describe("NewBimDialog startup dialog", () => {
     const mounted = mountEl(<NewBimDialog />);
     cleanups.push(mounted.cleanup);
 
-    const runPromise = newBimCommand.run(contextFor(first, []));
+    let runPromise!: Promise<void>;
+    await act(async () => {
+      runPromise = newBimCommand.run(contextFor(first, []));
+      await Promise.resolve();
+    });
     await flushUi();
 
     const f2f = document.body.querySelector('[data-testid="new-bim-f2f"]') as HTMLInputElement;
@@ -206,6 +219,8 @@ describe("NewBimDialog startup dialog", () => {
     const created = documents()[1]!;
     expect(unitsOf(created.drawing).baseUnit).toBe("millimeters");
     expect(unitsOf(created.drawing).lengthType).toBe("decimal");
+    const bim = getBimState(created.drawing);
+    expect(bim!.model.types().map((t) => t.name)).toContain("Concrete Slab 200mm");
   });
 
   it("cancels cleanly without creating a document and clears pendingNewMode", async () => {
@@ -214,7 +229,11 @@ describe("NewBimDialog startup dialog", () => {
     const mounted = mountEl(<NewBimDialog />);
     cleanups.push(mounted.cleanup);
 
-    const runPromise = newBimCommand.run(contextFor(first, []));
+    let runPromise!: Promise<void>;
+    await act(async () => {
+      runPromise = newBimCommand.run(contextFor(first, []));
+      await Promise.resolve();
+    });
     await flushUi();
 
     const buttons = [...document.body.querySelectorAll('[data-testid="new-bim-dialog"] footer button')];
@@ -237,7 +256,11 @@ describe("NewSystemDialog startup dialog", () => {
     cleanups.push(mounted.cleanup);
 
     const echoes: string[] = [];
-    const runPromise = newSystemCommand.run(contextFor(first, echoes));
+    let runPromise!: Promise<void>;
+    await act(async () => {
+      runPromise = newSystemCommand.run(contextFor(first, echoes));
+      await Promise.resolve();
+    });
     await flushUi();
 
     const createBtn = document.body.querySelector('[data-testid="new-system-create"]') as HTMLButtonElement;
@@ -295,7 +318,11 @@ describe("NewFileDialog mode badge", () => {
     const mounted = mountEl(<NewFileDialog />);
     cleanups.push(mounted.cleanup);
 
-    const reqPromise = requestNewFile();
+    let reqPromise!: Promise<unknown>;
+    await act(async () => {
+      reqPromise = requestNewFile();
+      await Promise.resolve();
+    });
     await flushUi();
 
     const badge = document.body.querySelector('[data-testid="new-file-mode-badge"]');

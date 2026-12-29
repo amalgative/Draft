@@ -122,6 +122,10 @@ export function importExtensionFor(format: FormatId): string | null {
     case "gltf":
     case "glb":
       return "glb";
+    case "usd":
+      return "usda";
+    case "fbx":
+      return "fbx";
     case "dwf":
     case "dwfx":
       return "dwf";

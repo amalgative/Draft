@@ -41,6 +41,8 @@ import { historyFor } from "../../engine/commands/historyFor";
 import { plotLayoutsToPdf } from "../../engine/export/plotPdf";
 import { bus } from "../../ipc/bus";
 import { exportBaseName, setDocumentMode, unitsOf } from "../../state/documents";
+import { useSettingsStore } from "../../state/settingsStore";
+import { bimScaleOptions, isImperialUnit } from "../../commands/file/newBimOptions";
 import {
   getSheetsStudioState,
   subscribeWorkspaceStudios,
@@ -59,8 +61,11 @@ import { createDetailCalloutAndPlaceOnSheet } from "../../bim/views/detailCallou
 import { buildDetailStampEntities, type DetailStampKind } from "../../bim/views/detailStamps";
 import {
   alreadyPlaced,
+  bimSheetSizeForUnits,
   makeSheet,
+  orderedSheetSizes,
   SHEET_SIZES,
+  sheetSizeLabel,
   TITLEBLOCK_FIELDS,
   type Sheet,
   type SheetSize,
@@ -75,10 +80,6 @@ import {
   type SheetPreviewModel,
 } from "../../bim/views/sheetComposer";
 import { publishSheet, publishSheetSet } from "../../bim/views/publish";
-
-const BIM_SCALES = [20, 50, 100, 200, 500] as const;
-const DETAIL_SCALES = [10, 20] as const;
-const SHEET_SIZE_LIST: readonly SheetSize[] = ["A0", "A1", "A2", "A3", "A4"];
 
 type BimDragState =
   | {
@@ -476,6 +477,9 @@ export function SheetWorkspaceViewport({
   session: CommandSession;
 }) {
   useLanguage();
+  useSettingsStore((s) => s.units.baseUnit);
+  const sheetBaseUnit = unitsOf(drawing).baseUnit;
+  const sheetImperial = isImperialUnit(sheetBaseUnit);
   const [, bump] = useState(0);
   const [selectedVpId, setSelectedVpId] = useState<string | null>(null);
   const [busyPdf, setBusyPdf] = useState(false);
@@ -484,7 +488,7 @@ export function SheetWorkspaceViewport({
   const [stampPreview, setStampPreview] = useState(false);
   const [tbOpen, setTbOpen] = useState(false);
   const [cadTbOpen, setCadTbOpen] = useState(false);
-  const [detailScale, setDetailScale] = useState<number>(20);
+  const [detailScale, setDetailScale] = useState<number>(() => (sheetImperial ? 12 : 20));
   const [scheduleCat, setScheduleCat] = useState<"door" | "window" | "room" | "wall" | "column">("door");
   const [snapToMargins, setSnapToMargins] = useState<boolean>(true);
   const [snapGuides, setSnapGuides] = useState<{ readonly x?: number; readonly y?: number } | null>(null);
@@ -683,7 +687,8 @@ export function SheetWorkspaceViewport({
       const model = bimState.model;
       let tb = model.titleblocks()[0];
       if (!tb) {
-        tb = { id: model.mint(), name: "A1", size: "A1", fields: [...TITLEBLOCK_FIELDS] };
+        const defSz = bimSheetSizeForUnits(sheetImperial);
+        tb = { id: model.mint(), name: sheetSizeLabel(defSz), size: defSz, fields: [...TITLEBLOCK_FIELDS] };
         model.addTitleblock(tb);
       }
       const nextNum = "A" + String(101 + model.sheets().length);
@@ -1046,7 +1051,6 @@ export function SheetWorkspaceViewport({
     selectedCadVp?.scale ?? 1,
     scaleSystemOf(unitsOf(drawing).baseUnit),
   );
-  const fmtRatio = (n: number) => [1, n].join(":");
 
   const renderRailActions = (id: string, idx: number) => (
     <div style={{ display: "inline-flex", gap: 2, marginTop: 3 }}>
@@ -1742,15 +1746,18 @@ export function SheetWorkspaceViewport({
                       }}
                       style={{ ...inputStyle, width: 180 }}
                     />
-                    <div style={{ width: 76 }}>
+                    <div style={{ width: 124 }}>
                       <Select
                         ariaLabel={t("bim.sheetComposer.paperSize")}
                         value={
                           (activeBimSheet.titleblockId
                             ? bimState.model.titleblock(activeBimSheet.titleblockId)?.size
-                            : undefined) ?? "A1"
+                            : undefined) ?? bimSheetSizeForUnits(sheetImperial)
                         }
-                        options={SHEET_SIZE_LIST.map((sz) => ({ value: sz, label: sz }))}
+                        options={orderedSheetSizes(sheetImperial).map((sz) => ({
+                          value: sz,
+                          label: sheetSizeLabel(sz),
+                        }))}
                         onChange={(sz) => {
                           const tb = activeBimSheet.titleblockId
                             ? bimState.model.titleblock(activeBimSheet.titleblockId)
@@ -2224,8 +2231,11 @@ export function SheetWorkspaceViewport({
                     <Select
                       ariaLabel={t("sheetStudio.detailScale")}
                       value={String(detailScale)}
-                      options={DETAIL_SCALES.map((sc) => ({ value: String(sc), label: fmtRatio(sc) }))}
-                      onChange={(val) => setDetailScale(Number(val) || 20)}
+                      options={bimScaleOptions(sheetBaseUnit, detailScale, "detail").map((o) => ({
+                        value: String(o.denominator),
+                        label: o.label,
+                      }))}
+                      onChange={(val) => setDetailScale(Number(val) || (sheetImperial ? 12 : 20))}
                     />
                   </div>
                 </div>
@@ -2277,12 +2287,10 @@ export function SheetWorkspaceViewport({
                     <Select
                       ariaLabel={t("sheetStudio.vpScale")}
                       value={String(selectedBimView.scale)}
-                      options={[
-                        ...(BIM_SCALES.includes(selectedBimView.scale as (typeof BIM_SCALES)[number])
-                          ? []
-                          : [{ value: String(selectedBimView.scale), label: fmtRatio(selectedBimView.scale) }]),
-                        ...BIM_SCALES.map((sc) => ({ value: String(sc), label: fmtRatio(sc) })),
-                      ]}
+                      options={bimScaleOptions(sheetBaseUnit, selectedBimView.scale).map((o) => ({
+                        value: String(o.denominator),
+                        label: o.label,
+                      }))}
                       onChange={(val) => {
                         const n = Number(val);
                         if (!Number.isFinite(n) || n <= 0) return;

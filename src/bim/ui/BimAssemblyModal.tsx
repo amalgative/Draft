@@ -13,6 +13,16 @@ import type { Drawing } from "../../engine/scene/drawing";
 import { useModalFocus } from "../../ui/common/modalFocus";
 import { ModalPortal } from "../../ui/common/ModalPortal";
 import { Select } from "../../ui/common/Select";
+import { unitsOf } from "../../state/documents";
+import { useSettingsStore } from "../../state/settingsStore";
+import {
+  displayNumberToMm,
+  formatBimInches,
+  isImperialUnit,
+  mmToDisplayNumber,
+  replaceUnitParen,
+  type BimDisplayUnit,
+} from "../../commands/file/newBimOptions";
 import type { Category } from "../element/category";
 import { ARCHITECTURAL_ASSEMBLY_PRESETS } from "../element/assemblyPresets";
 import {
@@ -83,6 +93,84 @@ export interface BimAssemblyModalProps {
   readonly onClose: () => void;
 }
 
+function AssemblyLengthInput({
+  valueMm,
+  unit,
+  minMm,
+  step,
+  testId,
+  ariaLabel,
+  showUnit = false,
+  onCommitMm,
+}: {
+  valueMm: number;
+  unit: BimDisplayUnit;
+  minMm: number;
+  step: number;
+  testId?: string;
+  ariaLabel?: string;
+  showUnit?: boolean;
+  onCommitMm: (nextMm: number) => void;
+}) {
+  const displayVal = mmToDisplayNumber(valueMm, unit);
+  const [draft, setDraft] = useState(() => String(displayVal));
+
+  useEffect(() => {
+    setDraft((prev) => {
+      const parsed = Number(prev.trim());
+      if (prev.trim() !== "" && Number.isFinite(parsed) && parsed === displayVal) return prev;
+      return String(displayVal);
+    });
+  }, [displayVal, unit]);
+
+  const input = (
+    <input
+      type="number"
+      data-testid={testId}
+      aria-label={ariaLabel}
+      min={mmToDisplayNumber(minMm, unit)}
+      step={step}
+      value={draft}
+      onChange={(e) => {
+        const raw = e.target.value;
+        setDraft(raw);
+        if (raw.trim() === "") return;
+        const parsed = Number(raw);
+        if (!Number.isFinite(parsed)) return;
+        const rawMm = displayNumberToMm(parsed, unit);
+        onCommitMm(Math.max(minMm, rawMm));
+      }}
+      onBlur={() => {
+        const parsed = Number(draft.trim());
+        if (draft.trim() === "" || !Number.isFinite(parsed)) {
+          setDraft(String(mmToDisplayNumber(valueMm, unit)));
+          return;
+        }
+        const clamped = Math.max(minMm, displayNumberToMm(parsed, unit));
+        setDraft(String(mmToDisplayNumber(clamped, unit)));
+      }}
+      style={{
+        width: "100%",
+        minWidth: 0,
+        background: "var(--bg)",
+        color: "var(--text)",
+        border: "1px solid var(--border)",
+        borderRadius: showUnit ? 3 : 4,
+        padding: showUnit ? "2px 4px" : "4px 6px",
+        fontSize: showUnit ? 11 : undefined,
+      }}
+    />
+  );
+
+  if (!showUnit) return input;
+  return (
+    <div style={{ display: "flex", alignItems: "center", gap: 3, minWidth: 0 }}>
+      {input}
+      <span style={{ fontSize: 10, color: "var(--text-dim)", flexShrink: 0 }}>{unit}</span>
+    </div>
+  );
+}
+
 export function BimAssemblyModal({
   open,
   drawing,
@@ -91,7 +179,9 @@ export function BimAssemblyModal({
   onClose,
 }: BimAssemblyModalProps) {
   useLanguage();
+  useSettingsStore((s) => s.units.baseUnit);
   const modalRef = useRef<HTMLDivElement>(null);
+  const hasMountedRef = useRef(false);
   useModalFocus(modalRef, { open });
   const [category, setCategory] = useState<Category>("wall");
   const [selectedTypeId, setSelectedTypeId] = useState<string>("");
@@ -160,6 +250,10 @@ export function BimAssemblyModal({
   }, [open, initialCategory, initialTypeId, model]);
 
   useEffect(() => {
+    if (!hasMountedRef.current) {
+      hasMountedRef.current = true;
+      return;
+    }
     if (!open || !model) return;
     const list = model.types().filter((ty) => ty.category === category);
     if (!list.some((ty) => ty.id === selectedTypeId)) {
@@ -175,6 +269,11 @@ export function BimAssemblyModal({
   const metrics = useMemo(() => computeAssemblyThermalMetrics(layers), [layers]);
 
   if (!open || !model || !state) return null;
+
+  const imperial = isImperialUnit(unitsOf(drawing).baseUnit);
+  const lengthUnit: BimDisplayUnit = imperial ? "in" : "mm";
+  const selectedUsageCount = selectedTypeId ? model.instanceCount(selectedTypeId) : 0;
+  const canDeleteType = Boolean(selectedTypeId) && typesInCat.length > 1 && selectedUsageCount === 0;
 
   const isComposite = category === "wall" || category === "floor" || category === "roof";
   const presetsForCat = ARCHITECTURAL_ASSEMBLY_PRESETS.filter((p) => p.category === category);
@@ -233,6 +332,14 @@ export function BimAssemblyModal({
     notifyBimState(drawing);
     setRev((n) => n + 1);
     loadTypeIntoForm(dup.id);
+  };
+
+  const handleDeleteType = () => {
+    if (!canDeleteType) return;
+    if (!model.deleteType(selectedTypeId)) return;
+    syncEmitted(drawing, model, t("bim.viewTemplates.deleteBtn"));
+    notifyBimState(drawing);
+    setRev((n) => n + 1);
   };
 
   const moveLayer = (idx: number, dir: -1 | 1) => {
@@ -383,26 +490,74 @@ export function BimAssemblyModal({
                 {t("bim.assembly.duplicate")}
               </button>
             </div>
+            <button
+              type="button"
+              data-testid="bim-assembly-delete"
+              disabled={!canDeleteType}
+              title={
+                selectedUsageCount > 0
+                  ? `${t("bim.viewTemplates.deleteBtn")} (${selectedUsageCount})`
+                  : t("bim.viewTemplates.deleteBtn")
+              }
+              onClick={handleDeleteType}
+              style={{
+                padding: "3px 6px",
+                fontSize: 11,
+                borderRadius: 4,
+                border: "1px solid var(--border)",
+                background: "var(--bg)",
+                color: canDeleteType ? "var(--danger, #e06c75)" : "var(--text-dim)",
+                opacity: canDeleteType ? 1 : 0.6,
+                cursor: canDeleteType ? "pointer" : "default",
+              }}
+            >
+              {t("bim.viewTemplates.deleteBtn")}
+            </button>
             <div style={{ display: "flex", flexDirection: "column", gap: 3, overflowY: "auto" }}>
-              {typesInCat.map((ty) => (
-                <button
-                  key={ty.id}
-                  type="button"
-                  onClick={() => loadTypeIntoForm(ty.id)}
-                  style={{
-                    textAlign: "left",
-                    padding: "5px 7px",
-                    borderRadius: 4,
-                    border: `1px solid ${ty.id === selectedTypeId ? "var(--accent)" : "transparent"}`,
-                    background: ty.id === selectedTypeId ? "var(--bg)" : "transparent",
-                    color: "var(--text)",
-                    cursor: "pointer",
-                    fontSize: 11.5,
-                  }}
-                >
-                  {ty.name}
-                </button>
-              ))}
+              {typesInCat.map((ty) => {
+                const count = model.instanceCount(ty.id);
+                return (
+                  <button
+                    key={ty.id}
+                    type="button"
+                    onClick={() => loadTypeIntoForm(ty.id)}
+                    style={{
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "space-between",
+                      gap: 6,
+                      textAlign: "left",
+                      padding: "5px 7px",
+                      borderRadius: 4,
+                      border: `1px solid ${ty.id === selectedTypeId ? "var(--accent)" : "transparent"}`,
+                      background: ty.id === selectedTypeId ? "var(--bg)" : "transparent",
+                      color: "var(--text)",
+                      cursor: "pointer",
+                      fontSize: 11.5,
+                    }}
+                  >
+                    <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                      {ty.name}
+                    </span>
+                    {count > 0 && (
+                      <span
+                        data-testid={`bim-assembly-type-count-${ty.id}`}
+                        style={{
+                          fontSize: 10,
+                          color: "var(--text-dim)",
+                          background: "var(--bg-elev)",
+                          border: "1px solid var(--border)",
+                          borderRadius: 9,
+                          padding: "0 5px",
+                          flexShrink: 0,
+                        }}
+                      >
+                        {count}
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
             </div>
           </div>
 
@@ -530,6 +685,7 @@ export function BimAssemblyModal({
                         }}
                       >
                         <span>
+                          {imperial ? `${formatBimInches(metrics.totalThicknessMm)} · ` : ""}
                           {t("bim.assembly.totalThickness", {
                             mm: Math.round(metrics.totalThicknessMm),
                           })}
@@ -557,7 +713,7 @@ export function BimAssemblyModal({
                               ...prev,
                               {
                                 material: BIM_MATERIAL_IDS.wallGypsum,
-                                thickness: 25,
+                                thickness: imperial ? 12.7 : 25,
                                 function: "finish",
                                 priority: DEFAULT_LAYER_PRIORITIES.finish,
                               },
@@ -581,7 +737,7 @@ export function BimAssemblyModal({
                           key={idx}
                           style={{
                             display: "grid",
-                            gridTemplateColumns: "95px minmax(0, 1fr) 72px 54px 66px",
+                            gridTemplateColumns: "95px minmax(0, 1fr) 86px 54px 66px",
                             gap: 4,
                             alignItems: "center",
                           }}
@@ -618,28 +774,19 @@ export function BimAssemblyModal({
                               )
                             }
                           />
-                          <input
-                            type="number"
-                            min={1}
-                            step={5}
-                            value={layer.thickness}
-                            onChange={(e) =>
+                          <AssemblyLengthInput
+                            testId={`bim-assembly-layer-thickness-${idx}`}
+                            ariaLabel={lengthUnit}
+                            valueMm={layer.thickness}
+                            unit={lengthUnit}
+                            minMm={1}
+                            step={imperial ? 0.125 : 5}
+                            showUnit
+                            onCommitMm={(thickness) =>
                               setLayers((prev) =>
-                                prev.map((it, i) =>
-                                  i === idx
-                                    ? { ...it, thickness: Math.max(1, Number(e.target.value) || 1) }
-                                    : it,
-                                ),
+                                prev.map((it, i) => (i === idx ? { ...it, thickness } : it)),
                               )
                             }
-                            style={{
-                              background: "var(--bg)",
-                              color: "var(--text)",
-                              border: "1px solid var(--border)",
-                              borderRadius: 3,
-                              padding: "2px 4px",
-                              fontSize: 11,
-                            }}
                           />
                           <input
                             type="number"
@@ -705,86 +852,58 @@ export function BimAssemblyModal({
                   <div style={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: 8 }}>
                     <label style={{ display: "flex", flexDirection: "column", gap: 3 }}>
                       <span style={{ fontSize: 10.5, color: "var(--text-dim)" }}>
-                        {t("bim.placement.width")}
+                        {replaceUnitParen(t("bim.placement.width"), lengthUnit)}
                       </span>
-                      <input
-                        type="number"
-                        min={50}
-                        step={50}
-                        value={dimWidth}
-                        onChange={(e) => setDimWidth(Math.max(50, Number(e.target.value) || 900))}
-                        style={{
-                          background: "var(--bg)",
-                          color: "var(--text)",
-                          border: "1px solid var(--border)",
-                          borderRadius: 4,
-                          padding: "4px 6px",
-                        }}
+                      <AssemblyLengthInput
+                        testId="bim-assembly-dim-width"
+                        valueMm={dimWidth}
+                        unit={lengthUnit}
+                        minMm={50}
+                        step={imperial ? 1 : 50}
+                        onCommitMm={setDimWidth}
                       />
                     </label>
                     {category === "door" || category === "window" ? (
                       <>
                         <label style={{ display: "flex", flexDirection: "column", gap: 3 }}>
                           <span style={{ fontSize: 10.5, color: "var(--text-dim)" }}>
-                            {t("bim.placement.height")}
+                            {replaceUnitParen(t("bim.placement.height"), lengthUnit)}
                           </span>
-                          <input
-                            type="number"
-                            min={200}
-                            step={50}
-                            value={dimHeight}
-                            onChange={(e) =>
-                              setDimHeight(Math.max(200, Number(e.target.value) || 2100))
-                            }
-                            style={{
-                              background: "var(--bg)",
-                              color: "var(--text)",
-                              border: "1px solid var(--border)",
-                              borderRadius: 4,
-                              padding: "4px 6px",
-                            }}
+                          <AssemblyLengthInput
+                            testId="bim-assembly-dim-height"
+                            valueMm={dimHeight}
+                            unit={lengthUnit}
+                            minMm={200}
+                            step={imperial ? 1 : 50}
+                            onCommitMm={setDimHeight}
                           />
                         </label>
                         <label style={{ display: "flex", flexDirection: "column", gap: 3 }}>
                           <span style={{ fontSize: 10.5, color: "var(--text-dim)" }}>
-                            {t("bim.placement.sill")}
+                            {replaceUnitParen(t("bim.placement.sill"), lengthUnit)}
                           </span>
-                          <input
-                            type="number"
-                            min={0}
-                            step={50}
-                            value={dimSill}
-                            onChange={(e) =>
-                              setDimSill(Math.max(0, Number(e.target.value) || 0))
-                            }
-                            style={{
-                              background: "var(--bg)",
-                              color: "var(--text)",
-                              border: "1px solid var(--border)",
-                              borderRadius: 4,
-                              padding: "4px 6px",
-                            }}
+                          <AssemblyLengthInput
+                            testId="bim-assembly-dim-sill"
+                            valueMm={dimSill}
+                            unit={lengthUnit}
+                            minMm={0}
+                            step={imperial ? 1 : 50}
+                            onCommitMm={setDimSill}
                           />
                         </label>
                       </>
                     ) : (
                       <label style={{ display: "flex", flexDirection: "column", gap: 3 }}>
                         <span style={{ fontSize: 10.5, color: "var(--text-dim)" }}>
-                          {t("bim.assembly.depth")}
+                          {replaceUnitParen(t("bim.assembly.depth"), lengthUnit)}
                         </span>
-                        <input
-                          type="number"
-                          min={50}
-                          step={25}
-                          value={dimDepth}
-                          onChange={(e) => setDimDepth(Math.max(50, Number(e.target.value) || 300))}
-                          style={{
-                            background: "var(--bg)",
-                            color: "var(--text)",
-                            border: "1px solid var(--border)",
-                            borderRadius: 4,
-                            padding: "4px 6px",
-                          }}
+                        <AssemblyLengthInput
+                          testId="bim-assembly-dim-depth"
+                          valueMm={dimDepth}
+                          unit={lengthUnit}
+                          minMm={50}
+                          step={imperial ? 0.5 : 25}
+                          onCommitMm={setDimDepth}
                         />
                       </label>
                     )}

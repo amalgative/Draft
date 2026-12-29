@@ -55,7 +55,7 @@ import { join } from "node:path";
 export const LICENCE_FILE = /^(LICEN[CS]E|COPYING)([._-].*)?$/i;
 
 /** Apache-2.0 §4(d)'s file. Same separators as the licence stem. */
-export const NOTICE_FILE = /^NOTICE([._-].*)?$/i;
+export const NOTICE_FILE = /^NOTICES?([._-].*)?$/i;
 
 /**
  * What a package directory ships.

@@ -7,7 +7,8 @@ import { defaultLayers } from "../../engine/scene/layer";
 import { makeCircle, makePolyline } from "../../engine/scene/entity";
 import { CommandSession } from "../../commands/session";
 import { bus } from "../../ipc/bus";
-import { addDocument, resetDocuments, serveDocuments, type DraftDocument } from "../../state/documents";
+import { addDocument, resetDocuments, serveDocuments, setUnitsOf, type DraftDocument } from "../../state/documents";
+import { DEFAULT_UNITS } from "../../engine/units/units";
 import { approvePlugin, pluginApprovals, revokeAllPlugins } from "../../plugins/pluginConsent";
 import { getLightingState, resetLightingStateForTests } from "../../engine/render3d/lightingRig";
 import { SettingsPanel } from "../../ui/SettingsPanel";
@@ -186,6 +187,7 @@ describe("Wave 11 polish (2A-2D)", () => {
 
   it("supports section nudge/flip, elevation facing pills, and Submittal Package ZIP", () => {
     const { drawing, model } = setupBim();
+    setUnitsOf(drawing, { ...DEFAULT_UNITS, baseUnit: "millimeters" });
     const sec = makeView("w11-S1", "Sec 1", "section");
     model.addView(sec);
     model.setActiveView(sec.id);

@@ -41,6 +41,8 @@ export type FormatId =
   | "obj"
   | "gltf"
   | "glb"
+  | "usd"
+  | "fbx"
   | "ply"
   | "dwf"
   | "dwfx"
@@ -121,6 +123,8 @@ const LABEL_KEYS: Record<FormatId, StringKey> = {
   obj: "convert.format.obj",
   gltf: "convert.format.gltf",
   glb: "convert.format.glb",
+  usd: "convert.format.usd",
+  fbx: "convert.format.fbx",
   ply: "convert.format.ply",
   dwf: "convert.format.dwf",
   dwfx: "convert.format.dwfx",
@@ -194,6 +198,11 @@ const BY_EXTENSION: Record<string, FormatId> = {
   obj: "obj",
   gltf: "gltf",
   glb: "glb",
+  usd: "usd",
+  usda: "usd",
+  usdc: "usd",
+  usdz: "usd",
+  fbx: "fbx",
   ply: "ply",
   dwf: "dwf",
   dwfx: "dwfx",
@@ -260,6 +269,7 @@ function equivalent(a: FormatId, b: FormatId): boolean {
     ["dwf", "zip"],
     ["dwfx", "zip"],
     ["3mf", "zip"],
+    ["usd", "zip"],
     /**
      * ⚠⚠ **AN `.ai` IS A PDF, MEASURED — both real files on this machine are
      * `%PDF-1.5` with a real `/Type/Page`.** So a file called `.ai` whose bytes
@@ -312,19 +322,31 @@ function fromBytes(bytes: Uint8Array, claimed: FormatId | null): { format: Forma
       claimed === "3mf" ||
       indexOfBytes(bytes, THREE_MF_SIGNATURE, Math.min(bytes.length, 8192)) >= 0 ||
       indexOfBytes(tail, THREE_MF_SIGNATURE, tail.length) >= 0;
+    const isUsdz =
+      claimed === "usd" ||
+      indexOfBytes(bytes, USD_EXT_BYTES, Math.min(bytes.length, 8192)) >= 0 ||
+      indexOfBytes(tail, USD_EXT_BYTES, tail.length) >= 0;
     const inner =
       is3mf
         ? "3mf"
-        : claimed === "ifczip"
-          ? "ifczip"
-          : claimed === "dwfx"
-            ? "dwfx"
-            : claimed === "dwf"
-              ? "dwf"
-              : "zip";
+        : isUsdz
+          ? "usd"
+          : claimed === "ifczip"
+            ? "ifczip"
+            : claimed === "dwfx"
+              ? "dwfx"
+              : claimed === "dwf"
+                ? "dwf"
+                : "zip";
     return {
       format: inner,
-      evidence: t(is3mf ? "convert.evidence.threeMfArchive" : "convert.evidence.zipHeader"),
+      evidence: t(
+        is3mf
+          ? "convert.evidence.threeMfArchive"
+          : isUsdz
+            ? "convert.evidence.usdzArchive"
+            : "convert.evidence.zipHeader",
+      ),
     };
   }
 
@@ -350,6 +372,10 @@ function fromBytes(bytes: Uint8Array, claimed: FormatId | null): { format: Forma
     return { format: "ai", evidence: t("convert.evidence.aiPostScript") };
   }
   if (startsWithAscii(bytes, "glTF")) return { format: "glb", evidence: t("convert.evidence.glbMagic") };
+  if (startsWithAscii(bytes, "PXR-USDC")) return { format: "usd", evidence: t("convert.evidence.usdcMagic") };
+  if (startsWithAscii(bytes, "Kaydara FBX Binary")) {
+    return { format: "fbx", evidence: t("convert.evidence.fbxBinary") };
+  }
   if (startsWithAscii(bytes, "3D Geometry File Format")) {
     return { format: "3dm", evidence: t("convert.evidence.threeDmHeader") };
   }
@@ -381,6 +407,10 @@ function fromBytes(bytes: Uint8Array, claimed: FormatId | null): { format: Forma
   }
   if (/^\s*solid[\s\r\n]/.test(head) && /facet\s+normal/i.test(head)) {
     return { format: "stl", evidence: t("convert.evidence.stlFacets") };
+  }
+  if (/^\s*#usda\b/i.test(head)) return { format: "usd", evidence: t("convert.evidence.usdaHeader") };
+  if (/^\s*;\s*FBX\b/i.test(head) || /\bFBXHeaderExtension\s*\{/.test(head)) {
+    return { format: "fbx", evidence: t("convert.evidence.fbxAscii") };
   }
   if (/"asset"\s*:/.test(head) && /"version"\s*:/.test(head)) {
     return { format: "gltf", evidence: t("convert.evidence.gltfAsset") };
@@ -415,6 +445,7 @@ function isDwgSignature(bytes: Uint8Array): boolean {
 }
 
 const THREE_MF_SIGNATURE = Array.from(new TextEncoder().encode("3dmodel.model"));
+const USD_EXT_BYTES = Array.from(new TextEncoder().encode(".usd"));
 
 function isIgesText(head: string): boolean {
   const lines = head.split(/\r\n|\n|\r/).filter((l) => l.length >= 73);

@@ -3,6 +3,9 @@ import { t } from "../../i18n/t";
 import { useLanguage } from "../../i18n/useLanguage";
 import type { Drawing } from "../../engine/scene/drawing";
 import { getLightingState } from "../../engine/render3d/lightingRig";
+import { useSettingsStore } from "../../state/settingsStore";
+import { unitsOf } from "../../state/documents";
+import { formatBimLength, isImperialUnit } from "../../commands/file/newBimOptions";
 import {
   ANALYTICAL_GENERATED_BY,
   emitAnalyticalWireframeEntities,
@@ -45,6 +48,9 @@ function selectBimElement(drawing: Drawing, elementId: string) {
 
 export function BimAnalysisPanel({ drawing }: { drawing: Drawing }) {
   useLanguage();
+  useSettingsStore((s) => s.units.baseUnit);
+  const baseUnit = unitsOf(drawing).baseUnit;
+  const imperial = isImperialUnit(baseUnit);
   const [, bump] = useState(0);
   const [notice, setNotice] = useState<string | null>(null);
   const [wireOn, setWireOn] = useState(false);
@@ -120,8 +126,20 @@ export function BimAnalysisPanel({ drawing }: { drawing: Drawing }) {
           </div>
         </div>
         <div style={{ display: "flex", justifyContent: "space-between", fontSize: 10.5, color: "var(--text-dim)" }}>
-          <span>{t("bim.analysis.volume")}: {analytical.totalConcreteOrSteelM3.toFixed(2)} m³</span>
-          <span>{t("bim.analysis.maxSpan")}: {(analytical.maxSpanMm / 1000).toFixed(2)} m</span>
+          <span>
+            {t("bim.analysis.volume") +
+              ": " +
+              (imperial
+                ? (analytical.totalConcreteOrSteelM3 * 1.30795).toFixed(2) + " yd³"
+                : analytical.totalConcreteOrSteelM3.toFixed(2) + " m³")}
+          </span>
+          <span>
+            {t("bim.analysis.maxSpan") +
+              ": " +
+              (imperial
+                ? formatBimLength(analytical.maxSpanMm, baseUnit)
+                : (analytical.maxSpanMm / 1000).toFixed(2) + " m")}
+          </span>
         </div>
         <div style={{ display: "flex", flexWrap: "wrap", gap: 4 }}>
           <button
@@ -192,7 +210,11 @@ export function BimAnalysisPanel({ drawing }: { drawing: Drawing }) {
         </div>
         <div style={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: 4 }}>
           <div style={kpiStyle}>
-            <div style={kpiVal}>{energy.totalAreaM2.toFixed(1)} m²</div>
+            <div style={kpiVal}>
+              {imperial
+                ? (energy.totalAreaM2 * 10.7639104).toFixed(1) + " ft²"
+                : energy.totalAreaM2.toFixed(1) + " m²"}
+            </div>
             <div style={kpiLbl}>{t("bim.analysis.totalArea")}</div>
           </div>
           <div style={kpiStyle}>

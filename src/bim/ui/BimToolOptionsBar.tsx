@@ -13,6 +13,8 @@ import { useLanguage } from "../../i18n/useLanguage";
 import { bus } from "../../ipc/bus";
 import { registry } from "../../commands/registry";
 import { Select } from "../../ui/common/Select";
+import { isImperialUnit } from "../../commands/file/newBimOptions";
+import { unitsOf } from "../../state/documents";
 import type { Drawing } from "../../engine/scene/drawing";
 import type { CommandSession } from "../../commands/session";
 import { getBimState } from "../state/bimDocumentStore";
@@ -23,6 +25,12 @@ import {
 } from "../state/placementOptions";
 
 const OFFSET_PRESETS_MM = [200, 500, 1000, 3000] as const;
+const OFFSET_PRESETS_IMP: readonly (readonly [number, string])[] = [
+  [152, '6"'],
+  [305, "1'"],
+  [610, "2'"],
+  [3048, "10'"],
+];
 
 const MODIFY_TOOLS: readonly (readonly [string, StringKey])[] = [
   ["bim.trim", "cmd.bim.trim.title"],
@@ -37,12 +45,15 @@ const MODIFY_SET = new Set<string>(MODIFY_TOOLS.map(([id]) => id));
 
 const TOOL_HINTS: Readonly<Record<string, StringKey>> = {
   "bim.grid": "bim.prompt.startPoint",
+  "bim.join": "bim.prompt.pickJunction",
   "bim.trim": "bim.modify.prompt.pickFirstWall",
   "bim.split": "bim.modify.prompt.pickSplitPoint",
   "bim.align": "bim.modify.prompt.pickAlignRef",
   "bim.match": "bim.modify.prompt.pickMatchSource",
   "bim.offset": "bim.modify.prompt.pickWallToOffset",
   "bim.mirror": "bim.modify.prompt.mirrorAxisStart",
+  "bim.attachRoof": "bim.roof.refuse.noWalls",
+  "bim.roofTrim": "bim.roof.prompt.trimKind",
   "bim.beamSystem": "cmd.bim.beamSystem.title",
   "bim.foundation": "cmd.bim.foundation.title",
   "bim.brace": "cmd.bim.brace.title",
@@ -167,7 +178,9 @@ export function BimToolOptionsBar({
           ))}
         </div>
       )}
-      {activeId === "bim.offset" && (
+      {activeId === "bim.offset" && (() => {
+        const imperial = isImperialUnit(unitsOf(drawing).baseUnit);
+        return (
         <div data-testid="bim-tool-opt-offset-group" style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
           <label style={{ display: "inline-flex", alignItems: "center", gap: 4, fontSize: 10, color: "var(--text-dim)" }}>
             {t("bim.placement.offset")}
@@ -175,18 +188,23 @@ export function BimToolOptionsBar({
               type="number"
               data-testid="bim-tool-opt-offset"
               aria-label={t("bim.modify.prompt.offsetDistance")}
-              value={toolOpts.offsetDistanceMm}
-              min={10}
-              step={50}
+              value={imperial ? Math.round((toolOpts.offsetDistanceMm / 25.4) * 10) / 10 : toolOpts.offsetDistanceMm}
+              min={imperial ? 1 : 10}
+              step={imperial ? 1 : 50}
               onChange={(e) => {
                 const v = Number(e.target.value);
-                if (Number.isFinite(v) && v >= 10) updateBimToolOptions({ offsetDistanceMm: v }, drawing.id);
+                if (!Number.isFinite(v) || v <= 0) return;
+                const mm = imperial ? Math.round(v * 25.4) : v;
+                if (mm >= 10) updateBimToolOptions({ offsetDistanceMm: mm }, drawing.id);
               }}
               style={inlineNumInput}
             />
-            mm
+            {imperial ? "in" : "mm"}
           </label>
-          {OFFSET_PRESETS_MM.map((mm) => (
+          {(imperial
+            ? OFFSET_PRESETS_IMP
+            : OFFSET_PRESETS_MM.map((mm) => [mm, String(mm)] as const)
+          ).map(([mm, label]) => (
             <button
               key={mm}
               type="button"
@@ -199,7 +217,7 @@ export function BimToolOptionsBar({
               }}
               onClick={() => updateBimToolOptions({ offsetDistanceMm: mm }, drawing.id)}
             >
-              {mm}
+              {label}
             </button>
           ))}
           {session && (
@@ -213,7 +231,8 @@ export function BimToolOptionsBar({
             </button>
           )}
         </div>
-      )}
+        );
+      })()}
       {activeId === "bim.mirror" && (
         <label style={{ display: "inline-flex", alignItems: "center", gap: 4, fontSize: 10, cursor: "pointer" }}>
           <input
@@ -272,6 +291,43 @@ export function BimToolOptionsBar({
           onClick={() => bus.emit("dialog:bimLevels", undefined)}
         >
           {t("bim.levelsModal.title")}
+        </button>
+      )}
+      {activeId === "bim.roofTrim" && session && (
+        <div data-testid="bim-roof-trim-mode-group" style={{ display: "inline-flex", gap: 3 }}>
+          {(
+            [
+              ["fascia", t("bim.roof.addFascia"), "fascia"],
+              ["gutter", t("bim.roof.addGutter"), "gutter"],
+              ["soffit", "soffit", "soffit"],
+            ] as const
+          ).map(([id, label, kindText]) => (
+            <button
+              key={id}
+              type="button"
+              data-testid={"bim-roof-trim-mode-" + id}
+              style={miniBtn}
+              onClick={() => session.submitText?.(kindText)}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+      )}
+      {activeId === "bim.attachRoof" && (
+        <button
+          type="button"
+          style={miniBtn}
+          onClick={() => {
+            if (!session) return;
+            const def = registry.get("bim.roofTrim");
+            if (def) {
+              session.cancel();
+              void session.run(def).catch(() => {});
+            }
+          }}
+        >
+          {t("cmd.bim.roofTrim.title")}
         </button>
       )}
       {activeId === "bim.dim" && session && (

@@ -30,6 +30,8 @@ export interface BimProjectSetupSpec {
   readonly latitudeDeg: number;
   readonly trueNorthDeg: number;
   readonly starterKit: BimStarterKit;
+  /** Seed Imperial-named and nominally sized starter floor/roof/door/window types. */
+  readonly imperial?: boolean;
 }
 
 export const DEFAULT_BIM_PROJECT_SETUP: BimProjectSetupSpec = {
@@ -213,30 +215,57 @@ export function applyBimProjectSetup(
           : {}),
       });
     }
-    ensureNamedType("floor", "Concrete Slab 200mm", {
-      thickness: 200,
-      [LAYERS_PARAMETER]: JSON.stringify([
-        { material: BIM_MATERIAL_IDS.concrete, thickness: 200, function: "structure", priority: 1 },
-      ]),
-    });
-    ensureNamedType("roof", "Insulated Roof 240mm", {
-      thickness: 240,
-      [LAYERS_PARAMETER]: JSON.stringify([
-        { material: BIM_MATERIAL_IDS.roof, thickness: 40, function: "finish", priority: 5 },
-        { material: "insulation", thickness: 80, function: "thermal", priority: 3 },
-        { material: BIM_MATERIAL_IDS.wood, thickness: 120, function: "structure", priority: 1 },
-      ]),
-    });
-    ensureNamedType("door", "Interior Flush 850x2100", {
-      [WIDTH_PARAMETER]: 850,
-      [HEIGHT_PARAMETER]: 2100,
-      [SILL_PARAMETER]: 0,
-    });
-    ensureNamedType("window", "Double Glazed 1500x1400", {
-      [WIDTH_PARAMETER]: 1500,
-      [HEIGHT_PARAMETER]: 1400,
-      [SILL_PARAMETER]: 850,
-    });
+    if (spec.imperial) {
+      ensureNamedType("floor", "Concrete Slab 8in", {
+        thickness: 203,
+        [LAYERS_PARAMETER]: JSON.stringify([
+          { material: BIM_MATERIAL_IDS.concrete, thickness: 203, function: "structure", priority: 1 },
+        ]),
+      });
+      ensureNamedType("roof", "Insulated Roof 9.5in", {
+        thickness: 241,
+        [LAYERS_PARAMETER]: JSON.stringify([
+          { material: BIM_MATERIAL_IDS.roof, thickness: 38, function: "finish", priority: 5 },
+          { material: "insulation", thickness: 83, function: "thermal", priority: 3 },
+          { material: BIM_MATERIAL_IDS.wood, thickness: 120, function: "structure", priority: 1 },
+        ]),
+      });
+      ensureNamedType("door", "Interior Flush 3'-0\" × 7'-0\"", {
+        [WIDTH_PARAMETER]: 914,
+        [HEIGHT_PARAMETER]: 2134,
+        [SILL_PARAMETER]: 0,
+      });
+      ensureNamedType("window", "Double Glazed 5'-0\" × 4'-6\"", {
+        [WIDTH_PARAMETER]: 1524,
+        [HEIGHT_PARAMETER]: 1372,
+        [SILL_PARAMETER]: 914,
+      });
+    } else {
+      ensureNamedType("floor", "Concrete Slab 200mm", {
+        thickness: 200,
+        [LAYERS_PARAMETER]: JSON.stringify([
+          { material: BIM_MATERIAL_IDS.concrete, thickness: 200, function: "structure", priority: 1 },
+        ]),
+      });
+      ensureNamedType("roof", "Insulated Roof 240mm", {
+        thickness: 240,
+        [LAYERS_PARAMETER]: JSON.stringify([
+          { material: BIM_MATERIAL_IDS.roof, thickness: 40, function: "finish", priority: 5 },
+          { material: "insulation", thickness: 80, function: "thermal", priority: 3 },
+          { material: BIM_MATERIAL_IDS.wood, thickness: 120, function: "structure", priority: 1 },
+        ]),
+      });
+      ensureNamedType("door", "Interior Flush 850x2100", {
+        [WIDTH_PARAMETER]: 850,
+        [HEIGHT_PARAMETER]: 2100,
+        [SILL_PARAMETER]: 0,
+      });
+      ensureNamedType("window", "Double Glazed 1500x1400", {
+        [WIDTH_PARAMETER]: 1500,
+        [HEIGHT_PARAMETER]: 1400,
+        [SILL_PARAMETER]: 850,
+      });
+    }
   }
 
   // 5. Seed Floor Plan Views per level + South Elevation + Main Section

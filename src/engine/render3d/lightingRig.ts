@@ -74,6 +74,8 @@ export interface SceneLightSpec {
   readonly distance: number;
   readonly angleDeg?: number;
   readonly decay?: number;
+  readonly width?: number;
+  readonly height?: number;
 }
 
 export interface SectionBoxState {
@@ -517,6 +519,113 @@ export const LIGHTING_PRESET_IDS: readonly LightingPresetId[] = [
   "showroom",
 ];
 
+export const ENVIRONMENT_LOOK_IDS = [
+  "clearDaylight",
+  "goldenHour",
+  "blueHour",
+  "overcastSoft",
+  "northLight",
+  "studioWhite",
+  "galleryShowroom",
+  "moonlitNight",
+] as const;
+
+export type EnvironmentLookId = (typeof ENVIRONMENT_LOOK_IDS)[number];
+
+export interface EnvironmentLookPreset {
+  readonly id: EnvironmentLookId;
+  readonly preset: LightingPresetId;
+  readonly skyMode: SkyMode;
+  readonly backdropMode: BackdropMode;
+  readonly exposure: number;
+  readonly solarEnabled: boolean;
+  readonly solarHour?: number;
+  readonly sunAzimuth?: number;
+  readonly sunElevation?: number;
+  readonly swatch: readonly [string, string, string];
+}
+
+export const ENVIRONMENT_LOOK_PRESETS: readonly EnvironmentLookPreset[] = [
+  {
+    id: "clearDaylight",
+    preset: "daylight",
+    skyMode: "physicalSky",
+    backdropMode: "sky",
+    exposure: 1.1,
+    solarEnabled: true,
+    solarHour: 11.0,
+    swatch: ["#2563eb", "#bae6fd", "#78716c"],
+  },
+  {
+    id: "goldenHour",
+    preset: "warm",
+    skyMode: "physicalSky",
+    backdropMode: "sky",
+    exposure: 1.05,
+    solarEnabled: true,
+    solarHour: 17.5,
+    swatch: ["#1e3a8a", "#f59e0b", "#44403c"],
+  },
+  {
+    id: "blueHour",
+    preset: "night",
+    skyMode: "physicalSky",
+    backdropMode: "sky",
+    exposure: 0.95,
+    solarEnabled: true,
+    solarHour: 19.75,
+    swatch: ["#0f172a", "#3b82f6", "#1e293b"],
+  },
+  {
+    id: "overcastSoft",
+    preset: "overcast",
+    skyMode: "studioIbl",
+    backdropMode: "gradient",
+    exposure: 1.08,
+    solarEnabled: false,
+    swatch: ["#cbd5e1", "#e2e8f0", "#64748b"],
+  },
+  {
+    id: "northLight",
+    preset: "daylight",
+    skyMode: "studioIbl",
+    backdropMode: "gradient",
+    exposure: 1.05,
+    solarEnabled: false,
+    sunAzimuth: 25,
+    sunElevation: 52,
+    swatch: ["#93c5fd", "#eff6ff", "#475569"],
+  },
+  {
+    id: "studioWhite",
+    preset: "studio",
+    skyMode: "studioIbl",
+    backdropMode: "solid",
+    exposure: 1.08,
+    solarEnabled: false,
+    swatch: ["#f8fafc", "#e2e8f0", "#94a3b8"],
+  },
+  {
+    id: "galleryShowroom",
+    preset: "showroom",
+    skyMode: "studioIbl",
+    backdropMode: "gradient",
+    exposure: 1.14,
+    solarEnabled: false,
+    swatch: ["#1e293b", "#6366f1", "#0f172a"],
+  },
+  {
+    id: "moonlitNight",
+    preset: "night",
+    skyMode: "studioIbl",
+    backdropMode: "gradient",
+    exposure: 0.9,
+    solarEnabled: true,
+    solarHour: 22.0,
+    swatch: ["#020617", "#1e3a8a", "#0f172a"],
+  },
+];
+
 let currentState: LightingRigState = {
   ...LIGHTING_PRESETS.draft,
   clipPlane: { ...DEFAULT_CLIP_PLANE },
@@ -759,6 +868,24 @@ export function updateLightingState(
   return currentState;
 }
 
+export function applyEnvironmentLook(id: EnvironmentLookId): LightingRigState {
+  const spec = ENVIRONMENT_LOOK_PRESETS.find((p) => p.id === id);
+  if (!spec) return currentState;
+  applyLightingPreset(spec.preset);
+  return updateLightingState({
+    iblEnabled: true,
+    skyMode: spec.skyMode,
+    backdropMode: spec.backdropMode,
+    exposure: spec.exposure,
+    ...(spec.sunAzimuth !== undefined ? { sunAzimuth: spec.sunAzimuth } : {}),
+    ...(spec.sunElevation !== undefined ? { sunElevation: spec.sunElevation } : {}),
+    solar: {
+      enabled: spec.solarEnabled,
+      ...(spec.solarHour !== undefined ? { hour: spec.solarHour } : {}),
+    },
+  });
+}
+
 /** Resolve effective UV scale/rotation for a material key, falling back to scene defaults. */
 export function resolveUvTransform(
   rig: LightingRigState,
@@ -820,6 +947,9 @@ export function addSceneLight(
     intensity: partial.intensity ?? (kind === "area" ? 18 : 12),
     distance: partial.distance ?? 15000,
     ...(kind === "spot" ? { angleDeg: partial.angleDeg ?? 35 } : {}),
+    ...(kind === "area"
+      ? { width: partial.width ?? 1200, height: partial.height ?? 600 }
+      : {}),
     decay: partial.decay ?? 2,
   };
   updateLightingState({ sceneLights: [...currentState.sceneLights, spec] });

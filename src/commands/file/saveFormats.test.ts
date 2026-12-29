@@ -58,6 +58,7 @@ describe("the registry is the list the dropdown is built from", () => {
       "sat",
       "step",
       "stl",
+      "usda",
     ]);
   });
 

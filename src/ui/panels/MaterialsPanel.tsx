@@ -50,7 +50,10 @@ import {
   type ProceduralTextureId,
 } from "../../engine/render3d/pbrMaterials";
 import { MaterialPreviewBall } from "./materials/MaterialPreviewBall";
+import { MaterialPresetGallery } from "./materials/MaterialPresetGallery";
+import { ShaderGraphEditorModal } from "./materials/ShaderGraphEditorModal";
 import { TextureStackSection } from "./materials/TextureStackSection";
+import { importPbrFromBrowserFiles } from "../../io/pbrPackImport";
 import { ColorField, type ColorFieldText } from "../common/ColorField";
 import { type ContextMenuItem } from "../common/ContextMenu";
 import { ContextMenu } from "../SurfaceMenu";
@@ -210,6 +213,7 @@ export function MaterialsPanel({
   const materials = drawing.materials();
   const usage = effectiveMaterialUsage(drawing);
   const materialsFolder = useSettingsStore((s) => s.drafting.materialsFolder);
+  const presetGalleryFold = useFold("collapsedMaterialSections", "presetGallery");
   const libraryFold = useFold("collapsedMaterialSections", "library");
   const [libraryItems, setLibraryItems] = useState<LibraryMaterialEntry[]>([]);
   const [libraryLoading, setLibraryLoading] = useState(false);
@@ -243,6 +247,8 @@ export function MaterialsPanel({
    * rather than in an editor of nothing.
    */
   const [open, setOpen] = useState(false);
+  const [shaderGraphOpen, setShaderGraphOpen] = useState(false);
+  const pbrInputRef = useRef<HTMLInputElement | null>(null);
   const editingMaterial = open ? selected : null;
   const openEditor = (id: string) => {
     setSelectedId(id);
@@ -379,6 +385,26 @@ export function MaterialsPanel({
       .catch((err) => setNote(failureText(err)));
   };
 
+  const handleImportPbrFiles = async (files: readonly File[]) => {
+    if (files.length === 0) return;
+    try {
+      const imported = await importPbrFromBrowserFiles(files);
+      if (imported.length === 0) return;
+      for (const m of imported) {
+        if (materials.some((x) => x.name.toLowerCase() === m.name.toLowerCase())) {
+          m.name = duplicateName(materials, m.name);
+        }
+        history.execute(new AddMaterialCommand(drawing, m, undefined, t("materialsPanel.btn.importPbr")));
+      }
+      setSelectedId(imported[imported.length - 1]!.id);
+      const msg = t("materialsPanel.pbrImported", { count: String(imported.length) });
+      setNote(msg);
+      say(msg);
+    } catch (err) {
+      setNote(failureText(err));
+    }
+  };
+
   const rowMenu = (m: Material): ContextMenuItem[] => {
     const cannotDelete = materialDeleteRefusal(drawing, m.id);
     return [
@@ -481,6 +507,22 @@ export function MaterialsPanel({
   return (
     <div
       className="materials-panel"
+      onDragOver={(e) => {
+        if (e.dataTransfer?.types && Array.from(e.dataTransfer.types).includes("Files")) {
+          e.preventDefault();
+          e.stopPropagation();
+          e.dataTransfer.dropEffect = "copy";
+        }
+      }}
+      onDrop={(e) => {
+        const files = Array.from(e.dataTransfer?.files ?? []);
+        if (files.length === 0) return;
+        const hasPbr = files.some((f) => /\.(mtlx|zip|png|jpe?g|webp)$/i.test(f.name));
+        if (!hasPbr) return;
+        e.preventDefault();
+        e.stopPropagation();
+        void handleImportPbrFiles(files).catch(() => {});
+      }}
       onContextMenu={(e) => {
         e.preventDefault();
         setMenu({ x: e.clientX, y: e.clientY });
@@ -551,6 +593,14 @@ export function MaterialsPanel({
               </button>
               <button
                 type="button"
+                data-testid="materials-open-shader-graph"
+                style={toolBtn}
+                onClick={() => setShaderGraphOpen(true)}
+              >
+                {t("materialsPanel.btn.shaderNodes")}
+              </button>
+              <button
+                type="button"
                 style={toolBtn}
                 title={t("materialsPanel.tip.saveToLibrary")}
                 onClick={() => saveToLibrary(editingMaterial)}
@@ -581,6 +631,26 @@ export function MaterialsPanel({
               options={MATERIAL_PRESET_NAMES.map((p) => ({ value: p, label: p }))}
               onChange={(v) => {
                 if (v) createPreset(v as MaterialPresetName);
+              }}
+            />
+            <button
+              type="button"
+              data-testid="materials-import-pbr-pack"
+              style={toolBtn}
+              onClick={() => pbrInputRef.current?.click()}
+            >
+              {t("materialsPanel.btn.importPbr")}
+            </button>
+            <input
+              ref={pbrInputRef}
+              type="file"
+              multiple
+              accept=".mtlx,.zip,image/png,image/jpeg,image/webp"
+              style={{ display: "none" }}
+              onChange={(e) => {
+                const files = Array.from(e.target.files ?? []);
+                e.target.value = "";
+                if (files.length > 0) void handleImportPbrFiles(files).catch(() => {});
               }}
             />
             {duplicateButton}
@@ -662,6 +732,21 @@ export function MaterialsPanel({
               </table>
             )}
             <div style={{ borderTop: "1px solid var(--border)", marginTop: 8 }}>
+              <div style={{ display: "flex", alignItems: "center", padding: "4px 6px 2px 2px" }}>
+                <FoldButton
+                  open={presetGalleryFold.open}
+                  name={t("materialsPanel.presets.heading")}
+                  onToggle={presetGalleryFold.toggle}
+                  style={{ ...sectionName, padding: "2px 4px", width: "auto" }}
+                />
+              </div>
+              {presetGalleryFold.open && (
+                <div style={{ padding: "2px 6px 8px" }}>
+                  <MaterialPresetGallery onPickPreset={createPreset} compact />
+                </div>
+              )}
+            </div>
+            <div style={{ borderTop: "1px solid var(--border)", marginTop: 8 }}>
               <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "4px 6px 2px 2px", gap: 4 }}>
                 <FoldButton
                   open={libraryFold.open}
@@ -727,6 +812,12 @@ export function MaterialsPanel({
           onClose={() => setMenu(null)}
         />
       )}
+      <ShaderGraphEditorModal
+        open={shaderGraphOpen}
+        drawing={drawing}
+        material={editingMaterial}
+        onClose={() => setShaderGraphOpen(false)}
+      />
     </div>
   );
 }

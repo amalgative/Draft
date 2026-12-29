@@ -12,6 +12,8 @@ import type { Drawing } from "../../engine/scene/drawing";
 import { historyFor } from "../../engine/commands/historyFor";
 import { serialize } from "../../io/amdr";
 import { documentLabel, newDocument } from "../../state/documents";
+import { describeNewBim } from "../../commands/file/newBimOptions";
+import { hasNewBimServer, requestNewBim } from "../newBimRequest";
 import { useSettingsStore } from "../../state/settingsStore";
 import {
   getWorksetAssignments,
@@ -563,7 +565,15 @@ export function CollabPanel({
 
   const addSpaceBimModel = async () => {
     if (!space) return;
-    const raw = newDrawingName.trim() || "Model";
+    let chosenName = newDrawingName.trim();
+    let summary: string | null = null;
+    if (hasNewBimServer()) {
+      const picked = await requestNewBim();
+      if (!picked) return;
+      chosenName = picked.projectName.trim() || chosenName;
+      summary = describeNewBim(picked);
+    }
+    const raw = chosenName || "Model";
     const name = raw.toLowerCase().endsWith(".ambd") ? raw : [raw, ".ambd"].join("");
     setBusy(true);
     setStatusError(null);
@@ -571,7 +581,11 @@ export function CollabPanel({
       await createDraftSpaceDrawing(space.baseUrl, space.spaceId, space.ticket, name);
       setNewDrawingName("");
       await refreshDraftSpace(space);
-      session.echo(t("collabPanel.bimSetup.bimCreated", { name }));
+      session.echo(
+        t("collabPanel.bimSetup.bimCreated", {
+          name: summary ? `${name} — ${summary}` : name,
+        }),
+      );
     } catch (err) {
       setStatusError(t("collabPanel.error", { detail: errorText(err) }));
     } finally {

@@ -5293,6 +5293,7 @@ legend > .menu-chord {
   display: flex;
   align-items: stretch;
   gap: 1px;
+  min-width: 0;
   height: calc(24px * var(--ui-scale));
   padding: 0 6px;
   border-bottom: 1px solid var(--border);
@@ -7674,8 +7675,10 @@ legend > .menu-chord {
 }
 
 /* Compact workspace switcher when tucked into the top-docked ribbon tab row
-   (macOS native menu bar or hidden menu bar). */
+   (macOS native menu bar or hidden menu bar). Keep `.ribbon-tabs` overflow
+   visible so `.workspace-mode-menu` never clips; shrink the context strip instead. */
 .ribbon-tabs .workspace-mode-bar {
+  flex-shrink: 0;
   align-self: center;
   padding: 0 2px;
   margin-inline-start: 4px;
@@ -7688,11 +7691,17 @@ legend > .menu-chord {
   font-size: calc(11px * var(--ui-scale));
 }
 
+.ribbon-tabs .ribbon-collapse {
+  flex-shrink: 0;
+}
+
 /* Context-sensitive selection action strip in the Ribbon tab bar */
 .ribbon-context-strip {
   display: inline-flex;
   align-items: center;
   gap: 4px;
+  min-width: 0;
+  overflow: hidden;
   margin-inline-end: 6px;
   padding: 1px 6px;
   border-radius: 4px;
@@ -7706,6 +7715,9 @@ legend > .menu-chord {
   font-weight: 600;
   color: var(--accent);
   padding-inline-end: 3px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .ribbon-context-btn {

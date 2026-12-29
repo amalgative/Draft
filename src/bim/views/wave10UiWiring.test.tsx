@@ -4,9 +4,10 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { Drawing } from "../../engine/scene/drawing";
 import { defaultLayers } from "../../engine/scene/layer";
+import { DEFAULT_UNITS } from "../../engine/units/units";
 import { makeCircle, makePolyline } from "../../engine/scene/entity";
 import { CommandSession } from "../../commands/session";
-import { addDocument, resetDocuments, serveDocuments, type DraftDocument } from "../../state/documents";
+import { addDocument, resetDocuments, serveDocuments, setUnitsOf, type DraftDocument } from "../../state/documents";
 import { useSettingsStore } from "../../state/settingsStore";
 import { SettingsPanel } from "../../ui/SettingsPanel";
 import { CamPanel } from "../../ui/panels/CamPanel";
@@ -71,6 +72,7 @@ function serveFixture() {
 function setupRichBimDrawing() {
   const drawing = new Drawing("w10-bim", "W10 BIM");
   drawing.setLayers(defaultLayers());
+  setUnitsOf(drawing, { ...DEFAULT_UNITS, baseUnit: "millimeters" });
   const model = new ElementModel(new IdMinter("w10"));
   const l0 = "w10-L0";
   model.addLevel({ id: l0, name: "L1", elevation: 0, story: true, generatesPlan: true });

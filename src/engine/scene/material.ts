@@ -41,6 +41,8 @@
  *   machine is the same fragility an image already has.
  */
 
+import type { ShaderGraphDoc } from "../render3d/shaderGraph";
+
 /** Linear 0–1 RGBA. `a` is opacity: 1 is opaque. */
 export interface MaterialColor {
   r: number;
@@ -286,6 +288,8 @@ export interface Material {
    * another format. A reader fills it with its own format's tag.
    */
   source?: MaterialSource;
+  /** Optional editable node-graph shader definition that produced this material. */
+  shaderGraph?: ShaderGraphDoc;
 }
 
 /** openNURBS's own defaults for the fields only a 3DM material states — measured on a `new Material()`. */
@@ -307,7 +311,17 @@ export const ON_MATERIAL_DEFAULTS = {
  * the drafter's language — an open string would reach the screen as a token.
  * A reader for a new format adds its tag here and a label beside it.
  */
-export const MATERIAL_SOURCES = ["draft", "3dm", "dxf", "dwg", "step"] as const;
+export const MATERIAL_SOURCES = [
+  "draft",
+  "3dm",
+  "dxf",
+  "dwg",
+  "step",
+  "gltf",
+  "usd",
+  "fbx",
+  "mtlx",
+] as const;
 export type MaterialSource = (typeof MATERIAL_SOURCES)[number];
 
 const colorCopy = (c: MaterialColor): MaterialColor => ({ r: c.r, g: c.g, b: c.b, a: c.a });
@@ -352,6 +366,15 @@ export function cloneMaterial(m: Material): Material {
             ambient: { ...m.channels.ambient },
             diffuse: { ...m.channels.diffuse },
             specular: { ...m.channels.specular },
+          },
+        }
+      : {}),
+    ...(m.shaderGraph
+      ? {
+          shaderGraph: {
+            version: m.shaderGraph.version,
+            nodes: m.shaderGraph.nodes.map((n) => ({ ...n, params: { ...n.params } })),
+            edges: m.shaderGraph.edges.map((e) => ({ ...e })),
           },
         }
       : {}),

@@ -12,6 +12,8 @@ import type { Drawing } from "../../engine/scene/drawing";
 import type { CommandSession } from "../../commands/session";
 import { useModalFocus } from "../../ui/common/modalFocus";
 import { ModalPortal } from "../../ui/common/ModalPortal";
+import { formatBimLength } from "../../commands/file/newBimOptions";
+import { unitsOf } from "../../state/documents";
 import { copyElementsToLevels } from "../element/multiStorey";
 import { syncEmitted } from "../element/sync";
 import { getBimState, notifyBimState } from "../state/bimDocumentStore";
@@ -116,7 +118,7 @@ function CopyToLevelsModal({
                 onChange={() => toggle(l.id)}
               />
               <span>
-                {l.name} ({Math.round(l.elevation)} mm)
+                {l.name} ({formatBimLength(l.elevation, unitsOf(drawing).baseUnit)})
               </span>
             </label>
           ))}

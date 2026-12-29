@@ -446,6 +446,14 @@ export function materialSourceKey(s: MaterialSource | undefined): StringKey {
       return "material.source.dwg";
     case "step":
       return "material.source.step";
+    case "gltf":
+      return "material.source.gltf";
+    case "usd":
+      return "material.source.usd";
+    case "fbx":
+      return "material.source.fbx";
+    case "mtlx":
+      return "material.source.mtlx";
     case undefined:
       return "material.source.unknown";
   }

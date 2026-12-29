@@ -6,6 +6,7 @@ import {
 } from "../../engine/render3d/lightingRig";
 import type { CameraBookmark, CameraBookmarkOrbit } from "../../engine/render3d/cameraBookmarks";
 import type { RenderCaptureOptions } from "../../engine/render3d/renderCapture";
+import { encodeRgbaToPng } from "../../engine/render3d/pngEncode";
 import { guardOrthographicBackground } from "./setupLighting";
 import {
   Color,
@@ -71,6 +72,7 @@ export async function capture3DViewportPng(
   let inkGroup: Group | null = null;
   let inkMat: LineBasicMaterial | null = null;
   let backgroundModified = false;
+  let viewOffsetCam: { clearViewOffset?: () => void } | null = null;
 
   try {
     if (options?.cameraBookmark && applyBookmark) {
@@ -146,40 +148,118 @@ export async function capture3DViewportPng(
       backgroundModified = true;
     }
 
+    if (options?.signal?.aborted) return null;
+
     const ss = options?.supersample === 4 ? 4 : options?.supersample === 2 ? 2 : 1;
-    const renderW = Math.min(4096, Math.round(capW * ss));
-    const renderH = Math.min(4096, Math.round(capH * ss));
-    renderer.setPixelRatio(1);
-    renderer.setSize(renderW, renderH, false);
-    const capAspect = renderH > 0 ? renderW / renderH : 1;
+    const safeW = Math.max(1, Math.min(16384, Math.floor(capW)));
+    const safeH = Math.max(1, Math.min(16384, Math.floor(capH)));
+    const useTiling = safeW * ss > 4096 || safeH * ss > 4096;
+
+    if (!useTiling) {
+      const renderW = Math.min(4096, Math.round(safeW * ss));
+      const renderH = Math.min(4096, Math.round(safeH * ss));
+      renderer.setPixelRatio(1);
+      renderer.setSize(renderW, renderH, false);
+      const capAspect = renderH > 0 ? renderW / renderH : 1;
+      placeCameras(capAspect);
+      const capCam = activeCamera();
+      if (guardOrthographicBackground(scene, capCam, 0xffffff)) {
+        backgroundModified = true;
+      }
+      renderer.render(scene, capCam);
+
+      let outCanvas: HTMLCanvasElement = renderer.domElement;
+      if (ss > 1 && typeof document !== "undefined") {
+        const ds = document.createElement("canvas");
+        ds.width = safeW;
+        ds.height = safeH;
+        const ctx = ds.getContext("2d");
+        if (ctx) {
+          ctx.imageSmoothingEnabled = true;
+          ctx.imageSmoothingQuality = "high";
+          ctx.drawImage(renderer.domElement, 0, 0, safeW, safeH);
+          outCanvas = ds;
+        }
+      }
+
+      const dataUrl = outCanvas.toDataURL("image/png");
+      const b64 = dataUrl.split(",")[1];
+      if (!b64) return null;
+      const bin = atob(b64);
+      const bytes = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      return bytes;
+    }
+
+    if (typeof document === "undefined") return null;
+    const maxTile = Math.min(2048, renderer.capabilities?.maxTextureSize || 2048);
+    const tileSs = ss >= 2 ? 2 : 1;
+    const tileStep = Math.max(256, Math.floor(maxTile / tileSs));
+
+    const capAspect = safeH > 0 ? safeW / safeH : 1;
     placeCameras(capAspect);
-    const capCam = activeCamera();
+    const capCam = activeCamera() as Camera & {
+      setViewOffset?: (
+        fullWidth: number,
+        fullHeight: number,
+        x: number,
+        y: number,
+        width: number,
+        height: number,
+      ) => void;
+      clearViewOffset?: () => void;
+    };
+    if (typeof capCam.setViewOffset !== "function") return null;
+    viewOffsetCam = capCam;
+
     if (guardOrthographicBackground(scene, capCam, 0xffffff)) {
       backgroundModified = true;
     }
-    renderer.render(scene, capCam);
 
-    let outCanvas: HTMLCanvasElement = renderer.domElement;
-    if (ss > 1 && typeof document !== "undefined") {
-      const ds = document.createElement("canvas");
-      ds.width = capW;
-      ds.height = capH;
-      const ctx = ds.getContext("2d");
-      if (ctx) {
-        ctx.imageSmoothingEnabled = true;
-        ctx.imageSmoothingQuality = "high";
-        ctx.drawImage(renderer.domElement, 0, 0, capW, capH);
-        outCanvas = ds;
+    const tilesX = Math.ceil(safeW / tileStep);
+    const tilesY = Math.ceil(safeH / tileStep);
+    const tileCount = tilesX * tilesY;
+    const fullRgba = new Uint8Array(safeW * safeH * 4);
+    const stageCanvas = document.createElement("canvas");
+    stageCanvas.width = tileStep;
+    stageCanvas.height = tileStep;
+    const stageCtx = stageCanvas.getContext("2d");
+    if (!stageCtx) return null;
+
+    renderer.setPixelRatio(1);
+    let tileIdx = 0;
+    for (let ty = 0; ty < safeH; ty += tileStep) {
+      const th = Math.min(tileStep, safeH - ty);
+      for (let tx = 0; tx < safeW; tx += tileStep) {
+        if (options?.signal?.aborted) return null;
+        const tw = Math.min(tileStep, safeW - tx);
+        const renderTw = tw * tileSs;
+        const renderTh = th * tileSs;
+        renderer.setSize(renderTw, renderTh, false);
+        capCam.setViewOffset(safeW, safeH, tx, ty, tw, th);
+        renderer.render(scene, capCam);
+
+        stageCtx.clearRect(0, 0, tw, th);
+        stageCtx.imageSmoothingEnabled = true;
+        stageCtx.imageSmoothingQuality = "high";
+        stageCtx.drawImage(renderer.domElement, 0, 0, renderTw, renderTh, 0, 0, tw, th);
+        const imgData = stageCtx.getImageData(0, 0, tw, th).data;
+        const copyRowBytes = tw * 4;
+        const fullRowBytes = safeW * 4;
+        for (let r = 0; r < th; r++) {
+          const srcOff = r * copyRowBytes;
+          const dstOff = (ty + r) * fullRowBytes + tx * 4;
+          fullRgba.set(imgData.subarray(srcOff, srcOff + copyRowBytes), dstOff);
+        }
+
+        tileIdx += 1;
+        options?.onProgress?.(tileIdx, tileCount);
+        await new Promise((r) => setTimeout(r, 0));
       }
     }
 
-    const dataUrl = outCanvas.toDataURL("image/png");
-    const b64 = dataUrl.split(",")[1];
-    if (!b64) return null;
-    const bin = atob(b64);
-    const bytes = new Uint8Array(bin.length);
-    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-    return bytes;
+    if (options?.signal?.aborted) return null;
+    return await encodeRgbaToPng(fullRgba, safeW, safeH);
   } catch {
     return null;
   } finally {
@@ -206,6 +286,7 @@ export async function capture3DViewportPng(
     restoreSolar?.();
     restorePose?.();
     restoreBookmark?.();
+    viewOffsetCam?.clearViewOffset?.();
     renderer.setPixelRatio(prevDpr);
     renderer.setSize(prev.w, prev.h, false);
     redraw();

@@ -583,6 +583,7 @@ export const SAVE_FORMATS: readonly SaveFormat[] = [
   meshFormat("STL", "stl", "file.stlout", () => import("../../engine/export/mesh").then((m) => m.exportStl)),
   meshFormat("OBJ", "obj", "file.objout", () => import("../../engine/export/mesh").then((m) => m.exportObj)),
   meshFormat("PLY", "ply", "file.plyout", () => import("../../engine/export/plyExport").then((m) => m.exportPly)),
+  meshFormat("USDA", "usda", "file.usdout", () => import("../../engine/export/usdExport").then((m) => m.exportUsda)),
   meshFormat("SAT", "sat", "file.satout", () => import("../../io/acisSatWrite").then((m) => m.exportSat)),
   binaryMeshFormat("GLB", "glb", "file.glbout", () =>
     import("../../engine/export/gltfExport").then((m) => m.exportGlb),

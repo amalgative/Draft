@@ -69,6 +69,22 @@ describe("RENDER command", () => {
       session.submitText("Studio");
       await run4k;
       expect(captureSpy).toHaveBeenCalledWith(3840, 2160, { lightingPreset: "studio" });
+
+      const run8k = session.run(renderCommand);
+      await settle();
+      session.submitText("8K");
+      await settle();
+      session.submitText("");
+      await run8k;
+      expect(captureSpy).toHaveBeenCalledWith(7680, 4320);
+
+      const run16k = session.run(renderCommand);
+      await settle();
+      session.submitText("16K");
+      await settle();
+      session.submitText("");
+      await run16k;
+      expect(captureSpy).toHaveBeenCalledWith(15360, 8640);
     } finally {
       unregister();
     }

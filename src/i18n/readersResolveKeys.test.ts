@@ -128,7 +128,7 @@ const CANONICAL_BY_RULING = new Map([
   // canonical document data stored inside `.amspec.json`, not UI chrome keys.
   ["bim/ui/AddSpecSectionsModal.tsx:387", "{p.title}"],
   ["bim/ui/AddSpecSectionsModal.tsx:403", "{previewPreset.title}"],
-  ["bim/ui/BimQuickDialogs.tsx:452", "{it.title}"],
+  ["bim/ui/BimQuickDialogs.tsx:477", "{it.title}"],
   ["ui/viewports/SpecWorkspaceViewport.tsx:1133", "{item.title}"],
   ["ui/viewports/SpecWorkspaceViewport.tsx:1392", "{o.label}"],
   ["ui/viewports/SpecWorkspaceViewport.tsx:1472", "{activeItem.title}"],

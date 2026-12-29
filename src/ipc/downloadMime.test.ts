@@ -85,6 +85,7 @@ describe("⛔ the MIME table", () => {
       ply: "text/plain",
       sat: "text/plain",
       glb: "model/gltf-binary",
+      usda: "text/plain",
       "3mf": "model/3mf",
       igs: "model/iges",
       "3dm": "application/octet-stream",

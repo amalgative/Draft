@@ -8,10 +8,19 @@
 
 import type { Drawing } from "../../engine/scene/drawing";
 import { entityBounds } from "../../engine/scene/entity";
+import { isImperialUnit } from "../../commands/file/newBimOptions";
+import { unitsOf } from "../../state/documents";
 import type { ElementModel } from "../element/model";
 import { syncEmitted } from "../element/sync";
 import { createCalloutView, resolveBackReference, type SheetViewportRef } from "./cdMarkers";
-import { makeSheet, TITLEBLOCK_FIELDS, type Sheet, type Viewport } from "./sheet";
+import {
+  bimSheetSizeForUnits,
+  makeSheet,
+  sheetSizeLabel,
+  TITLEBLOCK_FIELDS,
+  type Sheet,
+  type Viewport,
+} from "./sheet";
 import { autoArrangeSheetViewports, nextViewportPlacement } from "./sheetComposer";
 import type { View, ViewCropBox } from "./view";
 
@@ -103,9 +112,10 @@ export function createDetailCalloutAndPlaceOnSheet(
     views[0];
   if (!parentView) return null;
 
+  const imperial = isImperialUnit(unitsOf(drawing).baseUnit);
   const calloutCount = views.filter((v) => v.type === "callout").length + 1;
   const label = options.name?.trim() || "Detail " + String(calloutCount);
-  const scale = options.scale && options.scale > 0 ? options.scale : 20;
+  const scale = options.scale && options.scale > 0 ? options.scale : imperial ? 12 : 20;
   const paddingMm = options.paddingMm ?? 300;
   const cropBox = options.cropBox ?? defaultCropFromDrawing(drawing, paddingMm);
 
@@ -116,7 +126,8 @@ export function createDetailCalloutAndPlaceOnSheet(
   if (!sheet) {
     let tb = model.titleblocks()[0];
     if (!tb) {
-      tb = { id: model.mint(), name: "A1", size: "A1", fields: [...TITLEBLOCK_FIELDS] };
+      const defSz = bimSheetSizeForUnits(imperial);
+      tb = { id: model.mint(), name: sheetSizeLabel(defSz), size: defSz, fields: [...TITLEBLOCK_FIELDS] };
       model.addTitleblock(tb);
     }
     sheet = makeSheet(model.mint(), nextDetailSheetNumber(model), "Details");

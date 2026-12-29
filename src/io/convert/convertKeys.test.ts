@@ -62,7 +62,7 @@ describe("⚠⚠ every format has a label, in every language", () => {
     const TOKEN: Partial<Record<FormatId, string>> = {
       dwg: "DWG", dxf: "DXF", "dxf-binary": "DXF", rvt: "RVT", rfa: "RFA", skp: "SKP",
       ifc: "IFC", ifczip: "IFC", step: "STEP", "3dm": "3DM", pdf: "PDF", svg: "SVG",
-      stl: "STL", "stl-binary": "STL", obj: "OBJ", gltf: "glTF", glb: "glTF", zip: "ZIP",
+      stl: "STL", "stl-binary": "STL", obj: "OBJ", gltf: "glTF", glb: "glTF", usd: "USD", zip: "ZIP",
     };
     const missing: string[] = [];
     for (const tag of TAGS) {

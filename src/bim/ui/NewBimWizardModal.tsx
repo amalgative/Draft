@@ -84,7 +84,7 @@ export function NewBimWizardModal({ open, drawing, onClose }: NewBimWizardModalP
     );
     setUnitsOf(drawing, nextUnits);
     useSettingsStore.getState().setUnits(nextUnits);
-    applyBimProjectSetup(state.model, spec);
+    applyBimProjectSetup(state.model, { ...spec, imperial });
     syncEmitted(drawing, state.model, t("bim.wizard.applyAction"));
     notifyBimState(drawing);
     onClose();

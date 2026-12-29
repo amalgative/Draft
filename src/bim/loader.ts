@@ -28,7 +28,7 @@ import { precisionDefaults, useSettingsStore } from "../state/settingsStore";
 import { defaultDrawingUnitsFor } from "../engine/units/unitSystem";
 import { withPrecisionDefaults } from "../engine/units/units";
 import { applyBimProjectSetup } from "./element/multiStorey";
-import type { NewBimOptions } from "../commands/file/newBimOptions";
+import { isImperialUnit, type NewBimOptions } from "../commands/file/newBimOptions";
 import { registerBimCanvasHooks, type BimCanvasHooks, type BimGestureHandle } from "../state/bimCanvasHooks";
 import { collectDocumentStudios, restoreDocumentStudios } from "../state/documentStudiosPersistence";
 import type { CommandContext, CommandDef } from "../commands/types";
@@ -876,6 +876,7 @@ export async function initNewBimDocument(
       latitudeDeg: 37.77,
       trueNorthDeg: options.trueNorthDeg,
       starterKit: options.starterKit,
+      imperial: isImperialUnit(baseUnit),
     });
   }
   if (!model.activeView()) {

@@ -10,6 +10,8 @@ import { useLanguage } from "../../i18n/useLanguage";
 import type { Drawing } from "../../engine/scene/drawing";
 import { Select } from "../../ui/common/Select";
 import { bus } from "../../ipc/bus";
+import { formatBimLength, isImperialUnit } from "../../commands/file/newBimOptions";
+import { unitsOf } from "../../state/documents";
 import { FAMILY_DISCIPLINES, type FamilyDiscipline } from "../element/family";
 import {
   FAMILY_CONNECTOR_KINDS,
@@ -382,6 +384,10 @@ export function BimFamilyEditBanner({ drawing }: { drawing: Drawing }) {
           );
           const dVal = res.values.depth ?? (Number(stretchD) || 600);
           const hVal = res.values.height ?? (Number(stretchH) || 800);
+          const u = unitsOf(drawing).baseUnit;
+          if (isImperialUnit(u)) {
+            return [formatBimLength(wNum, u), formatBimLength(dVal, u), formatBimLength(hVal, u)].join("×");
+          }
           return Math.round(wNum) + "×" + Math.round(dVal) + "×" + Math.round(hVal) + " mm";
         })()}
       </span>

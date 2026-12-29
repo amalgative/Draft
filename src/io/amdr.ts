@@ -25,6 +25,7 @@ import { VISUAL_STYLES, type VisualStyle } from "../engine/render3d/visualStyle"
 import { LIGHTING_PRESET_IDS, type LightingPresetId } from "../engine/render3d/lightingRig";
 import { normalizeUcs } from "../engine/scene/ucs";
 import { MATERIAL_SOURCES, TEXTURE_SLOTS, type Material } from "../engine/scene/material";
+import { isShaderGraphDoc, type ShaderGraphDoc } from "../engine/render3d/shaderGraph";
 import { firstById, type SystemDefinition } from "../engine/system/systemDefinition";
 import { rebuildOldFillets } from "../engine/scene/filletRepair";
 import { distrustStaleChamferRecords } from "../engine/scene/chamfer";
@@ -717,6 +718,7 @@ const MaterialRow = z.object({
    * which is complete without it. Absent in every file written before 0.6.5.
    */
   source: z.enum(MATERIAL_SOURCES).optional().catch(undefined),
+  shaderGraph: z.custom<ShaderGraphDoc>((v) => isShaderGraphDoc(v)).optional().catch(undefined),
 });
 
 const ConstraintPointRefRow = z.discriminatedUnion("part", [

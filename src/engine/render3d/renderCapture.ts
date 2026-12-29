@@ -1,4 +1,5 @@
-import type { LightingPresetId, ProjectionMode } from "./lightingRig";
+import type { Camera, Object3D, Scene } from "three";
+import type { LightingPresetId, LightingRigState, ProjectionMode } from "./lightingRig";
 import type { CameraBookmark, CameraBookmarkOrbit } from "./cameraBookmarks";
 
 export type RenderStyle3D = "pbr" | "clay" | "clayInk" | "technical" | "whiteCard";
@@ -15,6 +16,8 @@ export interface RenderCaptureOptions {
   readonly cameraProjection?: ProjectionMode;
   readonly solarOverride?: { readonly azimuthDeg: number; readonly elevationDeg: number };
   readonly azimuthDeltaDeg?: number;
+  readonly signal?: AbortSignal;
+  readonly onProgress?: (done: number, total: number) => void;
 }
 
 export type Render3DCaptureFn = (
@@ -23,8 +26,39 @@ export type Render3DCaptureFn = (
   options?: RenderCaptureOptions,
 ) => Promise<Uint8Array | null>;
 
+export interface Render3DSceneHandle {
+  readonly scene: Scene;
+  readonly camera: Camera;
+  readonly rig: LightingRigState;
+  readonly excludeObjects?: ReadonlySet<Object3D>;
+}
+
+export type Render3DSceneProvider = () => Render3DSceneHandle | null;
+
 const captures = new Map<string, Render3DCaptureFn>();
+const sceneProviders = new Map<string, Render3DSceneProvider>();
 let activePaneId: string | null = null;
+
+/** Register a live scene snapshot provider for path tracing. */
+export function registerRender3DSceneProvider(
+  paneId: string,
+  fn: Render3DSceneProvider,
+): () => void {
+  sceneProviders.set(paneId, fn);
+  if (!activePaneId) activePaneId = paneId;
+  return () => {
+    if (sceneProviders.get(paneId) === fn) sceneProviders.delete(paneId);
+  };
+}
+
+/** Retrieve the active 3D scene handle for path tracing, or `null` if unavailable. */
+export function getActiveRender3DScene(paneId?: string): Render3DSceneHandle | null {
+  const provider =
+    (paneId ? sceneProviders.get(paneId) : undefined) ??
+    (activePaneId ? sceneProviders.get(activePaneId) : undefined) ??
+    sceneProviders.values().next().value;
+  return provider ? provider() : null;
+}
 
 /** Register an offscreen/hi-res capture callback for a mounted 3D viewport pane. */
 export function registerRender3DCapture(paneId: string, fn: Render3DCaptureFn): () => void {

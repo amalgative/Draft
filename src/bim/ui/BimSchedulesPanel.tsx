@@ -9,6 +9,13 @@ import { ModifyEntitiesCommand } from "../../engine/commands/entityCommands";
 import { makeTable, withCells } from "../../commands/draw/tableCommands";
 import { Select } from "../../ui/common/Select";
 import { bus } from "../../ipc/bus";
+import { useSettingsStore } from "../../state/settingsStore";
+import { unitsOf } from "../../state/documents";
+import {
+  displayNumberToMm,
+  isImperialUnit,
+  mmToDisplayNumber,
+} from "../../commands/file/newBimOptions";
 import { elementOfEmitted } from "../element/solve";
 import { resolveRoom } from "../element/room";
 import {
@@ -97,6 +104,34 @@ const SCHEDULE_PRESETS: readonly SchedulePreset[] = [
 
 const COMPUTED_SET = new Set<string>(COMPUTED_FIELDS);
 const SCHEDULE_GENERATED_BY = "schedule:bim";
+const M2_TO_FT2 = 10.7639104;
+
+function scheduleFieldUnit(
+  presetId: SchedulePresetId,
+  colKey: string,
+  imperial: boolean,
+): "in" | "ft" | null {
+  if (!imperial) return null;
+  if (
+    colKey === "width" ||
+    colKey === "depth" ||
+    colKey === "thickness" ||
+    colKey === "sillHeight"
+  ) {
+    return "in";
+  }
+  if (colKey === "height") {
+    return presetId === "doors" || presetId === "windows" ? "in" : "ft";
+  }
+  return null;
+}
+
+function parseSortableNumber(raw: string): number | null {
+  const cleaned = raw.trim().replace(/(?:\s*ft²|\s*m²|'|")$/i, "").trim();
+  if (cleaned === "") return null;
+  const n = Number(cleaned);
+  return Number.isFinite(n) ? n : null;
+}
 
 function csvEscape(cell: string): string {
   if (/[",\n\r]/.test(cell)) return `"${cell.replace(/"/g, '""')}"`;
@@ -127,6 +162,8 @@ interface BuiltTableData {
 
 export function BimSchedulesPanel({ drawing }: { drawing: Drawing }) {
   useLanguage();
+  useSettingsStore((s) => s.units.baseUnit);
+  const imperial = isImperialUnit(unitsOf(drawing).baseUnit);
   const [rev, bump] = useState(0);
   const [presetId, setPresetId] = useState<SchedulePresetId>("doors");
   const [itemize, setItemize] = useState(true);
@@ -217,29 +254,27 @@ export function BimSchedulesPanel({ drawing }: { drawing: Drawing }) {
         t("bim.areaPlan.gross"),
       ];
       const keys = ["number", "name", "level", "__net", "__rentable", "__gross"];
-      const entries = areaRows.map((ar) => ({
-        row: {
-          key: ar.roomId,
-          count: 1,
-          elementIds: [ar.roomId],
-          cells: {
-            number: ar.number,
-            name: ar.name,
-            level: ar.levelName,
-            __net: ar.netAreaM2.toFixed(2),
-            __rentable: ar.rentableAreaM2.toFixed(2),
-            __gross: ar.grossAreaM2.toFixed(2),
-          },
-        } as ScheduleRow,
-        cells: [
-          ar.number,
-          ar.name,
-          ar.levelName,
-          ar.netAreaM2.toFixed(2),
-          ar.rentableAreaM2.toFixed(2),
-          ar.grossAreaM2.toFixed(2),
-        ],
-      }));
+      const entries = areaRows.map((ar) => {
+        const net = imperial ? (ar.netAreaM2 * M2_TO_FT2).toFixed(1) + " ft²" : ar.netAreaM2.toFixed(2);
+        const rentable = imperial ? (ar.rentableAreaM2 * M2_TO_FT2).toFixed(1) + " ft²" : ar.rentableAreaM2.toFixed(2);
+        const gross = imperial ? (ar.grossAreaM2 * M2_TO_FT2).toFixed(1) + " ft²" : ar.grossAreaM2.toFixed(2);
+        return {
+          row: {
+            key: ar.roomId,
+            count: 1,
+            elementIds: [ar.roomId],
+            cells: {
+              number: ar.number,
+              name: ar.name,
+              level: ar.levelName,
+              __net: net,
+              __rentable: rentable,
+              __gross: gross,
+            },
+          } as ScheduleRow,
+          cells: [ar.number, ar.name, ar.levelName, net, rentable, gross],
+        };
+      });
       return {
         title: t(preset.labelKey),
         keys,
@@ -271,14 +306,29 @@ export function BimSchedulesPanel({ drawing }: { drawing: Drawing }) {
       const res = scheduleRows(state.model, def, elements);
       for (const group of res.groups) {
         for (const row of group.rows) {
-          const cells = fields.map((k) => formatCell(row.cells[k]));
+          const cells = fields.map((k) => {
+            const raw = row.cells[k];
+            const unit = scheduleFieldUnit(preset.id, k, imperial);
+            if (unit && typeof raw === "number" && Number.isFinite(raw)) {
+              const disp = mmToDisplayNumber(raw, unit);
+              return unit === "in" ? String(disp) + '"' : String(disp) + "'";
+            }
+            return formatCell(raw);
+          });
           if (preset.withRoomArea) {
             let areaMm2 = 0;
             for (const eid of row.elementIds) {
               const el = state.model.element(eid);
               if (el) areaMm2 += resolveRoom(state.model, el).area ?? 0;
             }
-            cells.push(areaMm2 > 0 ? `${(areaMm2 / 1e6).toFixed(1)} m²` : "—");
+            const areaM2 = areaMm2 / 1e6;
+            cells.push(
+              areaMm2 > 0
+                ? imperial
+                  ? (areaM2 * M2_TO_FT2).toFixed(1) + " ft²"
+                  : areaM2.toFixed(1) + " m²"
+                : "—",
+            );
           }
           allRows.push({ row, cells });
         }
@@ -304,9 +354,9 @@ export function BimSchedulesPanel({ drawing }: { drawing: Drawing }) {
         filteredRows.sort((a, b) => {
           const va = a.cells[idx] ?? "";
           const vb = b.cells[idx] ?? "";
-          const na = Number(va);
-          const nb = Number(vb);
-          if (va !== "" && vb !== "" && Number.isFinite(na) && Number.isFinite(nb)) {
+          const na = parseSortableNumber(va);
+          const nb = parseSortableNumber(vb);
+          if (na !== null && nb !== null) {
             return (na - nb) * mult;
           }
           return va.localeCompare(vb) * mult;
@@ -320,7 +370,7 @@ export function BimSchedulesPanel({ drawing }: { drawing: Drawing }) {
       headings,
       rows: filteredRows,
     };
-  }, [state, preset, itemize, filterText, sortCol, takeoffReport]);
+  }, [state, preset, itemize, filterText, sortCol, takeoffReport, imperial]);
 
   if (!state || !tableData) return null;
 
@@ -359,7 +409,19 @@ export function BimSchedulesPanel({ drawing }: { drawing: Drawing }) {
   const commitCellEdit = (row: ScheduleRow, colKey: string, nextRaw: string) => {
     setEditing(null);
     if (COMPUTED_SET.has(colKey) || colKey.startsWith("__")) return;
-    const parsed = parseCellInput(nextRaw, row.cells[colKey]);
+    const unit = scheduleFieldUnit(preset.id, colKey, imperial);
+    let parsed: string | number | boolean;
+    if (unit) {
+      const cleaned = nextRaw.trim().replace(/['"]$/, "").trim();
+      const n = Number(cleaned);
+      if (cleaned !== "" && Number.isFinite(n)) {
+        parsed = displayNumberToMm(n, unit);
+      } else {
+        parsed = parseCellInput(nextRaw, row.cells[colKey]);
+      }
+    } else {
+      parsed = parseCellInput(nextRaw, row.cells[colKey]);
+    }
     if (formatCell(row.cells[colKey]) === formatCell(parsed)) return;
     const res = editScheduleCell(state.model, row, colKey, parsed);
     if ("refused" in res) {
@@ -661,7 +723,7 @@ export function BimSchedulesPanel({ drawing }: { drawing: Drawing }) {
                 for (const def of merged.parameters) state.model.addProjectParameter(def);
                 notifyBimState(drawing);
                 setNotice(t("bim.params.imported", { added: String(merged.added), updated: String(merged.updated) }));
-              });
+              }).catch(() => {});
             }}
           />
         </div>
@@ -1001,7 +1063,13 @@ export function BimSchedulesPanel({ drawing }: { drawing: Drawing }) {
                           key={colKey}
                           onClick={() => {
                             if (isEditable && !isEditing) {
-                              setEditing({ rowKey, colKey, value: cellText });
+                              const unit = scheduleFieldUnit(preset.id, colKey, imperial);
+                              const rawVal = entry.row.cells[colKey];
+                              const initial =
+                                unit && typeof rawVal === "number" && Number.isFinite(rawVal)
+                                  ? String(mmToDisplayNumber(rawVal, unit))
+                                  : cellText;
+                              setEditing({ rowKey, colKey, value: initial });
                             }
                           }}
                           style={{

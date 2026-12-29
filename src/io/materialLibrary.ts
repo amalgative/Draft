@@ -1,6 +1,7 @@
 import type { Material, MaterialColor, MaterialPbr, MaterialTexture, TextureSlot } from "../engine/scene/material";
 import { TEXTURE_SLOTS } from "../engine/scene/material";
 import { newMaterial, newMaterialId } from "../engine/scene/materialEdit";
+import { isShaderGraphDoc } from "../engine/render3d/shaderGraph";
 import { listDir, readTextFile, writeTextFile } from "../ipc/commands";
 import type { DirEntry } from "../ui/common/fileDialogModel";
 import { browserDirPath, isBrowserDirPath, parseBrowserDirPath } from "../ipc/browserDirs";
@@ -176,6 +177,7 @@ export function parseMaterialPreset(text: string, fallbackName = "Material"): Ma
     textures: parseTextures(obj.textures),
     ...(pbr ? { pbr } : {}),
     ...(typeof obj.description === "string" ? { description: obj.description } : {}),
+    ...(isShaderGraphDoc(obj.shaderGraph) ? { shaderGraph: obj.shaderGraph } : {}),
     source: "draft",
   };
 }

@@ -98,6 +98,16 @@ export const plyOutCommand: CommandDef = {
   },
 };
 
+export const usdOutCommand: CommandDef = {
+  id: "file.usdout",
+  title: "USD Export",
+  aliases: ["usdout", "usdexport", "usda"],
+
+  async run(ctx) {
+    await exportMesh(ctx, "usda");
+  },
+};
+
 export const glbOutCommand: CommandDef = {
   id: "file.glbout",
   title: "GLB Export",

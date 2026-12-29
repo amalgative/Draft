@@ -16,6 +16,8 @@ const RESOLUTIONS: Record<string, readonly [number, number]> = {
   FullHD: [1920, 1080],
   QHD: [2560, 1440],
   "4K": [3840, 2160],
+  "8K": [7680, 4320],
+  "16K": [15360, 8640],
 };
 
 const SINGLE_STYLE_KEYWORDS = ["Current", "Studio", "Daylight", "Warm", "Night", "Clay", "Technical", "Transparent"] as const;
@@ -41,7 +43,7 @@ function matchResolution(raw: string): readonly [number, number] | null {
 }
 
 /**
- * RENDER — capture the active 3D viewport at a high-resolution preset (HD / FullHD / QHD / 4K)
+ * RENDER — capture the active 3D viewport at a high-resolution preset (HD / FullHD / QHD / 4K / 8K / 16K)
  * with optional lighting preset, Clay/Technical matte style, transparent background, or Batch
  * bookmark rendering, exported to PNG.
  */

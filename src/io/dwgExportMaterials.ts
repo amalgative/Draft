@@ -216,6 +216,7 @@ const READ_BACK: { readonly [K in keyof Required<Material>]: MaterialLoss | "ide
   description: "description",
   channelFlags: "channelsOff",
   textures: "textureMapping",
+  shaderGraph: "pbr",
 };
 
 /** What `m` would lose between the writer and Draft's own DWG reader. */

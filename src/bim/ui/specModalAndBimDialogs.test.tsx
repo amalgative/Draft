@@ -6,7 +6,8 @@ import { Drawing } from "../../engine/scene/drawing";
 import type { CommandSession } from "../../commands/session";
 import { bus } from "../../ipc/bus";
 import { dispatchUiCommand } from "../../ui/dialogFirst";
-import { addDocument, resetDocuments } from "../../state/documents";
+import { addDocument, resetDocuments, setUnitsOf, unitsOf } from "../../state/documents";
+import { formatBimLength } from "../../commands/file/newBimOptions";
 import { makePresetMaterial } from "../../engine/render3d/pbrMaterials";
 import { ensureBimState } from "../state/bimDocumentStore";
 import { getBimToolOptions, updateBimToolOptions } from "../state/placementOptions";
@@ -221,6 +222,7 @@ describe("Phase 1-5: AddSpecSectionsModal & BIM dialog-first routing", () => {
 
   it("supports inline tool options, BIM context menu actions, and sheet size/duplicate guards", async () => {
     const drawing = new Drawing("bim-inline-opts", "BimInlineOpts");
+    setUnitsOf(drawing, { ...unitsOf(drawing), baseUnit: "millimeters", lengthType: "decimal" });
     const st = ensureBimState(drawing);
     updateBimToolOptions({ offsetDistanceMm: 1000, mirrorCopy: true, gridSequence: "auto", gridBubbleStart: true, gridBubbleEnd: true });
 
@@ -516,5 +518,82 @@ describe("Phase 1-5: AddSpecSectionsModal & BIM dialog-first routing", () => {
     expect(st.model.sheet(s1.id)?.name).toBe("Renamed Sheet");
     sw.cleanup();
     resetDocuments();
+  });
+
+  it("generates grids from BimLevelsModal and exposes roofTrim mode pills in BimToolOptionsBar", () => {
+    const drawing = new Drawing("grids-roof-doc", "GridsRoof");
+    const st = ensureBimState(drawing);
+    const levelsView = mountEl(<BimLevelsModal open drawing={drawing} onClose={() => {}} />);
+    click(document.body.querySelector('[data-testid="bim-grids-generate-btn"]'));
+    expect(st.model.grids().length).toBe(7); // default 4 X + 3 Y
+    levelsView.cleanup();
+
+    const submitted: string[] = [];
+    const fakeSession = {
+      activeCommand: { id: "bim.roofTrim" },
+      submitText: (text: string) => submitted.push(text),
+      cancel: () => {},
+      run: async () => null,
+    } as unknown as CommandSession;
+    const barView = mountEl(<BimToolOptionsBar drawing={drawing} session={fakeSession} />);
+    click(document.body.querySelector('[data-testid="bim-roof-trim-mode-fascia"]'));
+    click(document.body.querySelector('[data-testid="bim-roof-trim-mode-gutter"]'));
+    click(document.body.querySelector('[data-testid="bim-roof-trim-mode-soffit"]'));
+    expect(submitted).toEqual(["fascia", "gutter", "soffit"]);
+    barView.cleanup();
+  });
+
+  it("formats Imperial BIM lengths, manages level/grid deletion & rename, and cross-links Specs", () => {
+    expect(formatBimLength(3048, "inches")).toBe("10'-0\"");
+    expect(formatBimLength(2591, "inches")).toBe("8'-6\"");
+    expect(formatBimLength(-3048, "feet")).toBe("-10'-0\"");
+    expect(formatBimLength(3048, "millimeters")).toBe("3048 mm");
+
+    const drawing = new Drawing("imp-levels-doc", "ImpLevels");
+    setUnitsOf(drawing, { ...unitsOf(drawing), baseUnit: "inches", lengthType: "architectural" });
+    const st = ensureBimState(drawing);
+    const l2 = st.model.levels()[1]!;
+    expect(st.model.deleteLevel(l2.id)).toBe(true);
+    expect(st.model.levels().length).toBe(1);
+    // Cannot delete the last remaining level
+    expect(st.model.deleteLevel(st.model.levels()[0]!.id)).toBe(false);
+
+    const gId = st.model.mint();
+    st.model.addGrid({
+      id: gId,
+      name: "1",
+      sequence: "number",
+      start: { x: 0, y: 0 },
+      end: { x: 0, y: 3000 },
+      bubbleStart: false,
+      bubbleEnd: true,
+      bottomLevelId: null,
+      topLevelId: null,
+    });
+    expect(st.model.updateGrid(gId, { name: "G1" })?.name).toBe("G1");
+    expect(st.model.deleteGrid(gId)).toBe(true);
+    expect(st.model.grids().length).toBe(0);
+
+    // Imperial offset presets in BimToolOptionsBar
+    const fakeSession = {
+      activeCommand: { id: "bim.offset" },
+      submitText: () => {},
+      cancel: () => {},
+      run: async () => null,
+    } as unknown as CommandSession;
+    const barView = mountEl(<BimToolOptionsBar drawing={drawing} session={fakeSession} />);
+    expect(document.body.querySelector('[data-testid="bim-tool-opt-offset-152"]')?.textContent).toBe('6"');
+    expect(document.body.querySelector('[data-testid="bim-tool-opt-offset-3048"]')?.textContent).toBe("10'");
+    barView.cleanup();
+
+    // BimSpecAssignModal Unassigned filter & Specs Studio jump
+    const modes: string[] = [];
+    const offMode = bus.on("pane:mode", (p) => modes.push(p.mode));
+    const specView = mountEl(<BimSpecAssignModal open drawing={drawing} onClose={() => {}} />);
+    click(document.body.querySelector('[data-testid="bim-spec-assign-tab-category"]'));
+    click(document.body.querySelector('[data-testid="bim-spec-assign-open-studio"]'));
+    expect(modes).toEqual(["specs"]);
+    offMode();
+    specView.cleanup();
   });
 });

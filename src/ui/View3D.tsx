@@ -124,7 +124,10 @@ import {
   uvScaleForBaseUnit,
   resolveEntityMaterial,
 } from "../engine/render3d/pbrMaterials";
-import { registerRender3DCapture } from "../engine/render3d/renderCapture";
+import {
+  registerRender3DCapture,
+  registerRender3DSceneProvider,
+} from "../engine/render3d/renderCapture";
 import { getCamPreview, subscribeCamPreview } from "../engine/cam/camPreviewStore";
 import { sampleCamSimulation } from "../engine/cam/camSimulation";
 import { currentPeers, onPresenceChange, publishLocalPresence } from "../commands/version/shareCommands";
@@ -2137,6 +2140,16 @@ export function View3D({
       lighting.markShadowsDirty();
       draw();
     };
+    const offSceneProvider = registerRender3DSceneProvider(paneId, () =>
+      disposed
+        ? null
+        : {
+            scene,
+            camera: fpState?.active ? perspCamera : activeCamera(),
+            rig: getLightingState(),
+            excludeObjects: new Set([refPlaneGroup]),
+          },
+    );
     const offCapture = registerRender3DCapture(paneId, (capW, capH, options) =>
       capture3DViewportPng(
         {
@@ -5018,6 +5031,7 @@ export function View3D({
       offStyle();
       offPaneStyle();
       offCapture();
+      offSceneProvider();
       offCamPreview();
       offPeers3d();
       disposePeerMarkers();
@@ -5726,6 +5740,30 @@ export function View3D({
             }}
           >
             {t("walkthrough.hud.settings")}
+          </button>
+          <button
+            type="button"
+            data-testid="view3d-walk-lowpower-btn"
+            aria-pressed={perfModeSetting === "lowPower"}
+            onClick={() =>
+              useSettingsStore.getState().setDrafting({
+                performanceMode: perfModeSetting === "lowPower" ? "auto" : "lowPower",
+              })
+            }
+            style={{
+              padding: "2px 7px",
+              borderRadius: 4,
+              border: perfModeSetting === "lowPower" ? "1px solid var(--accent)" : "1px solid var(--border)",
+              background:
+                perfModeSetting === "lowPower"
+                  ? "color-mix(in srgb, var(--accent) 20%, transparent)"
+                  : "var(--hud-control-bg)",
+              color: "var(--canvas-text)",
+              cursor: "pointer",
+              fontSize: 11,
+            }}
+          >
+            {t("3d.perfMode.lowPower")}
           </button>
           <span
             data-testid="view3d-walk-controller"

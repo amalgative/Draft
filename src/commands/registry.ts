@@ -701,6 +701,12 @@ registry.register(
 );
 registry.register(
   lazyCommand(
+    { id: "file.usdout", title: "USD Export", aliases: ["usdout", "usdexport", "usda"] },
+    () => import("./file/meshCommands").then((m) => m.usdOutCommand),
+  ),
+);
+registry.register(
+  lazyCommand(
     { id: "file.glbout", title: "GLB Export", aliases: ["glbout", "gltfout", "glb"] },
     () => import("./file/meshCommands").then((m) => m.glbOutCommand),
   ),

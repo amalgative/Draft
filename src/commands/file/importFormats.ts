@@ -1010,6 +1010,48 @@ export const IMPORT_FORMATS: readonly ImportFormat[] = [
     },
   },
   {
+    label: "USD",
+    extensions: ["usd", "usda", "usdc", "usdz"],
+    async importFrom(ctx, path) {
+      let bytes: Uint8Array;
+      try {
+        bytes = await readFileBytes(path);
+      } catch (err) {
+        ctx.echo(couldNotReadMessage(path, err), "error");
+        return false;
+      }
+      const { readUsd } = await import("../../io/usdImport");
+      const read = await readUsd(bytes);
+      if (!read.ok) {
+        ctx.echo(t("fileImport.refuse.notUsd", { file: path }), "error");
+        return false;
+      }
+      const { meshEntitiesFor } = await import("../../io/meshImport");
+      return placeMesh(ctx, path, read.value, "fileImport.use.usdLabel", meshEntitiesFor);
+    },
+  },
+  {
+    label: "FBX",
+    extensions: ["fbx"],
+    async importFrom(ctx, path) {
+      let bytes: Uint8Array;
+      try {
+        bytes = await readFileBytes(path);
+      } catch (err) {
+        ctx.echo(couldNotReadMessage(path, err), "error");
+        return false;
+      }
+      const { readFbx } = await import("../../io/fbxImport");
+      const read = await readFbx(bytes);
+      if (!read.ok) {
+        ctx.echo(t("fileImport.refuse.notFbx", { file: path }), "error");
+        return false;
+      }
+      const { meshEntitiesFor } = await import("../../io/meshImport");
+      return placeMesh(ctx, path, read.value, "fileImport.use.fbxLabel", meshEntitiesFor);
+    },
+  },
+  {
     label: "DWF",
     extensions: ["dwf", "dwfx"],
     async importFrom(ctx, path) {
@@ -1141,7 +1183,7 @@ function placeMesh(
   label: StringKey,
   meshEntitiesFor: typeof import("../../io/meshImport").meshEntitiesFor,
 ): boolean {
-  const { bodies, report } = read;
+  const { bodies, report, materials } = read;
 
   if (!bodies.length) {
     ctx.echo(t("fileImport.refuse.meshEmpty", { file: path }), "error");
@@ -1154,6 +1196,10 @@ function placeMesh(
     return false;
   }
 
+  if (materials && materials.length > 0) {
+    for (const mat of materials) ctx.drawing.setMaterial(mat);
+  }
+
   const entities = meshEntitiesFor(bodies, path, () => ctx.nextId(), ctx.drawing.activeLayer);
   ctx.history.execute(new AddEntitiesCommand(ctx.drawing, entities as never, t(label)));
   ctx.echo(
@@ -1162,6 +1208,9 @@ function placeMesh(
       triangles: tPlural("count.triangles", report.triangles),
     }),
   );
+  if (materials && materials.length > 0) {
+    ctx.echo(tPlural("fileImport.echo.threeDmMaterials", materials.length));
+  }
 
   for (const [what, count] of report.skipped) {
     ctx.echo(t("fileImport.echo.skipped", { what: reasonLabel(what), count }), "error");

@@ -12,6 +12,16 @@ import {
 import { executeRedlinePublish } from "../../commands/layout/publishRedlineCommand";
 import { bus } from "../../ipc/bus";
 import { useSettingsStore } from "../../state/settingsStore";
+import { unitsOf } from "../../state/documents";
+import {
+  bimScaleOptions,
+  displayNumberToMm,
+  formatBimLength,
+  formatBimScale,
+  isImperialUnit,
+  mmToDisplayNumber,
+  replaceUnitParen,
+} from "../../commands/file/newBimOptions";
 import { Select } from "../../ui/common/Select";
 import { syncEmitted } from "../element/sync";
 import { updateLevelElevation } from "../element/directEdit";
@@ -88,8 +98,10 @@ import { makeBlockRefFields } from "../../engine/scene/block";
 import { DEFAULT_APPEARANCE, entityBounds, type Entity } from "../../engine/scene/entity";
 import {
   alreadyPlaced,
+  bimSheetSizeForUnits,
   makeSheet,
   SHEET_SIZES,
+  sheetSizeLabel,
   TITLEBLOCK_FIELDS,
   type Titleblock,
 } from "../views/sheet";
@@ -104,13 +116,14 @@ import {
 import { historyFor } from "../../engine/commands/historyFor";
 import { ModifyEntitiesCommand } from "../../engine/commands/entityCommands";
 
-const BIM_VIEW_SCALES = [20, 50, 100, 200, 500] as const;
-
 export function BimViewsPanel({ drawing, session }: { drawing: Drawing; session?: CommandSession }) {
   useLanguage();
+  useSettingsStore((s) => s.units.baseUnit);
+  const baseUnit = unitsOf(drawing).baseUnit;
+  const imperial = isImperialUnit(baseUnit);
   const [, bump] = useState(0);
   const [cutLevelId, setCutLevelId] = useState<string>("");
-  const [cutHeightText, setCutHeightText] = useState<string>("1200");
+  const [cutHeightText, setCutHeightText] = useState<string>(() => (imperial ? "4" : "1200"));
   const [rig, setRig] = useState<LightingRigState>(() => getLightingState());
   const [planroomCode, setPlanroomCode] = useState<string>("");
   const [publishingSheetId, setPublishingSheetId] = useState<string | null>(null);
@@ -135,10 +148,15 @@ export function BimViewsPanel({ drawing, session }: { drawing: Drawing; session?
   const [linkDisc, setLinkDisc] = useState<LinkDiscipline>("structural");
   const [renamingViewId, setRenamingViewId] = useState<string | null>(null);
   const [renameDraft, setRenameDraft] = useState<string>("");
-  const [insulWidthMm, setInsulWidthMm] = useState<string>("120");
+  const [onlyUnplacedViews, setOnlyUnplacedViews] = useState<boolean>(false);
+  const [insulWidthMm, setInsulWidthMm] = useState<string>(() => (imperial ? "5.5" : "120"));
   const [regionPattern, setRegionPattern] = useState<DetailOverlayPattern>("hatch");
   const [detailCompId, setDetailCompId] = useState<string>(DETAIL_COMPONENTS[0]?.id ?? "");
 
+  useEffect(() => {
+    setCutHeightText(imperial ? "4" : "1200");
+    setInsulWidthMm(imperial ? "5.5" : "120");
+  }, [imperial]);
   useEffect(() => subscribeBimState(drawing, () => bump((n) => n + 1)), [drawing]);
   useEffect(() => bus.on("view3d:lighting", setRig), []);
 
@@ -162,7 +180,9 @@ export function BimViewsPanel({ drawing, session }: { drawing: Drawing; session?
     const level = levels.find((l) => l.id === levelId);
     if (!level) return;
     const parsed = Number(heightRaw.trim());
-    const heightMm = Number.isFinite(parsed) ? parsed : 1200;
+    const heightMm = Number.isFinite(parsed)
+      ? displayNumberToMm(parsed, imperial ? "ft" : "mm")
+      : 1200;
     updateLightingState({
       clipPlane: {
         enabled: true,
@@ -175,10 +195,11 @@ export function BimViewsPanel({ drawing, session }: { drawing: Drawing; session?
 
   const handleNewSheet = () => {
     if (!state.model.titleblocks().length) {
+      const defSz = bimSheetSizeForUnits(imperial);
       const tbDef: Titleblock = {
         id: state.model.mint(),
-        name: "Standard A1",
-        size: "A1",
+        name: sheetSizeLabel(defSz),
+        size: defSz,
         fields: [...TITLEBLOCK_FIELDS],
       };
       state.model.addTitleblock(tbDef);
@@ -530,6 +551,7 @@ export function BimViewsPanel({ drawing, session }: { drawing: Drawing; session?
               fontSize: 11,
             }}
           />
+          <span style={{ fontSize: 10, color: "var(--text-dim)" }}>{imperial ? "ft" : "mm"}</span>
         </div>
         <div style={{ display: "flex", gap: 6, alignItems: "center", justifyContent: "space-between" }}>
           <label style={{ display: "flex", alignItems: "center", gap: 4, fontSize: 11 }}>
@@ -621,10 +643,23 @@ export function BimViewsPanel({ drawing, session }: { drawing: Drawing; session?
           }}
         >
           <div style={{ fontSize: 10.5, fontWeight: 600, color: "var(--text-dim)", textTransform: "uppercase" }}>
-            {t("bim.views.levelsHeading")}
+            {t("bim.views.levelsHeading") + " (" + (imperial ? "ft" : "mm") + ")"}
           </div>
           {levels.map((lv) => {
             const levelName = lv.name;
+            const unitKey = imperial ? "ft" : "mm";
+            const dispElev = mmToDisplayNumber(lv.elevation, unitKey);
+            const commitElev = (raw: string) => {
+              const parsed = Number(raw);
+              if (!Number.isFinite(parsed)) return;
+              const nextElevMm = displayNumberToMm(parsed, unitKey);
+              if (Math.abs(nextElevMm - lv.elevation) <= 0.01) return;
+              const res = updateLevelElevation(state.model, lv.id, nextElevMm);
+              if (res.ok) {
+                notifyBimState(drawing);
+                syncEmitted(drawing, state.model, t("bim.views.levelsHeading"));
+              }
+            };
             return (
               <div
                 key={lv.id}
@@ -644,8 +679,8 @@ export function BimViewsPanel({ drawing, session }: { drawing: Drawing; session?
                   type="number"
                   aria-label={t("bim.views.levelElevation", { name: levelName })}
                   data-testid={`bim-level-elev-${lv.id}`}
-                  defaultValue={String(lv.elevation)}
-                  key={`${lv.id}:${lv.elevation}`}
+                  defaultValue={String(dispElev)}
+                  key={`${lv.id}:${lv.elevation}:${unitKey}`}
                   style={{
                     minWidth: 0,
                     width: "100%",
@@ -658,24 +693,10 @@ export function BimViewsPanel({ drawing, session }: { drawing: Drawing; session?
                     fontSize: 11,
                     fontVariantNumeric: "tabular-nums",
                   }}
-                  onBlur={(e) => {
-                    const nextElev = Number(e.target.value);
-                    if (!Number.isFinite(nextElev) || nextElev === lv.elevation) return;
-                    const res = updateLevelElevation(state.model, lv.id, nextElev);
-                    if (res.ok) {
-                      notifyBimState(drawing);
-                      syncEmitted(drawing, state.model, t("bim.views.levelsHeading"));
-                    }
-                  }}
+                  onBlur={(e) => commitElev(e.target.value)}
                   onKeyDown={(e) => {
                     if (e.key === "Enter") {
-                      const nextElev = Number(e.currentTarget.value);
-                      if (!Number.isFinite(nextElev) || nextElev === lv.elevation) return;
-                      const res = updateLevelElevation(state.model, lv.id, nextElev);
-                      if (res.ok) {
-                        notifyBimState(drawing);
-                        syncEmitted(drawing, state.model, t("bim.views.levelsHeading"));
-                      }
+                      commitElev(e.currentTarget.value);
                     }
                   }}
                 />
@@ -695,12 +716,10 @@ export function BimViewsPanel({ drawing, session }: { drawing: Drawing; session?
             <Select
               value={String(active.scale)}
               ariaLabel={t("bim.views.scale")}
-              options={[
-                ...(BIM_VIEW_SCALES.includes(active.scale as (typeof BIM_VIEW_SCALES)[number])
-                  ? []
-                  : [{ value: String(active.scale), label: `1:${active.scale}` }]),
-                ...BIM_VIEW_SCALES.map((sc) => ({ value: String(sc), label: `1:${sc}` })),
-              ]}
+              options={bimScaleOptions(baseUnit, active.scale).map((o) => ({
+                value: String(o.denominator),
+                label: o.label,
+              }))}
               onChange={(val) => {
                 const parsed = Number(val);
                 if (!Number.isFinite(parsed) || parsed <= 0) return;
@@ -714,7 +733,11 @@ export function BimViewsPanel({ drawing, session }: { drawing: Drawing; session?
       )}
 
       {/* Section Cut-Line Nudge / Flip */}
-      {active && active.type === "section" && (
+      {active && active.type === "section" && (() => {
+        const nudgeMm = imperial ? 304.8 : 250;
+        const nudgeMinusLabel = imperial ? "-1'" : "-250";
+        const nudgePlusLabel = imperial ? "+1'" : "+250";
+        return (
         <div
           data-testid="bim-views-section-controls"
           style={{ display: "flex", alignItems: "center", gap: 4, flexWrap: "wrap" }}
@@ -734,15 +757,15 @@ export function BimViewsPanel({ drawing, session }: { drawing: Drawing; session?
               const nx = -dy / len;
               const ny = dx / len;
               active.sectionCut = {
-                start: { x: cut.start.x - nx * 250, y: cut.start.y - ny * 250 },
-                end: { x: cut.end.x - nx * 250, y: cut.end.y - ny * 250 },
+                start: { x: cut.start.x - nx * nudgeMm, y: cut.start.y - ny * nudgeMm },
+                end: { x: cut.end.x - nx * nudgeMm, y: cut.end.y - ny * nudgeMm },
                 flip: cut.flip,
               };
               notifyBimState(drawing);
               syncEmitted(drawing, state.model, "SectionNudge");
             }}
           >
-            -250
+            {nudgeMinusLabel}
           </button>
           <button
             type="button"
@@ -756,15 +779,15 @@ export function BimViewsPanel({ drawing, session }: { drawing: Drawing; session?
               const nx = -dy / len;
               const ny = dx / len;
               active.sectionCut = {
-                start: { x: cut.start.x + nx * 250, y: cut.start.y + ny * 250 },
-                end: { x: cut.end.x + nx * 250, y: cut.end.y + ny * 250 },
+                start: { x: cut.start.x + nx * nudgeMm, y: cut.start.y + ny * nudgeMm },
+                end: { x: cut.end.x + nx * nudgeMm, y: cut.end.y + ny * nudgeMm },
                 flip: cut.flip,
               };
               notifyBimState(drawing);
               syncEmitted(drawing, state.model, "SectionNudge");
             }}
           >
-            +250
+            {nudgePlusLabel}
           </button>
           <button
             type="button"
@@ -780,7 +803,8 @@ export function BimViewsPanel({ drawing, session }: { drawing: Drawing; session?
             {t("bim.views.sectionFlip")}
           </button>
         </div>
-      )}
+        );
+      })()}
 
       {/* Elevation Facing Switcher */}
       {active && active.type === "elevation" && (
@@ -830,10 +854,11 @@ export function BimViewsPanel({ drawing, session }: { drawing: Drawing; session?
         const yBot = yOf(vr.bottomMm);
         const yDep = yOf(vr.viewDepthMm);
         const yZero = yOf(0);
+        const rangeUnit = imperial ? "ft" : "mm";
         const updateRange = (key: keyof ViewRange, raw: string) => {
           const parsed = Number(raw.trim());
           if (!Number.isFinite(parsed)) return;
-          active.viewRange = { ...vr, [key]: parsed };
+          active.viewRange = { ...vr, [key]: displayNumberToMm(parsed, rangeUnit) };
           notifyBimState(drawing);
           syncEmitted(drawing, state.model, "View Range");
         };
@@ -1225,10 +1250,18 @@ export function BimViewsPanel({ drawing, session }: { drawing: Drawing; session?
               {/* Cut plane */}
               <line x1={16} y1={yCut} x2={164} y2={yCut} stroke="var(--accent, #a78bfa)" strokeWidth={1.6} strokeDasharray="5 3" />
               <polygon points={`16,${yCut} 22,${yCut - 3} 22,${yCut + 3}`} fill="var(--accent, #a78bfa)" />
-              <text x={156} y={Math.max(9, yTop + 3)} fontSize={7} fill="var(--text-dim)">{vr.topMm}</text>
-              <text x={156} y={Math.max(9, Math.min(72, yCut + 3))} fontSize={7} fill="var(--accent, #a78bfa)">{vr.cutPlaneMm}</text>
-              <text x={156} y={Math.max(9, Math.min(72, yBot + 3))} fontSize={7} fill="var(--text-dim)">{vr.bottomMm}</text>
-              <text x={4} y={Math.max(9, Math.min(72, yDep + 3))} fontSize={7} fill="var(--text-dim)">{vr.viewDepthMm}</text>
+              <text x={176} y={Math.max(9, yTop + 3)} textAnchor="end" fontSize={7} fill="var(--text-dim)">
+                {imperial ? formatBimLength(vr.topMm, baseUnit) : vr.topMm}
+              </text>
+              <text x={176} y={Math.max(9, Math.min(72, yCut + 3))} textAnchor="end" fontSize={7} fill="var(--accent, #a78bfa)">
+                {imperial ? formatBimLength(vr.cutPlaneMm, baseUnit) : vr.cutPlaneMm}
+              </text>
+              <text x={176} y={Math.max(9, Math.min(72, yBot + 3))} textAnchor="end" fontSize={7} fill="var(--text-dim)">
+                {imperial ? formatBimLength(vr.bottomMm, baseUnit) : vr.bottomMm}
+              </text>
+              <text x={4} y={Math.max(9, Math.min(72, yDep + 3))} fontSize={7} fill="var(--text-dim)">
+                {imperial ? formatBimLength(vr.viewDepthMm, baseUnit) : vr.viewDepthMm}
+              </text>
             </svg>
             <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 4 }}>
               {(
@@ -1238,34 +1271,41 @@ export function BimViewsPanel({ drawing, session }: { drawing: Drawing; session?
                   ["bottomMm", "bim.views.rangeBottom"],
                   ["viewDepthMm", "bim.views.rangeDepth"],
                 ] as const
-              ).map(([field, labelKey]) => (
-                <label
-                  key={field}
-                  style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 4, fontSize: 10.5, color: "var(--text-dim)" }}
-                >
-                  <span>{t(labelKey)}</span>
-                  <input
-                    type="text"
-                    inputMode="decimal"
-                    aria-label={t(labelKey)}
-                    defaultValue={String(vr[field])}
-                    key={`${active.id}:${field}:${vr[field]}`}
-                    onBlur={(e) => updateRange(field, e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === "Enter") updateRange(field, (e.target as HTMLInputElement).value);
-                    }}
-                    style={{
-                      width: 56,
-                      padding: "2px 4px",
-                      borderRadius: 3,
-                      border: "1px solid var(--border)",
-                      background: "var(--bg)",
-                      color: "var(--text)",
-                      fontSize: 10.5,
-                    }}
-                  />
-                </label>
-              ))}
+              ).map(([field, labelKey]) => {
+                const shown = mmToDisplayNumber(vr[field], rangeUnit);
+                return (
+                  <label
+                    key={field}
+                    style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 3, fontSize: 10.5, color: "var(--text-dim)" }}
+                  >
+                    <span>{t(labelKey)}</span>
+                    <span style={{ display: "inline-flex", alignItems: "center", gap: 2 }}>
+                      <input
+                        type="text"
+                        inputMode="decimal"
+                        data-testid={`bim-view-range-${field}`}
+                        aria-label={t(labelKey)}
+                        defaultValue={String(shown)}
+                        key={`${active.id}:${field}:${rangeUnit}:${shown}`}
+                        onBlur={(e) => updateRange(field, e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter") updateRange(field, (e.target as HTMLInputElement).value);
+                        }}
+                        style={{
+                          width: 48,
+                          padding: "2px 4px",
+                          borderRadius: 3,
+                          border: "1px solid var(--border)",
+                          background: "var(--bg)",
+                          color: "var(--text)",
+                          fontSize: 10.5,
+                        }}
+                      />
+                      <span style={{ fontSize: 9.5, color: "var(--text-dim)" }}>{rangeUnit}</span>
+                    </span>
+                  </label>
+                );
+              })}
             </div>
             <div style={{ display: "flex", gap: 4, alignItems: "center", paddingTop: 4, borderTop: "1px solid var(--border)" }}>
               <button
@@ -1394,20 +1434,32 @@ export function BimViewsPanel({ drawing, session }: { drawing: Drawing; session?
                           { x: cx - half, y: cy },
                           { x: cx + half, y: cy },
                         ];
+                const battUnit = imperial ? "in" : "mm";
+                const resolvedInsulWidthMm = () =>
+                  Math.max(
+                    10,
+                    displayNumberToMm(Number(insulWidthMm) || (imperial ? 5.5 : 120), battUnit),
+                  );
                 const overlay: DetailOverlayAnnotation = {
                   kind: "detail",
                   id: state.model.mint(),
                   viewId: active.id,
                   detailKind,
                   points,
-                  ...(detailKind === "insulation" ? { widthMm: 120 } : {}),
-                  ...(detailKind === "filledRegion" ? { pattern: "hatch" } : {}),
+                  ...(detailKind === "insulation" ? { widthMm: resolvedInsulWidthMm() } : {}),
+                  ...(detailKind === "filledRegion" ? { pattern: regionPattern } : {}),
                   ...(detailKind === "calloutNote" ? { label: t("bim.detail.defaultNote") } : {}),
                 };
                 state.model.addAnnotation(overlay);
                 notifyBimState(drawing);
                 syncEmitted(drawing, state.model, "AddOverlay");
               };
+              const battUnit = imperial ? "in" : "mm";
+              const resolvedInsulWidthMm = () =>
+                Math.max(
+                  10,
+                  displayNumberToMm(Number(insulWidthMm) || (imperial ? 5.5 : 120), battUnit),
+                );
               const detailKinds: readonly { readonly id: DetailOverlayKind; readonly text: string }[] = [
                 { id: "detailLine", text: t("bim.detail.kind.detailLine") },
                 { id: "filledRegion", text: t("bim.detail.kind.filledRegion") },
@@ -1431,12 +1483,13 @@ export function BimViewsPanel({ drawing, session }: { drawing: Drawing; session?
                   </div>
                   <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap", fontSize: 10.5 }}>
                     <label style={{ display: "inline-flex", alignItems: "center", gap: 4, color: "var(--text-dim)" }}>
-                      <span>{t("bim.detail.widthLabel")}</span>
+                      <span>{replaceUnitParen(t("bim.detail.widthLabel"), battUnit)}</span>
                       <input
                         type="number"
-                        min={10}
+                        min={imperial ? 0.5 : 10}
+                        step={imperial ? 0.5 : 10}
                         value={insulWidthMm}
-                        aria-label={t("bim.detail.widthLabel")}
+                        aria-label={replaceUnitParen(t("bim.detail.widthLabel"), battUnit)}
                         onChange={(e) => setInsulWidthMm(e.target.value)}
                         style={{
                           width: 52,
@@ -1511,7 +1564,7 @@ export function BimViewsPanel({ drawing, session }: { drawing: Drawing; session?
                         style={smallBtn}
                         onClick={() => {
                           if (session) {
-                            const width = Math.max(10, Number(insulWidthMm) || 120);
+                            const width = resolvedInsulWidthMm();
                             void session
                               .run(
                                 makeDetailOverlayCommand(dk.id, {
@@ -1573,29 +1626,35 @@ export function BimViewsPanel({ drawing, session }: { drawing: Drawing; session?
                               />
                             )}
                             {ov.detailKind === "insulation" && (
-                              <input
-                                type="number"
-                                min={10}
-                                data-testid={`bim-detail-width-${ov.id}`}
-                                aria-label={t("bim.detail.widthLabel")}
-                                value={ov.widthMm ?? 120}
-                                onChange={(e) => {
-                                  const w = Number(e.target.value);
-                                  if (!Number.isFinite(w) || w < 10) return;
-                                  updateDetailOverlay(state.model, ov.id, { widthMm: w });
-                                  notifyBimState(drawing);
-                                  syncEmitted(drawing, state.model, "UpdateOverlay");
-                                }}
-                                style={{
-                                  width: 48,
-                                  padding: "1px 4px",
-                                  borderRadius: 3,
-                                  border: "1px solid var(--border)",
-                                  background: "var(--bg-panel)",
-                                  color: "var(--text)",
-                                  fontSize: 10,
-                                }}
-                              />
+                              <span style={{ display: "inline-flex", alignItems: "center", gap: 2 }}>
+                                <input
+                                  type="number"
+                                  min={imperial ? 0.5 : 10}
+                                  step={imperial ? 0.5 : 10}
+                                  data-testid={`bim-detail-width-${ov.id}`}
+                                  aria-label={replaceUnitParen(t("bim.detail.widthLabel"), battUnit)}
+                                  value={mmToDisplayNumber(ov.widthMm ?? 120, battUnit)}
+                                  onChange={(e) => {
+                                    const w = Number(e.target.value);
+                                    if (!Number.isFinite(w)) return;
+                                    const nextMm = displayNumberToMm(w, battUnit);
+                                    if (nextMm < 10) return;
+                                    updateDetailOverlay(state.model, ov.id, { widthMm: nextMm });
+                                    notifyBimState(drawing);
+                                    syncEmitted(drawing, state.model, "UpdateOverlay");
+                                  }}
+                                  style={{
+                                    width: 48,
+                                    padding: "1px 4px",
+                                    borderRadius: 3,
+                                    border: "1px solid var(--border)",
+                                    background: "var(--bg-panel)",
+                                    color: "var(--text)",
+                                    fontSize: 10,
+                                  }}
+                                />
+                                <span style={{ fontSize: 9.5, color: "var(--text-dim)" }}>{battUnit}</span>
+                              </span>
                             )}
                             {ov.detailKind === "filledRegion" && (
                               <div data-testid={`bim-detail-pattern-${ov.id}`} style={{ width: 68 }}>
@@ -1645,201 +1704,283 @@ export function BimViewsPanel({ drawing, session }: { drawing: Drawing; session?
         );
       })()}
 
-      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 6 }}>
-        <div style={{ fontSize: 10.5, textTransform: "uppercase", color: "var(--text-dim)" }}>
-          {t("bim.views.heading")} ({views.length})
-        </div>
-        {levels.length > 0 && (
-          <div style={{ width: 120 }}>
-            <Select
-              value={state.model.activeLevel()?.id ?? levels[0]!.id}
-              ariaLabel={t("bim.views.activeLevel")}
-              options={levels.map((lv) => ({ value: lv.id, label: lv.name }))}
-              onChange={(lvId) => {
-                const match = views.find((vw) => vw.type === "plan" && vw.level === lvId);
-                if (match) {
-                  state.model.setActiveView(match.id);
-                  notifyBimState(drawing);
-                  syncEmitted(drawing, state.model, "Switch View");
-                } else {
-                  const lv = levels.find((l) => l.id === lvId);
-                  if (lv) {
-                    const v = makeView(state.model.mint(), `${lv.name} Plan`, "plan", lvId);
-                    state.model.addView(v);
-                    state.model.setActiveView(v.id);
-                    notifyBimState(drawing);
-                    syncEmitted(drawing, state.model, "Create View");
-                  }
-                }
-              }}
-            />
-          </div>
-        )}
-      </div>
-      {views.map((v) => {
-        const isCurrent = active?.id === v.id;
-        const typeBadge =
-          v.type === "plan"
-            ? "Plan"
-            : v.type === "reflectedCeilingPlan"
-              ? "RCP"
-              : v.type === "threeD"
-                ? "3D"
-                : v.type === "section"
-                  ? "Sec"
-                  : v.type === "elevation"
-                    ? "Elev"
-                    : v.type === "callout"
-                      ? "Callout"
-                      : v.type;
+      {(() => {
+        const unplacedCount = views.filter((v) => !alreadyPlaced(sheets, v.id)).length;
+        const visibleViews = onlyUnplacedViews
+          ? views.filter((v) => !alreadyPlaced(sheets, v.id))
+          : views;
         return (
-          <div
-            key={v.id}
-            data-testid={`bim-view-row-${v.id}`}
-            style={{
-              display: "flex",
-              alignItems: "center",
-              gap: 4,
-              padding: "4px 6px",
-              borderRadius: 3,
-              border: `1px solid ${isCurrent ? "var(--accent)" : "var(--border)"}`,
-              background: isCurrent ? "var(--bg-elev)" : "var(--bg-panel)",
-            }}
-          >
-            {renamingViewId === v.id ? (
-              <input
-                type="text"
-                autoFocus
-                value={renameDraft}
-                aria-label={t("bim.views.rename")}
-                onChange={(e) => setRenameDraft(e.target.value)}
-                onBlur={() => {
-                  const trimmed = renameDraft.trim();
-                  if (trimmed) {
-                    v.name = trimmed;
-                    notifyBimState(drawing);
-                  }
-                  setRenamingViewId(null);
-                }}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter") e.currentTarget.blur();
-                  if (e.key === "Escape") setRenamingViewId(null);
-                }}
-                style={{
-                  flex: 1,
-                  minWidth: 0,
-                  padding: "2px 4px",
-                  borderRadius: 3,
-                  border: "1px solid var(--accent)",
-                  background: "var(--bg)",
-                  color: "var(--text)",
-                  fontSize: 11,
-                }}
-              />
-            ) : (
-              <button
-                type="button"
-                onClick={() => {
-                  if (isCurrent) return;
-                  state.model.setActiveView(v.id);
-                  syncEmitted(drawing, state.model, "Switch View");
-                }}
-                style={{
-                  flex: 1,
-                  minWidth: 0,
-                  textAlign: "left",
-                  padding: "1px 2px",
-                  border: "none",
-                  background: "transparent",
-                  color: "var(--text)",
-                  cursor: "pointer",
-                  font: "inherit",
-                  display: "flex",
-                  alignItems: "center",
-                  gap: 5,
-                }}
-              >
-                <span
+          <>
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 6, flexWrap: "wrap" }}>
+              <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                <div style={{ fontSize: 10.5, textTransform: "uppercase", color: "var(--text-dim)" }}>
+                  {t("bim.views.heading")} ({views.length})
+                </div>
+                <button
+                  type="button"
+                  data-testid="bim-views-unplaced-filter"
+                  aria-pressed={onlyUnplacedViews}
+                  onClick={() => setOnlyUnplacedViews((prev) => !prev)}
                   style={{
+                    ...smallBtn,
+                    padding: "1px 6px",
                     fontSize: 9.5,
-                    fontWeight: 600,
-                    padding: "1px 4px",
-                    borderRadius: 3,
-                    border: "1px solid var(--border)",
-                    background: "var(--bg)",
-                    color: "var(--accent)",
-                    flexShrink: 0,
+                    borderColor: onlyUnplacedViews ? "var(--accent)" : "var(--border)",
+                    color: onlyUnplacedViews ? "var(--accent)" : "var(--text-dim)",
                   }}
                 >
-                  {typeBadge}
-                </span>
-                <span
+                  {t("sheetStudio.unplacedViews", { count: unplacedCount })}
+                </button>
+              </div>
+              {levels.length > 0 && (
+                <div style={{ width: 120 }}>
+                  <Select
+                    value={state.model.activeLevel()?.id ?? levels[0]!.id}
+                    ariaLabel={t("bim.views.activeLevel")}
+                    options={levels.map((lv) => ({ value: lv.id, label: lv.name }))}
+                    onChange={(lvId) => {
+                      const match = views.find((vw) => vw.type === "plan" && vw.level === lvId);
+                      if (match) {
+                        state.model.setActiveView(match.id);
+                        notifyBimState(drawing);
+                        syncEmitted(drawing, state.model, "Switch View");
+                      } else {
+                        const lv = levels.find((l) => l.id === lvId);
+                        if (lv) {
+                          const v = makeView(state.model.mint(), `${lv.name} Plan`, "plan", lvId);
+                          state.model.addView(v);
+                          state.model.setActiveView(v.id);
+                          notifyBimState(drawing);
+                          syncEmitted(drawing, state.model, "Create View");
+                        }
+                      }
+                    }}
+                  />
+                </div>
+              )}
+            </div>
+            {visibleViews.map((v) => {
+              const isCurrent = active?.id === v.id;
+              const placedSheet = alreadyPlaced(sheets, v.id);
+              const typeBadge =
+                v.type === "plan"
+                  ? "Plan"
+                  : v.type === "reflectedCeilingPlan"
+                    ? "RCP"
+                    : v.type === "threeD"
+                      ? "3D"
+                      : v.type === "section"
+                        ? "Sec"
+                        : v.type === "elevation"
+                          ? "Elev"
+                          : v.type === "callout"
+                            ? "Callout"
+                            : v.type;
+              return (
+                <div
+                  key={v.id}
+                  data-testid={`bim-view-row-${v.id}`}
                   style={{
-                    fontWeight: isCurrent ? 600 : 400,
-                    overflow: "hidden",
-                    textOverflow: "ellipsis",
-                    whiteSpace: "nowrap",
+                    display: "flex",
+                    alignItems: "center",
+                    gap: 4,
+                    padding: "4px 6px",
+                    borderRadius: 3,
+                    border: `1px solid ${isCurrent ? "var(--accent)" : "var(--border)"}`,
+                    background: isCurrent ? "var(--bg-elev)" : "var(--bg-panel)",
                   }}
                 >
-                  {v.name}
-                </span>
-                <span style={{ color: "var(--text-dim)", fontSize: 10, flexShrink: 0 }}>
-                  1:{v.scale}
-                </span>
-              </button>
-            )}
-            <button
-              type="button"
-              title={t("bim.views.rename")}
-              aria-label={t("bim.views.rename")}
-              onClick={() => {
-                setRenamingViewId(v.id);
-                setRenameDraft(v.name);
-              }}
-              style={{ ...smallBtn, padding: "1px 4px", fontSize: 10 }}
-            >
-              ✎
-            </button>
-            <button
-              type="button"
-              title={t("bim.views.duplicate")}
-              aria-label={t("bim.views.duplicate")}
-              onClick={() => {
-                const copy = {
-                  ...v,
-                  id: state.model.mint(),
-                  name: `${v.name} (${t("bim.views.copySuffix")})`,
-                  ...(v.viewRange ? { viewRange: { ...v.viewRange } } : {}),
-                };
-                state.model.addView(copy);
-                state.model.setActiveView(copy.id);
-                notifyBimState(drawing);
-                syncEmitted(drawing, state.model, "Duplicate View");
-              }}
-              style={{ ...smallBtn, padding: "1px 4px", fontSize: 10 }}
-            >
-              ⧉
-            </button>
-            {views.length > 1 && (
-              <button
-                type="button"
-                title={t("bim.views.delete")}
-                aria-label={t("bim.views.delete")}
-                onClick={() => {
-                  const fallback = views.find((other) => other.id !== v.id);
-                  state.model.deleteView(v.id);
-                  if (isCurrent && fallback) state.model.setActiveView(fallback.id);
-                  notifyBimState(drawing);
-                  syncEmitted(drawing, state.model, "Delete View");
-                }}
-                style={{ ...smallBtn, padding: "1px 4px", fontSize: 10, color: "var(--danger, #e06c75)" }}
-              >
-                ×
-              </button>
-            )}
-          </div>
+                  {renamingViewId === v.id ? (
+                    <input
+                      type="text"
+                      autoFocus
+                      data-testid={`bim-view-rename-input-${v.id}`}
+                      value={renameDraft}
+                      aria-label={t("bim.views.rename")}
+                      onChange={(e) => setRenameDraft(e.target.value)}
+                      onBlur={() => {
+                        const trimmed = renameDraft.trim();
+                        if (trimmed) {
+                          v.name = trimmed;
+                          notifyBimState(drawing);
+                        }
+                        setRenamingViewId(null);
+                      }}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter") e.currentTarget.blur();
+                        if (e.key === "Escape") setRenamingViewId(null);
+                      }}
+                      style={{
+                        flex: 1,
+                        minWidth: 0,
+                        padding: "2px 4px",
+                        borderRadius: 3,
+                        border: "1px solid var(--accent)",
+                        background: "var(--bg)",
+                        color: "var(--text)",
+                        fontSize: 11,
+                      }}
+                    />
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (isCurrent) return;
+                        state.model.setActiveView(v.id);
+                        syncEmitted(drawing, state.model, "Switch View");
+                      }}
+                      onDoubleClick={(e) => {
+                        e.preventDefault();
+                        setRenamingViewId(v.id);
+                        setRenameDraft(v.name);
+                      }}
+                      style={{
+                        flex: 1,
+                        minWidth: 0,
+                        textAlign: "left",
+                        padding: "1px 2px",
+                        border: "none",
+                        background: "transparent",
+                        color: "var(--text)",
+                        cursor: "pointer",
+                        font: "inherit",
+                        display: "flex",
+                        alignItems: "center",
+                        gap: 5,
+                      }}
+                    >
+                      <span
+                        style={{
+                          fontSize: 9.5,
+                          fontWeight: 600,
+                          padding: "1px 4px",
+                          borderRadius: 3,
+                          border: "1px solid var(--border)",
+                          background: "var(--bg)",
+                          color: "var(--accent)",
+                          flexShrink: 0,
+                        }}
+                      >
+                        {typeBadge}
+                      </span>
+                      <span
+                        style={{
+                          fontWeight: isCurrent ? 600 : 400,
+                          overflow: "hidden",
+                          textOverflow: "ellipsis",
+                          whiteSpace: "nowrap",
+                        }}
+                      >
+                        {v.name}
+                      </span>
+                      {placedSheet ? (
+                        <span
+                          data-testid={`bim-view-placed-${v.id}`}
+                          title={t("sheetStudio.placedBadge")}
+                          style={{
+                            fontSize: 9.5,
+                            padding: "1px 4px",
+                            borderRadius: 3,
+                            border: "1px solid var(--border)",
+                            color: "var(--text-dim)",
+                            flexShrink: 0,
+                          }}
+                        >
+                          {placedSheet.number}
+                        </span>
+                      ) : (
+                        <span
+                          data-testid={`bim-view-unplaced-${v.id}`}
+                          style={{
+                            fontSize: 9.5,
+                            padding: "1px 4px",
+                            borderRadius: 3,
+                            border: "1px solid var(--border)",
+                            color: "var(--text-dim)",
+                            textTransform: "capitalize",
+                            flexShrink: 0,
+                          }}
+                        >
+                          {t("xref.use.notPlaced")}
+                        </span>
+                      )}
+                      <span style={{ color: "var(--text-dim)", fontSize: 10, flexShrink: 0 }}>
+                        {formatBimScale(v.scale, baseUnit)}
+                      </span>
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    title={t("bim.views.rename")}
+                    aria-label={t("bim.views.rename")}
+                    onClick={() => {
+                      setRenamingViewId(v.id);
+                      setRenameDraft(v.name);
+                    }}
+                    style={{ ...smallBtn, padding: "1px 4px", fontSize: 10 }}
+                  >
+                    ✎
+                  </button>
+                  <button
+                    type="button"
+                    data-testid={`bim-view-dup-${v.id}`}
+                    title={t("bim.views.duplicate")}
+                    aria-label={t("bim.views.duplicate")}
+                    onClick={() => {
+                      const copy = {
+                        ...v,
+                        id: state.model.mint(),
+                        name: `${v.name} (${t("bim.views.copySuffix")})`,
+                        filterIds: [...v.filterIds],
+                        overrides: v.overrides.map((o) => ({ ...o, target: { ...o.target } })),
+                        ...(v.viewRange ? { viewRange: { ...v.viewRange } } : {}),
+                        ...(v.cropBox ? { cropBox: { ...v.cropBox } } : {}),
+                        ...(v.sectionCut
+                          ? {
+                              sectionCut: {
+                                ...v.sectionCut,
+                                start: { ...v.sectionCut.start },
+                                end: { ...v.sectionCut.end },
+                              },
+                            }
+                          : {}),
+                        ...(v.designOptionOverrides
+                          ? { designOptionOverrides: { ...v.designOptionOverrides } }
+                          : {}),
+                        ...(v.interiorOrigin ? { interiorOrigin: { ...v.interiorOrigin } } : {}),
+                      };
+                      state.model.addView(copy);
+                      state.model.setActiveView(copy.id);
+                      notifyBimState(drawing);
+                      syncEmitted(drawing, state.model, "Duplicate View");
+                    }}
+                    style={{ ...smallBtn, padding: "1px 4px", fontSize: 10 }}
+                  >
+                    ⧉
+                  </button>
+                  {views.length > 1 && (
+                    <button
+                      type="button"
+                      title={t("bim.views.delete")}
+                      aria-label={t("bim.views.delete")}
+                      onClick={() => {
+                        const fallback = views.find((other) => other.id !== v.id);
+                        state.model.deleteView(v.id);
+                        if (isCurrent && fallback) state.model.setActiveView(fallback.id);
+                        notifyBimState(drawing);
+                        syncEmitted(drawing, state.model, "Delete View");
+                      }}
+                      style={{ ...smallBtn, padding: "1px 4px", fontSize: 10, color: "var(--danger, #e06c75)" }}
+                    >
+                      ×
+                    </button>
+                  )}
+                </div>
+              );
+            })}
+          </>
         );
-      })}
+      })()}
 
       <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginTop: 4 }}>
         <span style={{ fontSize: 10.5, textTransform: "uppercase", color: "var(--text-dim)" }}>
@@ -2521,7 +2662,6 @@ export function BimViewsPanel({ drawing, session }: { drawing: Drawing; session?
               if (!active) return;
               const res = createDetailCalloutAndPlaceOnSheet(drawing, state.model, {
                 parentViewId: active.id,
-                scale: 20,
               });
               if (res) {
                 state.model.setActiveView(res.view.id);

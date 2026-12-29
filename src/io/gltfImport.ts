@@ -5,6 +5,8 @@ import {
   type MeshBodies,
   type MeshBodyRead,
 } from "./meshImport";
+import { ON_MATERIAL_DEFAULTS, type Material, type MaterialTexture, type TextureSlot } from "../engine/scene/material";
+import { newMaterial, newMaterialId } from "../engine/scene/materialEdit";
 import type { MeshCache } from "../engine/scene/solid";
 
 /**
@@ -35,10 +37,38 @@ interface GltfAccessor {
   readonly count: number;
   readonly type: string;
 }
+interface GltfTextureInfo {
+  readonly index: number;
+}
+interface GltfPbrMetallicRoughness {
+  readonly baseColorFactor?: readonly number[];
+  readonly baseColorTexture?: GltfTextureInfo;
+  readonly metallicFactor?: number;
+  readonly roughnessFactor?: number;
+  readonly metallicRoughnessTexture?: GltfTextureInfo;
+}
+interface GltfMaterial {
+  readonly name?: string;
+  readonly pbrMetallicRoughness?: GltfPbrMetallicRoughness;
+  readonly normalTexture?: GltfTextureInfo;
+  readonly occlusionTexture?: GltfTextureInfo;
+  readonly emissiveTexture?: GltfTextureInfo;
+  readonly emissiveFactor?: readonly number[];
+  readonly alphaMode?: "OPAQUE" | "MASK" | "BLEND" | string;
+}
+interface GltfTexture {
+  readonly source?: number;
+}
+interface GltfImage {
+  readonly uri?: string;
+  readonly mimeType?: string;
+  readonly bufferView?: number;
+}
 interface GltfPrimitive {
   readonly attributes?: Record<string, number>;
   readonly indices?: number;
   readonly mode?: number;
+  readonly material?: number;
 }
 interface GltfMesh {
   readonly name?: string;
@@ -62,6 +92,9 @@ interface GltfDocument {
   readonly scenes?: readonly GltfScene[];
   readonly nodes?: readonly GltfNode[];
   readonly meshes?: readonly GltfMesh[];
+  readonly materials?: readonly GltfMaterial[];
+  readonly textures?: readonly GltfTexture[];
+  readonly images?: readonly GltfImage[];
   readonly accessors?: readonly GltfAccessor[];
   readonly bufferViews?: readonly GltfBufferView[];
   readonly buffers?: readonly GltfBuffer[];
@@ -140,6 +173,75 @@ function transformToCad(m: readonly number[], x: number, y: number, z: number): 
   const gz = m[2] * x + m[6] * y + m[10] * z + m[14];
   // glTF (+X right, +Y up, +Z out) -> CAD (+X, -Z, +Y): rotation by +90 deg about X
   return [gx || 0, (-gz) || 0, gy || 0];
+}
+
+const MAX_EMBEDDED_IMAGE_BYTES = 4 * 1024 * 1024;
+
+function bytesToBase64(bytes: Uint8Array): string {
+  let bin = "";
+  const step = 0x8000;
+  for (let i = 0; i < bytes.length; i += step) {
+    bin += String.fromCharCode(...bytes.subarray(i, Math.min(bytes.length, i + step)));
+  }
+  return btoa(bin);
+}
+
+function sniffImageMime(bytes: Uint8Array): string {
+  if (bytes.length >= 4 && bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47) {
+    return "image/png";
+  }
+  if (bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) {
+    return "image/jpeg";
+  }
+  if (
+    bytes.length >= 12 &&
+    bytes[0] === 0x52 &&
+    bytes[1] === 0x49 &&
+    bytes[2] === 0x46 &&
+    bytes[3] === 0x46 &&
+    bytes[8] === 0x57 &&
+    bytes[9] === 0x45 &&
+    bytes[10] === 0x42 &&
+    bytes[11] === 0x50
+  ) {
+    return "image/webp";
+  }
+  return "application/octet-stream";
+}
+
+function resolveGltfImageDataUrl(
+  doc: GltfDocument,
+  buffers: readonly (Uint8Array | null)[],
+  texInfo: GltfTextureInfo | undefined,
+): string | null {
+  if (!texInfo) return null;
+  const tex = doc.textures?.[texInfo.index];
+  if (!tex || tex.source === undefined) return null;
+  const img = doc.images?.[tex.source];
+  if (!img) return null;
+
+  if (typeof img.uri === "string" && img.uri.startsWith("data:")) {
+    return img.uri.length <= MAX_EMBEDDED_IMAGE_BYTES * 1.4 ? img.uri : null;
+  }
+
+  if (img.bufferView !== undefined) {
+    const bv = doc.bufferViews?.[img.bufferView];
+    if (!bv) return null;
+    const buf = buffers[bv.buffer];
+    if (!buf) return null;
+    const off = bv.byteOffset ?? 0;
+    const len = bv.byteLength ?? buf.byteLength - off;
+    if (len <= 0 || len > MAX_EMBEDDED_IMAGE_BYTES || off + len > buf.byteLength) return null;
+    const slice = buf.subarray(off, off + len);
+    const mime = img.mimeType?.trim() || sniffImageMime(slice);
+    return "data:" + mime + ";base64," + bytesToBase64(slice);
+  }
+
+  return null;
+}
+
+function clamp01(v: number): number {
+  return Number.isFinite(v) ? Math.min(1, Math.max(0, v)) : 0;
 }
 
 function decodeBase64DataUri(uri: string): Uint8Array | null {
@@ -294,13 +396,104 @@ export function readGltf(bytes: Uint8Array): GltfOutcome {
   });
 
   const bodies: MeshBodyRead[] = [];
+  const extractedMaterials: Material[] = [];
+  const matIdByIdx = new Map<number, string>();
+
+  const ensureGltfMaterial = (matIdx: number | undefined): string | undefined => {
+    if (matIdx === undefined || !doc.materials?.[matIdx]) return undefined;
+    const existing = matIdByIdx.get(matIdx);
+    if (existing) return existing;
+
+    const gm = doc.materials[matIdx]!;
+    const name = gm.name?.trim() || "glTF-Mat-" + String(matIdx + 1);
+    const base = newMaterial(newMaterialId(), name);
+    const pbrMr = gm.pbrMetallicRoughness;
+    const bcf = pbrMr?.baseColorFactor;
+    const r = clamp01(bcf?.[0] ?? 1);
+    const g = clamp01(bcf?.[1] ?? 1);
+    const b = clamp01(bcf?.[2] ?? 1);
+    const alpha = clamp01(bcf?.[3] ?? 1);
+    const opacity = gm.alphaMode === "OPAQUE" ? 1 : alpha;
+    const metallic = clamp01(pbrMr?.metallicFactor ?? 1);
+    const roughness = clamp01(pbrMr?.roughnessFactor ?? 1);
+    const ef = gm.emissiveFactor;
+    const emissive = {
+      r: clamp01(ef?.[0] ?? 0),
+      g: clamp01(ef?.[1] ?? 0),
+      b: clamp01(ef?.[2] ?? 0),
+      a: 1,
+    };
+
+    const textures: MaterialTexture[] = [];
+    const pushTex = (slot: TextureSlot, info: GltfTextureInfo | undefined) => {
+      const dataUrl = resolveGltfImageDataUrl(doc, buffers, info);
+      if (dataUrl && !textures.some((tx) => tx.slot === slot)) {
+        textures.push({
+          slot,
+          path: dataUrl,
+          enabled: true,
+          repeat: { u: 1, v: 1 },
+          offset: { u: 0, v: 0 },
+          rotation: 0,
+          blend: 1,
+        });
+      }
+    };
+
+    pushTex("diffuse", pbrMr?.baseColorTexture);
+    pushTex("bump", gm.normalTexture);
+    pushTex("pbrRoughness", pbrMr?.metallicRoughnessTexture);
+    pushTex("pbrMetallic", pbrMr?.metallicRoughnessTexture);
+    pushTex("pbrAmbientOcclusion", gm.occlusionTexture);
+    pushTex("pbrEmission", gm.emissiveTexture);
+
+    const diffuse = { r, g, b, a: opacity };
+    const created: Material = {
+      ...ON_MATERIAL_DEFAULTS,
+      ...base,
+      diffuse,
+      ambient: { r: r * 0.25, g: g * 0.25, b: b * 0.25, a: 1 },
+      emission: emissive,
+      shine: Math.round((1 - roughness) * 255),
+      reflectivity: metallic,
+      transparency: 1 - opacity,
+      textures,
+      pbr: {
+        baseColor: diffuse,
+        metallic,
+        roughness,
+        specular: 0.5,
+        specularTint: 0,
+        subsurface: 0,
+        subsurfaceScatteringColor: { r: 1, g: 1, b: 1, a: 1 },
+        subsurfaceScatteringRadius: 0,
+        anisotropic: 0,
+        anisotropicRotation: 0,
+        sheen: 0,
+        sheenTint: 0.5,
+        clearcoat: 0,
+        clearcoatRoughness: 0.15,
+        opacity,
+        opacityIor: 1.5,
+        opacityRoughness: roughness,
+        emission: emissive,
+      },
+      source: "gltf",
+    };
+
+    matIdByIdx.set(matIdx, created.id);
+    extractedMaterials.push(created);
+    return created.id;
+  };
 
   const emitMesh = (meshIdx: number, world: readonly number[], label: string): void => {
     const mesh = doc.meshes?.[meshIdx];
     if (!mesh?.primitives?.length) return;
     const flipWinding = det3(world) < 0;
-    const verts: number[] = [];
-    const tris: number[] = [];
+
+    // Group primitives by material index so untextured/single-material meshes stay 1 body,
+    // while multi-material meshes from Blender/Unreal split cleanly to preserve every material.
+    const buckets = new Map<number | undefined, { verts: number[]; tris: number[]; matId?: string }>();
 
     for (const prim of mesh.primitives) {
       const mode = prim.mode ?? 4;
@@ -315,6 +508,13 @@ export function readGltf(bytes: Uint8Array): GltfOutcome {
         report.skipped.set("primitive", (report.skipped.get("primitive") ?? 0) + 1);
         continue;
       }
+      const matId = ensureGltfMaterial(prim.material);
+      let bucket = buckets.get(prim.material);
+      if (!bucket) {
+        bucket = { verts: [], tris: [], ...(matId ? { matId } : {}) };
+        buckets.set(prim.material, bucket);
+      }
+      const { verts, tris } = bucket;
       const baseVertex = verts.length / 3;
       const vertCount = positions.length / 3;
       for (let i = 0; i < positions.length; i++) verts.push(positions[i]);
@@ -358,15 +558,20 @@ export function readGltf(bytes: Uint8Array): GltfOutcome {
       }
     }
 
-    if (tris.length > 0) {
+    const baseName = mesh.name?.trim() || label;
+    let partIdx = 0;
+    for (const bucket of buckets.values()) {
+      if (bucket.tris.length === 0) continue;
+      partIdx++;
       bodies.push({
         closed: false,
-        name: mesh.name?.trim() || label,
+        name: buckets.size > 1 ? [baseName, String(partIdx)].join("-") : baseName,
         mesh: {
-          verts,
-          tris,
+          verts: bucket.verts,
+          tris: bucket.tris,
         } satisfies MeshCache,
-        triangles: tris.length / 3,
+        triangles: bucket.tris.length / 3,
+        ...(bucket.matId ? { materialId: bucket.matId } : {}),
       });
     }
   };
@@ -389,5 +594,5 @@ export function readGltf(bytes: Uint8Array): GltfOutcome {
     for (let i = 0; i < doc.meshes.length; i++) emitMesh(i, IDENTITY, `mesh-${i + 1}`);
   }
 
-  return finalizeMeshBodies(bodies, report) as GltfOutcome;
+  return finalizeMeshBodies(bodies, report, extractedMaterials) as GltfOutcome;
 }

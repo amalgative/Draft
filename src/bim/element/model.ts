@@ -294,6 +294,16 @@ export class ElementModel {
   levels(): Level[] {
     return sortedByElevation([...this.levelsById.values()]);
   }
+  /** Delete a level when no element references it and at least one level remains. */
+  deleteLevel(id: LevelId): boolean {
+    if (!this.levelsById.has(id) || this.levelsById.size <= 1) return false;
+    for (const el of this.elementsById.values()) {
+      if (el.level === id) return false;
+      if (el.host.kind === "level" && el.host.id === id) return false;
+    }
+    this.levelsById.delete(id);
+    return true;
+  }
   addGrid(grid: Grid): void {
     this.gridsById.set(grid.id, grid);
   }
@@ -302,6 +312,31 @@ export class ElementModel {
   }
   grids(): Grid[] {
     return sortedGrids([...this.gridsById.values()]);
+  }
+  /** Rename a grid while keeping names unique (case-insensitive). */
+  updateGrid(id: GridId, patch: Partial<Pick<Grid, "name">>): Grid | null {
+    const cur = this.gridsById.get(id);
+    if (!cur) return null;
+    const nextName = patch.name !== undefined ? patch.name.trim() : cur.name;
+    if (!nextName) return null;
+    if (
+      nextName.toLowerCase() !== cur.name.toLowerCase() &&
+      [...this.gridsById.values()].some((g) => g.id !== id && g.name.toLowerCase() === nextName.toLowerCase())
+    ) {
+      return null;
+    }
+    const updated: Grid = { ...cur, name: nextName };
+    this.gridsById.set(id, updated);
+    return updated;
+  }
+  /** Delete a grid when no element is hosted on it. */
+  deleteGrid(id: GridId): boolean {
+    if (!this.gridsById.has(id)) return false;
+    for (const el of this.elementsById.values()) {
+      if (el.host.kind === "grid" && el.host.id === id) return false;
+    }
+    this.gridsById.delete(id);
+    return true;
   }
 
   // ---- types -----------------------------------------------------------------
@@ -323,6 +358,14 @@ export class ElementModel {
     let n = 0;
     for (const e of this.elementsById.values()) if (e.typeId === id) n += 1;
     return n;
+  }
+
+  /** Delete an unused type. Refuses (returns false) if any element still references it. */
+  deleteType(id: TypeId): boolean {
+    if (!this.typesById.has(id)) return false;
+    if (this.instanceCount(id) > 0) return false;
+    this.typesById.delete(id);
+    return true;
   }
 
   // ---- elements --------------------------------------------------------------

@@ -18,6 +18,44 @@ Versions are `X.Y.Z` with a channel suffix: **B**eta, **RC**, **R**elease.
 
 ---
 
+## 0.9.38 — 2026-12-29
+### Added
+
+- **8K & 16K Tiled Render Capture:** added `8K (7680×4320)` and `16K (15360×8640)` presets across Render Studio, the Render Panel, and the `RENDER` command, powered by overlapping tiled rendering with live tile progress, cancellation, and streaming PNG encoding.
+- **Higher Path Trace Sample Presets:** added `512` and `1024` samples-per-pixel options in Render Studio.
+
+### Changed
+
+- **Path Tracer Image Quality & Denoising:** upgraded WebGL2, native hardware RT, and CPU path tracers with Principled GGX Cook-Torrance BRDF, GGX VNDF importance sampling, stratified R2 low-discrepancy sampling, physical atmospheric sky, path roughness regularization, split direct/indirect firefly clamping, HiDPI viewport resolution (up to 1600 px), and a 4-pass ping-pong variance-guided albedo-demodulated À-Trous denoiser.
+
+### Fixed
+
+- **Glass Shadows, Ground Slab & Water Noise:** excluded the invisible raster shadow-catcher plane from path tracing, added transparent sunlight transmittance through architectural glazing, eliminated reflection/transmission coin-flip noise and dark-albedo denoiser amplification on water via deterministic primary Fresnel splitting, and cleared coplanar water/bed faces in the Canal Library sample.
+
+### Removed
+
+---
+
+## 0.9.37 — 2026-12-29
+### Added
+
+- **Hardware-Accelerated Path Tracing & Texture Sampling:** progressive in-app Path Tracing across native Rust `wgpu` hardware RT (Vulkan `VK_KHR_ray_query` on NVIDIA RTX, AMD RDNA, and Intel Arc; Metal Ray Tracing on Apple Silicon), WebGL2 GPU BVH fallback, and CPU fallback, with runtime NVIDIA OptiX AI denoising (falling back cleanly to À-Trous edge-preserving denoising), rectangular area light sampling, offline high-resolution path-traced PNG capture, and 2D albedo/roughness/bump texture-atlas + UV sampling.
+- **OpenUSD Support:** import `.usd`, `.usda`, `.usdc`, and `.usdz` scenes (including embedded PBR materials) and export 3D scenes as instanced, chunk-streamed `.usda` files.
+- **Materials, 3D Import & Node-Graph Shader Editor:** expanded built-in PBR library to 20 presets (14 procedural textures), added FBX (`.fbx`) import and drag-and-drop PBR `.zip` / texture pack & MaterialX (`.mtlx`) import, upgraded glTF/USD/FBX PBR texture extraction, and added an interactive **Shader Nodes** editor with draggable nodes, live preview sphere, and PNG baking.
+- **Render Studio Galleries:** added a categorized visual **Preset Swatches** grid (previewing all 20 built-in presets and saved library materials) and an 8-look **Environments** sky & lighting preset gallery for one-click architectural moods.
+
+### Changed
+
+- **BIM Usability & Imperial Support (Passes 1–3):** unit-aware starter types, grid generator, roof trim pills, family editor units, ARCH/ANSI sheet scales, level/grid rename & delete, Imperial inline level elevations, section cut-line nudges, detail callouts, schedules, and analysis readouts, plus 2D/3D clash focus, one-click **Create BCF Issue**, and a **Coordination Studio** jump button.
+- **Walkthrough & 3D Studio Polish:** added low-power walkthrough mode toggle, orbit/light auto-resync for Path Trace, and A/B raster comparison captures.
+- **21-Locale Parity:** added translations across all 20 localized overlays for all new rendering, material, shader-graph, OpenUSD, FBX, and BIM strings.
+
+### Fixed
+
+### Removed
+
+---
+
 ## 0.9.36 — 2026-12-28
 ### Added
 

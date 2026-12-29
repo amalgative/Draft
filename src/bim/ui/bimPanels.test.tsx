@@ -4,7 +4,9 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { Drawing } from "../../engine/scene/drawing";
 import { defaultLayers } from "../../engine/scene/layer";
+import { DEFAULT_UNITS } from "../../engine/units/units";
 import { getLightingState, resetLightingStateForTests } from "../../engine/render3d/lightingRig";
+import { setUnitsOf } from "../../state/documents";
 import { ElementModel } from "../element/model";
 import { IdMinter } from "../element/ids";
 import { isStructural } from "../element/structural";
@@ -25,6 +27,7 @@ function renderDom(el: React.ReactElement): { host: HTMLDivElement; root: Root }
 function setupBimDrawing() {
   const drawing = new Drawing("bim-ui-test", "Test BIM");
   drawing.setLayers(defaultLayers());
+  setUnitsOf(drawing, { ...DEFAULT_UNITS, baseUnit: "millimeters" });
   const minter = new IdMinter("ui");
   const model = new ElementModel(minter);
   const l0 = "ui-L0";

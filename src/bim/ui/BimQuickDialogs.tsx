@@ -15,7 +15,7 @@ import { bus } from "../../ipc/bus";
 import { alreadyPlaced, makeSheet, TITLEBLOCK_FIELDS, type SheetSize } from "../views/sheet";
 import { autoArrangeSheetViewports, nextViewportPlacement } from "../views/sheetComposer";
 import { tagAllInView } from "../views/dimTools";
-import { assignSpecToType } from "../element/specLink";
+import { assignSpecToType, SPEC_ITEM_PARAMETER } from "../element/specLink";
 import { elementOfEmitted } from "../element/solve";
 import { syncEmitted } from "../element/sync";
 import { getBimState, notifyBimState } from "../state/bimDocumentStore";
@@ -347,6 +347,7 @@ export function BimSpecAssignModal({
   const [search, setSearch] = useState("");
   const [mode, setMode] = useState<"selection" | "category">("selection");
   const [targetCat, setTargetCat] = useState<Category>("wall");
+  const [onlyUnassignedCats, setOnlyUnassignedCats] = useState(false);
 
   if (!open) return null;
   const state = getBimState(drawing);
@@ -356,7 +357,11 @@ export function BimSpecAssignModal({
   const items = (specDoc?.items ?? []).filter(
     (it) => !q || it.code.toLowerCase().includes(q) || it.title.toLowerCase().includes(q),
   );
-  const categories = [...new Set(state.model.types().map((ty) => ty.category))];
+  const allCategories = [...new Set(state.model.types().map((ty) => ty.category))];
+  const unassignedCategories = allCategories.filter((c) =>
+    state.model.types().some((ty) => ty.category === c && !ty.values[SPEC_ITEM_PARAMETER]),
+  );
+  const categories = onlyUnassignedCats && unassignedCategories.length > 0 ? unassignedCategories : allCategories;
   const resolvedCat = categories.includes(targetCat) ? targetCat : (categories[0] ?? "wall");
   const catTypeCount = state.model.types().filter((ty) => ty.category === resolvedCat).length;
 
@@ -410,9 +415,20 @@ export function BimSpecAssignModal({
               >
                 {t("bim.specAssign.categoryTab")}
               </button>
+              <button
+                type="button"
+                data-testid="bim-spec-assign-open-studio"
+                onClick={() => {
+                  bus.emit("pane:mode", { documentId: drawing.id, mode: "specs" });
+                  onClose();
+                }}
+                style={{ ...ghostBtn, marginLeft: "auto" }}
+              >
+                {t("workspace.mode.specs.short")}
+              </button>
             </div>
-            {mode === "category" && categories.length > 0 && (
-              <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+            {mode === "category" && allCategories.length > 0 && (
+              <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
                 <div style={{ flex: 1 }}>
                   <Select
                     ariaLabel={t("bim.specAssign.categoryTab")}
@@ -421,6 +437,15 @@ export function BimSpecAssignModal({
                     onChange={(v) => setTargetCat(v as Category)}
                   />
                 </div>
+                <button
+                  type="button"
+                  data-testid="bim-spec-assign-filter-unassigned"
+                  aria-pressed={onlyUnassignedCats}
+                  onClick={() => setOnlyUnassignedCats((v) => !v)}
+                  style={onlyUnassignedCats ? primaryBtn : ghostBtn}
+                >
+                  {t("bim.spec.audit.unassigned")} ({unassignedCategories.length})
+                </button>
                 <span style={{ fontSize: 10.5, color: "var(--text-dim)" }}>
                   {t("bim.specAssign.applyCategory", { category: resolvedCat, count: String(catTypeCount) })}
                 </span>

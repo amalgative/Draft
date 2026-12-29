@@ -200,21 +200,22 @@ const REGISTER: Record<string, string> = {
   // Floating edit banners and modal backdrop positioned above docked panels (300) and
   // floating windows (400), below file chooser (10000), tooltips (10100), and context menus (10201).
   "ui/BlockEditBanner.tsx:59": "855",
-  "bim/ui/BimFamilyEditBanner.tsx:105": "860",
+  "bim/ui/BimFamilyEditBanner.tsx:107": "860",
   // Live BIM sheet tab banner floating directly beneath the tab strip, matching
   // the family/block edit banner slot so tab controls stay reachable.
   "bim/ui/BimSheetTabBanner.tsx:65": "858",
-  "bim/ui/BimSheetComposerModal.tsx:326": "920",
+  "bim/ui/BimSheetComposerModal.tsx:345": "920",
   // Dialog-first BIM manager modals and Add Spec Sections modal sit above docked
   // panels (300), floating windows (400), and banners (860), below chooser (10000).
   "bim/ui/AddSpecSectionsModal.tsx:261": "1000",
-  "bim/ui/BimCreateViewModal.tsx:236": "1000",
+  "bim/ui/BimCreateViewModal.tsx:249": "1000",
   "bim/ui/BimExportModal.tsx:210": "1000",
-  "bim/ui/BimLevelsModal.tsx:232": "1000",
+  "bim/ui/BimLevelsModal.tsx:452": "1000",
   "bim/ui/BimPhasingModal.tsx:242": "1000",
-  "bim/ui/BimQuickDialogs.tsx:471": "1000",
+  "bim/ui/BimQuickDialogs.tsx:496": "1000",
+  "ui/panels/materials/ShaderGraphEditorModal.tsx:239": "1000",
   // Floating BIM tool options bar sits above the 2D canvas, below floating palettes.
-  "bim/ui/BimToolOptionsBar.tsx:129": "60",
+  "bim/ui/BimToolOptionsBar.tsx:140": "60",
   // Spec Studio export dropdown popover sits above the viewport body.
   "ui/viewports/SpecWorkspaceViewport.tsx:776": "50",
 };

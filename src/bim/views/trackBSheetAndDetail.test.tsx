@@ -4,6 +4,8 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, describe, expect, it } from "vitest";
 import { Drawing } from "../../engine/scene/drawing";
 import { defaultLayers } from "../../engine/scene/layer";
+import { DEFAULT_UNITS } from "../../engine/units/units";
+import { setUnitsOf } from "../../state/documents";
 import { GhostBuffer } from "../../commands/ghost";
 import type { CommandContext, PointRequest, StringRequest } from "../../commands/types";
 import { ElementModel } from "../element/model";
@@ -36,6 +38,7 @@ import { BimViewsPanel } from "../ui/BimViewsPanel";
 function setupModel() {
   const d = new Drawing("tb-doc", "Track B");
   d.setLayers(defaultLayers());
+  setUnitsOf(d, { ...DEFAULT_UNITS, baseUnit: "millimeters" });
   const m = new ElementModel(new IdMinter("tb"));
   m.project.name = "Civic Hall";
   m.addLevel({ id: "L1", name: "Level 1", elevation: 0, story: true, generatesPlan: true });

@@ -6,6 +6,8 @@ mod convert;
 mod launch;
 mod licensing;
 mod mdns;
+mod optix_denoiser;
+mod raytrace;
 mod recovery;
 mod relaunch;
 mod spell;
@@ -314,6 +316,11 @@ pub fn run() {
             recovery::recovery_discard,
             launch::launch_files_take,
             mdns::discover_lan_servers,
+            raytrace::rt_capabilities,
+            raytrace::rt_load_scene,
+            raytrace::rt_render_step,
+            raytrace::rt_update_view,
+            raytrace::rt_dispose,
             relaunch::relaunch_macos_app,
         ])
         .build(tauri::generate_context!())

@@ -79,8 +79,9 @@ describe("pbrMaterials", () => {
     expect(resolveEntityMaterial(d.get("e2")!, d)?.name).toBe("BrushedSteel");
   });
 
-  it("builds all 10 PBR presets and deterministic procedural RGBA textures", () => {
-    expect(MATERIAL_PRESET_NAMES).toHaveLength(10);
+  it("builds all 20 PBR presets and deterministic procedural RGBA textures", () => {
+    expect(MATERIAL_PRESET_NAMES).toHaveLength(20);
+    expect(PROCEDURAL_TEXTURE_IDS).toHaveLength(14);
     for (const name of MATERIAL_PRESET_NAMES) {
       const m = makePresetMaterial(name, `id-${name}`);
       const p = extractPbrProps({ ...ON_MATERIAL_DEFAULTS, ...m });

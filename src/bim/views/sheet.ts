@@ -39,8 +39,69 @@ export const SHEET_SIZES = {
   A2: { width: 594, height: 420 },
   A3: { width: 420, height: 297 },
   A4: { width: 297, height: 210 },
+  ARCH_E: { width: 1219, height: 914 },
+  ARCH_D: { width: 914, height: 610 },
+  ARCH_C: { width: 610, height: 457 },
+  ARCH_B: { width: 457, height: 305 },
+  ANSI_B: { width: 432, height: 279 },
+  ANSI_A: { width: 279, height: 216 },
 } as const;
 export type SheetSize = keyof typeof SHEET_SIZES;
+
+const IMPERIAL_SHEET_SIZE_ORDER: readonly SheetSize[] = [
+  "ARCH_D",
+  "ARCH_C",
+  "ARCH_E",
+  "ARCH_B",
+  "ANSI_B",
+  "ANSI_A",
+  "A1",
+  "A0",
+  "A2",
+  "A3",
+  "A4",
+];
+
+const METRIC_SHEET_SIZE_ORDER: readonly SheetSize[] = [
+  "A0",
+  "A1",
+  "A2",
+  "A3",
+  "A4",
+  "ARCH_D",
+  "ARCH_C",
+  "ARCH_E",
+  "ARCH_B",
+  "ANSI_B",
+  "ANSI_A",
+];
+
+export function sheetSizeLabel(size: SheetSize): string {
+  switch (size) {
+    case "ARCH_E":
+      return 'ARCH E (48"×36")';
+    case "ARCH_D":
+      return 'ARCH D (36"×24")';
+    case "ARCH_C":
+      return 'ARCH C (24"×18")';
+    case "ARCH_B":
+      return 'ARCH B (18"×12")';
+    case "ANSI_B":
+      return 'ANSI B (17"×11")';
+    case "ANSI_A":
+      return 'ANSI A (11"×8.5")';
+    default:
+      return size;
+  }
+}
+
+export function orderedSheetSizes(imperial: boolean): readonly SheetSize[] {
+  return imperial ? IMPERIAL_SHEET_SIZE_ORDER : METRIC_SHEET_SIZE_ORDER;
+}
+
+export function bimSheetSizeForUnits(imperial: boolean): SheetSize {
+  return imperial ? "ARCH_D" : "A1";
+}
 
 /**
  * A view placed on a sheet (§12.1).

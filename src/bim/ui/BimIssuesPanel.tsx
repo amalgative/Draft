@@ -4,7 +4,8 @@ import { useLanguage } from "../../i18n/useLanguage";
 import type { Drawing } from "../../engine/scene/drawing";
 import { bus } from "../../ipc/bus";
 import { failureText } from "../../failureText";
-import { detectBimClashes } from "../element/clash";
+import { focusWorldPoint3d } from "../../ui/viewports/studioFocus";
+import { detectBimClashes, type BimClash } from "../element/clash";
 import {
   cameraTargetFromBcf3Viewpoint,
   exportBimClashesToBcf3,
@@ -57,6 +58,36 @@ export function BimIssuesPanel({ drawing }: { drawing: Drawing }) {
     if (ids.length > 0) drawing.setSelection(ids);
   };
 
+  const focusClash = (c: BimClash) => {
+    selectElements([c.elementA, c.elementB]);
+    bus.emit("view:zoomWindow", {
+      minX: c.at.x - 1500,
+      minY: c.at.y - 1500,
+      maxX: c.at.x + 1500,
+      maxY: c.at.y + 1500,
+    });
+    focusWorldPoint3d(c.at, 2600);
+  };
+
+  const promoteClashToBcf = (c: BimClash) => {
+    const raw = exportBimClashesToBcf3(
+      [c],
+      [],
+      state.model.project.name || "Amalgative",
+    );
+    const parsed = parseBcf3Topics(raw);
+    if (!parsed.ok || parsed.topics.length === 0) {
+      setBcfNotice(t("bim.bcf3.importFailed", { error: parsed.ok ? "empty" : parsed.error }));
+      return;
+    }
+    setBcfTopics((prev) => {
+      const existingTitles = new Set(prev.map((tp) => tp.title));
+      const added = parsed.topics.filter((tp) => !existingTitles.has(tp.title));
+      return added.length > 0 ? [...prev, ...added] : prev;
+    });
+    setBcfNotice(t("bim.bcf3.imported", { count: parsed.topics.length }));
+  };
+
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 6, padding: 8 }}>
       <div style={{ display: "flex", gap: 6, marginBottom: 2 }}>
@@ -68,6 +99,7 @@ export function BimIssuesPanel({ drawing }: { drawing: Drawing }) {
             setChecking(true);
             void detectBimClashes(state.model)
               .then((found) => setBimClashes(drawing, found))
+              .catch(() => {})
               .finally(() => setChecking(false));
           }}
         >
@@ -119,6 +151,14 @@ export function BimIssuesPanel({ drawing }: { drawing: Drawing }) {
           onClick={() => setBcfOpen((v) => !v)}
         >
           {t("bim.bcf3.import")}
+        </button>
+        <button
+          type="button"
+          data-testid="bim-issues-open-coord"
+          style={clashBtnStyle}
+          onClick={() => bus.emit("pane:mode", { documentId: drawing.id, mode: "coordination" })}
+        >
+          {t("coordStudio.openStudio")}
         </button>
         {(clashes.length > 0 || specFindings.length > 0) && (
           <button
@@ -344,10 +384,10 @@ export function BimIssuesPanel({ drawing }: { drawing: Drawing }) {
             {t("bim.issues.clashesHeading")} ({clashes.length})
           </div>
           {clashes.map((c) => (
-            <button
+            <div
               key={c.id}
-              type="button"
-              onClick={() => selectElements([c.elementA, c.elementB])}
+              data-testid={`bim-clash-row-${c.id}`}
+              onClick={() => focusClash(c)}
               style={{
                 textAlign: "left",
                 padding: "6px 8px",
@@ -359,11 +399,33 @@ export function BimIssuesPanel({ drawing }: { drawing: Drawing }) {
                 cursor: "pointer",
               }}
             >
-              <div style={{ fontWeight: 600, fontSize: 10, color: "var(--danger)", textTransform: "uppercase" }}>
-                CLASH
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 6 }}>
+                <span style={{ fontWeight: 600, fontSize: 10, color: "var(--danger)", textTransform: "uppercase" }}>
+                  CLASH
+                </span>
+                <button
+                  type="button"
+                  data-testid={`bim-clash-to-bcf-${c.id}`}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    promoteClashToBcf(c);
+                  }}
+                  style={{
+                    fontSize: 10,
+                    padding: "1px 6px",
+                    borderRadius: 3,
+                    border: "1px solid var(--border)",
+                    background: "var(--bg)",
+                    color: "var(--text)",
+                    cursor: "pointer",
+                    whiteSpace: "nowrap",
+                  }}
+                >
+                  {t("bim.issues.createBcf")}
+                </button>
               </div>
               <div style={{ marginTop: 2 }}>{c.summary}</div>
-            </button>
+            </div>
           ))}
         </div>
       )}

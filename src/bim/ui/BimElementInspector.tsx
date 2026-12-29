@@ -107,6 +107,14 @@ import { getBimState, notifyBimState, subscribeBimState } from "../state/bimDocu
 import { guardBimWorksetEdit } from "../state/worksetSync";
 import { onPresenceChange } from "../../commands/version/shareCommands";
 import { useSettingsStore } from "../../state/settingsStore";
+import { unitsOf } from "../../state/documents";
+import {
+  displayNumberToMm,
+  formatBimLength,
+  isImperialUnit,
+  mmToDisplayNumber,
+  type BimDisplayUnit,
+} from "../../commands/file/newBimOptions";
 import { getStoredServerSession, wsToHttpBase } from "../../net/serverAuth";
 
 function detachBimSelection(drawing: Drawing, generatedSelection: readonly Entity[]): void {
@@ -187,51 +195,79 @@ const STRUCTURAL_CAPABLE: ReadonlySet<Category> = new Set<Category>([
 function ParamNumberInput({
   value,
   ariaLabel,
+  unit = "mm",
+  allowZero = false,
   onCommit,
 }: {
   value: number | undefined;
   ariaLabel: string;
+  unit?: BimDisplayUnit | "deg";
+  allowZero?: boolean;
   onCommit: (next: number) => void;
 }) {
-  const [draft, setDraft] = useState(value !== undefined ? String(value) : "");
+  const toDisplay = (v: number | undefined) =>
+    v === undefined ? undefined : unit === "in" || unit === "ft" ? mmToDisplayNumber(v, unit) : v;
+  const displayVal = toDisplay(value);
+  const [draft, setDraft] = useState(displayVal !== undefined ? String(displayVal) : "");
   useEffect(() => {
-    setDraft(value !== undefined ? String(value) : "");
-  }, [value]);
+    setDraft(displayVal !== undefined ? String(displayVal) : "");
+  }, [displayVal, unit]);
 
   const commit = () => {
-    const parsed = Number(draft.trim());
-    if (draft.trim() && Number.isFinite(parsed) && parsed > 0) {
-      if (parsed !== value) onCommit(parsed);
+    const trimmed = draft.trim();
+    const parsed = Number(trimmed);
+    const ok = allowZero ? parsed >= 0 : parsed > 0;
+    if (trimmed && Number.isFinite(parsed) && ok) {
+      if (parsed === displayVal) return;
+      const nextMm = unit === "in" || unit === "ft" ? displayNumberToMm(parsed, unit) : parsed;
+      if (nextMm !== value) onCommit(nextMm);
     } else {
-      setDraft(value !== undefined ? String(value) : "");
+      setDraft(displayVal !== undefined ? String(displayVal) : "");
     }
   };
 
+  const suffix = unit === "deg" ? "°" : unit;
+
   return (
-    <input
-      type="text"
-      inputMode="decimal"
-      aria-label={ariaLabel}
-      value={draft}
-      placeholder="—"
-      onChange={(e) => setDraft(e.target.value)}
-      onBlur={commit}
-      onKeyDown={(e) => {
-        if (e.key === "Enter") {
-          e.currentTarget.blur();
-        }
-      }}
-      style={{
-        boxSizing: "border-box",
-        width: "100%",
-        padding: "2px 4px",
-        borderRadius: 3,
-        border: "1px solid var(--border)",
-        background: "var(--bg)",
-        color: "var(--text)",
-        fontSize: 11,
-      }}
-    />
+    <div style={{ display: "flex", alignItems: "center", gap: 4, minWidth: 0 }}>
+      <input
+        type="text"
+        inputMode="decimal"
+        aria-label={ariaLabel}
+        value={draft}
+        placeholder="—"
+        onChange={(e) => setDraft(e.target.value)}
+        onBlur={commit}
+        onKeyDown={(e) => {
+          if (e.key === "Enter") {
+            e.currentTarget.blur();
+          }
+        }}
+        style={{
+          boxSizing: "border-box",
+          flex: 1,
+          minWidth: 0,
+          width: "100%",
+          padding: "2px 4px",
+          borderRadius: 3,
+          border: "1px solid var(--border)",
+          background: "var(--bg)",
+          color: "var(--text)",
+          fontSize: 11,
+        }}
+      />
+      <span
+        style={{
+          fontSize: 10,
+          color: "var(--text-dim)",
+          minWidth: 16,
+          textAlign: "right",
+          flexShrink: 0,
+        }}
+      >
+        {suffix}
+      </span>
+    </div>
   );
 }
 
@@ -243,11 +279,17 @@ export function BimElementInspector({
   session?: CommandSession;
 }) {
   useLanguage();
+  useSettingsStore((s) => s.units.baseUnit);
+  const baseUnit = unitsOf(drawing).baseUnit;
+  const imperial = isImperialUnit(baseUnit);
   const [, bump] = useState(0);
   const [profilePreset, setProfilePreset] = useState<WallProfilePreset>("baseboard");
   const [searchQuery, setSearchQuery] = useState("");
-  const [lateralDelta, setLateralDelta] = useState("100");
+  const [lateralDelta, setLateralDelta] = useState(() => (imperial ? "4" : "100"));
   const [lateralNotice, setLateralNotice] = useState<string | null>(null);
+  useEffect(() => {
+    setLateralDelta(imperial ? "4" : "100");
+  }, [imperial]);
   useEffect(() => {
     const u1 = drawing.subscribe(() => bump((n) => n + 1));
     const u2 = subscribeBimState(drawing, () => bump((n) => n + 1));
@@ -562,7 +604,7 @@ export function BimElementInspector({
       first.category === "opening" ||
       first.location?.kind === "line");
   const runLateralShift = (delta: number) => {
-    const res = applySectionLateralEdit(state.model, first.id, delta, 10);
+    const res = applySectionLateralEdit(state.model, first.id, delta, imperial ? 0 : 10);
     if (res.ok) {
       notifyBimState(drawing);
       syncEmitted(drawing, state.model, "LateralShift");
@@ -572,12 +614,11 @@ export function BimElementInspector({
       if (reselected.length > 0) {
         drawing.setSelection([reselected[0]!]);
       }
-      setLateralNotice(
-        t("bim.sectionEdit.shifted", {
-          delta: String(res.appliedDeltaMm),
-          pos: String(res.newPositionMm),
-        }),
-      );
+      const shiftedMsg = t("bim.sectionEdit.shifted", {
+        delta: imperial ? `${mmToDisplayNumber(res.appliedDeltaMm, "in")}"` : String(res.appliedDeltaMm),
+        pos: imperial ? formatBimLength(res.newPositionMm, baseUnit) : String(res.newPositionMm),
+      });
+      setLateralNotice(imperial ? shiftedMsg.replace(/ mm/g, "") : shiftedMsg);
     } else {
       setLateralNotice(t("bim.sectionEdit.refused", { reason: res.refused }));
     }
@@ -821,7 +862,7 @@ export function BimElementInspector({
             <button
               type="button"
               data-testid="bim-section-lateral-minus"
-              onClick={() => runLateralShift(-50)}
+              onClick={() => runLateralShift(imperial ? -50.8 : -50)}
               style={{
                 padding: "2px 6px",
                 borderRadius: 3,
@@ -832,12 +873,12 @@ export function BimElementInspector({
                 cursor: "pointer",
               }}
             >
-              -50
+              {imperial ? '-2"' : "-50"}
             </button>
             <button
               type="button"
               data-testid="bim-section-lateral-plus"
-              onClick={() => runLateralShift(50)}
+              onClick={() => runLateralShift(imperial ? 50.8 : 50)}
               style={{
                 padding: "2px 6px",
                 borderRadius: 3,
@@ -848,12 +889,12 @@ export function BimElementInspector({
                 cursor: "pointer",
               }}
             >
-              +50
+              {imperial ? '+2"' : "+50"}
             </button>
             <input
               type="number"
               data-testid="bim-section-lateral-input"
-              aria-label="mm"
+              aria-label={imperial ? "in" : "mm"}
               value={lateralDelta}
               onChange={(e) => setLateralDelta(e.target.value)}
               style={{
@@ -866,10 +907,13 @@ export function BimElementInspector({
                 fontSize: 10.5,
               }}
             />
+            <span style={{ fontSize: 10, color: "var(--text-dim)" }}>{imperial ? "in" : "mm"}</span>
             <button
               type="button"
               data-testid="bim-section-lateral-shift"
-              onClick={() => runLateralShift(Number(lateralDelta) || 0)}
+              onClick={() =>
+                runLateralShift(displayNumberToMm(Number(lateralDelta) || 0, imperial ? "in" : "mm"))
+              }
               style={{
                 padding: "2px 8px",
                 borderRadius: 3,
@@ -1076,6 +1120,40 @@ export function BimElementInspector({
         </button>
         <button
           type="button"
+          data-testid="bim-inspector-open-specs-btn"
+          onClick={() => bus.emit("pane:mode", { documentId: drawing.id, mode: "specs" })}
+          style={{
+            flex: "1 1 auto",
+            padding: "3px 6px",
+            borderRadius: 3,
+            border: "1px solid var(--border)",
+            background: "var(--bg)",
+            color: "var(--text)",
+            fontSize: 10.5,
+            cursor: "pointer",
+          }}
+        >
+          {t("workspace.mode.specs.short")}
+        </button>
+        <button
+          type="button"
+          data-testid="bim-inspector-open-schedules-btn"
+          onClick={() => bus.emit("pane:mode", { documentId: drawing.id, mode: "schedules" })}
+          style={{
+            flex: "1 1 auto",
+            padding: "3px 6px",
+            borderRadius: 3,
+            border: "1px solid var(--border)",
+            background: "var(--bg)",
+            color: "var(--text)",
+            fontSize: 10.5,
+            cursor: "pointer",
+          }}
+        >
+          {t("cmd.bim.takeoff.title")}
+        </button>
+        <button
+          type="button"
           data-testid="bim-inspector-tag-all-btn"
           onClick={() => bus.emit("dialog:bimTagAll", undefined)}
           style={{
@@ -1133,12 +1211,26 @@ export function BimElementInspector({
           const raw = first.parameters[p.key] ?? typeObj?.values[p.key];
           const numVal = typeof raw === "number" && Number.isFinite(raw) ? raw : undefined;
           const label = t(p.labelKey);
+          const paramUnit: BimDisplayUnit | "deg" =
+            p.key === "slope"
+              ? "deg"
+              : p.key === "height" && (first.category === "wall" || first.category === "mass")
+                ? imperial
+                  ? "ft"
+                  : "mm"
+                : imperial
+                  ? "in"
+                  : "mm";
+          const allowZero =
+            p.key === "slope" || p.key === "sillHeight" || p.key === "offset" || p.key === "overhang";
           return (
             <div key={p.key} style={{ display: "contents" }}>
               <span style={{ color: "var(--text-dim)" }}>{label}</span>
               <ParamNumberInput
                 value={numVal}
                 ariaLabel={label}
+                unit={paramUnit}
+                allowZero={allowZero}
                 onCommit={(nextVal) => {
                   for (const el of selectedList) {
                     if (el.category === first.category) {
@@ -1147,6 +1239,16 @@ export function BimElementInspector({
                   }
                   notifyBimState(drawing);
                   syncEmitted(drawing, state.model, "Edit Parameter");
+                  if (inSectionOrElev) {
+                    const editedIds = new Set(selectedList.map((el) => el.id));
+                    const reselected = [...drawing.modelSpace().all()]
+                      .filter((e) => {
+                        const owner = elementOfEmitted(e);
+                        return owner !== null && editedIds.has(owner);
+                      })
+                      .map((e) => e.id);
+                    if (reselected.length > 0) drawing.setSelection([reselected[0]!]);
+                  }
                 }}
               />
             </div>
@@ -1321,6 +1423,14 @@ export function BimElementInspector({
                     ? "bim.listening.fromStart"
                     : "bim.listening.fromEnd";
             const label = t(labelKey);
+            const dimUnit: BimDisplayUnit =
+              ld.kind === "wallLength" || ld.kind === "wallToWall"
+                ? imperial
+                  ? "ft"
+                  : "mm"
+                : imperial
+                  ? "in"
+                  : "mm";
             return (
               <div
                 key={ld.id}
@@ -1328,8 +1438,9 @@ export function BimElementInspector({
               >
                 <span style={{ color: "var(--text-dim)", fontSize: 11 }}>{label}</span>
                 <ParamNumberInput
-                  value={Math.round(ld.valueMm)}
+                  value={imperial ? ld.valueMm : Math.round(ld.valueMm)}
                   ariaLabel={label}
+                  unit={dimUnit}
                   onCommit={(nextVal) => {
                     const res = applyListeningDim(state.model, ld, nextVal);
                     if (res.ok) {
@@ -2152,38 +2263,40 @@ export function BimElementInspector({
           </label>
           <label style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 6, fontSize: 11 }}>
             <span>{t("bim.mep.elevation")}</span>
-            <input
-              type="number"
-              step={100}
-              value={Number(first.parameters[MEP_ELEVATION_PARAMETER] ?? 2400)}
-              onChange={(e) => {
-                first.parameters = { ...first.parameters, [MEP_ELEVATION_PARAMETER]: Number(e.target.value) || 0 };
-                notifyBimState(drawing);
-                syncEmitted(drawing, state.model, t("bim.mep.inspectorHeading"));
-              }}
-              style={{ width: 72, background: "var(--bg)", color: "var(--text)", border: "1px solid var(--border)", borderRadius: 3, padding: "2px 4px", fontSize: 11 }}
-            />
+            <div style={{ width: 88 }}>
+              <ParamNumberInput
+                value={Number(first.parameters[MEP_ELEVATION_PARAMETER] ?? 2400)}
+                ariaLabel={t("bim.mep.elevation")}
+                unit={imperial ? "ft" : "mm"}
+                allowZero
+                onCommit={(next) => {
+                  first.parameters = { ...first.parameters, [MEP_ELEVATION_PARAMETER]: next };
+                  notifyBimState(drawing);
+                  syncEmitted(drawing, state.model, t("bim.mep.inspectorHeading"));
+                }}
+              />
+            </div>
           </label>
           <label style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 6, fontSize: 11 }}>
             <span>{t("bim.mep.size")}</span>
-            <input
-              type="number"
-              min={25}
-              step={25}
-              value={Number(first.parameters[MEP_WIDTH_PARAMETER] ?? first.parameters[MEP_DIAMETER_PARAMETER] ?? 250)}
-              onChange={(e) => {
-                const v = Math.max(25, Number(e.target.value) || 150);
-                first.parameters = {
-                  ...first.parameters,
-                  [MEP_WIDTH_PARAMETER]: v,
-                  [MEP_DIAMETER_PARAMETER]: v,
-                  [MEP_HEIGHT_PARAMETER]: Math.round(v * 0.7),
-                };
-                notifyBimState(drawing);
-                syncEmitted(drawing, state.model, t("bim.mep.inspectorHeading"));
-              }}
-              style={{ width: 72, background: "var(--bg)", color: "var(--text)", border: "1px solid var(--border)", borderRadius: 3, padding: "2px 4px", fontSize: 11 }}
-            />
+            <div style={{ width: 88 }}>
+              <ParamNumberInput
+                value={Number(first.parameters[MEP_WIDTH_PARAMETER] ?? first.parameters[MEP_DIAMETER_PARAMETER] ?? 250)}
+                ariaLabel={t("bim.mep.size")}
+                unit={imperial ? "in" : "mm"}
+                onCommit={(next) => {
+                  const v = Math.max(25, next);
+                  first.parameters = {
+                    ...first.parameters,
+                    [MEP_WIDTH_PARAMETER]: v,
+                    [MEP_DIAMETER_PARAMETER]: v,
+                    [MEP_HEIGHT_PARAMETER]: Math.round(v * 0.7),
+                  };
+                  notifyBimState(drawing);
+                  syncEmitted(drawing, state.model, t("bim.mep.inspectorHeading"));
+                }}
+              />
+            </div>
           </label>
         </div>
       )}

@@ -29,6 +29,7 @@ export const DOWNLOAD_MIME: Readonly<Record<string, string>> = {
   ply: "text/plain",
   sat: "text/plain",
   glb: "model/gltf-binary",
+  usda: "text/plain",
   "3mf": "model/3mf",
   igs: "model/iges",
   /** ⚠ Unregistered — see the header. The one octet-stream row, on purpose. */

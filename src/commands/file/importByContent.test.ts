@@ -42,7 +42,7 @@ const EVERY_FORMAT: FormatId[] = [
    * `AI` was perfectly reachable and only unlisted, so the message named the
    * wrong fault. Worth knowing before believing the next one.
    */
-  "3dm", "pdf", "ai", "svg", "stl", "stl-binary", "obj", "ply", "dwf", "dwfx", "gltf", "glb", "iges", "3mf", "amdr",
+  "3dm", "pdf", "ai", "svg", "stl", "stl-binary", "obj", "ply", "dwf", "dwfx", "gltf", "glb", "usd", "fbx", "iges", "3mf", "amdr",
   "cfb", "zip", "unknown",
 ];
 
@@ -120,6 +120,7 @@ describe("⛔ IMPORT can reach a format by its CONTENT", () => {
     expect(importExtensionFor("ply")).toBe("ply");
     expect(importExtensionFor("gltf")).toBe("glb");
     expect(importExtensionFor("glb")).toBe("glb");
+    expect(importExtensionFor("usd")).toBe("usda");
     expect(importExtensionFor("dwf")).toBe("dwf");
     expect(importExtensionFor("dwfx")).toBe("dwf");
     expect(importExtensionFor("iges")).toBe("igs");

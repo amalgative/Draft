@@ -17,6 +17,16 @@ import { ModalPortal } from "../../ui/common/ModalPortal";
 import { Select } from "../../ui/common/Select";
 import { auditModelSpecs } from "../element/specLink";
 import { useSettingsStore } from "../../state/settingsStore";
+import { unitsOf } from "../../state/documents";
+import {
+  bimScaleOptions,
+  displayNumberToMm,
+  formatBimScale,
+  isImperialUnit,
+  mmToDisplayNumber,
+  replaceUnitParen,
+  type BimDisplayUnit,
+} from "../../commands/file/newBimOptions";
 import { getStoredServerSession, wsToHttpBase } from "../../net/serverAuth";
 import {
   importRedlineTextIntoDrawing,
@@ -36,8 +46,11 @@ import { getBimState, notifyBimState, subscribeBimState } from "../state/bimDocu
 import { DETAIL_LEVELS, type DetailLevel } from "../views/view";
 import {
   alreadyPlaced,
+  bimSheetSizeForUnits,
   makeSheet,
+  orderedSheetSizes,
   SHEET_SIZES,
+  sheetSizeLabel,
   TITLEBLOCK_FIELDS,
   TITLEBLOCK_FIELD_ORIGIN,
   TITLEBLOCK_FIELD_PITCH,
@@ -54,9 +67,6 @@ import {
   snapPaperMm,
 } from "../views/sheetComposer";
 import { publishSheet } from "../views/publish";
-
-const SCALE_OPTIONS = [10, 20, 50, 100, 200, 500] as const;
-const SHEET_SIZE_OPTIONS: readonly SheetSize[] = ["A0", "A1", "A2", "A3", "A4"];
 
 type DragState =
   | {
@@ -92,6 +102,10 @@ export function BimSheetComposerModal({
   onClose,
 }: BimSheetComposerModalProps) {
   useLanguage();
+  useSettingsStore((s) => s.units.baseUnit);
+  const baseUnit = unitsOf(drawing).baseUnit;
+  const imperial = isImperialUnit(baseUnit);
+  const paperUnit: BimDisplayUnit = imperial ? "in" : "mm";
   const modalRef = useRef<HTMLDivElement>(null);
   const svgRef = useRef<SVGSVGElement>(null);
   const xfdfInputRef = useRef<HTMLInputElement>(null);
@@ -145,12 +159,13 @@ export function BimSheetComposerModal({
       // SVG Y grows downward while paper-mm Y grows upward
       const dyMm = -((e.clientY - drag.startClientY) / rect.height) * size.height;
 
+      const snapStep = imperial ? 12.7 : SHEET_GRID_SNAP_MM;
       if (drag.kind === "move") {
         let nextCx = drag.startCx + dxMm;
         let nextCy = drag.startCy + dyMm;
         if (snapEnabled) {
-          nextCx = snapPaperMm(nextCx, SHEET_GRID_SNAP_MM);
-          nextCy = snapPaperMm(nextCy, SHEET_GRID_SNAP_MM);
+          nextCx = snapPaperMm(nextCx, snapStep);
+          nextCy = snapPaperMm(nextCy, snapStep);
         }
         vp.at = { x: nextCx, y: nextCy };
         clampViewportToSheet(vp, size, tb);
@@ -159,8 +174,8 @@ export function BimSheetComposerModal({
         let nextW = drag.startW + dxMm;
         let nextH = drag.startH - dyMm;
         if (snapEnabled) {
-          nextW = snapPaperMm(nextW, SHEET_GRID_SNAP_MM);
-          nextH = snapPaperMm(nextH, SHEET_GRID_SNAP_MM);
+          nextW = snapPaperMm(nextW, snapStep);
+          nextH = snapPaperMm(nextH, snapStep);
         }
         nextW = Math.max(60, nextW);
         nextH = Math.max(45, nextH);
@@ -190,7 +205,7 @@ export function BimSheetComposerModal({
       window.removeEventListener("pointermove", handleMove);
       window.removeEventListener("pointerup", handleUp);
     };
-  }, [drag, open, activeSheetId, snapEnabled, drawing]);
+  }, [drag, open, activeSheetId, snapEnabled, imperial, drawing]);
 
   if (!open) return null;
   const state = getBimState(drawing);
@@ -208,12 +223,15 @@ export function BimSheetComposerModal({
     bump((n) => n + 1);
   };
 
-  const ensureTitleblockForSheet = (target: Sheet, preferredSize: SheetSize = "A1"): Titleblock => {
+  const ensureTitleblockForSheet = (
+    target: Sheet,
+    preferredSize: SheetSize = bimSheetSizeForUnits(imperial),
+  ): Titleblock => {
     const existing = target.titleblockId ? model.titleblock(target.titleblockId) : undefined;
     if (existing) return existing;
     const tb: Titleblock = {
       id: model.mint(),
-      name: ["Standard", preferredSize].join(" "),
+      name: sheetSizeLabel(preferredSize),
       size: preferredSize,
       fields: [...TITLEBLOCK_FIELDS],
     };
@@ -224,10 +242,11 @@ export function BimSheetComposerModal({
 
   const handleNewSheet = () => {
     if (!model.titleblocks().length) {
+      const defSz = bimSheetSizeForUnits(imperial);
       model.addTitleblock({
         id: model.mint(),
-        name: "Standard A1",
-        size: "A1",
+        name: sheetSizeLabel(defSz),
+        size: defSz,
         fields: [...TITLEBLOCK_FIELDS],
       });
     }
@@ -387,6 +406,28 @@ export function BimSheetComposerModal({
             {t("bim.sheets.newSheet")}
           </button>
 
+          <button
+            type="button"
+            data-testid="bim-sheet-composer-delete-sheet"
+            disabled={!sheet || sheets.length <= 1}
+            style={{
+              ...toolbarBtn,
+              color: !sheet || sheets.length <= 1 ? "var(--text-dim)" : "var(--danger, #ef4444)",
+              opacity: !sheet || sheets.length <= 1 ? 0.6 : 1,
+              cursor: !sheet || sheets.length <= 1 ? "default" : "pointer",
+            }}
+            onClick={() => {
+              if (!sheet || sheets.length <= 1) return;
+              const fallback = sheets.find((s) => s.id !== sheet.id);
+              model.deleteSheet(sheet.id);
+              setActiveSheetId(fallback?.id ?? "");
+              setSelectedVpId(null);
+              commit("Delete Sheet");
+            }}
+          >
+            {t("bim.viewTemplates.deleteBtn")}
+          </button>
+
           {sheet && (
             <>
               <input
@@ -411,11 +452,14 @@ export function BimSheetComposerModal({
                 }}
                 style={{ ...toolbarInput, width: 130 }}
               />
-              <div style={{ width: 70 }}>
+              <div style={{ width: 130 }}>
                 <Select
                   ariaLabel={t("bim.sheetComposer.paperSize")}
-                  value={preview?.titleblock?.size ?? "A1"}
-                  options={SHEET_SIZE_OPTIONS.map((sz) => ({ value: sz, label: sz }))}
+                  value={preview?.titleblock?.size ?? bimSheetSizeForUnits(imperial)}
+                  options={orderedSheetSizes(imperial).map((sz) => ({
+                    value: sz,
+                    label: sheetSizeLabel(sz),
+                  }))}
                   onChange={(val) => handlePaperSizeChange(val as SheetSize)}
                 />
               </div>
@@ -437,7 +481,9 @@ export function BimSheetComposerModal({
                   checked={snapEnabled}
                   onChange={(e) => setSnapEnabled(e.target.checked)}
                 />
-                {t("bim.sheetComposer.snapGrid")}
+                {imperial
+                  ? t("bim.sheetComposer.snapGrid").replace("10 mm", '0.5"')
+                  : t("bim.sheetComposer.snapGrid")}
               </label>
 
               <button
@@ -912,62 +958,72 @@ export function BimSheetComposerModal({
 
                   <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 6 }}>
                     <label style={fieldCol}>
-                      <span style={fieldLbl}>X (mm)</span>
+                      <span style={fieldLbl}>{`X (${paperUnit})`}</span>
                       <input
                         type="number"
+                        step={imperial ? 0.25 : 5}
                         style={railInput}
-                        value={Math.round(selectedPv.box.cx)}
+                        value={mmToDisplayNumber(selectedPv.box.cx, paperUnit)}
                         onChange={(e) => {
                           const v = Number(e.target.value);
                           if (!Number.isFinite(v)) return;
-                          selectedPv.vp.at = { x: v, y: selectedPv.box.cy };
+                          selectedPv.vp.at = {
+                            x: displayNumberToMm(v, paperUnit),
+                            y: selectedPv.box.cy,
+                          };
                           clampViewportToSheet(selectedPv.vp, preview.size, preview.titleblock);
                           commit("Move Viewport");
                         }}
                       />
                     </label>
                     <label style={fieldCol}>
-                      <span style={fieldLbl}>Y (mm)</span>
+                      <span style={fieldLbl}>{`Y (${paperUnit})`}</span>
                       <input
                         type="number"
+                        step={imperial ? 0.25 : 5}
                         style={railInput}
-                        value={Math.round(selectedPv.box.cy)}
+                        value={mmToDisplayNumber(selectedPv.box.cy, paperUnit)}
                         onChange={(e) => {
                           const v = Number(e.target.value);
                           if (!Number.isFinite(v)) return;
-                          selectedPv.vp.at = { x: selectedPv.box.cx, y: v };
+                          selectedPv.vp.at = {
+                            x: selectedPv.box.cx,
+                            y: displayNumberToMm(v, paperUnit),
+                          };
                           clampViewportToSheet(selectedPv.vp, preview.size, preview.titleblock);
                           commit("Move Viewport");
                         }}
                       />
                     </label>
                     <label style={fieldCol}>
-                      <span style={fieldLbl}>{t("bim.sheetComposer.widthMm")}</span>
+                      <span style={fieldLbl}>{replaceUnitParen(t("bim.sheetComposer.widthMm"), paperUnit)}</span>
                       <input
                         type="number"
+                        step={imperial ? 0.25 : 5}
                         data-testid="bim-sheet-vp-width"
                         style={railInput}
-                        value={Math.round(selectedPv.box.width)}
+                        value={mmToDisplayNumber(selectedPv.box.width, paperUnit)}
                         onChange={(e) => {
                           const v = Number(e.target.value);
                           if (!Number.isFinite(v) || v <= 0) return;
-                          selectedPv.vp.widthMm = v;
+                          selectedPv.vp.widthMm = displayNumberToMm(v, paperUnit);
                           clampViewportToSheet(selectedPv.vp, preview.size, preview.titleblock);
                           commit("Resize Viewport");
                         }}
                       />
                     </label>
                     <label style={fieldCol}>
-                      <span style={fieldLbl}>{t("bim.sheetComposer.heightMm")}</span>
+                      <span style={fieldLbl}>{replaceUnitParen(t("bim.sheetComposer.heightMm"), paperUnit)}</span>
                       <input
                         type="number"
+                        step={imperial ? 0.25 : 5}
                         data-testid="bim-sheet-vp-height"
                         style={railInput}
-                        value={Math.round(selectedPv.box.height)}
+                        value={mmToDisplayNumber(selectedPv.box.height, paperUnit)}
                         onChange={(e) => {
                           const v = Number(e.target.value);
                           if (!Number.isFinite(v) || v <= 0) return;
-                          selectedPv.vp.heightMm = v;
+                          selectedPv.vp.heightMm = displayNumberToMm(v, paperUnit);
                           clampViewportToSheet(selectedPv.vp, preview.size, preview.titleblock);
                           commit("Resize Viewport");
                         }}
@@ -982,9 +1038,9 @@ export function BimSheetComposerModal({
                         <Select
                           ariaLabel={t("bim.sheetComposer.scale")}
                           value={String(selectedPv.view.scale)}
-                          options={SCALE_OPTIONS.map((sc) => ({
-                            value: String(sc),
-                            label: ["1", String(sc)].join(":"),
+                          options={bimScaleOptions(baseUnit, selectedPv.view.scale).map((o) => ({
+                            value: String(o.denominator),
+                            label: o.label,
                           }))}
                           onChange={(val) => {
                             const nextScale = Number(val);
@@ -1081,7 +1137,11 @@ export function BimSheetComposerModal({
                           <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
                             {pv.view?.name ?? pv.vp.viewId}
                           </span>
-                          <span style={{ color: "var(--text-dim)", fontSize: 10 }}>{pv.scaleText}</span>
+                          <span style={{ color: "var(--text-dim)", fontSize: 10 }}>
+                            {pv.view && !pv.isSchedule
+                              ? formatBimScale(pv.view.scale, baseUnit)
+                              : pv.scaleText}
+                          </span>
                         </button>
                       ))}
                     </div>

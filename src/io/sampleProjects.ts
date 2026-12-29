@@ -452,7 +452,7 @@ function populatePavilion3d(drawing: Drawing): void {
   // 1. Decomposed Granite Site Ground, Canal Channel & Stepped Embankments
   drawing.add(boxSolid("cbl-site-ground", lStone, matGround.id, { x: 18500, y: 12000 }, -180, 92000, 68000, 200));
   drawing.add(boxSolid("cbl-canal-bed", lPlinth, matSlate.id, { x: 18500, y: -1400 }, -200, 92000, 8000, 260));
-  drawing.add(boxSolid("cbl-canal-water", lGlass, matWater.id, { x: 18500, y: -1400 }, 60, 92000, 8000, 180, 0.2));
+  drawing.add(boxSolid("cbl-canal-water", lGlass, matWater.id, { x: 18500, y: -1400 }, 70, 92000, 8000, 170, 0.2));
   drawing.add(boxSolid("cbl-canal-wall-n", lPlinth, matConcrete.id, { x: 18500, y: 2900 }, -200, 92000, 600, 560));
   drawing.add(boxSolid("cbl-canal-wall-s", lPlinth, matConcrete.id, { x: 18500, y: -5700 }, -200, 92000, 600, 560));
   drawing.add(boxSolid("cbl-south-bank-walk", lPlinth, matPaver.id, { x: 18500, y: -7900 }, 0, 92000, 3800, 220));
@@ -573,7 +573,7 @@ function populatePavilion3d(drawing: Drawing): void {
   drawing.add(boxSolid("cbl-court-wall-s", lPlinth, matConcrete.id, { x: 30400, y: 5750 }, 240, 12000, 340, 2600));
   drawing.add(boxSolid("cbl-court-wall-w", lPlinth, matConcrete.id, { x: 23550, y: 7400 }, 240, 340, 3600, 2600));
   drawing.add(boxSolid("cbl-pool-bed", lPlinth, matSlate.id, { x: 20400, y: 8000 }, 0, 4800, 3600, 80));
-  drawing.add(boxSolid("cbl-pool-water", lGlass, matWater.id, { x: 20400, y: 8000 }, 80, 4600, 3400, 140, 0.18));
+  drawing.add(boxSolid("cbl-pool-water", lGlass, matWater.id, { x: 20400, y: 8000 }, 90, 4600, 3400, 130, 0.18));
   drawing.add(boxSolid("cbl-pool-coping-s", lPlinth, matConcrete.id, { x: 20400, y: 6150 }, 0, 5100, 240, 280));
   drawing.add(boxSolid("cbl-pool-coping-w", lPlinth, matConcrete.id, { x: 17950, y: 8000 }, 0, 240, 3900, 280));
   drawing.add(boxSolid("cbl-court-bench-1", lStone, matMarble.id, { x: 29400, y: 8200 }, 240, 3400, 750, 480));

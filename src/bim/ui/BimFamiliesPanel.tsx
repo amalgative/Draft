@@ -4,6 +4,8 @@ import { useLanguage } from "../../i18n/useLanguage";
 import type { Drawing } from "../../engine/scene/drawing";
 import { bus } from "../../ipc/bus";
 import { Select } from "../../ui/common/Select";
+import { formatBimLength, isImperialUnit } from "../../commands/file/newBimOptions";
+import { unitsOf } from "../../state/documents";
 import {
   allFamiliesForModel,
   collectComponentSchedule,
@@ -350,7 +352,7 @@ export function BimFamiliesPanel({ drawing }: { drawing: Drawing }) {
                 }
                 notifyBimState(drawing);
                 setNotice(t("bim.amfam.imported", { count: parsed.families.length }));
-              });
+              }).catch(() => {});
               e.target.value = "";
             }}
           />
@@ -606,12 +608,16 @@ export function BimFamiliesPanel({ drawing }: { drawing: Drawing }) {
                 {fam.name}
               </div>
               <div style={{ fontSize: 10.5, color: "var(--text-dim)" }}>
-                {(activeVariant?.widthMm ?? fam.widthMm) +
-                  "×" +
-                  (activeVariant?.depthMm ?? fam.depthMm) +
-                  "×" +
-                  (activeVariant?.heightMm ?? fam.heightMm) +
-                  " mm"}
+                {(() => {
+                  const u = unitsOf(drawing).baseUnit;
+                  const w = activeVariant?.widthMm ?? fam.widthMm;
+                  const d = activeVariant?.depthMm ?? fam.depthMm;
+                  const h = activeVariant?.heightMm ?? fam.heightMm;
+                  if (isImperialUnit(u)) {
+                    return [formatBimLength(w, u), formatBimLength(d, u), formatBimLength(h, u)].join("×");
+                  }
+                  return w + "×" + d + "×" + h + " mm";
+                })()}
               </div>
               {variants && variants.length > 0 && (
                 <div style={{ marginTop: 3, maxWidth: 160 }}>

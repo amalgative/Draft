@@ -13,6 +13,9 @@ import type { Drawing } from "../../engine/scene/drawing";
 import { useModalFocus } from "../../ui/common/modalFocus";
 import { ModalPortal } from "../../ui/common/ModalPortal";
 import { Select } from "../../ui/common/Select";
+import { unitsOf } from "../../state/documents";
+import { useSettingsStore } from "../../state/settingsStore";
+import { bimScaleOptions } from "../../commands/file/newBimOptions";
 import type { ElementModel } from "../element/model";
 import { CATEGORY_LABELS, type Category } from "../element/category";
 import { notifyBimState } from "../state/bimDocumentStore";
@@ -28,8 +31,6 @@ import {
   type PocheStyle,
   type View,
 } from "../views/view";
-
-const TEMPLATE_SCALES = [20, 50, 100, 200, 500] as const;
 
 const OVERRIDE_CATEGORIES: readonly Category[] = [
   "wall",
@@ -53,7 +54,6 @@ export interface ViewTemplateEditorModalProps {
   readonly onClose: () => void;
 }
 
-const formatRatio = (s: number) => "1:" + String(s);
 
 export function ViewTemplateEditorModal({
   open,
@@ -63,6 +63,8 @@ export function ViewTemplateEditorModal({
   onClose,
 }: ViewTemplateEditorModalProps) {
   useLanguage();
+  useSettingsStore((s) => s.units.baseUnit);
+  const baseUnit = unitsOf(drawing).baseUnit;
   const modalRef = useRef<HTMLDivElement>(null);
   useModalFocus(modalRef, { open });
 
@@ -271,7 +273,10 @@ export function ViewTemplateEditorModal({
                   <Select
                     ariaLabel={t("bim.views.templateLabel")}
                     value={String(activeTpl.scale)}
-                    options={TEMPLATE_SCALES.map((s) => ({ value: String(s), label: formatRatio(s) }))}
+                    options={bimScaleOptions(baseUnit, activeTpl.scale).map((o) => ({
+                      value: String(o.denominator),
+                      label: o.label,
+                    }))}
                     onChange={(v) => saveTpl({ ...activeTpl, scale: Number(v) || 100 })}
                   />
                   <Select

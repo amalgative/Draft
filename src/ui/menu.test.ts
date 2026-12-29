@@ -121,6 +121,7 @@ describe("the File menu is the door to every file command (spec.md §11.1)", () 
     "file.stlout",
     "file.objout",
     "file.plyout",
+    "file.usdout",
     "file.satout",
     "file.glbout",
     "file.igesout",

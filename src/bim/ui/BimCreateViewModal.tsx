@@ -12,6 +12,9 @@ import type { Drawing } from "../../engine/scene/drawing";
 import { useModalFocus } from "../../ui/common/modalFocus";
 import { ModalPortal } from "../../ui/common/ModalPortal";
 import { Select } from "../../ui/common/Select";
+import { bimScaleOptions, formatBimLength, isImperialUnit } from "../../commands/file/newBimOptions";
+import { unitsOf } from "../../state/documents";
+import { useSettingsStore } from "../../state/settingsStore";
 import { makeView, type ViewType } from "../views/view";
 import { sortedByElevation } from "../element/datum/level";
 import { nextViewportPlacement, autoArrangeSheetViewports } from "../views/sheetComposer";
@@ -50,8 +53,6 @@ const KIND_OPTIONS: readonly { readonly value: CreateViewChoice; readonly labelK
   { value: "legend", labelKey: "bim.viewKind.legend" },
 ];
 
-const SCALES = [10, 20, 25, 50, 100, 200] as const;
-
 export function BimCreateViewModal({
   open,
   drawing,
@@ -64,6 +65,7 @@ export function BimCreateViewModal({
   onClose: () => void;
 }) {
   useLanguage();
+  useSettingsStore((s) => s.units.baseUnit);
   const modalRef = useRef<HTMLDivElement>(null);
   useModalFocus(modalRef, { open });
   const [kind, setKind] = useState<CreateViewChoice>(initialKind);
@@ -90,7 +92,15 @@ export function BimCreateViewModal({
             ? `${defaultLvl.name} Framing`
             : `${initialKind.toUpperCase()} ${count}`,
     );
-    setScale(initialKind === "callout" ? 20 : 100);
+    setScale(
+      isImperialUnit(unitsOf(drawing).baseUnit)
+        ? initialKind === "callout"
+          ? 12
+          : 48
+        : initialKind === "callout"
+          ? 20
+          : 100,
+    );
     setPlaceSheetId("");
   }, [open, initialKind, drawing]);
 
@@ -177,7 +187,7 @@ export function BimCreateViewModal({
                   value={levelId}
                   options={levels.map((l) => ({
                     value: l.id,
-                    label: l.name + " (" + Math.round(l.elevation) + " mm)",
+                    label: l.name + " (" + formatBimLength(l.elevation, unitsOf(drawing).baseUnit) + ")",
                   }))}
                   onChange={(v) => setLevelId(v)}
                 />
@@ -188,7 +198,10 @@ export function BimCreateViewModal({
               <Select
                 ariaLabel={t("bim.views.scale")}
                 value={String(scale)}
-                options={SCALES.map((s) => ({ value: String(s), label: [1, s].join(":") }))}
+                options={bimScaleOptions(unitsOf(drawing).baseUnit, scale).map((o) => ({
+                  value: String(o.denominator),
+                  label: o.label,
+                }))}
                 onChange={(v) => setScale(Number(v))}
               />
             </div>
