@@ -145,7 +145,7 @@ const dirty = dirtyPaths.length > 0;
 /** Run one step, streaming it, and keep its output for the counts. */
 function step(name, cmd, args) {
   process.stdout.write(`\n=== ${name} ===\n`);
-  const r = spawnSync(cmd, args, { encoding: "utf8", shell: false });
+  const r = spawnSync(cmd, args, { encoding: "utf8", shell: false, maxBuffer: 64 * 1024 * 1024 });
   const out = `${r.stdout ?? ""}${r.stderr ?? ""}`;
   process.stdout.write(out);
   return { name, code: r.status ?? 1, out };
@@ -811,4 +811,4 @@ rmSync(RUN_DIR, { recursive: true, force: true });
 
 // ⛔⛔ 0 only for PASS — or for INCOMPLETE when `--allow-incomplete` asked for
 // it. An incomplete run used to exit 0 here; see the header.
-process.exit(gateExitCode(verdict, { allowIncomplete: ALLOW_INCOMPLETE }));
+process.exitCode = gateExitCode(verdict, { allowIncomplete: ALLOW_INCOMPLETE });

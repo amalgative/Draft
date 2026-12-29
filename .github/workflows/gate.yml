@@ -114,6 +114,12 @@ jobs:
           key: cargo-gate-${{ runner.os }}-${{ hashFiles('src-tauri/Cargo.lock') }}
           restore-keys: cargo-gate-${{ runner.os }}-
 
+      # Unpack every crate Cargo.lock pins before `npm run gate` starts, so
+      # `tools/noticesShipped.test.ts` inspects THIS commit's crates even when
+      # `actions/cache` fell back to an older lockfile's restore-key.
+      - name: Fetch Rust crates for Cargo.lock
+        run: cargo metadata --locked --manifest-path src-tauri/Cargo.toml --format-version 1 > /dev/null
+
       # ⚠ Before `npm ci`, and needing nothing installed: a kernel pinned anywhere but its
       # public repository makes `npm ci` fail with a clone error that reads like a broken
       # dependency. This names the cause instead.
