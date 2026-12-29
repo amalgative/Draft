@@ -14,6 +14,8 @@ import {
   documents,
   setActiveDocument,
   setActiveWorkspaceMode,
+  setPendingNewMode,
+  shellDocument,
   subscribeDocuments,
   subscribeWorkspaceMode,
 } from "../state/documents";
@@ -65,8 +67,10 @@ export function WorkspaceModeBar() {
         return;
       }
       const def = registry.get("file.newBim");
-      if (def && activeDoc?.session) {
-        void activeDoc.session.run(def).catch(() => {});
+      const targetSession = activeDoc?.session ?? shellDocument()?.session;
+      if (def && targetSession) {
+        setPendingNewMode("bim");
+        void targetSession.run(def).catch(() => {});
       }
     }
   };

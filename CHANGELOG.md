@@ -18,6 +18,21 @@ Versions are `X.Y.Z` with a channel suffix: **B**eta, **RC**, **R**elease.
 
 ---
 
+## 0.9.35 — 2026-12-28
+### Added
+
+### Changed
+
+- **macOS Release CI:** cross-compile Apple Silicon (`aarch64`) bundles on `macos-15-intel` alongside `x64` to avoid GitHub hosted macOS arm64 runner capacity timeouts.
+
+### Fixed
+
+- **Workspace Switcher BIM Launch on Start Screen:** picking **BIM** from the top-right workspace mode dropdown when no drawing is open now opens the **New Building Model** startup dialog instead of silently doing nothing.
+
+### Removed
+
+---
+
 ## 0.9.34 — 2026-12-28
 ### Added
 

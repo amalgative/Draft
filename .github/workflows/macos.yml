@@ -6,7 +6,7 @@
 #
 # Signed macOS builds are distributed separately through the Mac App Store. This workflow produces
 # the unsigned Apple Silicon (`aarch64-apple-darwin`) and Intel (`x86_64-apple-darwin`) bundles
-# on `macos-latest` for GitHub Releases and signs only the in-app updater payload
+# on `macos-15-intel` for GitHub Releases and signs only the in-app updater payload
 # (`TAURI_SIGNING_PRIVATE_KEY` + password).
 #
 # ## Two jobs, so the write token never meets the build
@@ -50,7 +50,7 @@ jobs:
         include:
           - arch: aarch64
             target: aarch64-apple-darwin
-            runner: macos-26
+            runner: macos-15-intel
           - arch: x64
             target: x86_64-apple-darwin
             runner: macos-15-intel
@@ -92,9 +92,7 @@ jobs:
             unset TAURI_SIGNING_PRIVATE_KEY TAURI_SIGNING_PRIVATE_KEY_PASSWORD
           fi
           unset APPLE_SIGNING_IDENTITY
-          if [ "${{ matrix.target }}" != "aarch64-apple-darwin" ]; then
-            rustup target add "${{ matrix.target }}"
-          fi
+          rustup target add "${{ matrix.target }}"
           npx tauri build --target "${{ matrix.target }}" --bundles app,dmg
           shopt -s nullglob
           for f in "src-tauri/target/${{ matrix.target }}/release/bundle/macos/"*.app.tar.gz; do

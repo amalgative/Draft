@@ -24,6 +24,8 @@ import { getBimState } from "../bim/state/bimDocumentStore";
 import { NewBimDialog } from "./NewBimDialog";
 import { NewSystemDialog } from "./NewSystemDialog";
 import { NewFileDialog } from "./NewFileDialog";
+import { StartScreen } from "./StartScreen";
+import { WorkspaceModeBar } from "./WorkspaceModeBar";
 import { requestNewFile } from "./newFileRequest";
 
 function mountEl(node: React.ReactElement) {
@@ -307,6 +309,78 @@ describe("NewFileDialog mode badge", () => {
     });
     const result = await reqPromise;
     expect(result).toBeNull();
+    expect(getPendingNewMode()).toBeNull();
+  });
+});
+
+describe("BIM launch entry points from Start Screen", () => {
+  it("opens NewBimDialog when clicking the Start Screen BIM workflow card", async () => {
+    const mounted = mountEl(
+      <>
+        <StartScreen />
+        <NewBimDialog />
+      </>,
+    );
+    cleanups.push(mounted.cleanup);
+
+    const bimCard = document.body.querySelector('[data-workspace-mode="bim"]') as HTMLButtonElement | null;
+    expect(bimCard).not.toBeNull();
+    act(() => {
+      bimCard!.click();
+    });
+    await flushUi();
+
+    const dialog = document.body.querySelector('[data-testid="new-bim-dialog"]');
+    expect(dialog).not.toBeNull();
+
+    // Cancel cleanly
+    const cancel = [...dialog!.querySelectorAll("footer button")].find(
+      (b) => b.textContent?.trim() === "Cancel",
+    ) as HTMLButtonElement | undefined;
+    expect(cancel).toBeDefined();
+    act(() => {
+      cancel!.click();
+    });
+    await flushUi();
+    expect(documents()).toHaveLength(0);
+    expect(getPendingNewMode()).toBeNull();
+  });
+
+  it("opens NewBimDialog when picking BIM in WorkspaceModeBar with no drawing open", async () => {
+    expect(documents()).toHaveLength(0);
+    const mounted = mountEl(
+      <>
+        <WorkspaceModeBar />
+        <NewBimDialog />
+      </>,
+    );
+    cleanups.push(mounted.cleanup);
+
+    const trigger = document.body.querySelector('[data-testid="workspace-mode-trigger"]') as HTMLButtonElement | null;
+    expect(trigger).not.toBeNull();
+    act(() => {
+      trigger!.click();
+    });
+
+    const bimItem = document.body.querySelector('[data-workspace-pill="bim"]') as HTMLButtonElement | null;
+    expect(bimItem).not.toBeNull();
+    act(() => {
+      bimItem!.click();
+    });
+    await flushUi();
+
+    const dialog = document.body.querySelector('[data-testid="new-bim-dialog"]');
+    expect(dialog).not.toBeNull();
+
+    const cancel = [...dialog!.querySelectorAll("footer button")].find(
+      (b) => b.textContent?.trim() === "Cancel",
+    ) as HTMLButtonElement | undefined;
+    expect(cancel).toBeDefined();
+    act(() => {
+      cancel!.click();
+    });
+    await flushUi();
+    expect(documents()).toHaveLength(0);
     expect(getPendingNewMode()).toBeNull();
   });
 });
