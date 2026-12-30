@@ -37,7 +37,7 @@ const DEFAULT_REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..")
 export const APP_ID = "com.amalgative.draft";
 export const PKG_NAME = "amalgative-draft";
 export const PRODUCT_NAME = "Amalgative Draft";
-export const GNOME_RUNTIME_VERSION = "47";
+export const GNOME_RUNTIME_VERSION = "48";
 
 /** Output filenames matching `tools/releaseLayout.mjs` (`SAFE_ASSET_NAME`) and amalgative.com's downloader. */
 export function archPackageFileName(version, arch) {
@@ -136,6 +136,7 @@ export function flatpakManifestYaml() {
     `runtime-version: '${GNOME_RUNTIME_VERSION}'`,
     "sdk: org.gnome.Sdk",
     `command: ${PKG_NAME}`,
+    "appstream-compose: false",
     "finish-args:",
     "  - --share=ipc",
     "  - --share=network",

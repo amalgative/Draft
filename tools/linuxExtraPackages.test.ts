@@ -44,6 +44,7 @@ describe("linux-extra-packages (Arch .pkg.tar.zst and Flatpak .flatpak)", () => 
     expect(yaml).toContain(`app-id: ${APP_ID}`);
     expect(yaml).toContain("runtime: org.gnome.Platform");
     expect(yaml).toContain("command: amalgative-draft");
+    expect(yaml).toContain("appstream-compose: false");
     expect(yaml).toContain("--device=dri");
 
     const desktop = desktopEntry({ execPath: "/usr/bin/amalgative-draft", iconName: "amalgative-draft" });
