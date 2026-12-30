@@ -8,6 +8,7 @@ import {
 import {
   makeExtrudedPolygonSolid,
   makeQuadSlabSolid,
+  makeTubePathSolid,
 } from "../../engine/graph/meshSolidHelper";
 import type { ElementModel } from "../element/model";
 import { formatGridCsv } from "./dataLinkAndQa";
@@ -130,15 +131,15 @@ export function planCraneLogistics(
     if (cy < minY) minY = cy;
     if (cy > maxY) maxY = cy;
 
-    // Conservative precast/steel/CLT pick weight estimate (metric tons)
-    const density = el.category === "beam" || el.category === "column" ? 2.45 : 1.85;
-    const volM3 =
+    // Realistic prefabricated panel / plank / steel member lift weight estimate (metric tons)
+    const weightTon =
       el.category === "wall"
-        ? lenM * 0.25 * 3.0
+        ? Math.round(Math.max(0.45, Math.min(2.6, Math.min(lenM, 3.6) * 3.0 * 0.14 * 1.4)) * 100) / 100
         : el.category === "floor" || el.category === "roof"
-          ? Math.max(2.5, lenM * 0.6)
-          : lenM * 0.35 * 0.35;
-    const weightTon = Math.round(Math.max(0.45, Math.min(18, volM3 * density)) * 100) / 100;
+          ? Math.round(Math.max(1.2, Math.min(4.2, Math.min(lenM, 7.2) * 1.2 * 0.22 * 2.2)) * 100) / 100
+          : el.category === "stair"
+            ? 2.8
+            : Math.round(Math.max(0.45, Math.min(2.8, Math.min(lenM, 10) * 0.32 * 0.32 * 2.45)) * 100) / 100;
     centroids.push({ el, cx, cy, cz: lvZ + 1800, weightTon });
   }
 
@@ -158,8 +159,8 @@ export function planCraneLogistics(
 
   const overlayEntities: Entity[] = [];
 
-  // 1. 3D Tower Crane Mast + Slewing Jib + Counter-Jib solids
-  const mastHalf = 900;
+  // 1. Multi-part 3D Tower Crane: slim mast, cathead apex, operator cab, jib, counterweight & hoist hook
+  const mastHalf = 550;
   overlayEntities.push(
     makeExtrudedPolygonSolid(
       nextId(),
@@ -176,20 +177,133 @@ export function planCraneLogistics(
       "crane-mast-3d",
     ),
   );
-  // Main jib extending +X across building
+  // Operator cab offset beside mast top
+  overlayEntities.push(
+    makeExtrudedPolygonSolid(
+      nextId(),
+      layerId,
+      "#334155",
+      [
+        { x: baseXMm + mastHalf, y: baseYMm - 1700 },
+        { x: baseXMm + mastHalf + 1500, y: baseYMm - 1700 },
+        { x: baseXMm + mastHalf + 1500, y: baseYMm - 300 },
+        { x: baseXMm + mastHalf, y: baseYMm - 300 },
+      ],
+      mastH - 2200,
+      mastH,
+      "crane-cab-3d",
+    ),
+  );
+  // Cathead apex tower above slewing ring
+  overlayEntities.push(
+    makeExtrudedPolygonSolid(
+      nextId(),
+      layerId,
+      "#ca8a04",
+      [
+        { x: baseXMm - 420, y: baseYMm - 420 },
+        { x: baseXMm + 420, y: baseYMm - 420 },
+        { x: baseXMm + 420, y: baseYMm + 420 },
+        { x: baseXMm - 420, y: baseYMm + 420 },
+      ],
+      mastH,
+      mastH + 4600,
+      "crane-apex-3d",
+    ),
+  );
+  // Slim horizontal slewing jib extending -10m counter-jib to +maxR main jib
   overlayEntities.push(
     makeQuadSlabSolid(
       nextId(),
       layerId,
       "#facc15",
       [
-        { x: baseXMm - 11000, y: baseYMm - 700, z: mastH + 1400 },
-        { x: baseXMm + maxRMm, y: baseYMm - 500, z: mastH + 1400 },
-        { x: baseXMm + maxRMm, y: baseYMm + 500, z: mastH + 1400 },
-        { x: baseXMm - 11000, y: baseYMm + 700, z: mastH + 1400 },
+        { x: baseXMm - 10000, y: baseYMm - 450, z: mastH + 850 },
+        { x: baseXMm + maxRMm, y: baseYMm - 380, z: mastH + 850 },
+        { x: baseXMm + maxRMm, y: baseYMm + 380, z: mastH + 850 },
+        { x: baseXMm - 10000, y: baseYMm + 450, z: mastH + 850 },
       ],
-      1400,
+      850,
       "crane-jib-3d",
+    ),
+  );
+  // Concrete ballast counterweight at counter-jib tail
+  overlayEntities.push(
+    makeExtrudedPolygonSolid(
+      nextId(),
+      layerId,
+      "#475569",
+      [
+        { x: baseXMm - 10400, y: baseYMm - 1200 },
+        { x: baseXMm - 7200, y: baseYMm - 1200 },
+        { x: baseXMm - 7200, y: baseYMm + 1200 },
+        { x: baseXMm - 10400, y: baseYMm + 1200 },
+      ],
+      mastH - 400,
+      mastH + 1700,
+      "crane-counterweight-3d",
+    ),
+  );
+  // Guy cables from apex to main jib and counterweight
+  overlayEntities.push(
+    makeTubePathSolid(
+      nextId(),
+      layerId,
+      "#cbd5e1",
+      [
+        { x: baseXMm - 8800, y: baseYMm, z: mastH + 900 },
+        { x: baseXMm, y: baseYMm, z: mastH + 4500 },
+        { x: baseXMm + Math.min(maxRMm * 0.65, 28000), y: baseYMm, z: mastH + 900 },
+      ],
+      75,
+      "crane-guy-cable-3d",
+    ),
+  );
+  // Red trolley, vertical drop hoist cable, and hook block over building centroid
+  const pickX = Math.round(Math.max(baseXMm + 4000, Math.min(baseXMm + maxRMm - 2000, (minX + maxX) * 0.5)));
+  overlayEntities.push(
+    makeExtrudedPolygonSolid(
+      nextId(),
+      layerId,
+      "#dc2626",
+      [
+        { x: pickX - 550, y: baseYMm - 550 },
+        { x: pickX + 550, y: baseYMm - 550 },
+        { x: pickX + 550, y: baseYMm + 550 },
+        { x: pickX - 550, y: baseYMm + 550 },
+      ],
+      mastH - 450,
+      mastH + 250,
+      "crane-trolley-3d",
+    ),
+  );
+  overlayEntities.push(
+    makeTubePathSolid(
+      nextId(),
+      layerId,
+      "#e2e8f0",
+      [
+        { x: pickX, y: baseYMm, z: mastH - 450 },
+        { x: pickX, y: baseYMm, z: 7200 },
+      ],
+      55,
+      "crane-hoist-cable-3d",
+    ),
+  );
+  overlayEntities.push(
+    makeExtrudedPolygonSolid(
+      nextId(),
+      layerId,
+      "#ef4444",
+      [
+        { x: pickX - 380, y: baseYMm - 380 },
+        { x: pickX + 380, y: baseYMm - 380 },
+        { x: pickX + 380, y: baseYMm + 380 },
+        { x: pickX - 380, y: baseYMm + 380 },
+      ],
+      6300,
+      7200,
+      "crane-hook-3d",
     ),
   );
 

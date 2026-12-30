@@ -75,12 +75,13 @@ jobs:
           node-version: 22
           cache: npm
 
-      - uses: actions/cache@v4
+      - uses: actions/cache@v5
         with:
           path: |
             ~/.cargo/registry
             ~/.cargo/git
             src-tauri/target
+            ~/AppData/Local/tauri
           key: cargo-windows-${{ matrix.arch }}-${{ hashFiles('src-tauri/Cargo.lock') }}
           restore-keys: |
             cargo-windows-${{ matrix.arch }}-
@@ -127,7 +128,26 @@ jobs:
           # MSI-installed copy exists. On ARM64, Tauri v2's WiX v3 MSI bundler is x86/x64
           # only, so `windows-11-arm` builds the native ARM64 NSIS setup `.exe` + `.sig`.
           rustup target add "${{ matrix.target }}"
-          npx tauri build --target "${{ matrix.target }}" --bundles "${{ matrix.bundles }}"
+          if ! npx tauri build --target "${{ matrix.target }}" --bundles "${{ matrix.bundles }}"; then
+            APP_EXE="src-tauri/target/${{ matrix.target }}/release/amalgative-draft.exe"
+            if [ ! -f "$APP_EXE" ]; then
+              echo "::error::Windows build failed before producing amalgative-draft.exe"
+              exit 1
+            fi
+            echo "::warning::tauri build exited non-zero after producing .exe (likely transient CDN 502 fetching NSIS/WiX); retrying tauri bundle"
+            BUNDLED=0
+            for delay in 5 15 30; do
+              sleep "$delay"
+              if npx tauri bundle --target "${{ matrix.target }}" --bundles "${{ matrix.bundles }}"; then
+                BUNDLED=1
+                break
+              fi
+            done
+            if [ "$BUNDLED" -ne 1 ]; then
+              echo "::error::Windows bundling failed after 3 retries"
+              exit 1
+            fi
+          fi
 
       - name: Upload the installer
         if: always()
@@ -202,4 +222,5 @@ jobs:
       - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}
+          AMDR_SKIP_IF_ALL_PUBLISHED: "1"
         run: node tools/publish.mjs

@@ -62,6 +62,12 @@ if (a[0] === "release" && a[1] === "upload") {
   if (!r.assets.includes(name)) r.assets.push(name);
   st.bodies[a[2] + "/" + name] = fs.readFileSync(a[3], "utf8"); save(); process.exit(0);
 }
+if (a[0] === "release" && a[1] === "download") {
+  const pat = a[a.indexOf("--pattern") + 1];
+  const body = st.bodies[a[2] + "/" + pat];
+  if (body === undefined) { process.stderr.write("asset not found\n"); process.exit(1); }
+  process.stdout.write(body); process.exit(0);
+}
 process.stderr.write("fake gh: unexpected " + a.join(" ") + "\n"); process.exit(9);
 `;
 
@@ -267,6 +273,48 @@ describe("⛔ every GitHub-side refusal comes before any write", () => {
     const root = setup(LINUX);
     const { code, out } = publish(root, [], { GITHUB_REPOSITORY: REPO, GITHUB_REF_TYPE: "tag", GITHUB_REF_NAME: "v0.6.6-beta" });
     expect(code, out).toBe(0);
+  });
+
+  it("⚠ AMDR_SKIP_IF_ALL_PUBLISHED=1 skips cleanly when EVERY asset of this platform is already published", () => {
+    const root = setup(LINUX, {
+      releases: {
+        "v0.6.6-beta": {
+          assets: [
+            "Amalgative-Draft-0.6.6-1.x86_64.rpm",
+            "Amalgative-Draft_0.6.6_amd64.deb",
+            "Amalgative-Draft_amd64.AppImage",
+            "Amalgative-Draft_amd64.AppImage.sig",
+          ],
+        },
+      },
+    });
+    const { code, out, calls } = publish(root, [], { AMDR_SKIP_IF_ALL_PUBLISHED: "1" });
+    expect(code, out).toBe(0);
+    expect(out).toContain("already published on v0.6.6-beta");
+    expect(writes(calls)).toEqual([]);
+  });
+
+  it("⛔ AMDR_SKIP_IF_ALL_PUBLISHED=1 still refuses a PARTIAL collision (half-written release)", () => {
+    const root = setup(LINUX, {
+      releases: { "v0.6.6-beta": { assets: ["Amalgative-Draft_0.6.6_amd64.deb"] } },
+    });
+    const { code, out, calls } = publish(root, [], { AMDR_SKIP_IF_ALL_PUBLISHED: "1" });
+    expect(code, out).not.toBe(0);
+    expect(out).toContain("1 asset(s) already exist");
+    expect(writes(calls)).toEqual([]);
+  });
+
+  it("⛔ feed monotonicity guard refuses to downgrade an update feed from a newer semver", () => {
+    const newerJson = JSON.stringify({ version: "0.6.7", platforms: { "linux-x86_64": { url: "https://example/0.6.7" } } });
+    const root = setup(LINUX, {
+      releases: { "updates-beta": { assets: ["linux-x86_64.json"] } },
+      bodies: { "updates-beta/linux-x86_64.json": newerJson },
+    });
+    const { code, out, state } = publish(root);
+    expect(code, out).toBe(0);
+    expect(out).toContain("keeping updates-beta/linux-x86_64.json at newer version 0.6.7");
+    expect(state.releases["v0.6.6-beta"]!.assets).toContain("Amalgative-Draft_amd64.AppImage");
+    expect(state.bodies["updates-beta/linux-x86_64.json"]).toBe(newerJson);
   });
 });
 

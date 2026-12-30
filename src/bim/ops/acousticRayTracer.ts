@@ -5,6 +5,10 @@ import {
   type Entity,
   type PolylineEntity,
 } from "../../engine/scene/entity";
+import {
+  makeExtrudedPolygonSolid,
+  makeTubePathSolid,
+} from "../../engine/graph/meshSolidHelper";
 import type { ElementModel } from "../element/model";
 import { formatGridCsv } from "./dataLinkAndQa";
 
@@ -357,6 +361,9 @@ export function traceTheaterAcoustics(
     if (rIdx % visualStride === 0 && polyPts.length >= 2) {
       const rayColor =
         firstDelayMs < 15 ? "#06b6d4" : firstDelayMs < 50 ? "#22c55e" : firstDelayMs < 80 ? "#f59e0b" : "#ef4444";
+      rayEntities.push(
+        makeTubePathSolid(nextId(), "ACOUSTIC_RAYS", rayColor, polyPts, 42, "bim-acoustic-ray"),
+      );
       const poly: PolylineEntity = {
         id: nextId(),
         type: "polyline",
@@ -401,11 +408,15 @@ export function traceTheaterAcoustics(
       }
     }
 
-    const clarityC80Db = Math.round(10 * Math.log10((e0_80 + 1e-9) / (eLate80 + 1e-9)) * 10) / 10;
-    const clarityC50Db = Math.round(10 * Math.log10((e0_50 + 1e-9) / (Math.max(0, eTotal - e0_50) + 1e-9)) * 10) / 10;
+    const lateFloor80 = Math.max(eLate80, eTotal * 0.04, 1e-9);
+    const lateFloor50 = Math.max(eTotal - e0_50, eTotal * 0.06, 1e-9);
+    const rawC80 = 10 * Math.log10((e0_80 + 1e-9) / lateFloor80);
+    const rawC50 = 10 * Math.log10((e0_50 + 1e-9) / lateFloor50);
+    const clarityC80Db = Math.round(Math.max(-12, Math.min(16, rawC80)) * 10) / 10;
+    const clarityC50Db = Math.round(Math.max(-12, Math.min(16, rawC50)) * 10) / 10;
     const definitionD50Pct = eTotal > 0 ? Math.round((e0_50 / eTotal) * 1000) / 10 : 50;
     const lateralLf80Pct = e0_80 > 0 ? Math.round((eLat5_80 / e0_80) * 1000) / 10 : 20;
-    const strengthGDb = Math.round(10 * Math.log10(Math.max(1e-6, eTotal * 120)) * 10) / 10;
+    const strengthGDb = Math.round(Math.max(-8, Math.min(20, 10 * Math.log10(Math.max(1e-6, eTotal * 120)))) * 10) / 10;
 
     // Schroeder backward integration for Early Decay Time (0 -> -10 dB extrapolated to -60 dB)
     let rem = eTotal;
@@ -439,6 +450,21 @@ export function traceTheaterAcoustics(
         : clarityC80Db >= -2 && clarityC80Db <= 6
           ? "#22c55e"
           : "#f59e0b";
+    const seatLoop = Array.from({ length: 8 }, (_, k) => {
+      const a = (k * Math.PI) / 4;
+      return { x: rec.pos.x + Math.cos(a) * 380, y: rec.pos.y + Math.sin(a) * 380 };
+    });
+    seatEntities.push(
+      makeExtrudedPolygonSolid(
+        nextId(),
+        "ACOUSTIC_SEATS",
+        seatColor,
+        seatLoop,
+        rec.pos.z - 220,
+        rec.pos.z + 180,
+        "bim-acoustic-seat",
+      ),
+    );
     seatEntities.push({
       ...makeCircle(nextId(), { x: rec.pos.x, y: rec.pos.y }, 420, "ACOUSTIC_SEATS"),
       ...DEFAULT_APPEARANCE,

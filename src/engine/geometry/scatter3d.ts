@@ -6,7 +6,9 @@ import {
   makeLine,
   type BlockRefEntity,
   type Entity,
+  type SolidEntity,
 } from "../scene/entity";
+import type { SolidPrimitive } from "../scene/solid";
 
 /**
  * Deterministic Seeded Poisson-Disk & Path-Station 3D Entourage Scatter Engine
@@ -75,7 +77,7 @@ function pointInPoly(p: Point, poly: readonly Point[]): boolean {
   return inside;
 }
 
-/** Build a lightweight shared architectural entourage `BlockDefinition`. */
+/** Build a lightweight shared architectural entourage `BlockDefinition` with both 2D plan symbols and 3D shaded/path-traceable solids. */
 export function buildEntourageBlock(
   asset: EntourageAssetKind,
   nextId: () => string,
@@ -83,6 +85,23 @@ export function buildEntourageBlock(
 ): { readonly blockName: string; readonly definition: BlockDefinition } {
   const blockName = "ENT_" + asset.toUpperCase();
   const entities: Entity[] = [];
+  const makeSolid = (
+    primitive: SolidPrimitive,
+    color: string,
+    x = 0,
+    y = 0,
+    z = 0,
+  ): SolidEntity => ({
+    id: nextId(),
+    type: "solid",
+    layerId,
+    ...DEFAULT_APPEARANCE,
+    color,
+    elevation: z,
+    at: { x, y },
+    rotation: 0,
+    primitive,
+  });
 
   if (asset === "deciduous_tree") {
     entities.push(
@@ -90,22 +109,32 @@ export function buildEntourageBlock(
       { ...makeCircle(nextId(), { x: 0, y: 0 }, 250, layerId), ...DEFAULT_APPEARANCE, color: "#92400e" },
       { ...makeLine(nextId(), { x: -1600, y: 0 }, { x: 1600, y: 0 }, layerId), ...DEFAULT_APPEARANCE, color: "#22c55e" },
       { ...makeLine(nextId(), { x: 0, y: -1600 }, { x: 0, y: 1600 }, layerId), ...DEFAULT_APPEARANCE, color: "#22c55e" },
+      makeSolid({ kind: "cylinder", radius: 180, height: 2200 }, "#78350f", 0, 0, 0),
+      makeSolid({ kind: "sphere", radius: 1750 }, "#15803d", 0, 0, 3400),
+      makeSolid({ kind: "sphere", radius: 1350 }, "#22c55e", 0, 0, 4200),
     );
   } else if (asset === "conifer_tree") {
     entities.push(
       { ...makeCircle(nextId(), { x: 0, y: 0 }, 1500, layerId), ...DEFAULT_APPEARANCE, color: "#15803d" },
       { ...makeCircle(nextId(), { x: 0, y: 0 }, 750, layerId), ...DEFAULT_APPEARANCE, color: "#166534" },
       { ...makeCircle(nextId(), { x: 0, y: 0 }, 180, layerId), ...DEFAULT_APPEARANCE, color: "#78350f" },
+      makeSolid({ kind: "cylinder", radius: 140, height: 1400 }, "#78350f", 0, 0, 0),
+      makeSolid({ kind: "cone", radius: 1400, topRadius: 150, height: 2800 }, "#166534", 0, 0, 1100),
+      makeSolid({ kind: "cone", radius: 1000, topRadius: 0, height: 2400 }, "#15803d", 0, 0, 3100),
     );
   } else if (asset === "shrub") {
     entities.push(
       { ...makeCircle(nextId(), { x: 0, y: 0 }, 650, layerId), ...DEFAULT_APPEARANCE, color: "#4ade80" },
       { ...makeCircle(nextId(), { x: 240, y: 180 }, 380, layerId), ...DEFAULT_APPEARANCE, color: "#22c55e" },
+      makeSolid({ kind: "sphere", radius: 580 }, "#16a34a", 0, 0, 450),
+      makeSolid({ kind: "sphere", radius: 420 }, "#4ade80", 280, 180, 380),
     );
   } else if (asset === "bollard_light") {
     entities.push(
       { ...makeCircle(nextId(), { x: 0, y: 0 }, 140, layerId), ...DEFAULT_APPEARANCE, color: "#facc15" },
       { ...makeCircle(nextId(), { x: 0, y: 0 }, 75, layerId), ...DEFAULT_APPEARANCE, color: "#94a3b8" },
+      makeSolid({ kind: "cylinder", radius: 95, height: 850 }, "#334155", 0, 0, 0),
+      makeSolid({ kind: "cylinder", radius: 90, height: 140 }, "#fde047", 0, 0, 850),
     );
   } else if (asset === "bench") {
     entities.push(
@@ -113,12 +142,19 @@ export function buildEntourageBlock(
       { ...makeLine(nextId(), { x: 900, y: -250 }, { x: 900, y: 250 }, layerId), ...DEFAULT_APPEARANCE, color: "#b45309" },
       { ...makeLine(nextId(), { x: 900, y: 250 }, { x: -900, y: 250 }, layerId), ...DEFAULT_APPEARANCE, color: "#b45309" },
       { ...makeLine(nextId(), { x: -900, y: 250 }, { x: -900, y: -250 }, layerId), ...DEFAULT_APPEARANCE, color: "#b45309" },
+      makeSolid({ kind: "box", length: 120, width: 460, height: 420 }, "#334155", -720, 0, 0),
+      makeSolid({ kind: "box", length: 120, width: 460, height: 420 }, "#334155", 720, 0, 0),
+      makeSolid({ kind: "box", length: 1800, width: 480, height: 70 }, "#b45309", 0, 0, 420),
+      makeSolid({ kind: "box", length: 1800, width: 70, height: 380 }, "#92400e", 0, 200, 490),
     );
   } else {
     // person_figure
     entities.push(
       { ...makeCircle(nextId(), { x: 0, y: 0 }, 240, layerId), ...DEFAULT_APPEARANCE, color: "#38bdf8" },
       { ...makeLine(nextId(), { x: -240, y: 0 }, { x: 240, y: 0 }, layerId), ...DEFAULT_APPEARANCE, color: "#0ea5e9" },
+      makeSolid({ kind: "cylinder", radius: 180, height: 900 }, "#1e293b", 0, 0, 0),
+      makeSolid({ kind: "cylinder", radius: 220, height: 560 }, "#0284c7", 0, 0, 900),
+      makeSolid({ kind: "sphere", radius: 135 }, "#e2e8f0", 0, 0, 1620),
     );
   }
 

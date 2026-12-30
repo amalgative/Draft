@@ -41,4 +41,31 @@ describe("Poisson-Disk & Path-Station 3D Entourage Scatter Engine", () => {
     );
     expect(res.instances.length).toBe(5);
   });
+
+  it("includes true 3D SolidEntity primitives for all 6 entourage asset kinds", () => {
+    const kinds = [
+      "deciduous_tree",
+      "conifer_tree",
+      "shrub",
+      "bollard_light",
+      "bench",
+      "person_figure",
+    ] as const;
+    let seq = 1;
+    for (const asset of kinds) {
+      const res = scatterEntourageInRegion(
+        [
+          { x: 0, y: 0 },
+          { x: 8000, y: 0 },
+          { x: 8000, y: 8000 },
+          { x: 0, y: 8000 },
+        ],
+        true,
+        () => "s3-" + String(seq++),
+        { asset, minSpacingMm: 4000, maxCount: 4, seed: 11 },
+      );
+      const solids = res.blockDefinition.entities.filter((e) => e.type === "solid");
+      expect(solids.length, asset).toBeGreaterThanOrEqual(2);
+    }
+  });
 });

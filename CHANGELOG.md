@@ -18,6 +18,22 @@ Versions are `X.Y.Z` with a channel suffix: **B**eta, **RC**, **R**elease.
 
 ---
 
+## 0.9.44 — 2026-12-30
+### Changed
+
+- **True 3D `SCATTER3D` Entourage Solids:** upgraded all 6 `SCATTER3D` asset kinds (`DeciduousTree`, `ConiferTree`, `Shrub`, `BollardLight`, `Bench`, `Person`) to emit real shaded and path-traceable 3D solids (trunks, multi-layer canopies, tapered conifer cones, glowing bollards, timber benches, and scale figures) alongside their 2D plan symbols.
+- **Multi-Part 3D Tower Crane & Calibrated Lift Weights (`CRANEREACH`):** upgraded the 3D crane model with a slim mast, cathead apex, operator cab, guy cables, concrete counterweight, trolley, hoist drop cable, and hook block, and calibrated precast/panel/member pick weights so standard buildings evaluate realistically against `Tower45m` and `Mobile60m` load-at-radius charts.
+- **True 3D BIM `ACOUSTICRAY` Oblique Ray Tubes & Seat Pucks:** upgraded `bim.acousticRay` to emit 3D pitched reflection prism tubes and 3D color-coded audience seat pucks alongside its 2D analysis curves, and added physically bounded ISO 3382-1 `C80` / `C50` / `G` diffuse-tail clamping so low-ceiling rooms never report unphysical values.
+- **Centered `Hillside Site Grading` Starter Recipe:** positioned the graded building pad squarely inside the sculpted 3D TIN hillside terrain so cut and fill earthwork slopes frame symmetrically in 3D Shaded and Pareto views.
+
+### Fixed
+
+- **Release Publishing & CI Resilience:** added complete-platform idempotency (`AMDR_SKIP_IF_ALL_PUBLISHED=1`) and updater-feed semver downgrade protection in `tools/publish.mjs`, added Windows NSIS/WiX tool caching (`~/AppData/Local/tauri`) and 3× retry backoff for transient CDN `502`s in `.github/workflows/windows.yml`, and upgraded `actions/cache@v4` → `v5` across Linux, macOS, and Windows release workflows.
+
+### Removed
+
+---
+
 ## 0.9.43 — 2026-12-30
 ### Added
 

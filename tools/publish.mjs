@@ -753,17 +753,28 @@ if (!DRY) {
    * — the artefact AND its `.sig`. Artefact A uploading and artefact B then colliding leaves
    * exactly the half-written version this refusal exists to prevent.
    */
+  const expectedKeys = [];
   const taken = [];
   try {
     for (const u of uploads) {
+      expectedKeys.push(u.key);
       if (await exists(u.key)) taken.push(u.key);
-      if (u.feed && (await exists(`${u.key}.sig`))) taken.push(`${u.key}.sig`);
+      if (u.feed) {
+        expectedKeys.push(`${u.key}.sig`);
+        if (await exists(`${u.key}.sig`)) taken.push(`${u.key}.sig`);
+      }
     }
   } catch (e) {
     console.error(`publish: REFUSED — ${e.message}\n  Without it there is no telling what would be overwritten. Nothing was uploaded.`);
     process.exit(1);
   }
   if (taken.length) {
+    if (process.env.AMDR_SKIP_IF_ALL_PUBLISHED === "1" && taken.length === expectedKeys.length) {
+      console.log(
+        `publish: all ${expectedKeys.length} asset(s) for this build are already published on ${tag} — immutable, skipping cleanly.`,
+      );
+      process.exit(0);
+    }
     console.error(
       `publish: ${taken.length} asset(s) already exist:\n` +
         taken.map((k) => `    ${k}`).join("\n") +
@@ -775,6 +786,17 @@ if (!DRY) {
   }
 }
 
+/** Compare dotted numeric semver triples (`"0.9.43"` vs `"0.9.42"`). */
+function compareSemver(a, b) {
+  const pa = String(a ?? "").split("-")[0].split(".").map((n) => Number(n) || 0);
+  const pb = String(b ?? "").split("-")[0].split(".").map((n) => Number(n) || 0);
+  for (let i = 0; i < 3; i++) {
+    const d = (pa[i] ?? 0) - (pb[i] ?? 0);
+    if (d !== 0) return d;
+  }
+  return 0;
+}
+
 /**
  * The releases this run writes into, created first if they do not exist: the version's, and
  * the feed of every channel a build on this channel can read (`feedsFor`, see below). An
@@ -782,6 +804,31 @@ if (!DRY) {
  */
 const feeds = feedsFor(v.channel);
 const hasFeeds = uploads.some((u) => u.feed);
+const newerFeeds = new Set();
+if (!DRY && hasFeeds) {
+  const feedFiles = [...new Set(uploads.map((u) => u.feed).filter(Boolean))];
+  for (const feed of feeds) {
+    const fTag = feedTag(feed);
+    for (const feedFile of feedFiles) {
+      const fKey = `${fTag}/${feedFile}.json`;
+      if (!(await exists(fKey))) continue;
+      const dl = gh(["release", "download", fTag, "--pattern", `${feedFile}.json`, "--output", "-", "--repo", REPO]);
+      if (dl.status === 0 && dl.stdout) {
+        try {
+          const live = JSON.parse(dl.stdout);
+          if (live?.version && compareSemver(live.version, v.version) > 0) {
+            newerFeeds.add(fKey);
+            console.log(
+              `publish: keeping ${fKey} at newer version ${live.version} (skipping downgrade to ${v.version}).`,
+            );
+          }
+        } catch {
+          // Non-JSON or unreadable feed will be replaced cleanly below.
+        }
+      }
+    }
+  }
+}
 ensureRelease(tag, {
   title: `Amalgative Draft ${display}`,
   notes: `Amalgative Draft ${display} (${canonical}). What changed: https://github.com/${REPO}/blob/${tag}/CHANGELOG.md`,
@@ -870,6 +917,7 @@ for (const feedFile of Object.keys(platforms)) {
   const body = JSON.stringify({ ...manifest, platforms: platforms[feedFile] }, null, 2);
   for (const feed of feeds) {
     const key = `${feedTag(feed)}/${feedFile}.json`;
+    if (newerFeeds.has(key)) continue;
     await put(key, body, `manifest (${feed})`, { replace: true });
     // ⚠ One line per feed file in a dry run, so the KEY SET the updater will read is visible
     // and testable — "2 update target(s)" read the same with one Windows key or three.
