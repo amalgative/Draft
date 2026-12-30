@@ -542,6 +542,98 @@ export function extractPathTraceCamera(
   };
 }
 
+export interface PathTraceEnvCdf {
+  readonly width: number;
+  readonly height: number;
+  readonly totalWeight: number;
+  /** RGBA32F row-major table: .r = conditionalCdf, .g = marginalCdf[y], .b = normWeight, .a = sinTheta. */
+  readonly data: Float32Array;
+}
+
+const envCdfCache = new WeakMap<Float32Array, PathTraceEnvCdf | null>();
+
+/**
+ * Build a compact 2D equirectangular HDRI importance-sampling CDF table
+ * (up to `maxW x maxH`) for unbiased MIS environment NEE.
+ */
+export function buildHdriImportanceTable(
+  envMap: PathTraceEnvMap,
+  maxW = 128,
+  maxH = 64,
+): PathTraceEnvCdf | null {
+  const { width, height, data } = envMap;
+  if (width < 2 || height < 2 || data.length < width * height * 4) return null;
+  if (envCdfCache.has(data)) {
+    return envCdfCache.get(data) ?? null;
+  }
+  const cw = Math.max(2, Math.min(maxW, width));
+  const ch = Math.max(2, Math.min(maxH, height));
+  const weights = new Float32Array(cw * ch);
+  const rowSums = new Float32Array(ch);
+  let totalWeight = 0;
+
+  for (let cy = 0; cy < ch; cy++) {
+    const sy0 = Math.floor((cy * height) / ch);
+    const sy1 = Math.max(sy0 + 1, Math.floor(((cy + 1) * height) / ch));
+    const v = (cy + 0.5) / ch;
+    const sinT = Math.max(0.005, Math.sin(v * Math.PI));
+    let rowSum = 0;
+    for (let cx = 0; cx < cw; cx++) {
+      const sx0 = Math.floor((cx * width) / cw);
+      const sx1 = Math.max(sx0 + 1, Math.floor(((cx + 1) * width) / cw));
+      let lumaSum = 0;
+      let count = 0;
+      for (let sy = sy0; sy < sy1 && sy < height; sy++) {
+        for (let sx = sx0; sx < sx1 && sx < width; sx++) {
+          const idx = (sy * width + sx) * 4;
+          const r = data[idx] ?? 0;
+          const g = data[idx + 1] ?? 0;
+          const b = data[idx + 2] ?? 0;
+          if (Number.isFinite(r) && Number.isFinite(g) && Number.isFinite(b)) {
+            lumaSum += Math.max(0, r * 0.2126 + g * 0.7152 + b * 0.0722);
+            count++;
+          }
+        }
+      }
+      const w = count > 0 ? Math.min(1000, (lumaSum / count) * sinT) : 0;
+      weights[cy * cw + cx] = w;
+      rowSum += w;
+    }
+    rowSums[cy] = rowSum;
+    totalWeight += rowSum;
+  }
+
+  if (totalWeight <= 1e-6) {
+    envCdfCache.set(data, null);
+    return null;
+  }
+
+  const out = new Float32Array(cw * ch * 4);
+  let marginalAcc = 0;
+  for (let cy = 0; cy < ch; cy++) {
+    const rowSum = rowSums[cy]!;
+    marginalAcc += rowSum / totalWeight;
+    const marginalCdf = cy === ch - 1 ? 1 : Math.min(1, marginalAcc);
+    const v = (cy + 0.5) / ch;
+    const sinT = Math.max(0.005, Math.sin(v * Math.PI));
+    let condAcc = 0;
+    for (let cx = 0; cx < cw; cx++) {
+      const w = weights[cy * cw + cx]!;
+      condAcc += rowSum > 1e-8 ? w / rowSum : 1 / cw;
+      const condCdf = cx === cw - 1 ? 1 : Math.min(1, condAcc);
+      const base = (cy * cw + cx) * 4;
+      out[base] = condCdf;
+      out[base + 1] = marginalCdf;
+      out[base + 2] = w / totalWeight;
+      out[base + 3] = sinT;
+    }
+  }
+
+  const result: PathTraceEnvCdf = { width: cw, height: ch, totalWeight, data: out };
+  envCdfCache.set(data, result);
+  return result;
+}
+
 export function extractHdriDominantLight(
   envMap: PathTraceEnvMap,
 ): { readonly dir: readonly [number, number, number]; readonly color: readonly [number, number, number]; readonly intensity: number } | null {

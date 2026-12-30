@@ -22,7 +22,9 @@ struct RtUniforms {
   env_info: vec4<u32>,           // x=width, y=height, z=enabled, w=0
   style_params0: vec4<f32>,      // x=style_mode, y=outline_strength, z=paper_grain, w=depth_mist
   style_params1: vec4<f32>,      // x=color_grade, y=shadow_cut, z=hatch_pattern, w=chromatic_aberration
-  style_params2: vec4<f32>,      // x=parallax_strength, y=parallax_offset_x, z=parallax_offset_y, w=0
+  style_params2: vec4<f32>,      // x=parallax_strength, y=parallax_offset_x, z=parallax_offset_y, w=print_palette
+  style_params3: vec4<f32>,      // x=style_blend, y=0, z=0, w=0
+  env_cdf_info: vec4<u32>,       // x=width, y=height, z=enabled, w=0
 }
 
 struct GpuVertexAttr {
@@ -63,6 +65,7 @@ const INV_PI: f32 = 0.31830988618;
 @group(0) @binding(9) var<storage, read_write> g_norm_depth: array<vec4<f32>>;
 @group(0) @binding(10) var tex_atlas: texture_2d<f32>;
 @group(0) @binding(11) var<storage, read> env_map: array<vec4<f32>>;
+@group(0) @binding(12) var<storage, read> env_cdf: array<vec4<f32>>;
 
 fn sample_atlas_bilinear(tile_idx: i32, uv: vec2<f32>, uv_xform: vec4<f32>) -> vec3<f32> {
   let tile_count = i32(params.atlas_info.w);
@@ -209,8 +212,8 @@ fn trace_shadow_transmittance(ro_init: vec3<f32>, rd: vec3<f32>, t_min: f32, t_m
     if (tr < 0.05) {
       return vec3<f32>(0.0, 0.0, 0.0);
     }
-    let tint = mix(vec3<f32>(1.0, 1.0, 1.0), clamp(mat.albedo_roughness.xyz, vec3<f32>(0.0), vec3<f32>(1.0)), 0.35);
-    trans = trans * tint * tr;
+    let tint = mix(vec3<f32>(1.0, 1.0, 1.0), clamp(mat.albedo_roughness.xyz, vec3<f32>(0.0), vec3<f32>(1.0)), 0.65);
+    trans = trans * tint * pow(tr, 0.78);
     if (max(trans.x, max(trans.y, trans.z)) < 0.01) {
       return vec3<f32>(0.0, 0.0, 0.0);
     }
@@ -245,6 +248,61 @@ fn sample_env_map_bilinear(rd: vec3<f32>) -> vec3<f32> {
   return mix(mix(c00, c10, ax), mix(c01, c11, ax), ay);
 }
 
+fn env_cdf_pdf_for_dir(rd: vec3<f32>) -> f32 {
+  if (params.env_cdf_info.z == 0u || params.env_info.z == 0u) {
+    return 0.0;
+  }
+  let cw = max(2i, i32(params.env_cdf_info.x));
+  let ch = max(2i, i32(params.env_cdf_info.y));
+  let rot = params.scene_info.w;
+  let phi = atan2(rd.y, rd.x) + rot;
+  let u = fract(0.5 - phi / (2.0 * PI));
+  let v = clamp(acos(clamp(rd.z, -1.0, 1.0)) / PI, 0.0, 1.0);
+  let cx = clamp(i32(floor(u * f32(cw))), 0i, cw - 1i);
+  let cy = clamp(i32(floor(v * f32(ch))), 0i, ch - 1i);
+  let t = env_cdf[u32(cy * cw + cx)];
+  let solid_angle = max(0.005, t.w) * (2.0 * PI * PI) / f32(cw * ch);
+  return t.z / max(1e-6, solid_angle);
+}
+
+struct EnvSample {
+  dir: vec3<f32>,
+  pdf: f32,
+}
+
+fn sample_env_cdf(u1: f32, u2: f32) -> EnvSample {
+  let cw = max(2i, i32(params.env_cdf_info.x));
+  let ch = max(2i, i32(params.env_cdf_info.y));
+  var lo_y = 0i;
+  var hi_y = ch - 1i;
+  for (var i: i32 = 0; i < 8; i = i + 1) {
+    if (lo_y >= hi_y) { break; }
+    let mid = (lo_y + hi_y) / 2i;
+    if (env_cdf[u32(mid * cw)].y < u1) { lo_y = mid + 1i; }
+    else { hi_y = mid; }
+  }
+  var lo_x = 0i;
+  var hi_x = cw - 1i;
+  for (var i: i32 = 0; i < 8; i = i + 1) {
+    if (lo_x >= hi_x) { break; }
+    let mid = (lo_x + hi_x) / 2i;
+    if (env_cdf[u32(lo_y * cw + mid)].x < u2) { lo_x = mid + 1i; }
+    else { hi_x = mid; }
+  }
+  let t = env_cdf[u32(lo_y * cw + lo_x)];
+  let u = (f32(lo_x) + 0.5) / f32(cw);
+  let v = (f32(lo_y) + 0.5) / f32(ch);
+  let phi = (0.5 - u) * 2.0 * PI - params.scene_info.w;
+  let theta = v * PI;
+  let sin_t = sin(theta);
+  let d = normalize(vec3<f32>(sin_t * cos(phi), sin_t * sin(phi), cos(theta)));
+  let solid_angle = max(0.005, t.w) * (2.0 * PI * PI) / f32(cw * ch);
+  var res: EnvSample;
+  res.dir = d;
+  res.pdf = t.z / max(1e-6, solid_angle);
+  return res;
+}
+
 fn sample_sky(rd: vec3<f32>, allow_sun_disk: bool) -> vec3<f32> {
   if (params.env_info.z != 0u) {
     return sanitize_vec3(sample_env_map_bilinear(rd)) * max(0.0, params.sky_horizon_ibl.w);
@@ -265,9 +323,12 @@ fn sample_sky(rd: vec3<f32>, allow_sun_disk: bool) -> vec3<f32> {
 
   var col = warm_horizon;
   if (up >= 0.0) {
-    col = mix(warm_horizon, sky_zenith, pow(clamp(up, 0.0, 1.0), 0.48));
-    let band = exp(-up * 7.5);
-    col = col + sun_col * (band * low_sun * 0.25);
+    let h_mix = pow(clamp(up, 0.0, 1.0), 0.44);
+    let rayleigh_opt = exp(-up * 4.2);
+    col = mix(warm_horizon, sky_zenith, h_mix);
+    col = col + mix(sky_horizon, sun_col, 0.55 * low_sun) * (rayleigh_opt * 0.22);
+    let band = exp(-up * 8.0);
+    col = col + sun_col * (band * low_sun * 0.34);
   } else {
     col = mix(warm_horizon, ground_col, pow(clamp(-up, 0.0, 1.0), 0.42));
   }
@@ -482,6 +543,7 @@ fn cs_pathtrace(@builtin(global_invocation_id) gid: vec3<u32>) {
     ro = select(refl_ro, cam_ro, branch == 0u);
     rd = select(refl_rd, cam_rd, branch == 0u);
     var last_bounce_spec = branch == 0u;
+    var last_diffuse_pdf = 0.0;
     var is_first_opaque = true;
     var path_max_rough = select(refl_rough, 0.0, branch == 0u);
 
@@ -492,7 +554,13 @@ fn cs_pathtrace(@builtin(global_invocation_id) gid: vec3<u32>) {
 
       let hit = trace_closest(ro, rd, 1e-4, 1e20);
       if (!hit.hit) {
-        let sky_col = throughput * sample_sky(rd, (branch == 0u && bounce == 0u) || last_bounce_spec);
+        var sky_col = throughput * sample_sky(rd, (branch == 0u && bounce == 0u) || last_bounce_spec);
+        if (params.env_cdf_info.z != 0u && params.env_info.z != 0u && !last_bounce_spec && last_diffuse_pdf > 0.0) {
+          let env_pdf_miss = env_cdf_pdf_for_dir(rd);
+          let p2 = last_diffuse_pdf * last_diffuse_pdf;
+          let e2 = env_pdf_miss * env_pdf_miss;
+          sky_col = sky_col * (p2 / max(1e-8, p2 + e2));
+        }
         if (branch == 0u && bounce == 0u) {
           direct_rad = direct_rad + sky_col;
           primary_albedo = vec3<f32>(1.0);
@@ -669,19 +737,46 @@ fn cs_pathtrace(@builtin(global_invocation_id) gid: vec3<u32>) {
     let use_stratified = is_first_opaque;
     is_first_opaque = false;
 
-    // Soft sun disk NEE with uniform polar disk sampling (stratified R2 on first opaque hit)
-    let su1 = select(rand01(&rng), r2_sun.x, use_stratified);
-    let su2 = select(rand01(&rng), r2_sun.y, use_stratified);
-    let sun_jit = sample_sun_disk(sun_dir, sun_ang_rad, su1, su2);
-    if (dot(n, sun_jit) > 0.0 && sun_int > 0.0) {
-      let sh_trans = trace_shadow_transmittance(hp + n * eps, sun_jit, eps, 1e20);
-      if (max(sh_trans.x, max(sh_trans.y, sh_trans.z)) > 0.001) {
-        let brdf = eval_direct_brdf(n, view_dir, sun_jit, albedo, eff_roughness, metalness, clearcoat, cc_rough);
-        let contrib = throughput * brdf * sun_col * sh_trans * (sun_int * PI);
-        if (use_stratified) {
-          direct_rad = direct_rad + contrib;
-        } else {
-          indirect_rad = indirect_rad + contrib;
+    // Unbiased 2D HDRI CDF importance sampling NEE (with MIS) when an HDRI is active;
+    // otherwise fall back to soft polar sun disk NEE.
+    if (params.env_cdf_info.z != 0u && params.env_info.z != 0u && params.sky_horizon_ibl.w > 0.0) {
+      let eu1 = select(rand01(&rng), r2_sun.x, use_stratified);
+      let eu2 = select(rand01(&rng), r2_sun.y, use_stratified);
+      let es = sample_env_cdf(eu1, eu2);
+      let ndotl_e = dot(n, es.dir);
+      if (ndotl_e > 0.0 && es.pdf > 1e-5) {
+        let sh_trans_e = trace_shadow_transmittance(hp + n * eps, es.dir, eps, 1e20);
+        if (max(sh_trans_e.x, max(sh_trans_e.y, sh_trans_e.z)) > 0.001) {
+          let brdf_e = eval_direct_brdf(n, view_dir, es.dir, albedo, eff_roughness, metalness, clearcoat, cc_rough);
+          let f0_e = mix(vec3<f32>(0.04), albedo, metalness);
+          let f_luma_e = dot(fresnel_schlick(max(dot(n, view_dir), 1e-4), f0_e), vec3<f32>(0.2126, 0.7152, 0.0722));
+          let p_spec_e = clamp(mix(f_luma_e, 1.0, metalness), 0.08, 0.95);
+          let brdf_pdf_e = max(1e-5, (1.0 - p_spec_e) * ndotl_e * INV_PI);
+          let e2 = es.pdf * es.pdf;
+          let mis_w = e2 / max(1e-8, e2 + brdf_pdf_e * brdf_pdf_e);
+          let env_rad = sanitize_vec3(sample_env_map_bilinear(es.dir)) * max(0.0, params.sky_horizon_ibl.w);
+          let contrib_e = throughput * brdf_e * env_rad * sh_trans_e * (mis_w / es.pdf);
+          if (use_stratified) {
+            direct_rad = direct_rad + contrib_e;
+          } else {
+            indirect_rad = indirect_rad + contrib_e;
+          }
+        }
+      }
+    } else {
+      let su1 = select(rand01(&rng), r2_sun.x, use_stratified);
+      let su2 = select(rand01(&rng), r2_sun.y, use_stratified);
+      let sun_jit = sample_sun_disk(sun_dir, sun_ang_rad, su1, su2);
+      if (dot(n, sun_jit) > 0.0 && sun_int > 0.0) {
+        let sh_trans = trace_shadow_transmittance(hp + n * eps, sun_jit, eps, 1e20);
+        if (max(sh_trans.x, max(sh_trans.y, sh_trans.z)) > 0.001) {
+          let brdf = eval_direct_brdf(n, view_dir, sun_jit, albedo, eff_roughness, metalness, clearcoat, cc_rough);
+          let contrib = throughput * brdf * sun_col * sh_trans * (sun_int * PI);
+          if (use_stratified) {
+            direct_rad = direct_rad + contrib;
+          } else {
+            indirect_rad = indirect_rad + contrib;
+          }
         }
       }
     }
@@ -794,6 +889,7 @@ fn cs_pathtrace(@builtin(global_invocation_id) gid: vec3<u32>) {
         let kd = (vec3<f32>(1.0) - f_view) * (1.0 - metalness);
         throughput = throughput * (kd * albedo) / max(0.05, 1.0 - p_spec);
         last_bounce_spec = false;
+        last_diffuse_pdf = max(1e-5, (1.0 - p_spec) * max(0.0, dot(n, rd)) * INV_PI);
         path_max_rough = max(path_max_rough, 0.65);
       }
     }

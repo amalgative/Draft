@@ -18,6 +18,28 @@ Versions are `X.Y.Z` with a channel suffix: **B**eta, **RC**, **R**elease.
 
 ---
 
+## 0.9.40 — 2026-12-29
+### Added
+
+- **Stylization v3, Recipes & Print Palettes:** added *Style Blend (`0–100%`)* opacity slider to mix any stylization back into Photoreal without resetting path-traced samples, 5 custom print palettes (*Classic*, *Bauhaus*, *Blueprint Cyanotype*, *Warm Ochre*, *Terracotta & Teal*) for *Silkscreen* and *Risograph*, and 5 one-click stylization recipes (*Competition*, *Noir Graphic*, *Watercolor*, *Mid-Century*, *Daylight Audit*) across WebGL2, Native Rust `wgpu`, and CPU backends.
+- **Full 2D HDRI CDF Importance Sampling & Procedural HDRI Library:** upgraded WebGL2 and WGSL path tracers to unbiased MIS environment next-event estimation using a 2D equirectangular importance CDF table; added 5 built-in procedural HDRIs (*Studio Softbox*, *Museum Skylight*, *Golden Coast*, *Overcast Courtyard*, *Twilight*) that light both real-time Shaded 3D (via live PMREM) and Path Trace, plus a draggable HDRI azimuth ring dial and 5 IES-style spot light beam profiles (*Wide*, *Museum*, *Downlight*, *Accent*, *Graze*).
+- **Render Queue, Multi-Style Batch, WebM & GIF89a Exports:** added a persistent per-drawing **Render Queue** (drag-to-reorder, live completion thumbnails, and 1-click *Views × Styles* matrix enqueue), multi-style batch ZIP export, direct **Turntable / Parallax WebM** recording (with PNG ZIP fallback), zero-dependency looping **animated GIF89a** export, and **Export Split PNG** inside Compare A/B.
+- **Render Studio Accordions, Inline `.amren` Browser & Compact Panel:** reorganized Render Studio's left rail into persisted collapsible accordions with an inline `.amren` preset browser (apply, save, export, delete, import), added an automatic `8K`/`16K` VRAM tiling notice, and added a **Compact / Full** toggle plus *Render Studio* quick-open action in the docked Render panel.
+- **BIM Sheet Studio v2 & Custom Poché Color:** added **Refresh Render** on placed rendered sheet viewports, customizable 3D **Section Poché Color**, live titleblock auto-fields (`Sheet X / Y`, revision count, multi-scale summary), **Imperial `ft-in` ruler ticks & `1/4"` snapping**, persisted **Landscape / Portrait** sheet orientation, **Shift-click multi-viewport subset Align / Distribute H & V / Match Scale**, interactive click-to-place **`+ Rev`** clouds, **`G000` Cover Index** generator, and **Quick PDF** toolbar export.
+
+### Changed
+
+- **Path Tracer Sky & Glazing Quality:** enriched non-HDRI atmospheric sky with Rayleigh optical-depth limb brightening and warm twilight glow, and deepened colored glass shadow transmittance for architectural curtain walls and glazing.
+- **Compact Laptop Layout:** tightened Render Studio's `CAMERA BOOKMARKS` header to stay single-line on narrow macOS windows.
+
+### Fixed
+
+- **Procedural HDRI Loader CORS:** prevented Three.js `RGBELoader` from attempting network fetches for `proc:*` HDRIs by building live `DataTexture` PMREMs directly in `setupLighting.ts`.
+
+### Removed
+
+---
+
 ## 0.9.39 — 2026-12-29
 ### Added
 

@@ -11,13 +11,20 @@
  */
 
 import { BVH_NODE_STRIDE, buildFlatBvh, type FlatBvh } from "./bvh";
-import { colorGradeIndex, hatchPatternIndex, stylizationModeIndex } from "../stylization";
-import type {
-  PathTraceCamera,
-  PathTraceEnvironment,
-  PathTraceLight,
-  PathTraceSceneSnapshot,
-  PathTraceTileRect,
+import {
+  colorGradeIndex,
+  hatchPatternIndex,
+  printPaletteIndex,
+  stylizationModeIndex,
+} from "../stylization";
+import {
+  buildHdriImportanceTable,
+  type PathTraceCamera,
+  type PathTraceEnvCdf,
+  type PathTraceEnvironment,
+  type PathTraceLight,
+  type PathTraceSceneSnapshot,
+  type PathTraceTileRect,
 } from "./sceneSnapshot";
 
 const TEX_WIDTH = 2048;
@@ -91,6 +98,9 @@ uniform sampler2D uEnvMapTex;
 uniform int uHasEnvMap;
 uniform ivec2 uEnvMapSize;
 uniform float uEnvRotation;
+uniform sampler2D uEnvCdfTex;
+uniform int uHasEnvCdf;
+uniform ivec2 uEnvCdfSize;
 
 uniform int uLightCount;
 uniform vec4 uLightPosKind[${MAX_LOCAL_LIGHTS}];
@@ -267,7 +277,8 @@ vec3 traceShadowTransmittance(vec3 ro, vec3 rd, float tMin, float tMax) {
     if (tr < 0.05) {
       return vec3(0.0);
     }
-    trans *= mix(vec3(1.0), m0.rgb, 0.35) * tr;
+    vec3 glassTint = mix(vec3(1.0), clamp(m0.rgb, 0.0, 1.0), 0.65);
+    trans *= glassTint * pow(tr, 0.78);
     if (max(trans.r, max(trans.g, trans.b)) < 0.01) {
       return vec3(0.0);
     }
@@ -302,6 +313,54 @@ vec3 sampleEnvMapBilinear(vec3 rd) {
   return mix(mix(c00, c10, ax), mix(c01, c11, ax), ay);
 }
 
+float envCdfPdfForDir(vec3 rd) {
+  if (uHasEnvCdf == 0 || uHasEnvMap == 0) return 0.0;
+  int cw = max(2, uEnvCdfSize.x);
+  int ch = max(2, uEnvCdfSize.y);
+  float phi = atan(rd.y, rd.x) + uEnvRotation;
+  float u = fract(0.5 - phi / (2.0 * PI));
+  float v = clamp(acos(clamp(rd.z, -1.0, 1.0)) / PI, 0.0, 1.0);
+  int cx = clamp(int(floor(u * float(cw))), 0, cw - 1);
+  int cy = clamp(int(floor(v * float(ch))), 0, ch - 1);
+  vec4 t = texelFetch(uEnvCdfTex, ivec2(cx, cy), 0);
+  float cellW = t.z;
+  float sinT = max(0.005, t.w);
+  float solidAngle = sinT * (2.0 * PI * PI) / float(cw * ch);
+  return cellW / max(1e-6, solidAngle);
+}
+
+void sampleEnvCdf(float u1, float u2, out vec3 outDir, out float outPdf) {
+  int cw = max(2, uEnvCdfSize.x);
+  int ch = max(2, uEnvCdfSize.y);
+  // Binary search marginal CDF along rows (stored in .g)
+  int loY = 0;
+  int hiY = ch - 1;
+  for (int i = 0; i < 8; i++) {
+    if (loY >= hiY) break;
+    int mid = (loY + hiY) >> 1;
+    if (texelFetch(uEnvCdfTex, ivec2(0, mid), 0).g < u1) loY = mid + 1;
+    else hiY = mid;
+  }
+  // Binary search conditional CDF along selected row (stored in .r)
+  int loX = 0;
+  int hiX = cw - 1;
+  for (int i = 0; i < 8; i++) {
+    if (loX >= hiX) break;
+    int mid = (loX + hiX) >> 1;
+    if (texelFetch(uEnvCdfTex, ivec2(mid, loY), 0).r < u2) loX = mid + 1;
+    else hiX = mid;
+  }
+  vec4 t = texelFetch(uEnvCdfTex, ivec2(loX, loY), 0);
+  float u = (float(loX) + 0.5) / float(cw);
+  float v = (float(loY) + 0.5) / float(ch);
+  float phi = (0.5 - u) * 2.0 * PI - uEnvRotation;
+  float theta = v * PI;
+  float sinT = sin(theta);
+  outDir = normalize(vec3(sinT * cos(phi), sinT * sin(phi), cos(theta)));
+  float solidAngle = max(0.005, t.w) * (2.0 * PI * PI) / float(cw * ch);
+  outPdf = t.z / max(1e-6, solidAngle);
+}
+
 vec3 sampleSky(vec3 rd, bool allowSunDisk) {
   if (uHasEnvMap != 0) {
     return sampleEnvMapBilinear(rd) * max(0.0, uIblIntensity);
@@ -312,11 +371,13 @@ vec3 sampleSky(vec3 rd, bool allowSunDisk) {
   vec3 warmHorizon = mix(uSkyHorizon, uSunColor * 1.15, lowSun * 0.45);
   vec3 col;
   if (up >= 0.0) {
-    float hMix = pow(clamp(up, 0.0, 1.0), 0.48);
+    float hMix = pow(clamp(up, 0.0, 1.0), 0.44);
+    float rayleighOpt = exp(-up * 4.2);
     col = mix(warmHorizon, uSkyZenith, hMix);
-    // Rayleigh-like atmospheric brightening near horizon
-    float band = exp(-up * 7.5);
-    col += uSunColor * (band * lowSun * 0.25);
+    // Atmospheric Rayleigh horizon limb brightening & twilight warmth
+    col += mix(uSkyHorizon, uSunColor, 0.55 * lowSun) * (rayleighOpt * 0.22);
+    float band = exp(-up * 8.0);
+    col += uSunColor * (band * lowSun * 0.34);
   } else {
     col = mix(warmHorizon, uGroundColor, pow(clamp(-up, 0.0, 1.0), 0.42));
   }
@@ -502,6 +563,7 @@ void main() {
     ro = branch == 0 ? camRo : reflRo;
     rd = branch == 0 ? camRd : reflRd;
     bool lastBounceSpecular = branch == 0;
+    float lastDiffusePdf = 0.0;
     bool isFirstOpaque = true;
     float pathMaxRough = branch == 0 ? 0.0 : reflRough;
 
@@ -510,6 +572,12 @@ void main() {
       HitInfo hit;
       if (!intersectBvh(ro, rd, 1e-4, 1e30, false, hit)) {
         vec3 skyCol = throughput * sampleSky(rd, (branch == 0 && bounce == 0) || lastBounceSpecular);
+        if (uHasEnvCdf != 0 && uHasEnvMap != 0 && !lastBounceSpecular && lastDiffusePdf > 0.0) {
+          float envPdfMiss = envCdfPdfForDir(rd);
+          float p2 = lastDiffusePdf * lastDiffusePdf;
+          float e2 = envPdfMiss * envPdfMiss;
+          skyCol *= p2 / max(1e-8, p2 + e2);
+        }
         if (branch == 0 && bounce == 0) {
           directRad += skyCol;
           primaryAlbedo = vec3(1.0);
@@ -682,20 +750,49 @@ void main() {
     bool useStratified = isFirstOpaque;
     isFirstOpaque = false;
 
-    // Soft sun disk NEE with uniform polar disk sampling (stratified R2 on first opaque hit)
-    vec3 sunJit = sampleSunDisk(
-      uSunDir,
-      uSunAngularRadius,
-      useStratified ? r2Sun.x : rand01(),
-      useStratified ? r2Sun.y : rand01()
-    );
-    if (dot(n, sunJit) > 0.0 && uSunIntensity > 0.0) {
-      vec3 shTrans = traceShadowTransmittance(hp + n * eps, sunJit, eps, 1e30);
-      if (max(shTrans.r, max(shTrans.g, shTrans.b)) > 0.001) {
-        vec3 brdf = evalDirectBrdf(n, viewDir, sunJit, albedo, effRoughness, metalness, clearcoat, ccRough);
-        vec3 contrib = throughput * brdf * uSunColor * shTrans * (uSunIntensity * PI);
-        if (useStratified) directRad += contrib;
-        else indirectRad += contrib;
+    // Unbiased 2D HDRI CDF importance sampling NEE (with MIS) when an HDRI is active;
+    // otherwise fall back to soft polar sun disk NEE.
+    if (uHasEnvCdf != 0 && uHasEnvMap != 0 && uIblIntensity > 0.0) {
+      vec3 envDir;
+      float envPdf;
+      sampleEnvCdf(
+        useStratified ? r2Sun.x : rand01(),
+        useStratified ? r2Sun.y : rand01(),
+        envDir,
+        envPdf
+      );
+      float ndotlE = dot(n, envDir);
+      if (ndotlE > 0.0 && envPdf > 1e-5) {
+        vec3 shTransE = traceShadowTransmittance(hp + n * eps, envDir, eps, 1e30);
+        if (max(shTransE.r, max(shTransE.g, shTransE.b)) > 0.001) {
+          vec3 brdfE = evalDirectBrdf(n, viewDir, envDir, albedo, effRoughness, metalness, clearcoat, ccRough);
+          vec3 f0E = mix(vec3(0.04), albedo, metalness);
+          float fLumaE = dot(fresnelSchlick(max(dot(n, viewDir), 1e-4), f0E), vec3(0.2126, 0.7152, 0.0722));
+          float pSpecE = clamp(mix(fLumaE, 1.0, metalness), 0.08, 0.95);
+          float brdfPdfE = max(1e-5, (1.0 - pSpecE) * ndotlE * INV_PI);
+          float e2 = envPdf * envPdf;
+          float misW = e2 / max(1e-8, e2 + brdfPdfE * brdfPdfE);
+          vec3 envRad = sampleEnvMapBilinear(envDir) * max(0.0, uIblIntensity);
+          vec3 contribE = throughput * brdfE * envRad * shTransE * (misW / envPdf);
+          if (useStratified) directRad += contribE;
+          else indirectRad += contribE;
+        }
+      }
+    } else {
+      vec3 sunJit = sampleSunDisk(
+        uSunDir,
+        uSunAngularRadius,
+        useStratified ? r2Sun.x : rand01(),
+        useStratified ? r2Sun.y : rand01()
+      );
+      if (dot(n, sunJit) > 0.0 && uSunIntensity > 0.0) {
+        vec3 shTrans = traceShadowTransmittance(hp + n * eps, sunJit, eps, 1e30);
+        if (max(shTrans.r, max(shTrans.g, shTrans.b)) > 0.001) {
+          vec3 brdf = evalDirectBrdf(n, viewDir, sunJit, albedo, effRoughness, metalness, clearcoat, ccRough);
+          vec3 contrib = throughput * brdf * uSunColor * shTrans * (uSunIntensity * PI);
+          if (useStratified) directRad += contrib;
+          else indirectRad += contrib;
+        }
       }
     }
 
@@ -793,6 +890,7 @@ void main() {
       vec3 kd = (vec3(1.0) - fView) * (1.0 - metalness);
       throughput *= (kd * albedo) / max(0.05, 1.0 - pSpec);
       lastBounceSpecular = false;
+      lastDiffusePdf = max(1e-5, (1.0 - pSpec) * max(0.0, dot(n, rd)) * INV_PI);
       pathMaxRough = max(pathMaxRough, 0.65);
     }
     }
@@ -965,6 +1063,40 @@ uniform int uHatchPattern;
 uniform float uChromaticAberration;
 uniform float uParallaxStrength;
 uniform vec2 uParallaxOffset;
+uniform float uStyleBlend;
+uniform int uPrintPalette;
+
+vec3 printPaletteColor(int pal, int slot) {
+  if (pal == 1) { // Bauhaus
+    if (slot == 0) return vec3(0.08, 0.09, 0.11);
+    if (slot == 1) return vec3(0.82, 0.16, 0.18);
+    if (slot == 2) return vec3(0.14, 0.36, 0.72);
+    return vec3(0.95, 0.84, 0.24);
+  }
+  if (pal == 2) { // Blueprint Cyanotype
+    if (slot == 0) return vec3(0.04, 0.11, 0.27);
+    if (slot == 1) return vec3(0.11, 0.30, 0.58);
+    if (slot == 2) return vec3(0.38, 0.60, 0.80);
+    return vec3(0.94, 0.97, 0.99);
+  }
+  if (pal == 3) { // Warm Ochre
+    if (slot == 0) return vec3(0.18, 0.10, 0.06);
+    if (slot == 1) return vec3(0.58, 0.26, 0.12);
+    if (slot == 2) return vec3(0.86, 0.64, 0.24);
+    return vec3(0.98, 0.95, 0.86);
+  }
+  if (pal == 4) { // Terracotta & Teal
+    if (slot == 0) return vec3(0.06, 0.22, 0.28);
+    if (slot == 1) return vec3(0.78, 0.32, 0.20);
+    if (slot == 2) return vec3(0.22, 0.58, 0.56);
+    return vec3(0.96, 0.93, 0.87);
+  }
+  // Classic
+  if (slot == 0) return vec3(0.05, 0.09, 0.17);
+  if (slot == 1) return vec3(0.82, 0.24, 0.17);
+  if (slot == 2) return vec3(0.93, 0.69, 0.24);
+  return vec3(0.97, 0.94, 0.86);
+}
 
 float hash21(vec2 p) {
   return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123);
@@ -1191,6 +1323,7 @@ void main() {
     col += (glow / max(1.0, wSum)) * (uBloomIntensity * 0.55);
   }
   vec3 srgb = linearToSrgb(toneMap(col * uExposure));
+  vec3 baseSrgb = srgb;
 
   bool needStyle = uStyleMode != 0 || uOutlineStrength > 0.001 || uPaperGrain > 0.001 || uDepthMist > 0.001 || uColorGrade != 0 || uHatchPattern != 0 || uChromaticAberration > 0.001 || uParallaxStrength > 0.001 || abs(uShadowCut - 0.46) > 0.005;
   if (needStyle) {
@@ -1293,17 +1426,20 @@ void main() {
         srgb = mix(vec3(0.96, 0.91, 0.84), vec3(0.87, 0.89, 0.92), pyTop);
       }
     } else if (uStyleMode == 8) {
-      // Risograph 2-Color Halftone (staggered coral & teal screens)
+      // Risograph 2-Color Halftone (staggered custom palette screens)
       vec2 cell = (mod(px, 6.0) + 0.5) / 6.0 - 0.5;
       float dist = length(cell);
       vec2 cCell = fract((px + vec2(3.0, 2.0)) / 6.0) - 0.5;
       float cDist = length(cCell);
       float dark = 1.0 - clamp(luma, 0.0, 1.0);
-      float tealInk = (hit > 0.5 && dist < dark * 0.62) ? 0.92 : 0.0;
-      float coralInk = (hit > 0.5 && cDist < smoothstep(0.10, 0.85, dark) * 0.58) ? 0.88 : 0.0;
-      srgb = vec3(0.96, 0.94, 0.89);
-      srgb = mix(srgb, vec3(0.89, 0.34, 0.24), coralInk);
-      srgb = mix(srgb, vec3(0.07, 0.34, 0.44), clamp(tealInk + edge * 0.9, 0.0, 1.0));
+      float inkA = (hit > 0.5 && dist < dark * 0.62) ? 0.92 : 0.0;
+      float inkB = (hit > 0.5 && cDist < smoothstep(0.10, 0.85, dark) * 0.58) ? 0.88 : 0.0;
+      vec3 cPaper = uPrintPalette == 0 ? vec3(0.96, 0.94, 0.89) : printPaletteColor(uPrintPalette, 3);
+      vec3 cB = uPrintPalette == 0 ? vec3(0.89, 0.34, 0.24) : printPaletteColor(uPrintPalette, 1);
+      vec3 cA = uPrintPalette == 0 ? vec3(0.07, 0.34, 0.44) : printPaletteColor(uPrintPalette, 0);
+      srgb = cPaper;
+      srgb = mix(srgb, cB, inkB);
+      srgb = mix(srgb, cA, clamp(inkA + edge * 0.9, 0.0, 1.0));
     } else if (uStyleMode == 9) {
       // True Watercolor (Kuwahara brush wash + wet-edge pigment rims + ultramarine shadows)
       float bloom = valueNoise(px * 0.025) * 0.16 - 0.08;
@@ -1391,19 +1527,23 @@ void main() {
         srgb = mix(vec3(0.95, 0.91, 0.81), vec3(0.17, 0.30, 0.48), skyBand) + wood * 0.6;
       }
     } else if (uStyleMode == 14) {
-      // 4-Color Silkscreen Poster (crisp binary cut driven by uShadowCut)
+      // 4-Color Silkscreen Poster (crisp binary cut driven by uShadowCut + custom palette)
+      vec3 p0 = printPaletteColor(uPrintPalette, 0);
+      vec3 p1 = printPaletteColor(uPrintPalette, 1);
+      vec3 p2 = printPaletteColor(uPrintPalette, 2);
+      vec3 p3 = printPaletteColor(uPrintPalette, 3);
       if (hit > 0.5) {
         float sig = clamp(mix(luma, clamp(irrLuma * 0.52, 0.0, 1.0), 0.42), 0.0, 1.0);
         float c0 = max(0.06, shadowCut - 0.18);
         float c1 = shadowCut;
         float c2 = min(0.94, shadowCut + 0.22);
-        if (sig < c0) srgb = vec3(0.05, 0.09, 0.17);
-        else if (sig < c1) srgb = vec3(0.82, 0.24, 0.17);
-        else if (sig < c2) srgb = vec3(0.93, 0.69, 0.24);
-        else srgb = vec3(0.97, 0.94, 0.86);
-        srgb = mix(srgb, vec3(0.05, 0.09, 0.17), smoothstep(0.24, 0.36, edge));
+        if (sig < c0) srgb = p0;
+        else if (sig < c1) srgb = p1;
+        else if (sig < c2) srgb = p2;
+        else srgb = p3;
+        srgb = mix(srgb, p0, smoothstep(0.24, 0.36, edge));
       } else {
-        srgb = mix(vec3(0.96, 0.93, 0.85), vec3(0.05, 0.09, 0.17), smoothstep(0.24, 0.36, edge));
+        srgb = mix(p3, p0, smoothstep(0.24, 0.36, edge));
       }
     } else if (uStyleMode == 15) {
       // Oil Impasto / Palette Knife (Kuwahara brush wash + broken knife dabs + paint-edge relief + linen weave)
@@ -1488,6 +1628,8 @@ void main() {
       float vig = 1.0 - uPaperGrain * 0.22 * smoothstep(0.32, 0.92, length(vUv - 0.5) * 1.4);
       srgb = srgb * vig + grain;
     }
+
+    srgb = mix(baseSrgb, srgb, clamp(uStyleBlend, 0.0, 1.0));
   }
 
   fragColor = vec4(clamp(srgb, 0.0, 1.0), 1.0);
@@ -1685,6 +1827,10 @@ export class GpuPathTracer {
   private envMapUploaded: PathTraceSceneSnapshot["env"]["envMap"] = undefined;
   private envMapW = 1;
   private envMapH = 1;
+  private envCdfTex: WebGLTexture | null = null;
+  private envCdfUploaded: PathTraceEnvCdf | null = null;
+  private envCdfW = 1;
+  private envCdfH = 1;
   private accumA: MrtAccumTarget;
   private accumB: MrtAccumTarget;
   private denoiseA: SingleHdrTarget;
@@ -1948,6 +2094,33 @@ export class GpuPathTracer {
     }
     this.envMapTex = tex;
     this.envMapUploaded = envMap;
+
+    const cdf = envMap ? buildHdriImportanceTable(envMap) : null;
+    if (!this.envCdfTex || this.envCdfUploaded !== cdf) {
+      if (this.envCdfTex) {
+        gl.deleteTexture(this.envCdfTex);
+        this.envCdfTex = null;
+      }
+      const cdfTex = gl.createTexture();
+      if (cdfTex) {
+        gl.bindTexture(gl.TEXTURE_2D, cdfTex);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+        if (cdf) {
+          this.envCdfW = cdf.width;
+          this.envCdfH = cdf.height;
+          gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, cdf.width, cdf.height, 0, gl.RGBA, gl.FLOAT, cdf.data);
+        } else {
+          this.envCdfW = 1;
+          this.envCdfH = 1;
+          gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, 1, 1, 0, gl.RGBA, gl.FLOAT, new Float32Array([1, 1, 0, 1]));
+        }
+        this.envCdfTex = cdfTex;
+        this.envCdfUploaded = cdf;
+      }
+    }
   }
 
   reset(): void {
@@ -2055,6 +2228,7 @@ export class GpuPathTracer {
     bindTex(7, this.accumA.albedoTex, "uPrevAlbedo");
     bindTex(8, this.accumA.normDepthTex, "uPrevNormDepth");
     bindTex(9, this.envMapTex, "uEnvMapTex");
+    bindTex(10, this.envCdfTex, "uEnvCdfTex");
     gl.uniform4i(
       gl.getUniformLocation(this.ptProg, "uTexAtlasInfo"),
       snapshot.texAtlas.tileSize,
@@ -2126,10 +2300,14 @@ export class GpuPathTracer {
       gl.uniform1i(gl.getUniformLocation(this.ptProg, "uHasEnvMap"), 1);
       gl.uniform2i(gl.getUniformLocation(this.ptProg, "uEnvMapSize"), this.envMapW, this.envMapH);
       gl.uniform1f(gl.getUniformLocation(this.ptProg, "uEnvRotation"), env.envMap.rotationRad ?? 0);
+      gl.uniform1i(gl.getUniformLocation(this.ptProg, "uHasEnvCdf"), this.envCdfUploaded ? 1 : 0);
+      gl.uniform2i(gl.getUniformLocation(this.ptProg, "uEnvCdfSize"), this.envCdfW, this.envCdfH);
     } else {
       gl.uniform1i(gl.getUniformLocation(this.ptProg, "uHasEnvMap"), 0);
       gl.uniform2i(gl.getUniformLocation(this.ptProg, "uEnvMapSize"), 1, 1);
       gl.uniform1f(gl.getUniformLocation(this.ptProg, "uEnvRotation"), 0);
+      gl.uniform1i(gl.getUniformLocation(this.ptProg, "uHasEnvCdf"), 0);
+      gl.uniform2i(gl.getUniformLocation(this.ptProg, "uEnvCdfSize"), 1, 1);
     }
 
     const lCount = Math.min(MAX_LOCAL_LIGHTS, lights.length);
@@ -2266,6 +2444,8 @@ export class GpuPathTracer {
       st?.parallaxOffsetX ?? 0,
       st?.parallaxOffsetY ?? 0,
     );
+    gl.uniform1f(gl.getUniformLocation(this.tonemapProg, "uStyleBlend"), st?.styleBlend ?? 1);
+    gl.uniform1i(gl.getUniformLocation(this.tonemapProg, "uPrintPalette"), printPaletteIndex(st?.printPalette));
 
     gl.bindVertexArray(this.vao);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
@@ -2318,7 +2498,7 @@ export class GpuPathTracer {
     if (this.disposed) return;
     this.disposed = true;
     const gl = this.gl;
-    for (const tex of [this.bvhTex, this.triPosTex, this.triNormTex, this.triColTex, this.matTex, this.texAtlasTex, this.envMapTex]) {
+    for (const tex of [this.bvhTex, this.triPosTex, this.triNormTex, this.triColTex, this.matTex, this.texAtlasTex, this.envMapTex, this.envCdfTex]) {
       if (tex) gl.deleteTexture(tex);
     }
     disposeAccumTarget(gl, this.accumA);

@@ -68,6 +68,25 @@ import {
 } from "../../engine/render3d/pathTracer/benchmark";
 import { syncBimModelToRenderStudio } from "../../bim/render/bimRenderPrep";
 import { zipStore, type ZipEntry } from "../../io/zipStore";
+import { encodeAnimatedGif, type GifFrame } from "../../io/gifEncoder";
+import {
+  BEAM_PROFILE_IDS,
+  BEAM_PROFILES,
+  generateProceduralHdri,
+  PROCEDURAL_HDRI_LIBRARY,
+  type BeamProfileId,
+  type ProceduralHdriId,
+} from "../../engine/render3d/proceduralHdri";
+import {
+  createQueueItem,
+  enqueueRenderItem,
+  enqueueRenderMatrix,
+  removeRenderQueueItem,
+  reorderRenderQueueItem,
+  resetRenderQueueStatuses,
+  updateRenderQueueItem,
+  type RenderQueueItem,
+} from "../../engine/render3d/renderQueue";
 import {
   makePresetMaterial,
   MATERIAL_PRESET_NAMES,
@@ -79,12 +98,25 @@ import {
   DEFAULT_STYLIZATION_STATE,
   HATCH_PATTERN_MODES,
   isStylizationActive,
+  PRINT_PALETTE_COLORS,
+  PRINT_PALETTE_MODES,
   STYLIZATION_MODES,
+  STYLIZATION_RECIPE_IDS,
+  STYLIZATION_RECIPES,
   STYLIZATION_SWATCHES,
   type ColorGradeMode,
   type HatchPatternMode,
+  type PrintPaletteMode,
   type StylizationMode,
+  type StylizationRecipeId,
 } from "../../engine/render3d/stylization";
+import {
+  applyRenderPreset,
+  buildRenderPreset,
+  parseRenderPreset,
+  RENDER_PRESET_EXT,
+  serializeRenderPreset,
+} from "../../engine/render3d/renderPreset";
 import { bus } from "../../ipc/bus";
 import { exportBaseName, setDocumentMode, unitsOf } from "../../state/documents";
 import { getBimState, notifyBimState } from "../../bim/state/bimDocumentStore";
@@ -181,6 +213,119 @@ const CONTACT_SHEET_MODES: readonly StylizationMode[] = [
   "silkscreen",
   "solarHeatmap",
 ];
+
+const PRINT_PALETTE_KEYS: Record<PrintPaletteMode, StringKey> = {
+  classic: "renderStudio.style.palette.classic",
+  bauhaus: "renderStudio.style.palette.bauhaus",
+  cyanotype: "renderStudio.style.palette.cyanotype",
+  ochre: "renderStudio.style.palette.ochre",
+  terracottaTeal: "renderStudio.style.palette.terracottaTeal",
+};
+
+const RECIPE_KEYS: Record<StylizationRecipeId, StringKey> = {
+  competition: "renderStudio.recipe.competition",
+  noirGraphic: "renderStudio.recipe.noirGraphic",
+  watercolorConcept: "renderStudio.recipe.watercolorConcept",
+  midCenturyPoster: "renderStudio.recipe.midCenturyPoster",
+  daylightAudit: "renderStudio.recipe.daylightAudit",
+};
+
+const POCHE_SWATCHES: readonly number[] = [0x262b33, 0x0f172a, 0x475569, 0x7f1d1d, 0x1e3a5f, 0xd6d3d1];
+
+const PROC_HDRI_KEYS: Record<ProceduralHdriId, StringKey> = {
+  studioSoftbox: "renderStudio.hdri.studioSoftbox",
+  museumSkylight: "renderStudio.hdri.museumSkylight",
+  goldenCoast: "renderStudio.hdri.goldenCoast",
+  overcastCourtyard: "renderStudio.hdri.overcastCourtyard",
+  twilight: "renderStudio.hdri.twilight",
+};
+
+const BEAM_PROFILE_KEYS: Record<BeamProfileId, StringKey> = {
+  wide: "renderStudio.lights.beam.wide",
+  museum: "renderStudio.lights.beam.museum",
+  downlight: "renderStudio.lights.beam.downlight",
+  accent: "renderStudio.lights.beam.accent",
+  graze: "renderStudio.lights.beam.graze",
+};
+
+type LeftAccordionKey =
+  | "bookmarks"
+  | "presets"
+  | "queue"
+  | "environments"
+  | "stylization"
+  | "sunEnv"
+  | "lights"
+  | "pathTrace";
+
+const ACCORDION_STORAGE_KEY = "amdr.renderStudio.accordions";
+
+const DEFAULT_ACCORDIONS: Record<LeftAccordionKey, boolean> = {
+  bookmarks: true,
+  presets: false,
+  queue: false,
+  environments: true,
+  stylization: true,
+  sunEnv: false,
+  lights: false,
+  pathTrace: true,
+};
+
+function loadAccordionState(): Record<LeftAccordionKey, boolean> {
+  try {
+    const raw = typeof localStorage !== "undefined" ? localStorage.getItem(ACCORDION_STORAGE_KEY) : null;
+    if (!raw) return { ...DEFAULT_ACCORDIONS };
+    const parsed = JSON.parse(raw) as Partial<Record<LeftAccordionKey, boolean>>;
+    return {
+      bookmarks: typeof parsed.bookmarks === "boolean" ? parsed.bookmarks : DEFAULT_ACCORDIONS.bookmarks,
+      presets: typeof parsed.presets === "boolean" ? parsed.presets : DEFAULT_ACCORDIONS.presets,
+      queue: typeof parsed.queue === "boolean" ? parsed.queue : DEFAULT_ACCORDIONS.queue,
+      environments: typeof parsed.environments === "boolean" ? parsed.environments : DEFAULT_ACCORDIONS.environments,
+      stylization: typeof parsed.stylization === "boolean" ? parsed.stylization : DEFAULT_ACCORDIONS.stylization,
+      sunEnv: typeof parsed.sunEnv === "boolean" ? parsed.sunEnv : DEFAULT_ACCORDIONS.sunEnv,
+      lights: typeof parsed.lights === "boolean" ? parsed.lights : DEFAULT_ACCORDIONS.lights,
+      pathTrace: typeof parsed.pathTrace === "boolean" ? parsed.pathTrace : DEFAULT_ACCORDIONS.pathTrace,
+    };
+  } catch {
+    return { ...DEFAULT_ACCORDIONS };
+  }
+}
+
+async function recordCanvasWebm(
+  canvas: HTMLCanvasElement,
+  renderFrame: (index: number) => Promise<void>,
+  frameCount: number,
+  fps = 12,
+): Promise<Blob | null> {
+  if (typeof MediaRecorder === "undefined" || typeof canvas.captureStream !== "function") {
+    return null;
+  }
+  const mimeTypes = ["video/webm;codecs=vp9", "video/webm;codecs=vp8", "video/webm"];
+  const mimeType = mimeTypes.find((m) => MediaRecorder.isTypeSupported(m));
+  const stream = canvas.captureStream(fps);
+  const recorder = mimeType ? new MediaRecorder(stream, { mimeType }) : new MediaRecorder(stream);
+  const chunks: BlobPart[] = [];
+  recorder.ondataavailable = (ev) => {
+    if (ev.data && ev.data.size > 0) chunks.push(ev.data);
+  };
+  const stopped = new Promise<Blob | null>((resolve) => {
+    recorder.onstop = () => {
+      resolve(chunks.length > 0 ? new Blob(chunks, { type: mimeType || "video/webm" }) : null);
+    };
+    recorder.onerror = () => resolve(null);
+  });
+  recorder.start();
+  try {
+    for (let i = 0; i < frameCount; i++) {
+      await renderFrame(i);
+      await new Promise((r) => window.setTimeout(r, Math.round(1000 / fps)));
+    }
+  } finally {
+    if (recorder.state !== "inactive") recorder.stop();
+    stream.getTracks().forEach((tr) => tr.stop());
+  }
+  return stopped;
+}
 
 const COLOR_GRADE_KEYS: Record<ColorGradeMode, StringKey> = {
   none: "renderStudio.style.grade.none",
@@ -284,6 +429,35 @@ export function RenderWorkspaceViewport({
   const [rtBenchResult, setRtBenchResult] = useState<PathTraceBenchmarkResult | null>(null);
   const [activeEnvLook, setActiveEnvLook] = useState<EnvironmentLookId | null>(null);
   const [presetGalleryOpen, setPresetGalleryOpen] = useState(true);
+  const [accordions, setAccordions] = useState<Record<LeftAccordionKey, boolean>>(loadAccordionState);
+  const [batchOpen, setBatchOpen] = useState(false);
+  const [batchStyles, setBatchStyles] = useState<StylizationMode[]>(() => [...CONTACT_SHEET_MODES]);
+  const [presetNameInput, setPresetNameInput] = useState("");
+  const [renderQueue, setRenderQueueState] = useState<RenderQueueItem[]>(() => [
+    ...(getRenderStudioState(drawing).renderQueue ?? []),
+  ]);
+  const [dragQueueId, setDragQueueId] = useState<string | null>(null);
+  const setRenderQueue = (updater: RenderQueueItem[] | ((prev: RenderQueueItem[]) => RenderQueueItem[])) => {
+    setRenderQueueState((prev) => {
+      const next = typeof updater === "function" ? updater(prev) : updater;
+      updateRenderStudioState(drawing, { renderQueue: next });
+      return next;
+    });
+  };
+  const [queueBookmark, setQueueBookmark] = useState<string>("");
+  const amrenImportRef = useRef<HTMLInputElement | null>(null);
+  const savedPresets = useSettingsStore((s) => s.drafting.renderPresets) ?? [];
+  const toggleAccordion = (key: LeftAccordionKey) => {
+    setAccordions((prev) => {
+      const next = { ...prev, [key]: !prev[key] };
+      try {
+        localStorage.setItem(ACCORDION_STORAGE_KEY, JSON.stringify(next));
+      } catch {
+        // Ignore storage quota errors in restricted webviews.
+      }
+      return next;
+    });
+  };
   const [libraryItems, setLibraryItems] = useState<LibraryMaterialEntry[]>([]);
   const materialsFolder = useSettingsStore((s) => s.drafting.materialsFolder);
   const pbrInputRef = useRef<HTMLInputElement | null>(null);
@@ -612,6 +786,8 @@ export function RenderWorkspaceViewport({
     st.hatchPattern ?? "none",
     (st.chromaticAberration ?? 0).toFixed(2),
     (st.parallaxStrength ?? 0).toFixed(2),
+    (st.styleBlend ?? 1).toFixed(2),
+    st.printPalette ?? "classic",
   ].join("|");
   useEffect(() => {
     if (!pathTraceOn || !syncPtPostRef.current) return;
@@ -788,6 +964,45 @@ export function RenderWorkspaceViewport({
     setCompareOpen(true);
   };
 
+  const handleExportCompareSplitPng = async () => {
+    if (!slotA || !slotB) return;
+    const loadImg = (src: string) =>
+      new Promise<HTMLImageElement | null>((resolve) => {
+        const img = new Image();
+        img.onload = () => resolve(img);
+        img.onerror = () => resolve(null);
+        img.src = src;
+      });
+    const [imgA, imgB] = await Promise.all([loadImg(slotA), loadImg(slotB)]);
+    if (!imgA || !imgB) return;
+    const w = Math.max(imgA.naturalWidth, imgB.naturalWidth, 640);
+    const h = Math.max(imgA.naturalHeight, imgB.naturalHeight, 360);
+    const canvas = document.createElement("canvas");
+    canvas.width = w;
+    canvas.height = h;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return;
+    const splitX = Math.round((w * Math.max(0, Math.min(100, splitPct))) / 100);
+    ctx.drawImage(imgB, 0, 0, w, h);
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(0, 0, splitX, h);
+    ctx.clip();
+    ctx.drawImage(imgA, 0, 0, w, h);
+    ctx.restore();
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(Math.max(0, splitX - 1), 0, 2, h);
+    const blob = await new Promise<Blob | null>((res) => canvas.toBlob((b) => res(b), "image/png"));
+    if (!blob) return;
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = exportBaseName(drawing) + "-compare-ab.png";
+    a.click();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    setNotice(exportBaseName(drawing) + "-compare-ab.png");
+  };
+
   const handleExportContactSheet = async () => {
     const cur = ptSessionRef.current;
     const canvas = ptCanvasRef.current;
@@ -905,6 +1120,409 @@ export function RenderWorkspaceViewport({
       cur.updatePostProcess({ ...env, stylization: saved });
       setCapturing(false);
       setCaptureProgress(null);
+    }
+  };
+
+  const handleExportParallaxWebm = async () => {
+    const cur = ptSessionRef.current;
+    const canvas = ptCanvasRef.current;
+    const h = getActiveRender3DScene(paneId);
+    if (!pathTraceOn || !cur?.updatePostProcess || !canvas || !h) {
+      if (!pathTraceOn) setPathTraceOn(true);
+      return;
+    }
+    const { extractPathTraceEnvironment } = await import("../../engine/render3d/pathTracer/sceneSnapshot");
+    const env = extractPathTraceEnvironment(h.rig);
+    const saved = env.stylization ?? DEFAULT_STYLIZATION_STATE;
+    const pStrength = Math.max(0.75, saved.parallaxStrength ?? 0);
+    const frameCount = 24;
+    setCapturing(true);
+    try {
+      const blob = await recordCanvasWebm(
+        canvas,
+        async (i) => {
+          const theta = (i / frameCount) * Math.PI * 2;
+          cur.updatePostProcess?.({
+            ...env,
+            stylization: {
+              ...saved,
+              parallaxStrength: pStrength,
+              parallaxOffsetX: Math.cos(theta),
+              parallaxOffsetY: Math.sin(theta) * 0.45,
+            },
+          });
+          await waitPostFrame();
+          setCaptureProgress({ done: i + 1, total: frameCount, isRaster: true });
+        },
+        frameCount,
+        12,
+      );
+      if (!blob) {
+        cur.updatePostProcess({ ...env, stylization: saved });
+        setCapturing(false);
+        setCaptureProgress(null);
+        setNotice(t("renderStudio.webmFallbackNotice"));
+        await handleExportParallaxLoop();
+        return;
+      }
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = exportBaseName(drawing) + "-parallax-loop.webm";
+      a.click();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+      setNotice(exportBaseName(drawing) + "-parallax-loop.webm");
+    } finally {
+      cur.updatePostProcess({ ...env, stylization: saved });
+      setCapturing(false);
+      setCaptureProgress(null);
+    }
+  };
+
+  const handleExportBatchStylesZip = async () => {
+    const cur = ptSessionRef.current;
+    const canvas = ptCanvasRef.current;
+    const h = getActiveRender3DScene(paneId);
+    if (!pathTraceOn || !cur?.updatePostProcess || !canvas || !h) {
+      if (!pathTraceOn) setPathTraceOn(true);
+      return;
+    }
+    const modes = batchStyles.length > 0 ? batchStyles : CONTACT_SHEET_MODES;
+    const { extractPathTraceEnvironment } = await import("../../engine/render3d/pathTracer/sceneSnapshot");
+    const env = extractPathTraceEnvironment(h.rig);
+    const saved = env.stylization ?? DEFAULT_STYLIZATION_STATE;
+    setCapturing(true);
+    try {
+      const entries: ZipEntry[] = [];
+      for (let i = 0; i < modes.length; i++) {
+        const mode = modes[i]!;
+        cur.updatePostProcess({
+          ...env,
+          stylization: {
+            ...saved,
+            mode,
+            styleBlend: saved.styleBlend ?? 1,
+            printPalette: saved.printPalette ?? "classic",
+          },
+        });
+        await waitPostFrame();
+        setCaptureProgress({ done: i + 1, total: modes.length, isRaster: true });
+        const blob = await new Promise<Blob | null>((res) => canvas.toBlob((b) => res(b), "image/png"));
+        if (blob) {
+          const buf = new Uint8Array(await blob.arrayBuffer());
+          entries.push({ name: String(i + 1).padStart(2, "0") + "-" + mode + ".png", bytes: buf });
+        }
+      }
+      if (entries.length > 0) {
+        const zipBytes = zipStore(entries);
+        const copy = new Uint8Array(zipBytes.byteLength);
+        copy.set(zipBytes);
+        const url = URL.createObjectURL(new Blob([copy], { type: "application/zip" }));
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = exportBaseName(drawing) + "-styles.zip";
+        a.click();
+        window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+        setNotice(exportBaseName(drawing) + "-styles.zip");
+      }
+    } finally {
+      cur.updatePostProcess({ ...env, stylization: saved });
+      setCapturing(false);
+      setCaptureProgress(null);
+    }
+  };
+
+  const handleExportTurntableWebm = async () => {
+    const handle = getActiveRender3DScene(paneId) ?? getActiveRender3DScene();
+    const srcCanvas = pathTraceOn ? ptCanvasRef.current : (vpWrapRef.current?.querySelector("canvas") as HTMLCanvasElement | null);
+    if (!handle || !srcCanvas) return;
+    if (typeof MediaRecorder === "undefined" || typeof srcCanvas.captureStream !== "function") {
+      setNotice(t("renderStudio.webmFallbackNotice"));
+      await handleExportTurntableZip();
+      return;
+    }
+    const frames = 24;
+    const cam0 = currentCamera(paneId);
+    const baseAz = cam0 ? cam0.azimuth : 0;
+    const el = cam0 ? cam0.elevation : 0.4;
+    const target = cam0 ? { x: cam0.target.x, y: cam0.target.y, z: cam0.target.z } : { x: 0, y: 0, z: 0 };
+    const halfHeight = cam0 ? cam0.halfHeight : 1000;
+    const roll = cam0 ? cam0.roll : 0;
+    setCapturing(true);
+    try {
+      const blob = await recordCanvasWebm(
+        srcCanvas,
+        async (i) => {
+          const az = baseAz + (i / frames) * Math.PI * 2;
+          bus.emit("view3d:glide", { azimuth: az, elevation: el, roll, halfHeight, target, paneId });
+          await new Promise((r) => window.setTimeout(r, 90));
+          setCaptureProgress({ done: i + 1, total: frames, isRaster: true });
+        },
+        frames,
+        10,
+      );
+      if (!blob) {
+        setNotice(t("renderStudio.webmFallbackNotice"));
+        await handleExportTurntableZip();
+        return;
+      }
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = exportBaseName(drawing) + "-turntable.webm";
+      a.click();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+      setNotice(exportBaseName(drawing) + "-turntable.webm");
+    } finally {
+      setCapturing(false);
+      setCaptureProgress(null);
+    }
+  };
+
+  const handleSaveInlineAmren = () => {
+    const name = presetNameInput.trim() || ("Look " + String(savedPresets.length + 1));
+    const id = "amren-" + Date.now().toString(36);
+    const preset = buildRenderPreset(id, name, rig);
+    const next = [...savedPresets.filter((p) => p.name !== name), preset];
+    useSettingsStore.getState().setDrafting({ renderPresets: next });
+    setPresetNameInput("");
+    setNotice(t("renderStudio.presets.saved", { name }));
+  };
+
+  const handleDownloadAmren = (preset: ReturnType<typeof buildRenderPreset>) => {
+    const blob = new Blob([serializeRenderPreset(preset)], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = preset.name.replace(/[^\w-]+/g, "_") + RENDER_PRESET_EXT;
+    a.click();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  };
+
+  const handleApplyProceduralHdri = (id: ProceduralHdriId) => {
+    const meta = PROCEDURAL_HDRI_LIBRARY.find((m) => m.id === id);
+    const key = "proc:" + id;
+    const envMap = generateProceduralHdri(id, 128, 64);
+    setCustomPathTraceHdr(key, envMap);
+    updateLightingState({
+      customEnvUrl: key,
+      customEnvName: t(PROC_HDRI_KEYS[id]),
+      skyMode: "studioIbl",
+      ...(meta ? { exposure: meta.defaultExposure, iblIntensity: meta.defaultIblIntensity } : {}),
+    });
+    setNotice(t("renderStudio.hdri.loaded", { name: t(PROC_HDRI_KEYS[id]) }));
+    if (pathTraceOn) setPtRev((n) => n + 1);
+  };
+
+  const handleExportParallaxGif = async () => {
+    const cur = ptSessionRef.current;
+    const canvas = ptCanvasRef.current;
+    const h = getActiveRender3DScene(paneId);
+    if (!pathTraceOn || !cur?.updatePostProcess || !canvas || !h) {
+      if (!pathTraceOn) setPathTraceOn(true);
+      return;
+    }
+    const { extractPathTraceEnvironment } = await import("../../engine/render3d/pathTracer/sceneSnapshot");
+    const env = extractPathTraceEnvironment(h.rig);
+    const saved = env.stylization ?? DEFAULT_STYLIZATION_STATE;
+    const pStrength = Math.max(0.75, saved.parallaxStrength ?? 0);
+    const frameCount = 12;
+    const outW = 480;
+    const outH = Math.max(120, Math.round((outW * canvas.height) / Math.max(1, canvas.width)));
+    const scratch = document.createElement("canvas");
+    scratch.width = outW;
+    scratch.height = outH;
+    const sctx = scratch.getContext("2d");
+    if (!sctx) return;
+    setCapturing(true);
+    try {
+      const frames: GifFrame[] = [];
+      for (let i = 0; i < frameCount; i++) {
+        const theta = (i / frameCount) * Math.PI * 2;
+        cur.updatePostProcess({
+          ...env,
+          stylization: {
+            ...saved,
+            parallaxStrength: pStrength,
+            parallaxOffsetX: Math.cos(theta),
+            parallaxOffsetY: Math.sin(theta) * 0.45,
+          },
+        });
+        await waitPostFrame();
+        sctx.drawImage(canvas, 0, 0, outW, outH);
+        const img = sctx.getImageData(0, 0, outW, outH);
+        frames.push({ rgba: img.data, delayCs: 9 });
+        setCaptureProgress({ done: i + 1, total: frameCount, isRaster: true });
+      }
+      const gif = encodeAnimatedGif(outW, outH, frames, { defaultDelayCs: 9, loop: 0 });
+      const copy = new Uint8Array(gif.byteLength);
+      copy.set(gif);
+      const url = URL.createObjectURL(new Blob([copy], { type: "image/gif" }));
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = exportBaseName(drawing) + "-parallax-loop.gif";
+      a.click();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+      setNotice(exportBaseName(drawing) + "-parallax-loop.gif");
+    } finally {
+      cur.updatePostProcess({ ...env, stylization: saved });
+      setCapturing(false);
+      setCaptureProgress(null);
+    }
+  };
+
+  const handleExportTurntableGif = async () => {
+    const handle = getActiveRender3DScene(paneId) ?? getActiveRender3DScene();
+    if (!handle) return;
+    const frameW = 480;
+    const frameH = 270;
+    const frameCount = 12;
+    const cam0 = currentCamera(paneId);
+    const baseAz = cam0 ? cam0.azimuth : 0;
+    const el = cam0 ? cam0.elevation : 0.4;
+    const target = cam0 ? { x: cam0.target.x, y: cam0.target.y, z: cam0.target.z } : { x: 0, y: 0, z: 0 };
+    const halfHeight = cam0 ? cam0.halfHeight : 1000;
+    const roll = cam0 ? cam0.roll : 0;
+    const scratch = document.createElement("canvas");
+    scratch.width = frameW;
+    scratch.height = frameH;
+    const sctx = scratch.getContext("2d");
+    if (!sctx) return;
+    setCapturing(true);
+    try {
+      const frames: GifFrame[] = [];
+      for (let i = 0; i < frameCount; i++) {
+        const az = baseAz + (i / frameCount) * Math.PI * 2;
+        bus.emit("view3d:glide", { azimuth: az, elevation: el, roll, halfHeight, target, paneId });
+        await new Promise((r) => window.setTimeout(r, 90));
+        const png = await captureActive3DRender(frameW, frameH);
+        if (png && png.length > 0 && typeof createImageBitmap === "function") {
+          const bmp = await createImageBitmap(new Blob([new Uint8Array(png)], { type: "image/png" }));
+          sctx.drawImage(bmp, 0, 0, frameW, frameH);
+          bmp.close();
+          frames.push({ rgba: sctx.getImageData(0, 0, frameW, frameH).data, delayCs: 10 });
+        }
+        setCaptureProgress({ done: i + 1, total: frameCount, isRaster: true });
+      }
+      if (frames.length > 0) {
+        const gif = encodeAnimatedGif(frameW, frameH, frames, { defaultDelayCs: 10, loop: 0 });
+        const copy = new Uint8Array(gif.byteLength);
+        copy.set(gif);
+        const url = URL.createObjectURL(new Blob([copy], { type: "image/gif" }));
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = exportBaseName(drawing) + "-turntable.gif";
+        a.click();
+        window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+        setNotice(exportBaseName(drawing) + "-turntable.gif");
+      }
+    } finally {
+      setCapturing(false);
+      setCaptureProgress(null);
+    }
+  };
+
+  const handleEnqueueCurrent = () => {
+    const res = RESOLUTIONS.find((r) => r.id === resId) ?? RESOLUTIONS[1]!;
+    const item = createQueueItem(queueBookmark || t("renderStudio.queue.currentView"), st.mode, res.id, res.w, res.h);
+    setRenderQueue((prev) => enqueueRenderItem(prev, item));
+    setAccordions((prev) => ({ ...prev, queue: true }));
+  };
+
+  const handleRunRenderQueue = async () => {
+    if (renderQueue.length === 0) return;
+    const handle = getActiveRender3DScene(paneId) ?? getActiveRender3DScene();
+    if (!handle) return;
+    captureAbortRef.current?.abort();
+    const abortCtrl = new AbortController();
+    captureAbortRef.current = abortCtrl;
+    const savedStyle = rig.stylization ?? DEFAULT_STYLIZATION_STATE;
+    setRenderQueue((prev) => resetRenderQueueStatuses(prev));
+    setCapturing(true);
+    try {
+      const entries: ZipEntry[] = [];
+      for (let i = 0; i < renderQueue.length; i++) {
+        if (abortCtrl.signal.aborted) break;
+        const item = renderQueue[i]!;
+        setRenderQueue((prev) => updateRenderQueueItem(prev, item.id, { status: "rendering" }));
+        setCaptureProgress({ done: i + 1, total: renderQueue.length, isRaster: true });
+        try {
+          const bm = bookmarks.find((b) => b.name === item.bookmarkName);
+          if (bm) {
+            bus.emit("view3d:glide", {
+              azimuth: bm.orbit.azimuth,
+              elevation: bm.orbit.elevation,
+              roll: bm.orbit.roll,
+              halfHeight: bm.orbit.halfHeight,
+              target: bm.orbit.target,
+              paneId,
+            });
+            await new Promise((r) => window.setTimeout(r, 120));
+          }
+          const hNow = getActiveRender3DScene(paneId) ?? handle;
+          let png: Uint8Array | null = null;
+          if (pathTraceOn) {
+            const [{ extractPathTraceScene }, { renderPathTracedPng }] = await Promise.all([
+              import("../../engine/render3d/pathTracer/sceneSnapshot"),
+              import("../../engine/render3d/pathTracer/backend"),
+            ]);
+            const snap = extractPathTraceScene(
+              hNow.scene,
+              hNow.camera,
+              { ...hNow.rig, stylization: { ...savedStyle, mode: item.styleMode } },
+              { excludeObjects: hNow.excludeObjects, aspect: item.width / item.height },
+            );
+            png = await renderPathTracedPng(snap, Math.min(1920, item.width), Math.min(1080, item.height), {
+              samples: Math.min(32, ptSamples),
+              maxBounces: ptBounces,
+              denoise: ptDenoise,
+              signal: abortCtrl.signal,
+            });
+          } else {
+            png = await captureActive3DRender(Math.min(1920, item.width), Math.min(1080, item.height), { signal: abortCtrl.signal });
+          }
+          if (png && !abortCtrl.signal.aborted) {
+            entries.push({
+              name: String(i + 1).padStart(2, "0") + "-" + item.styleMode + "-" + item.resId + ".png",
+              bytes: png,
+            });
+            let thumbUrl: string | undefined;
+            if (typeof URL !== "undefined" && typeof URL.createObjectURL === "function") {
+              try {
+                const tCopy = new Uint8Array(png.byteLength);
+                tCopy.set(png);
+                thumbUrl = URL.createObjectURL(new Blob([tCopy], { type: "image/png" }));
+              } catch {
+                thumbUrl = undefined;
+              }
+            }
+            setRenderQueue((prev) =>
+              updateRenderQueueItem(prev, item.id, { status: "done", ...(thumbUrl ? { thumbnailUrl: thumbUrl } : {}) }),
+            );
+          } else {
+            setRenderQueue((prev) => updateRenderQueueItem(prev, item.id, { status: "error", error: "capture_failed" }));
+          }
+        } catch {
+          setRenderQueue((prev) => updateRenderQueueItem(prev, item.id, { status: "error", error: "capture_failed" }));
+        }
+      }
+      if (!abortCtrl.signal.aborted && entries.length > 0) {
+        const zip = zipStore(entries);
+        const copy = new Uint8Array(zip.byteLength);
+        copy.set(zip);
+        const url = URL.createObjectURL(new Blob([copy], { type: "application/zip" }));
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = exportBaseName(drawing) + "-queue.zip";
+        a.click();
+        window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+        setNotice(exportBaseName(drawing) + "-queue.zip");
+      }
+    } finally {
+      updateLightingState({ stylization: savedStyle });
+      setCaptureProgress(null);
+      if (captureAbortRef.current === abortCtrl) captureAbortRef.current = null;
+      setCapturing(false);
     }
   };
 
@@ -1604,6 +2222,24 @@ export function RenderWorkspaceViewport({
         </button>
         <button
           type="button"
+          data-testid="render-studio-turntable-webm"
+          disabled={capturing}
+          style={toolBtn(false)}
+          onClick={() => void handleExportTurntableWebm().catch(() => {})}
+        >
+          {t("renderStudio.turntableWebm")}
+        </button>
+        <button
+          type="button"
+          data-testid="render-studio-turntable-gif"
+          disabled={capturing}
+          style={toolBtn(false)}
+          onClick={() => void handleExportTurntableGif().catch(() => {})}
+        >
+          {t("renderStudio.turntableGif")}
+        </button>
+        <button
+          type="button"
           data-testid="render-studio-batch-bookmarks"
           disabled={capturing || bookmarks.length === 0}
           style={toolBtn(false)}
@@ -1708,18 +2344,41 @@ export function RenderWorkspaceViewport({
             }}
           >
             <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                <span style={sectionHeading}>{t("renderStudio.bookmarksHeading")}</span>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 4 }}>
+                <button
+                  type="button"
+                  data-testid="render-studio-acc-bookmarks"
+                  aria-expanded={accordions.bookmarks}
+                  onClick={() => toggleAccordion("bookmarks")}
+                  style={{
+                    ...sectionHeading,
+                    background: "transparent",
+                    border: "none",
+                    padding: 0,
+                    cursor: "pointer",
+                    display: "flex",
+                    alignItems: "center",
+                    gap: 3,
+                    whiteSpace: "nowrap",
+                    minWidth: 0,
+                    overflow: "hidden",
+                    textOverflow: "ellipsis",
+                    textAlign: "left",
+                  }}
+                >
+                  <span>{accordions.bookmarks ? "▾" : "▸"}</span>
+                  <span style={{ overflow: "hidden", textOverflow: "ellipsis" }}>{t("renderStudio.bookmarksHeading")}</span>
+                </button>
                 <button
                   type="button"
                   data-testid="render-studio-save-bookmark"
-                  style={{ ...toolBtn(false), padding: "2px 6px", fontSize: 10 }}
+                  style={{ ...toolBtn(false), padding: "2px 5px", fontSize: 9.5, flexShrink: 0 }}
                   onClick={handleSaveBookmark}
                 >
                   {t("renderStudio.saveBookmark")}
                 </button>
               </div>
-              {bookmarks.map((bm) => (
+              {accordions.bookmarks && bookmarks.map((bm) => (
                 <div
                   key={bm.name}
                   style={{
@@ -1797,10 +2456,309 @@ export function RenderWorkspaceViewport({
             </div>
 
             <div
+              data-testid="render-studio-presets-browser"
+              style={{ display: "flex", flexDirection: "column", gap: 6, borderTop: "1px solid var(--border)", paddingTop: 10 }}
+            >
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                <button
+                  type="button"
+                  data-testid="render-studio-acc-presets"
+                  aria-expanded={accordions.presets}
+                  onClick={() => toggleAccordion("presets")}
+                  style={{ ...sectionHeading, background: "transparent", border: "none", padding: 0, cursor: "pointer", display: "flex", alignItems: "center", gap: 4 }}
+                >
+                  <span>{accordions.presets ? "▾" : "▸"}</span>
+                  <span>{t("renderStudio.presets.heading")}</span>
+                </button>
+                <span style={{ fontSize: 10, color: "var(--text-dim)" }}>{String(savedPresets.length)}</span>
+              </div>
+              {accordions.presets && (
+                <>
+                  <div style={{ display: "flex", gap: 4 }}>
+                    <input
+                      type="text"
+                      data-testid="render-studio-preset-name"
+                      value={presetNameInput}
+                      placeholder={t("renderStudio.presets.namePlaceholder")}
+                      onChange={(e) => setPresetNameInput(e.target.value)}
+                      style={{
+                        flex: 1,
+                        minWidth: 0,
+                        padding: "3px 6px",
+                        fontSize: 10.5,
+                        borderRadius: 4,
+                        border: "1px solid var(--border)",
+                        background: "var(--bg)",
+                        color: "var(--text)",
+                      }}
+                    />
+                    <button
+                      type="button"
+                      data-testid="render-studio-preset-save"
+                      style={{ ...toolBtn(false), padding: "3px 7px", fontSize: 10 }}
+                      onClick={handleSaveInlineAmren}
+                    >
+                      {t("renderStudio.presets.save")}
+                    </button>
+                  </div>
+                  <button
+                    type="button"
+                    data-testid="render-studio-preset-import"
+                    style={{ ...toolBtn(false), padding: "3px 6px", fontSize: 10 }}
+                    onClick={() => amrenImportRef.current?.click()}
+                  >
+                    {t("renderStudio.presets.import")}
+                  </button>
+                  <input
+                    ref={amrenImportRef}
+                    type="file"
+                    accept=".amren,.json"
+                    style={{ display: "none" }}
+                    onChange={(e) => {
+                      const file = e.target.files?.[0];
+                      if (!file) return;
+                      void file
+                        .text()
+                        .then((raw) => {
+                          const res = parseRenderPreset(raw);
+                          if (!res.ok) {
+                            setNotice(t("renderPanel.amren.importError"));
+                            return;
+                          }
+                          const next = [...savedPresets.filter((p) => p.id !== res.preset.id), res.preset];
+                          useSettingsStore.getState().setDrafting({ renderPresets: next });
+                          applyRenderPreset(res.preset);
+                          setNotice(t("renderPanel.amren.imported"));
+                        })
+                        .catch(() => setNotice(t("renderPanel.amren.importError")));
+                      e.target.value = "";
+                    }}
+                  />
+                  {savedPresets.length === 0 ? (
+                    <div style={{ fontSize: 10, color: "var(--text-dim)" }}>
+                      {t("renderStudio.presets.empty")}
+                    </div>
+                  ) : (
+                    <div style={{ display: "flex", flexDirection: "column", gap: 3 }}>
+                      {savedPresets.map((p) => (
+                        <div
+                          key={p.id}
+                          data-testid={"render-studio-preset-item-" + p.id}
+                          style={{
+                            display: "flex",
+                            alignItems: "center",
+                            gap: 4,
+                            padding: "4px 6px",
+                            borderRadius: 4,
+                            border: "1px solid var(--border)",
+                            background: "var(--bg)",
+                          }}
+                        >
+                          <button
+                            type="button"
+                            style={{
+                              flex: 1,
+                              minWidth: 0,
+                              background: "transparent",
+                              border: "none",
+                              color: "var(--text)",
+                              textAlign: "left",
+                              cursor: "pointer",
+                              fontSize: 10.5,
+                              padding: 0,
+                              overflow: "hidden",
+                              textOverflow: "ellipsis",
+                              whiteSpace: "nowrap",
+                            }}
+                            onClick={() => {
+                              applyRenderPreset(p);
+                              useSettingsStore.getState().setDrafting({ lightingPreset: p.preset });
+                              setNotice(t("renderStudio.presets.applied", { name: p.name }));
+                            }}
+                          >
+                            {p.name}
+                          </button>
+                          <button
+                            type="button"
+                            aria-label={t("renderStudio.presets.export")}
+                            style={{ background: "transparent", border: "none", color: "var(--text-dim)", cursor: "pointer", fontSize: 10 }}
+                            onClick={() => handleDownloadAmren(p)}
+                          >
+                            ↓
+                          </button>
+                          <button
+                            type="button"
+                            aria-label={t("sheetStudio.delete")}
+                            style={{ background: "transparent", border: "none", color: "var(--text-dim)", cursor: "pointer" }}
+                            onClick={() => {
+                              const next = savedPresets.filter((item) => item.id !== p.id);
+                              useSettingsStore.getState().setDrafting({ renderPresets: next });
+                            }}
+                          >
+                            ×
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </>
+              )}
+            </div>
+
+            <div
+              data-testid="render-studio-queue"
+              style={{ display: "flex", flexDirection: "column", gap: 6, borderTop: "1px solid var(--border)", paddingTop: 10 }}
+            >
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                <button
+                  type="button"
+                  data-testid="render-studio-acc-queue"
+                  aria-expanded={accordions.queue}
+                  onClick={() => toggleAccordion("queue")}
+                  style={{ ...sectionHeading, background: "transparent", border: "none", padding: 0, cursor: "pointer", display: "flex", alignItems: "center", gap: 4 }}
+                >
+                  <span>{accordions.queue ? "▾" : "▸"}</span>
+                  <span>{t("renderStudio.queue.heading")}</span>
+                </button>
+                <span style={{ fontSize: 10, color: "var(--text-dim)" }}>{String(renderQueue.length)}</span>
+              </div>
+              {accordions.queue && (
+                <>
+                  <Select
+                    ariaLabel={t("renderStudio.queue.heading")}
+                    value={queueBookmark}
+                    options={[
+                      { value: "", label: t("renderStudio.queue.currentView") },
+                      ...bookmarks.map((b) => ({ value: b.name, label: b.name })),
+                    ]}
+                    onChange={setQueueBookmark}
+                  />
+                  <div style={{ display: "flex", gap: 4 }}>
+                    <button
+                      type="button"
+                      data-testid="render-studio-queue-add"
+                      style={{ ...toolBtn(false), flex: 1, padding: "2px 6px", fontSize: 10 }}
+                      onClick={handleEnqueueCurrent}
+                    >
+                      {t("renderStudio.queue.add")}
+                    </button>
+                    <button
+                      type="button"
+                      data-testid="render-studio-queue-matrix"
+                      title={t("renderStudio.queue.matrixHint")}
+                      style={{ ...toolBtn(false), flex: 1, padding: "2px 6px", fontSize: 10 }}
+                      onClick={() => {
+                        const res = RESOLUTIONS.find((r) => r.id === resId) ?? RESOLUTIONS[1]!;
+                        const bmNames =
+                          bookmarks.length > 0
+                            ? bookmarks.map((b) => b.name)
+                            : [t("renderStudio.queue.currentView")];
+                        const styles = batchStyles.length > 0 ? batchStyles.slice(0, 4) : [st.mode];
+                        setRenderQueue((prev) =>
+                          enqueueRenderMatrix(prev, bmNames, styles, res.id, res.w, res.h),
+                        );
+                        setAccordions((prev) => ({ ...prev, queue: true }));
+                      }}
+                    >
+                      {t("renderStudio.queue.matrix")}
+                    </button>
+                    <button
+                      type="button"
+                      data-testid="render-studio-queue-run"
+                      disabled={capturing || renderQueue.length === 0}
+                      style={{ ...toolBtn(false), flex: 1, padding: "2px 6px", fontSize: 10 }}
+                      onClick={() => void handleRunRenderQueue().catch(() => {})}
+                    >
+                      {t("renderStudio.queue.run")}
+                    </button>
+                  </div>
+                  {renderQueue.length === 0 ? (
+                    <div style={{ fontSize: 10, color: "var(--text-dim)" }}>
+                      {t("renderStudio.queue.empty")}
+                    </div>
+                  ) : (
+                    <div style={{ display: "flex", flexDirection: "column", gap: 3 }}>
+                      {renderQueue.map((item) => (
+                        <div
+                          key={item.id}
+                          draggable
+                          onDragStart={() => setDragQueueId(item.id)}
+                          onDragOver={(e) => {
+                            if (dragQueueId && dragQueueId !== item.id) e.preventDefault();
+                          }}
+                          onDrop={(e) => {
+                            e.preventDefault();
+                            if (dragQueueId && dragQueueId !== item.id) {
+                              setRenderQueue((prev) => reorderRenderQueueItem(prev, dragQueueId, item.id));
+                            }
+                            setDragQueueId(null);
+                          }}
+                          onDragEnd={() => setDragQueueId(null)}
+                          style={{
+                            display: "flex",
+                            alignItems: "center",
+                            gap: 4,
+                            padding: "3px 5px",
+                            borderRadius: 4,
+                            border: "1px solid var(--border)",
+                            background: "var(--bg)",
+                            fontSize: 9.5,
+                            cursor: "grab",
+                          }}
+                        >
+                          {item.thumbnailUrl && (
+                            <img
+                              src={item.thumbnailUrl}
+                              alt=""
+                              style={{ width: 28, height: 18, objectFit: "cover", borderRadius: 2, border: "1px solid var(--border)", flexShrink: 0 }}
+                            />
+                          )}
+                          <span style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                            {item.bookmarkName + " · " + t(STYLE_MODE_KEYS[item.styleMode]) + " · " + item.resId.toUpperCase()}
+                          </span>
+                          <span style={{ color: item.status === "done" ? "var(--accent)" : item.status === "error" ? "#ef4444" : "var(--text-dim)" }}>
+                            {item.status === "done" ? "✓" : item.status === "rendering" ? "…" : item.status === "error" ? "!" : "○"}
+                          </span>
+                          <button
+                            type="button"
+                            aria-label={t("sheetStudio.delete")}
+                            style={{ background: "transparent", border: "none", color: "var(--text-dim)", cursor: "pointer" }}
+                            onClick={() => setRenderQueue((prev) => removeRenderQueueItem(prev, item.id))}
+                          >
+                            ×
+                          </button>
+                        </div>
+                      ))}
+                      <button
+                        type="button"
+                        data-testid="render-studio-queue-clear"
+                        style={{ ...toolBtn(false), padding: "2px 6px", fontSize: 9.5 }}
+                        onClick={() => setRenderQueue([])}
+                      >
+                        {t("renderStudio.queue.clear")}
+                      </button>
+                    </div>
+                  )}
+                </>
+              )}
+            </div>
+
+            <div
               data-testid="render-studio-env-gallery"
               style={{ display: "flex", flexDirection: "column", gap: 6, borderTop: "1px solid var(--border)", paddingTop: 10 }}
             >
-              <span style={sectionHeading}>{t("renderStudio.envGallery.heading")}</span>
+              <button
+                type="button"
+                data-testid="render-studio-acc-environments"
+                aria-expanded={accordions.environments}
+                onClick={() => toggleAccordion("environments")}
+                style={{ ...sectionHeading, background: "transparent", border: "none", padding: 0, cursor: "pointer", display: "flex", alignItems: "center", gap: 4 }}
+              >
+                <span>{accordions.environments ? "▾" : "▸"}</span>
+                <span>{t("renderStudio.envGallery.heading")}</span>
+              </button>
+              {accordions.environments && (
+              <>
               <div style={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: 4 }}>
                 {ENVIRONMENT_LOOK_PRESETS.map((look) => {
                   const active = activeEnvLook === look.id;
@@ -1851,6 +2809,63 @@ export function RenderWorkspaceViewport({
                   );
                 })}
               </div>
+              <div style={{ display: "flex", flexDirection: "column", gap: 3, paddingTop: 4, borderTop: "1px dashed var(--border)" }}>
+                <span style={{ fontSize: 9.5, fontWeight: 600, color: "var(--text-dim)" }}>
+                  {t("renderStudio.hdri.heading")}
+                </span>
+                <div style={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: 4 }}>
+                  {PROCEDURAL_HDRI_LIBRARY.map((h) => {
+                    const active = rig.customEnvUrl === "proc:" + h.id;
+                    const rotPct = Math.round(((rig.envRotationDeg ?? 0) / 360) * 100);
+                    return (
+                      <button
+                        key={h.id}
+                        type="button"
+                        data-testid={"render-studio-hdri-" + h.id}
+                        aria-pressed={active}
+                        onClick={() => handleApplyProceduralHdri(h.id)}
+                        style={{
+                          display: "flex",
+                          flexDirection: "column",
+                          padding: 0,
+                          borderRadius: 4,
+                          overflow: "hidden",
+                          border: active ? "1px solid var(--accent)" : "1px solid var(--border)",
+                          background: "var(--bg)",
+                          color: "var(--text)",
+                          cursor: "pointer",
+                        }}
+                      >
+                        <span
+                          aria-hidden="true"
+                          style={{
+                            width: "100%",
+                            height: 16,
+                            background: `linear-gradient(90deg, ${h.swatch[0]}, ${h.swatch[1]}, ${h.swatch[2]}, ${h.swatch[0]})`,
+                            backgroundSize: "200% 100%",
+                            backgroundPosition: String(rotPct) + "% 50%",
+                          }}
+                        />
+                        <span
+                          style={{
+                            fontSize: 9,
+                            padding: "2px 4px",
+                            overflow: "hidden",
+                            textOverflow: "ellipsis",
+                            whiteSpace: "nowrap",
+                            textAlign: "left",
+                            width: "100%",
+                          }}
+                        >
+                          {t(PROC_HDRI_KEYS[h.id])}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+              </>
+              )}
             </div>
 
             <div
@@ -1864,7 +2879,16 @@ export function RenderWorkspaceViewport({
               }}
             >
               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 4 }}>
-                <span style={sectionHeading}>{t("renderStudio.style.heading")}</span>
+                <button
+                  type="button"
+                  data-testid="render-studio-acc-stylization"
+                  aria-expanded={accordions.stylization}
+                  onClick={() => toggleAccordion("stylization")}
+                  style={{ ...sectionHeading, background: "transparent", border: "none", padding: 0, cursor: "pointer", display: "flex", alignItems: "center", gap: 4 }}
+                >
+                  <span>{accordions.stylization ? "▾" : "▸"}</span>
+                  <span>{t("renderStudio.style.heading")}</span>
+                </button>
                 <div style={{ display: "flex", gap: 3 }}>
                   {pathTraceOn && (
                     <button
@@ -1887,6 +2911,24 @@ export function RenderWorkspaceViewport({
                     </button>
                   )}
                 </div>
+              </div>
+              {accordions.stylization && (
+              <>
+              <div style={{ display: "flex", flexWrap: "wrap", gap: 3 }}>
+                {STYLIZATION_RECIPES && STYLIZATION_RECIPE_IDS.map((rid) => (
+                  <button
+                    key={rid}
+                    type="button"
+                    data-testid={"render-studio-recipe-" + rid}
+                    style={{ ...toolBtn(false), padding: "2px 5px", fontSize: 9 }}
+                    onClick={() => {
+                      updateLightingState({ stylization: { ...STYLIZATION_RECIPES[rid] } });
+                      if (!pathTraceOn) setPathTraceOn(true);
+                    }}
+                  >
+                    {t(RECIPE_KEYS[rid])}
+                  </button>
+                ))}
               </div>
               <div style={{ display: "grid", gridTemplateColumns: "repeat(3, minmax(0, 1fr))", gap: 4 }}>
                 {STYLIZATION_MODES.map((mode) => {
@@ -1941,6 +2983,69 @@ export function RenderWorkspaceViewport({
                   );
                 })}
               </div>
+              <label style={{ display: "flex", flexDirection: "column", gap: 1 }}>
+                <span style={{ color: "var(--text-dim)" }}>
+                  {t("renderStudio.style.blend") + ": " + Math.round((st.styleBlend ?? 1) * 100) + "%"}
+                </span>
+                <input
+                  type="range"
+                  data-testid="render-studio-style-blend"
+                  min={0}
+                  max={1}
+                  step={0.05}
+                  value={st.styleBlend ?? 1}
+                  onChange={(e) => {
+                    const v = Number(e.target.value);
+                    updateLightingState({ stylization: { styleBlend: v } });
+                  }}
+                />
+              </label>
+              {(st.mode === "silkscreen" || st.mode === "risograph") && (
+                <div style={{ display: "flex", flexDirection: "column", gap: 3 }}>
+                  <span style={{ color: "var(--text-dim)" }}>{t("renderStudio.style.palette.heading")}</span>
+                  <div style={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: 3 }}>
+                    {PRINT_PALETTE_MODES.map((pal) => {
+                      const active = (st.printPalette ?? "classic") === pal;
+                      const sw = PRINT_PALETTE_COLORS[pal].swatches;
+                      return (
+                        <button
+                          key={pal}
+                          type="button"
+                          data-testid={"render-studio-palette-" + pal}
+                          aria-pressed={active}
+                          onClick={() => updateLightingState({ stylization: { printPalette: pal } })}
+                          style={{
+                            display: "flex",
+                            alignItems: "center",
+                            gap: 4,
+                            padding: "2px 4px",
+                            borderRadius: 4,
+                            border: active ? "1px solid var(--accent)" : "1px solid var(--border)",
+                            background: "var(--bg)",
+                            color: "var(--text)",
+                            fontSize: 9.5,
+                            cursor: "pointer",
+                          }}
+                        >
+                          <span
+                            aria-hidden="true"
+                            style={{
+                              width: 14,
+                              height: 10,
+                              borderRadius: 2,
+                              flexShrink: 0,
+                              background: `linear-gradient(90deg, ${sw[0]} 0 33%, ${sw[1]} 33% 66%, ${sw[2]} 66% 100%)`,
+                            }}
+                          />
+                          <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                            {t(PRINT_PALETTE_KEYS[pal])}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
               <label style={{ display: "flex", flexDirection: "column", gap: 1 }}>
                 <span style={{ color: "var(--text-dim)" }}>
                   {t("renderStudio.style.outline") + ": " + Math.round(st.outlineStrength * 100) + "%"}
@@ -2080,16 +3185,82 @@ export function RenderWorkspaceViewport({
                   </span>
                 )}
                 {pathTraceOn && (
-                  <button
-                    type="button"
-                    data-testid="render-studio-parallax-zip"
-                    style={{ ...toolBtn(false), marginTop: 2, padding: "2px 6px", fontSize: 9.5 }}
-                    onClick={() => void handleExportParallaxLoop().catch(() => {})}
-                  >
-                    {t("renderStudio.style.parallaxZip")}
-                  </button>
+                  <div style={{ display: "flex", gap: 4, marginTop: 2 }}>
+                    <button
+                      type="button"
+                      data-testid="render-studio-parallax-zip"
+                      style={{ ...toolBtn(false), flex: 1, padding: "2px 6px", fontSize: 9.5 }}
+                      onClick={() => void handleExportParallaxLoop().catch(() => {})}
+                    >
+                      {t("renderStudio.style.parallaxZip")}
+                    </button>
+                    <button
+                      type="button"
+                      data-testid="render-studio-parallax-webm"
+                      style={{ ...toolBtn(false), flex: 1, padding: "2px 6px", fontSize: 9.5 }}
+                      onClick={() => void handleExportParallaxWebm().catch(() => {})}
+                    >
+                      {t("renderStudio.style.parallaxWebm")}
+                    </button>
+                    <button
+                      type="button"
+                      data-testid="render-studio-parallax-gif"
+                      style={{ ...toolBtn(false), flex: 1, padding: "2px 6px", fontSize: 9.5 }}
+                      onClick={() => void handleExportParallaxGif().catch(() => {})}
+                    >
+                      {t("renderStudio.style.parallaxGif")}
+                    </button>
+                  </div>
                 )}
               </label>
+              {pathTraceOn && (
+                <div style={{ display: "flex", flexDirection: "column", gap: 4, paddingTop: 4, borderTop: "1px dashed var(--border)" }}>
+                  <div style={{ display: "flex", gap: 4 }}>
+                    <button
+                      type="button"
+                      data-testid="render-studio-batch-styles-toggle"
+                      style={{ ...toolBtn(batchOpen), flex: 1, padding: "2px 6px", fontSize: 9.5 }}
+                      onClick={() => setBatchOpen((v) => !v)}
+                    >
+                      {t("renderStudio.style.batchToggle") + " (" + String(batchStyles.length) + ")"}
+                    </button>
+                    <button
+                      type="button"
+                      data-testid="render-studio-batch-styles-zip"
+                      disabled={capturing || batchStyles.length === 0}
+                      style={{ ...toolBtn(false), flex: 1, padding: "2px 6px", fontSize: 9.5 }}
+                      onClick={() => void handleExportBatchStylesZip().catch(() => {})}
+                    >
+                      {t("renderStudio.style.batchZip")}
+                    </button>
+                  </div>
+                  {batchOpen && (
+                    <div style={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: 2, fontSize: 9.5 }}>
+                      {STYLIZATION_MODES.map((m) => {
+                        const checked = batchStyles.includes(m);
+                        return (
+                          <label key={m} style={{ display: "flex", alignItems: "center", gap: 4, cursor: "pointer" }}>
+                            <input
+                              type="checkbox"
+                              checked={checked}
+                              onChange={(e) => {
+                                setBatchStyles((prev) =>
+                                  e.target.checked
+                                    ? (prev.includes(m) ? prev : [...prev, m])
+                                    : prev.filter((x) => x !== m),
+                                );
+                              }}
+                            />
+                            <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                              {t(STYLE_MODE_KEYS[m])}
+                            </span>
+                          </label>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              )}
               <label style={{ display: "flex", flexDirection: "column", gap: 2 }}>
                 <span style={{ color: "var(--text-dim)" }}>{t("renderPanel.camera.guide")}</span>
                 <Select
@@ -2099,10 +3270,23 @@ export function RenderWorkspaceViewport({
                   onChange={(v) => updateLightingState({ compositionGuide: v as CompositionGuide })}
                 />
               </label>
+              </>
+              )}
             </div>
 
             <div style={{ display: "flex", flexDirection: "column", gap: 8, borderTop: "1px solid var(--border)", paddingTop: 10 }}>
-              <span style={sectionHeading}>{t("renderStudio.environmentHeading")}</span>
+              <button
+                type="button"
+                data-testid="render-studio-acc-sun-env"
+                aria-expanded={accordions.sunEnv}
+                onClick={() => toggleAccordion("sunEnv")}
+                style={{ ...sectionHeading, background: "transparent", border: "none", padding: 0, cursor: "pointer", display: "flex", alignItems: "center", gap: 4 }}
+              >
+                <span>{accordions.sunEnv ? "▾" : "▸"}</span>
+                <span>{t("renderStudio.environmentHeading")}</span>
+              </button>
+              {accordions.sunEnv && (
+              <>
               <label style={{ display: "flex", flexDirection: "column", gap: 3 }}>
                 <span style={{ color: "var(--text-dim)" }}>{t("renderStudio.solarDates")}</span>
                 <div style={{ display: "grid", gridTemplateColumns: "repeat(3, minmax(0, 1fr))", gap: 3 }}>
@@ -2247,20 +3431,103 @@ export function RenderWorkspaceViewport({
                 />
               </div>
               {rig.customEnvUrl && (
-                <label style={{ display: "flex", flexDirection: "column", gap: 3 }}>
-                  <span style={{ color: "var(--text-dim)" }}>
-                    {t("renderStudio.hdr.rotation") + ": " + String(Math.round(rig.envRotationDeg ?? 0)) + "°"}
-                  </span>
+                <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                  <svg
+                    data-testid="render-studio-hdri-ring"
+                    width={42}
+                    height={42}
+                    viewBox="0 0 42 42"
+                    style={{ flexShrink: 0, cursor: "grab" }}
+                    onPointerDown={(e) => {
+                      const rect = e.currentTarget.getBoundingClientRect();
+                      const updateAngle = (cx: number, cy: number) => {
+                        const dx = cx - (rect.left + rect.width / 2);
+                        const dy = cy - (rect.top + rect.height / 2);
+                        const deg = ((Math.atan2(dx, -dy) * 180) / Math.PI + 360) % 360;
+                        updateLightingState({ envRotationDeg: Math.round(deg / 5) * 5 });
+                      };
+                      e.currentTarget.setPointerCapture(e.pointerId);
+                      updateAngle(e.clientX, e.clientY);
+                    }}
+                    onPointerMove={(e) => {
+                      if (!e.currentTarget.hasPointerCapture(e.pointerId)) return;
+                      const rect = e.currentTarget.getBoundingClientRect();
+                      const dx = e.clientX - (rect.left + rect.width / 2);
+                      const dy = e.clientY - (rect.top + rect.height / 2);
+                      const deg = ((Math.atan2(dx, -dy) * 180) / Math.PI + 360) % 360;
+                      updateLightingState({ envRotationDeg: Math.round(deg / 5) * 5 });
+                    }}
+                    onPointerUp={(e) => {
+                      if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+                        e.currentTarget.releasePointerCapture(e.pointerId);
+                      }
+                    }}
+                  >
+                    <circle cx={21} cy={21} r={17} fill="var(--bg)" stroke="var(--border)" strokeWidth={1.5} />
+                    <line x1={21} y1={4} x2={21} y2={8} stroke="var(--text-dim)" strokeWidth={1} />
+                    <line
+                      x1={21}
+                      y1={21}
+                      x2={21 + Math.sin(((rig.envRotationDeg ?? 0) * Math.PI) / 180) * 14}
+                      y2={21 - Math.cos(((rig.envRotationDeg ?? 0) * Math.PI) / 180) * 14}
+                      stroke="var(--accent)"
+                      strokeWidth={2}
+                      strokeLinecap="round"
+                    />
+                    <circle
+                      cx={21 + Math.sin(((rig.envRotationDeg ?? 0) * Math.PI) / 180) * 14}
+                      cy={21 - Math.cos(((rig.envRotationDeg ?? 0) * Math.PI) / 180) * 14}
+                      r={3}
+                      fill="var(--accent)"
+                    />
+                  </svg>
+                  <label style={{ display: "flex", flexDirection: "column", gap: 3, flex: 1, minWidth: 0 }}>
+                    <span style={{ color: "var(--text-dim)" }}>
+                      {t("renderStudio.hdr.rotation") + ": " + String(Math.round(rig.envRotationDeg ?? 0)) + "°"}
+                    </span>
+                    <input
+                      type="range"
+                      data-testid="render-studio-hdr-rotation"
+                      min={0}
+                      max={360}
+                      step={5}
+                      value={rig.envRotationDeg ?? 0}
+                      onChange={(e) => updateLightingState({ envRotationDeg: Number(e.target.value) })}
+                    />
+                  </label>
+                </div>
+              )}
+              <div style={{ display: "flex", flexDirection: "column", gap: 3 }}>
+                <span style={{ color: "var(--text-dim)" }}>{t("renderStudio.pocheColor")}</span>
+                <div style={{ display: "flex", alignItems: "center", gap: 4 }}>
                   <input
-                    type="range"
-                    data-testid="render-studio-hdr-rotation"
-                    min={0}
-                    max={360}
-                    step={5}
-                    value={rig.envRotationDeg ?? 0}
-                    onChange={(e) => updateLightingState({ envRotationDeg: Number(e.target.value) })}
+                    type="color"
+                    data-testid="render-studio-poche-color"
+                    value={intHexToCss(rig.sectionPocheColor ?? 0x262b33)}
+                    aria-label={t("renderStudio.pocheColor")}
+                    style={{ width: 26, height: 20, padding: 0, border: "1px solid var(--border)", background: "transparent", cursor: "pointer", borderRadius: 3 }}
+                    onChange={(e) => updateLightingState({ sectionPocheColor: cssHexToInt(e.target.value) })}
                   />
-                </label>
+                  {POCHE_SWATCHES.map((hex) => (
+                    <button
+                      key={hex}
+                      type="button"
+                      aria-label={intHexToCss(hex)}
+                      onClick={() => updateLightingState({ sectionPocheColor: hex })}
+                      style={{
+                        width: 16,
+                        height: 16,
+                        padding: 0,
+                        borderRadius: 3,
+                        border: (rig.sectionPocheColor ?? 0x262b33) === hex ? "1px solid var(--accent)" : "1px solid var(--border)",
+                        background: intHexToCss(hex),
+                        cursor: "pointer",
+                      }}
+                    />
+                  ))}
+                </div>
+              </div>
+              </>
               )}
             </div>
 
@@ -2275,11 +3542,22 @@ export function RenderWorkspaceViewport({
               }}
             >
               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                <span style={sectionHeading}>{t("renderStudio.lights.heading")}</span>
+                <button
+                  type="button"
+                  data-testid="render-studio-acc-lights"
+                  aria-expanded={accordions.lights}
+                  onClick={() => toggleAccordion("lights")}
+                  style={{ ...sectionHeading, background: "transparent", border: "none", padding: 0, cursor: "pointer", display: "flex", alignItems: "center", gap: 4 }}
+                >
+                  <span>{accordions.lights ? "▾" : "▸"}</span>
+                  <span>{t("renderStudio.lights.heading")}</span>
+                </button>
                 <span style={{ fontSize: 10, color: "var(--text-dim)" }}>
                   {String(rig.sceneLights.length)}
                 </span>
               </div>
+              {accordions.lights && (
+              <>
               <div style={{ display: "grid", gridTemplateColumns: "repeat(3, minmax(0, 1fr))", gap: 3 }}>
                 <button
                   type="button"
@@ -2386,19 +3664,38 @@ export function RenderWorkspaceViewport({
                       />
                     </label>
                     {lt.kind === "spot" && (
-                      <label style={{ display: "flex", flexDirection: "column", gap: 1 }}>
-                        <span style={{ color: "var(--text-dim)" }}>
-                          {t("renderStudio.lights.cone") + ": " + Math.round(lt.angleDeg ?? 35) + "°"}
-                        </span>
-                        <input
-                          type="range"
-                          min={10}
-                          max={85}
-                          step={1}
-                          value={lt.angleDeg ?? 35}
-                          onChange={(e) => updateSceneLight(lt.id, { angleDeg: Number(e.target.value) })}
-                        />
-                      </label>
+                      <>
+                        <div style={{ display: "flex", flexWrap: "wrap", gap: 2 }}>
+                          {BEAM_PROFILE_IDS.map((bpId) => {
+                            const bp = BEAM_PROFILES[bpId];
+                            const isBp = Math.round(lt.angleDeg ?? 35) === bp.angleDeg;
+                            return (
+                              <button
+                                key={bpId}
+                                type="button"
+                                data-testid={"render-studio-beam-" + lt.id + "-" + bpId}
+                                style={{ ...toolBtn(isBp), padding: "1px 4px", fontSize: 9 }}
+                                onClick={() => updateSceneLight(lt.id, { angleDeg: bp.angleDeg, decay: bp.decay })}
+                              >
+                                {t(BEAM_PROFILE_KEYS[bpId])}
+                              </button>
+                            );
+                          })}
+                        </div>
+                        <label style={{ display: "flex", flexDirection: "column", gap: 1 }}>
+                          <span style={{ color: "var(--text-dim)" }}>
+                            {t("renderStudio.lights.cone") + ": " + Math.round(lt.angleDeg ?? 35) + "°"}
+                          </span>
+                          <input
+                            type="range"
+                            min={10}
+                            max={85}
+                            step={1}
+                            value={lt.angleDeg ?? 35}
+                            onChange={(e) => updateSceneLight(lt.id, { angleDeg: Number(e.target.value) })}
+                          />
+                        </label>
+                      </>
                     )}
                     {lt.kind === "area" && (
                       <label style={{ display: "flex", flexDirection: "column", gap: 1 }}>
@@ -2421,6 +3718,8 @@ export function RenderWorkspaceViewport({
                   </div>
                 ))
               )}
+              </>
+              )}
             </div>
 
             {pathTraceOn && (
@@ -2434,7 +3733,34 @@ export function RenderWorkspaceViewport({
                   paddingTop: 10,
                 }}
               >
-                <span style={sectionHeading}>{t("renderStudio.pt.toggle")}</span>
+                <button
+                  type="button"
+                  data-testid="render-studio-acc-pathtrace"
+                  aria-expanded={accordions.pathTrace}
+                  onClick={() => toggleAccordion("pathTrace")}
+                  style={{ ...sectionHeading, background: "transparent", border: "none", padding: 0, cursor: "pointer", display: "flex", alignItems: "center", gap: 4 }}
+                >
+                  <span>{accordions.pathTrace ? "▾" : "▸"}</span>
+                  <span>{t("renderStudio.pt.toggle")}</span>
+                </button>
+                {accordions.pathTrace && (
+                <>
+                {(resId === "8k" || resId === "16k") && (
+                  <div
+                    data-testid="render-studio-vram-notice"
+                    style={{
+                      padding: "4px 6px",
+                      borderRadius: 4,
+                      border: "1px solid var(--accent)",
+                      background: "var(--bg)",
+                      color: "var(--text-dim)",
+                      fontSize: 9.5,
+                      lineHeight: 1.35,
+                    }}
+                  >
+                    {t("renderStudio.pt.highResNotice", { res: resId.toUpperCase() })}
+                  </div>
+                )}
                 <label style={{ display: "flex", flexDirection: "column", gap: 2 }}>
                   <span style={{ color: "var(--text-dim)" }}>{t("renderStudio.pt.samples")}</span>
                   <Select
@@ -2575,6 +3901,8 @@ export function RenderWorkspaceViewport({
                     {t("renderStudio.pt.resync")}
                   </button>
                 </div>
+                </>
+                )}
               </div>
             )}
           </div>
@@ -2897,6 +4225,16 @@ export function RenderWorkspaceViewport({
                     onClick={() => void handleLiveStyleCompare().catch(() => {})}
                   >
                     {t("renderStudio.compareLiveStyle")}
+                  </button>
+                )}
+                {slotA && slotB && (
+                  <button
+                    type="button"
+                    data-testid="render-studio-compare-export-png"
+                    style={{ ...toolBtn(false), padding: "2px 8px", fontSize: 10 }}
+                    onClick={() => void handleExportCompareSplitPng().catch(() => {})}
+                  >
+                    {t("renderStudio.compareExportPng")}
                   </button>
                 )}
               </div>

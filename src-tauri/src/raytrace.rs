@@ -30,6 +30,39 @@ struct RtUniforms {
   style_params0: vec4<f32>,
   style_params1: vec4<f32>,
   style_params2: vec4<f32>,
+  style_params3: vec4<f32>,
+  env_cdf_info: vec4<u32>,
+}
+
+fn print_palette_color(pal: i32, slot: i32) -> vec3<f32> {
+  if (pal == 1) {
+    if (slot == 0) { return vec3<f32>(0.08, 0.09, 0.11); }
+    if (slot == 1) { return vec3<f32>(0.82, 0.16, 0.18); }
+    if (slot == 2) { return vec3<f32>(0.14, 0.36, 0.72); }
+    return vec3<f32>(0.95, 0.84, 0.24);
+  }
+  if (pal == 2) {
+    if (slot == 0) { return vec3<f32>(0.04, 0.11, 0.27); }
+    if (slot == 1) { return vec3<f32>(0.11, 0.30, 0.58); }
+    if (slot == 2) { return vec3<f32>(0.38, 0.60, 0.80); }
+    return vec3<f32>(0.94, 0.97, 0.99);
+  }
+  if (pal == 3) {
+    if (slot == 0) { return vec3<f32>(0.18, 0.10, 0.06); }
+    if (slot == 1) { return vec3<f32>(0.58, 0.26, 0.12); }
+    if (slot == 2) { return vec3<f32>(0.86, 0.64, 0.24); }
+    return vec3<f32>(0.98, 0.95, 0.86);
+  }
+  if (pal == 4) {
+    if (slot == 0) { return vec3<f32>(0.06, 0.22, 0.28); }
+    if (slot == 1) { return vec3<f32>(0.78, 0.32, 0.20); }
+    if (slot == 2) { return vec3<f32>(0.22, 0.58, 0.56); }
+    return vec3<f32>(0.96, 0.93, 0.87);
+  }
+  if (slot == 0) { return vec3<f32>(0.05, 0.09, 0.17); }
+  if (slot == 1) { return vec3<f32>(0.82, 0.24, 0.17); }
+  if (slot == 2) { return vec3<f32>(0.93, 0.69, 0.24); }
+  return vec3<f32>(0.97, 0.94, 0.86);
 }
 
 @group(0) @binding(0) var<uniform> params: RtUniforms;
@@ -330,6 +363,8 @@ fn cs_tonemap(@builtin(global_invocation_id) gid: vec3<u32>) {
   let hatch_pattern = i32(round(params.style_params1.z));
   let chromatic_ab = clamp(params.style_params1.w, 0.0, 1.0);
   let parallax_strength = clamp(params.style_params2.x, 0.0, 1.0);
+  let print_palette = i32(round(params.style_params2.w));
+  let style_blend = clamp(params.style_params3.x, 0.0, 1.0);
 
   let u0 = f32(gid.x) / w_m1;
   let v0 = f32(gid.y) / h_m1;
@@ -394,6 +429,7 @@ fn cs_tonemap(@builtin(global_invocation_id) gid: vec3<u32>) {
     col = col + (glow / max(1.0, w_sum)) * (params.section_box_max.w * 0.55);
   }
   var srgb = linear_to_srgb(tone_map(col * exposure, mode));
+  let base_srgb = srgb;
 
   if (style_mode != 0 || outline_strength > 0.001 || paper_grain > 0.001 || depth_mist > 0.001 || color_grade != 0 || hatch_pattern != 0 || chromatic_ab > 0.001 || parallax_strength > 0.001 || abs(shadow_cut - 0.46) > 0.005) {
     let px_i = s_px_i;
@@ -531,11 +567,14 @@ fn cs_tonemap(@builtin(global_invocation_id) gid: vec3<u32>) {
       let ccy = (f32((u32(py_i) + 2u) % 6u) + 0.5) / 6.0 - 0.5;
       let cdist = length(vec2<f32>(ccx, ccy));
       let dark = 1.0 - clamp(luma, 0.0, 1.0);
-      let teal_ink = select(0.0, 0.92, hit > 0.5 && dist < dark * 0.62);
-      let coral_ink = select(0.0, 0.88, hit > 0.5 && cdist < smoothstep(0.10, 0.85, dark) * 0.58);
-      srgb = vec3<f32>(0.96, 0.94, 0.89);
-      srgb = mix(srgb, vec3<f32>(0.89, 0.34, 0.24), coral_ink);
-      srgb = mix(srgb, vec3<f32>(0.07, 0.34, 0.44), clamp(teal_ink + edge * 0.9, 0.0, 1.0));
+      let ink_a = select(0.0, 0.92, hit > 0.5 && dist < dark * 0.62);
+      let ink_b = select(0.0, 0.88, hit > 0.5 && cdist < smoothstep(0.10, 0.85, dark) * 0.58);
+      let c_paper = select(print_palette_color(print_palette, 3), vec3<f32>(0.96, 0.94, 0.89), print_palette == 0);
+      let c_b = select(print_palette_color(print_palette, 1), vec3<f32>(0.89, 0.34, 0.24), print_palette == 0);
+      let c_a = select(print_palette_color(print_palette, 0), vec3<f32>(0.07, 0.34, 0.44), print_palette == 0);
+      srgb = c_paper;
+      srgb = mix(srgb, c_b, ink_b);
+      srgb = mix(srgb, c_a, clamp(ink_a + edge * 0.9, 0.0, 1.0));
     } else if (style_mode == 9) {
       let bloom = value_noise_2d(vec2<f32>(px_f, py_f) * 0.025) * 0.16 - 0.08;
       let tooth = value_noise_2d(vec2<f32>(px_f, py_f) * 0.24) * 0.09 - 0.045;
@@ -621,18 +660,22 @@ fn cs_tonemap(@builtin(global_invocation_id) gid: vec3<u32>) {
         srgb = mix(vec3<f32>(0.95, 0.91, 0.81), vec3<f32>(0.17, 0.30, 0.48), sky_band) + vec3<f32>(wood * 0.6);
       }
     } else if (style_mode == 14) {
+      let p0 = print_palette_color(print_palette, 0);
+      let p1 = print_palette_color(print_palette, 1);
+      let p2 = print_palette_color(print_palette, 2);
+      let p3 = print_palette_color(print_palette, 3);
       if (hit > 0.5) {
         let sig = clamp(mix(luma, clamp(irr_luma * 0.52, 0.0, 1.0), 0.42), 0.0, 1.0);
         let c0 = max(0.06, shadow_cut - 0.18);
         let c1 = shadow_cut;
         let c2 = min(0.94, shadow_cut + 0.22);
-        if (sig < c0) { srgb = vec3<f32>(0.05, 0.09, 0.17); }
-        else if (sig < c1) { srgb = vec3<f32>(0.82, 0.24, 0.17); }
-        else if (sig < c2) { srgb = vec3<f32>(0.93, 0.69, 0.24); }
-        else { srgb = vec3<f32>(0.97, 0.94, 0.86); }
-        srgb = mix(srgb, vec3<f32>(0.05, 0.09, 0.17), smoothstep(0.24, 0.36, edge));
+        if (sig < c0) { srgb = p0; }
+        else if (sig < c1) { srgb = p1; }
+        else if (sig < c2) { srgb = p2; }
+        else { srgb = p3; }
+        srgb = mix(srgb, p0, smoothstep(0.24, 0.36, edge));
       } else {
-        srgb = mix(vec3<f32>(0.96, 0.93, 0.85), vec3<f32>(0.05, 0.09, 0.17), smoothstep(0.24, 0.36, edge));
+        srgb = mix(p3, p0, smoothstep(0.24, 0.36, edge));
       }
     } else if (style_mode == 15) {
       let k = kuwahara_srgb(px_i, py_i, w_i, h_i, exposure, mode);
@@ -726,6 +769,8 @@ fn cs_tonemap(@builtin(global_invocation_id) gid: vec3<u32>) {
       let vig = 1.0 - paper_grain * 0.22 * smoothstep(0.32, 0.92, length(vec2<f32>(u - 0.5, py_top - 0.5)) * 1.4);
       srgb = srgb * vig + grain;
     }
+
+    srgb = mix(base_srgb, srgb, style_blend);
   }
 
   srgb = clamp(srgb, vec3<f32>(0.0), vec3<f32>(1.0));
@@ -763,6 +808,8 @@ struct RtUniforms {
     style_params0: [f32; 4],
     style_params1: [f32; 4],
     style_params2: [f32; 4],
+    style_params3: [f32; 4],
+    env_cdf_info: [u32; 4],
 }
 
 #[repr(C)]
@@ -818,6 +865,77 @@ fn default_uv_repeat() -> [f32; 2] {
 
 fn default_shadow_cut() -> f32 {
     0.46
+}
+
+fn default_style_blend() -> f32 {
+    1.0
+}
+
+fn build_env_cdf_table(width: u32, height: u32, data: &[f32]) -> ([u32; 4], Vec<f32>) {
+    let w = width as usize;
+    let h = height as usize;
+    if w < 2 || h < 2 || data.len() < w * h * 4 {
+        return ([1, 1, 0, 0], vec![1.0, 1.0, 0.0, 1.0]);
+    }
+    let cw = w.min(128).max(2);
+    let ch = h.min(64).max(2);
+    let mut weights = vec![0.0f32; cw * ch];
+    let mut row_sums = vec![0.0f32; ch];
+    let mut total = 0.0f32;
+    for cy in 0..ch {
+        let sy0 = (cy * h) / ch;
+        let sy1 = (((cy + 1) * h) / ch).max(sy0 + 1).min(h);
+        let v = (cy as f32 + 0.5) / ch as f32;
+        let sin_t = (v * std::f32::consts::PI).sin().max(0.005);
+        let mut rsum = 0.0f32;
+        for cx in 0..cw {
+            let sx0 = (cx * w) / cw;
+            let sx1 = (((cx + 1) * w) / cw).max(sx0 + 1).min(w);
+            let mut lsum = 0.0f32;
+            let mut cnt = 0u32;
+            for sy in sy0..sy1 {
+                for sx in sx0..sx1 {
+                    let i = (sy * w + sx) * 4;
+                    let r = data[i];
+                    let g = data[i + 1];
+                    let b = data[i + 2];
+                    if r.is_finite() && g.is_finite() && b.is_finite() {
+                        lsum += (r * 0.2126 + g * 0.7152 + b * 0.0722).max(0.0);
+                        cnt += 1;
+                    }
+                }
+            }
+            let wt = if cnt > 0 { ((lsum / cnt as f32) * sin_t).min(1000.0) } else { 0.0 };
+            weights[cy * cw + cx] = wt;
+            rsum += wt;
+        }
+        row_sums[cy] = rsum;
+        total += rsum;
+    }
+    if total <= 1e-6 {
+        return ([1, 1, 0, 0], vec![1.0, 1.0, 0.0, 1.0]);
+    }
+    let mut out = vec![0.0f32; cw * ch * 4];
+    let mut marg = 0.0f32;
+    for cy in 0..ch {
+        let rsum = row_sums[cy];
+        marg += rsum / total;
+        let marginal_cdf = if cy == ch - 1 { 1.0 } else { marg.min(1.0) };
+        let v = (cy as f32 + 0.5) / ch as f32;
+        let sin_t = (v * std::f32::consts::PI).sin().max(0.005);
+        let mut cond = 0.0f32;
+        for cx in 0..cw {
+            let wt = weights[cy * cw + cx];
+            cond += if rsum > 1e-8 { wt / rsum } else { 1.0 / cw as f32 };
+            let cond_cdf = if cx == cw - 1 { 1.0 } else { cond.min(1.0) };
+            let b = (cy * cw + cx) * 4;
+            out[b] = cond_cdf;
+            out[b + 1] = marginal_cdf;
+            out[b + 2] = wt / total;
+            out[b + 3] = sin_t;
+        }
+    }
+    ([cw as u32, ch as u32, 1, 0], out)
 }
 
 fn default_clearcoat_roughness() -> f32 {
@@ -959,6 +1077,10 @@ pub struct RtEnvironmentPayload {
     pub parallax_strength: f32,
     #[serde(default)]
     pub parallax_offset: [f32; 2],
+    #[serde(default = "default_style_blend")]
+    pub style_blend: f32,
+    #[serde(default)]
+    pub print_palette: u32,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -1051,6 +1173,7 @@ struct RtSession {
     light_count: u32,
     atlas_info: [u32; 4],
     env_info: [u32; 4],
+    env_cdf_info: [u32; 4],
     env_rotation_rad: f32,
     scene_scale: f32,
     tile_info: [u32; 4],
@@ -1071,6 +1194,7 @@ struct RtSession {
     _tex_atlas: wgpu::Texture,
     _tex_atlas_view: wgpu::TextureView,
     _env_map_buf: wgpu::Buffer,
+    _env_cdf_buf: wgpu::Buffer,
     uniform_buf: wgpu::Buffer,
     accum_buf: wgpu::Buffer,
     g_albedo_buf: wgpu::Buffer,
@@ -1302,6 +1426,7 @@ fn init_gpu_context() -> Result<Arc<RtGpuContext>, RtCapabilities> {
                 count: None,
             },
             storage_entry(11, true),
+            storage_entry(12, true),
         ],
     });
 
@@ -1520,8 +1645,10 @@ fn build_uniforms(
             env.parallax_strength.clamp(0.0, 1.0),
             env.parallax_offset[0].clamp(-1.0, 1.0),
             env.parallax_offset[1].clamp(-1.0, 1.0),
-            0.0,
+            env.print_palette as f32,
         ],
+        style_params3: [env.style_blend.clamp(0.0, 1.0), 0.0, 0.0, 0.0],
+        env_cdf_info: session.env_cdf_info,
     }
 }
 
@@ -1820,9 +1947,19 @@ pub fn rt_load_scene(payload: RtLoadScenePayload) -> Result<RtLoadSceneResult, S
         } else {
             ([1, 1, 0, 0], 0.0, vec![0.0, 0.0, 0.0, 1.0])
         };
+    let (env_cdf_info, env_cdf_data) = if env_info[2] != 0 {
+        build_env_cdf_table(env_info[0], env_info[1], &env_map_data)
+    } else {
+        ([1, 1, 0, 0], vec![1.0f32, 1.0, 0.0, 1.0])
+    };
     let env_map_buf = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
         label: Some("amdr-rt-env-map"),
         contents: bytemuck::cast_slice(&env_map_data),
+        usage: wgpu::BufferUsages::STORAGE,
+    });
+    let env_cdf_buf = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+        label: Some("amdr-rt-env-cdf"),
+        contents: bytemuck::cast_slice(&env_cdf_data),
         usage: wgpu::BufferUsages::STORAGE,
     });
 
@@ -2008,6 +2145,10 @@ pub fn rt_load_scene(payload: RtLoadScenePayload) -> Result<RtLoadSceneResult, S
                 binding: 11,
                 resource: env_map_buf.as_entire_binding(),
             },
+            wgpu::BindGroupEntry {
+                binding: 12,
+                resource: env_cdf_buf.as_entire_binding(),
+            },
         ],
     });
 
@@ -2088,6 +2229,7 @@ pub fn rt_load_scene(payload: RtLoadScenePayload) -> Result<RtLoadSceneResult, S
         light_count: light_count as u32,
         atlas_info,
         env_info,
+        env_cdf_info,
         env_rotation_rad,
         scene_scale,
         tile_info,
@@ -2107,6 +2249,7 @@ pub fn rt_load_scene(payload: RtLoadScenePayload) -> Result<RtLoadSceneResult, S
         _tex_atlas: tex_atlas,
         _tex_atlas_view: tex_atlas_view,
         _env_map_buf: env_map_buf,
+        _env_cdf_buf: env_cdf_buf,
         uniform_buf,
         accum_buf,
         g_albedo_buf,
@@ -2610,6 +2753,8 @@ mod tests {
                     chromatic_aberration: 0.0,
                     parallax_strength: 0.0,
                     parallax_offset: [0.0, 0.0],
+                style_blend: 1.0,
+                print_palette: 0,
             },
             max_bounces: 3,
             denoise: true,
@@ -2778,6 +2923,8 @@ mod tests {
                     chromatic_aberration: 0.0,
                     parallax_strength: 0.0,
                     parallax_offset: [0.0, 0.0],
+                style_blend: 1.0,
+                print_palette: 0,
                 },
                 max_bounces: 2,
                 denoise: false,
@@ -2926,6 +3073,8 @@ mod tests {
                     chromatic_aberration: 0.0,
                     parallax_strength: 0.0,
                     parallax_offset: [0.0, 0.0],
+                style_blend: 1.0,
+                print_palette: 0,
             },
             max_bounces: 1,
             denoise: false,
@@ -3076,6 +3225,8 @@ mod tests {
                     chromatic_aberration: 0.0,
                     parallax_strength: 0.0,
                     parallax_offset: [0.0, 0.0],
+                style_blend: 1.0,
+                print_palette: 0,
                 },
                 max_bounces: 3,
                 denoise: true,
@@ -3191,6 +3342,8 @@ mod tests {
                     chromatic_aberration: 0.0,
                     parallax_strength: 0.0,
                     parallax_offset: [0.0, 0.0],
+                style_blend: 1.0,
+                print_palette: 0,
             },
             max_bounces: 2,
             denoise,
@@ -3374,6 +3527,8 @@ mod tests {
                     chromatic_aberration: 0.0,
                     parallax_strength: 0.0,
                     parallax_offset: [0.0, 0.0],
+                style_blend: 1.0,
+                print_palette: 0,
             },
             max_bounces: 1,
             denoise: false,
@@ -3483,6 +3638,8 @@ mod tests {
                     chromatic_aberration: 0.0,
                     parallax_strength: 0.0,
                     parallax_offset: [0.0, 0.0],
+                style_blend: 1.0,
+                print_palette: 0,
             },
             max_bounces: 1,
             denoise: false,
@@ -3634,6 +3791,8 @@ mod tests {
                     chromatic_aberration: 0.0,
                     parallax_strength: 0.0,
                     parallax_offset: [0.0, 0.0],
+                style_blend: 1.0,
+                print_palette: 0,
             },
             max_bounces: 2,
             denoise: false,
@@ -3736,6 +3895,8 @@ mod tests {
                     chromatic_aberration: 0.0,
                     parallax_strength: 0.0,
                     parallax_offset: [0.0, 0.0],
+                style_blend: 1.0,
+                print_palette: 0,
         };
 
         rt_load_scene(RtLoadScenePayload {

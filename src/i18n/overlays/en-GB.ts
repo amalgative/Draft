@@ -177,4 +177,6 @@ export const OVERLAY: LanguageOverlay = {
   "arrayDialog.centerX": "Centre X",
   "arrayDialog.centerY": "Centre Y",
   "renderStudio.style.colorGrade": "Colour Grade",
+  "renderStudio.pocheColor": "Section Poché Colour",
+  "sheetStudio.align.centerX": "Centre",
 };

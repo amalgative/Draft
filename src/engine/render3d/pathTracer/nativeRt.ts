@@ -7,7 +7,12 @@
  */
 
 import { hasTauri } from "../../../ipc/commands";
-import { colorGradeIndex, hatchPatternIndex, stylizationModeIndex } from "../stylization";
+import {
+  colorGradeIndex,
+  hatchPatternIndex,
+  printPaletteIndex,
+  stylizationModeIndex,
+} from "../stylization";
 import type {
   PathTraceCamera,
   PathTraceEnvironment,
@@ -187,6 +192,8 @@ export class NativeRtPathTracer {
             snapshot.env.stylization?.parallaxOffsetX ?? 0,
             snapshot.env.stylization?.parallaxOffsetY ?? 0,
           ],
+          styleBlend: snapshot.env.stylization?.styleBlend ?? 1,
+          printPalette: printPaletteIndex(snapshot.env.stylization?.printPalette),
           sectionBox: snapshot.env.sectionBox
             ? {
                 min: [...snapshot.env.sectionBox.min],
@@ -320,6 +327,8 @@ export class NativeRtPathTracer {
             env.stylization?.parallaxOffsetX ?? 0,
             env.stylization?.parallaxOffsetY ?? 0,
           ],
+          styleBlend: env.stylization?.styleBlend ?? 1,
+          printPalette: printPaletteIndex(env.stylization?.printPalette),
           sectionBox: env.sectionBox
             ? {
                 min: [...env.sectionBox.min],
@@ -380,6 +389,8 @@ export class NativeRtPathTracer {
             env.stylization?.parallaxOffsetX ?? 0,
             env.stylization?.parallaxOffsetY ?? 0,
           ],
+          styleBlend: env.stylization?.styleBlend ?? 1,
+          printPalette: printPaletteIndex(env.stylization?.printPalette),
           sectionBox: env.sectionBox
             ? {
                 min: [...env.sectionBox.min],

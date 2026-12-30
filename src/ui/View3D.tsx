@@ -1578,8 +1578,9 @@ export function View3D({
       clearSectionPoche();
       const clips = lighting.getActiveClipPlanes();
       if (!clips || clips.length === 0) return;
+      const pocheHex = getLightingState().sectionPocheColor ?? 0x262b33;
       pocheMat = new MeshBasicMaterial({
-        color: 0x262b33,
+        color: pocheHex,
         side: BackSide,
         clippingPlanes: clips,
         depthWrite: true,

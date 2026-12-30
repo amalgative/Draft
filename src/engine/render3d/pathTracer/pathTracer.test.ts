@@ -20,7 +20,12 @@ import {
 } from "three";
 import { LIGHTING_PRESETS } from "../lightingRig";
 import { buildFlatBvh, traceBvhRay } from "./bvh";
-import { extractHdriDominantLight, extractPathTraceCamera, extractPathTraceScene } from "./sceneSnapshot";
+import {
+  buildHdriImportanceTable,
+  extractHdriDominantLight,
+  extractPathTraceCamera,
+  extractPathTraceScene,
+} from "./sceneSnapshot";
 import { CpuPathTracer } from "./cpuPathTracer";
 import { readImageDimensions } from "../../../io/imageUnderlay";
 import {
@@ -916,5 +921,36 @@ describe("Path Tracer Engine (Stage 1)", () => {
     expect(p0!.color[0]).toBeGreaterThan(p0!.color[2]);
     expect(p0!.dir[2]).toBeGreaterThan(0);
     expect(p0!.dir[0] * pRot!.dir[0] + p0!.dir[1] * pRot!.dir[1]).toBeCloseTo(0, 2);
+  });
+
+  it("builds a normalized 2D HDRI importance-sampling CDF table peaking at bright regions", () => {
+    const w = 16;
+    const h = 8;
+    const data = new Float32Array(w * h * 4);
+    for (let i = 0; i < w * h; i++) {
+      data[i * 4] = 0.05;
+      data[i * 4 + 1] = 0.05;
+      data[i * 4 + 2] = 0.05;
+      data[i * 4 + 3] = 1;
+    }
+    const peakIdx = (2 * w + 10) * 4;
+    data[peakIdx] = 50;
+    data[peakIdx + 1] = 45;
+    data[peakIdx + 2] = 40;
+    const cdf = buildHdriImportanceTable({ width: w, height: h, data, rotationRad: 0 }, 8, 4);
+    expect(cdf).not.toBeNull();
+    expect(cdf!.width).toBe(8);
+    expect(cdf!.height).toBe(4);
+    // Final marginal CDF entry must equal 1
+    expect(cdf!.data[((cdf!.height - 1) * cdf!.width) * 4 + 1]).toBeCloseTo(1, 5);
+    // Marginal CDF monotonic non-decreasing across rows
+    for (let y = 1; y < cdf!.height; y++) {
+      expect(cdf!.data[(y * cdf!.width) * 4 + 1]).toBeGreaterThanOrEqual(
+        cdf!.data[((y - 1) * cdf!.width) * 4 + 1],
+      );
+    }
+    // Cell containing peak (10/2=5, 2/2=1) should carry majority of probability mass
+    const peakWeight = cdf!.data[(1 * cdf!.width + 5) * 4 + 2]!;
+    expect(peakWeight).toBeGreaterThan(0.5);
   });
 });

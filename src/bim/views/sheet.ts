@@ -199,6 +199,7 @@ export interface Sheet {
   number: string;
   name: string;
   titleblockId?: string;
+  orientation?: "landscape" | "portrait";
   viewports: Viewport[];
   /**
    * ⚠ **There is deliberately NO `revision` field**, and slice 2 had one.
@@ -209,6 +210,18 @@ export interface Sheet {
    * so the answer is computable, and a stored copy of a computable answer is wrong the moment
    * a cloud is added. See `revisionsOnSheet` in `revision.ts`.
    */
+}
+
+export function effectiveSheetSize(
+  base: { readonly width: number; readonly height: number },
+  orientation?: "landscape" | "portrait",
+): { readonly width: number; readonly height: number } {
+  const wantPortrait = orientation === "portrait";
+  const isPortrait = base.height > base.width;
+  if (orientation && wantPortrait !== isPortrait) {
+    return { width: base.height, height: base.width };
+  }
+  return base;
 }
 
 export function makeSheet(id: string, number: string, name: string): Sheet {

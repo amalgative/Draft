@@ -6,6 +6,7 @@ import {
   hatchPatternIndex,
   isStylizationActive,
   normalizeStylizationState,
+  printPaletteIndex,
   STYLIZATION_MODES,
   stylizationModeIndex,
 } from "./stylization";
@@ -64,6 +65,9 @@ describe("stylization engine", () => {
     expect(hatchPatternIndex("crossHatch")).toBe(2);
     expect(hatchPatternIndex("contour")).toBe(3);
     expect(hatchPatternIndex("stipple")).toBe(4);
+    expect(printPaletteIndex("classic")).toBe(0);
+    expect(printPaletteIndex("bauhaus")).toBe(1);
+    expect(printPaletteIndex("terracottaTeal")).toBe(4);
     expect(isStylizationActive(DEFAULT_STYLIZATION_STATE)).toBe(false);
 
     const n = normalizeStylizationState({
@@ -78,6 +82,8 @@ describe("stylization engine", () => {
       parallaxStrength: 2.0,
       parallaxOffsetX: -3.0,
       parallaxOffsetY: 0.5,
+      styleBlend: 0.65,
+      printPalette: "bauhaus",
     });
     expect(n).toEqual({
       mode: "inkWash",
@@ -91,12 +97,16 @@ describe("stylization engine", () => {
       parallaxStrength: 1,
       parallaxOffsetX: -1,
       parallaxOffsetY: 0.5,
+      styleBlend: 0.65,
+      printPalette: "bauhaus",
     });
     expect(isStylizationActive(n)).toBe(true);
     expect(isStylizationActive({ ...DEFAULT_STYLIZATION_STATE, chromaticAberration: 0.3 })).toBe(true);
     expect(isStylizationActive({ ...DEFAULT_STYLIZATION_STATE, parallaxStrength: 0.4 })).toBe(true);
     expect(isStylizationActive({ ...DEFAULT_STYLIZATION_STATE, hatchPattern: "stipple" })).toBe(true);
     expect(isStylizationActive({ ...DEFAULT_STYLIZATION_STATE, shadowCut: 0.25 })).toBe(true);
+    expect(isStylizationActive({ ...DEFAULT_STYLIZATION_STATE, styleBlend: 0.5 })).toBe(true);
+    expect(isStylizationActive({ ...DEFAULT_STYLIZATION_STATE, printPalette: "cyanotype" })).toBe(true);
   });
 
   it("renders all 18 modes cleanly with zero NaN and distinct visual signatures", () => {
@@ -288,5 +298,48 @@ describe("stylization engine", () => {
     for (let i = 0; i < ca.pixels.length; i++) {
       expect(Number.isFinite(ca.pixels[i]!)).toBe(true);
     }
+  });
+
+  it("supports styleBlend opacity mixing and custom Silkscreen/Risograph palettes", () => {
+    const base = makeTestBuffers(16, 16);
+    const baseOrig = new Uint8ClampedArray(base.pixels);
+    applyCpuStylizationFrame({
+      width: 16,
+      height: 16,
+      ...base,
+      exposure: 1,
+      skyHorizon: [0.7, 0.8, 0.9],
+      stylization: { ...DEFAULT_STYLIZATION_STATE, mode: "noirInk", styleBlend: 0 },
+    });
+    expect(base.pixels[0]).toBe(baseOrig[0]);
+    expect(base.pixels[1]).toBe(baseOrig[1]);
+    expect(base.pixels[2]).toBe(baseOrig[2]);
+
+    const classicSilk = makeTestBuffers(16, 16);
+    applyCpuStylizationFrame({
+      width: 16,
+      height: 16,
+      ...classicSilk,
+      exposure: 1,
+      skyHorizon: [0.7, 0.8, 0.9],
+      stylization: { ...DEFAULT_STYLIZATION_STATE, mode: "silkscreen", printPalette: "classic" },
+    });
+    const cyanoSilk = makeTestBuffers(16, 16);
+    applyCpuStylizationFrame({
+      width: 16,
+      height: 16,
+      ...cyanoSilk,
+      exposure: 1,
+      skyHorizon: [0.7, 0.8, 0.9],
+      stylization: { ...DEFAULT_STYLIZATION_STATE, mode: "silkscreen", printPalette: "cyanotype" },
+    });
+    let diff = 0;
+    for (let i = 0; i < classicSilk.pixels.length; i += 4) {
+      diff +=
+        Math.abs(classicSilk.pixels[i]! - cyanoSilk.pixels[i]!) +
+        Math.abs(classicSilk.pixels[i + 1]! - cyanoSilk.pixels[i + 1]!) +
+        Math.abs(classicSilk.pixels[i + 2]! - cyanoSilk.pixels[i + 2]!);
+    }
+    expect(diff).toBeGreaterThan(1000);
   });
 });

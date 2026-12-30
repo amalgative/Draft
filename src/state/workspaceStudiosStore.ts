@@ -15,6 +15,7 @@ import type {
   MepSystemKind,
 } from "../engine/workspaces/mepSystems";
 import type { LightingRigState } from "../engine/render3d/lightingRig";
+import type { RenderQueueItem } from "../engine/render3d/renderQueue";
 import type { VisualStyle } from "../engine/render3d/visualStyle";
 import { DEFAULT_FDM_SETTINGS, type FdmPrintSettings } from "../engine/cam/fdmDefaults";
 import { CABINET_PRESETS, type CabinetSpec } from "../engine/workspaces/millwork";
@@ -97,6 +98,7 @@ export interface RenderStudioState {
   readonly pathTraceSamples?: number;
   readonly pathTraceBounces?: number;
   readonly pathTraceDenoise?: boolean;
+  readonly renderQueue?: readonly RenderQueueItem[];
 }
 
 export interface ScheduleFilterPreset {

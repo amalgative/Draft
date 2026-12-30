@@ -64,6 +64,7 @@ describe("Wave 12 & Specialty Studios (Coordination / Site)", () => {
     const off = bus.on("view3d:glide", (ev) => glides.push(ev));
 
     const { host, unmount } = mount(<RenderWorkspaceViewport drawing={drawing} session={session} />);
+    click(host.querySelector('[data-testid="render-studio-acc-sun-env"]'));
     click(host.querySelector('[data-testid="render-studio-solar-winter"]'));
     expect(getLightingState().solar.month).toBe(12);
     expect(getLightingState().solar.day).toBe(21);

@@ -10,6 +10,7 @@ import {
   Color,
   CubeReflectionMapping,
   CubeUVReflectionMapping,
+  DataTexture,
   DirectionalLight,
   DoubleSide,
   EquirectangularReflectionMapping,
@@ -20,6 +21,7 @@ import {
   IncrementWrapStencilOp,
   DecrementWrapStencilOp,
   KeepStencilOp,
+  LinearFilter,
   type Material,
   Mesh,
   MeshBasicMaterial,
@@ -28,6 +30,7 @@ import {
   NoToneMapping,
   NotEqualStencilFunc,
   AlwaysStencilFunc,
+  RGBAFormat,
   Plane,
   PlaneGeometry,
   PMREMGenerator,
@@ -43,6 +46,7 @@ import {
   type WebGLRenderer,
   type WebGLRenderTarget,
 } from "three";
+import { getCustomPathTraceHdr } from "../../engine/render3d/pathTracer/hdrDecode";
 
 /**
  * True when `bg` is a texture mapping that causes Three.js `WebGLBackground`
@@ -308,6 +312,44 @@ export function createLightingController(opts: CreateLightingOptions): LightingC
     customEnvRt = null;
     customEnvTex?.dispose();
     customEnvTex = null;
+    if (url.startsWith("proc:")) {
+      const env = getCustomPathTraceHdr(url);
+      if (env && env.width > 0 && env.height > 0 && env.data.length >= env.width * env.height * 4) {
+        const u8 = new Uint8Array(env.width * env.height * 4);
+        const toSrgb = (v: number) => {
+          const t = Math.max(0, Math.min(1, v / (1 + v)));
+          const s = t <= 0.0031308 ? t * 12.92 : 1.055 * Math.pow(t, 1 / 2.4) - 0.055;
+          return Math.max(0, Math.min(255, Math.round(s * 255)));
+        };
+        for (let y = 0; y < env.height; y++) {
+          const srcY = env.height - 1 - y;
+          for (let x = 0; x < env.width; x++) {
+            const si = (srcY * env.width + x) * 4;
+            const di = (y * env.width + x) * 4;
+            u8[di] = toSrgb(env.data[si] ?? 0);
+            u8[di + 1] = toSrgb(env.data[si + 1] ?? 0);
+            u8[di + 2] = toSrgb(env.data[si + 2] ?? 0);
+            u8[di + 3] = 255;
+          }
+        }
+        const tex = new DataTexture(u8, env.width, env.height, RGBAFormat);
+        tex.mapping = EquirectangularReflectionMapping;
+        tex.colorSpace = SRGBColorSpace;
+        tex.magFilter = LinearFilter;
+        tex.minFilter = LinearFilter;
+        tex.needsUpdate = true;
+        try {
+          pmrem ??= new PMREMGenerator(renderer);
+          customEnvRt = pmrem.fromEquirectangular(tex);
+          customEnvTex = tex as unknown as CanvasTexture;
+          opts.onAsyncEnvLoaded?.();
+        } catch {
+          tex.dispose();
+          customEnvRt = null;
+        }
+      }
+      return;
+    }
     const isHdr = /\.hdr(\?|$)/i.test(name ?? url) || url.startsWith("data:application/octet-stream");
     customEnvLoading = true;
     const finish = (tex: unknown) => {

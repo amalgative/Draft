@@ -387,7 +387,15 @@ export function composeSheetLayout(
   });
 
   if (opts?.titleblockPreset) {
-    const firstView = sheet.viewports[0] ? model.view(sheet.viewports[0].viewId) : undefined;
+    const scaleSet = Array.from(
+      new Set(
+        sheet.viewports
+          .map((vp) => model.view(vp.viewId))
+          .filter((v): v is NonNullable<typeof v> => Boolean(v && v.type !== "schedule"))
+          .map((v) => scaleLabel(v)),
+      ),
+    );
+    const scaleSummary = scaleSet.length > 0 ? scaleSet.join(", ") : "As noted";
     const sheetRevs = revisionsOnSheet(sheet, model.clouds(), model.revisions());
     const tbGeom = titleblockGeometry({
       layout: opts.titleblockPreset.layout,
@@ -399,7 +407,7 @@ export function composeSheetLayout(
       sheetNumber: sheet.number,
       sheetTitle: sheet.name,
       clientName: model.project.clientName || opts.titleblockPreset.defaultClientName || "",
-      scale: firstView ? scaleLabel(firstView) : "As noted",
+      scale: scaleSummary,
       drawnBy: model.project.drawnBy || opts.titleblockPreset.defaultDrawnBy || "",
       issueDate: model.project.issueDate || "",
       showRevisionSchedule: opts.titleblockPreset.showRevisionSchedule,
@@ -424,12 +432,20 @@ export function composeSheetLayout(
 
   // §12.2's fields, resolved and drawn as paper-space text. ⚠ Read at plot time, never stored.
   if (titleblock) {
-    const firstView = sheet.viewports[0] ? model.view(sheet.viewports[0].viewId) : undefined;
+    const scaleSet = Array.from(
+      new Set(
+        sheet.viewports
+          .map((vp) => model.view(vp.viewId))
+          .filter((v): v is NonNullable<typeof v> => Boolean(v && v.type !== "schedule"))
+          .map((v) => scaleLabel(v)),
+      ),
+    );
+    const scaleSummary = scaleSet.length > 0 ? scaleSet.join(", ") : "As noted";
     const fields = titleblockFields(
       titleblock,
       sheet,
       model.project,
-      firstView ? scaleLabel(firstView) : "As noted",
+      scaleSummary,
       // §12.4: the schedule is DERIVED from the clouds on this sheet's views, every time it is
       // read. ⚠ A sheet in its first issue genuinely has none, and §1.8's machinery reports
       // that empty field exactly as it reports any other.

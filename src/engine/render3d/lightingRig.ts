@@ -216,6 +216,7 @@ export interface LightingRigState {
   readonly aspectFrame: AspectFrame;
   readonly solar: SolarStudyState;
   readonly sectionBox: SectionBoxState;
+  readonly sectionPocheColor: number;
   readonly envRotationDeg: number;
   readonly customEnvUrl: string | null;
   readonly customEnvName: string | null;
@@ -241,6 +242,7 @@ const STUDIO_PHASE2_DEFAULTS = {
   moonElevation: 35,
   locationName: "New York",
   sectionBox: DEFAULT_SECTION_BOX,
+  sectionPocheColor: 0x262b33,
   envRotationDeg: 0,
   customEnvUrl: null,
   customEnvName: null,

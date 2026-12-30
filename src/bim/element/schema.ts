@@ -696,6 +696,7 @@ export const SheetSchema = z.object({
   number: z.string(),
   name: z.string(),
   titleblockId: z.string().optional(),
+  orientation: z.enum(["landscape", "portrait"]).optional(),
   viewports: z.array(ViewportSchema),
 });
 

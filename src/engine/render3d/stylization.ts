@@ -52,6 +52,61 @@ export const HATCH_PATTERN_MODES = [
 ] as const;
 export type HatchPatternMode = (typeof HATCH_PATTERN_MODES)[number];
 
+export const PRINT_PALETTE_MODES = [
+  "classic",
+  "bauhaus",
+  "cyanotype",
+  "ochre",
+  "terracottaTeal",
+] as const;
+export type PrintPaletteMode = (typeof PRINT_PALETTE_MODES)[number];
+
+export interface PrintPaletteColors {
+  readonly dark: readonly [number, number, number];
+  readonly mid: readonly [number, number, number];
+  readonly highlight: readonly [number, number, number];
+  readonly paper: readonly [number, number, number];
+  readonly swatches: readonly [string, string, string];
+}
+
+export const PRINT_PALETTE_COLORS: Record<PrintPaletteMode, PrintPaletteColors> = {
+  classic: {
+    dark: [0.05, 0.09, 0.17],
+    mid: [0.82, 0.24, 0.17],
+    highlight: [0.93, 0.69, 0.24],
+    paper: [0.97, 0.94, 0.86],
+    swatches: ["#0d172b", "#d13d2b", "#edaf3d"],
+  },
+  bauhaus: {
+    dark: [0.08, 0.09, 0.11],
+    mid: [0.82, 0.16, 0.18],
+    highlight: [0.14, 0.36, 0.72],
+    paper: [0.95, 0.84, 0.24],
+    swatches: ["#14171c", "#d1292e", "#245cb8"],
+  },
+  cyanotype: {
+    dark: [0.04, 0.11, 0.27],
+    mid: [0.11, 0.30, 0.58],
+    highlight: [0.38, 0.60, 0.80],
+    paper: [0.94, 0.97, 0.99],
+    swatches: ["#0a1c45", "#1c4d94", "#6199cc"],
+  },
+  ochre: {
+    dark: [0.18, 0.10, 0.06],
+    mid: [0.58, 0.26, 0.12],
+    highlight: [0.86, 0.64, 0.24],
+    paper: [0.98, 0.95, 0.86],
+    swatches: ["#2e1a0f", "#94421f", "#dba33d"],
+  },
+  terracottaTeal: {
+    dark: [0.06, 0.22, 0.28],
+    mid: [0.78, 0.32, 0.20],
+    highlight: [0.22, 0.58, 0.56],
+    paper: [0.96, 0.93, 0.87],
+    swatches: ["#0f3847", "#c75233", "#38948f"],
+  },
+};
+
 export interface RenderStylizationState {
   readonly mode: StylizationMode;
   readonly outlineStrength: number;
@@ -64,6 +119,8 @@ export interface RenderStylizationState {
   readonly parallaxStrength: number;
   readonly parallaxOffsetX: number;
   readonly parallaxOffsetY: number;
+  readonly styleBlend: number;
+  readonly printPalette: PrintPaletteMode;
 }
 
 export const DEFAULT_STYLIZATION_STATE: RenderStylizationState = {
@@ -78,6 +135,8 @@ export const DEFAULT_STYLIZATION_STATE: RenderStylizationState = {
   parallaxStrength: 0,
   parallaxOffsetX: 0,
   parallaxOffsetY: 0,
+  styleBlend: 1,
+  printPalette: "classic",
 };
 
 export const STYLIZATION_SWATCHES: Record<StylizationMode, readonly [string, string, string]> = {
@@ -99,6 +158,63 @@ export const STYLIZATION_SWATCHES: Record<StylizationMode, readonly [string, str
   oilImpasto: ["#e8a848", "#3d7a9e", "#2d2a3d"],
   tiltShift: ["#7cc4e8", "#e89454", "#3d6b52"],
   solarHeatmap: ["#fff4b8", "#24c2c7", "#141145"],
+};
+
+export const STYLIZATION_RECIPE_IDS = [
+  "competition",
+  "noirGraphic",
+  "watercolorConcept",
+  "midCenturyPoster",
+  "daylightAudit",
+] as const;
+export type StylizationRecipeId = (typeof STYLIZATION_RECIPE_IDS)[number];
+
+export const STYLIZATION_RECIPES: Record<StylizationRecipeId, Partial<RenderStylizationState>> = {
+  competition: {
+    mode: "clay",
+    outlineStrength: 0.35,
+    paperGrain: 0.12,
+    depthMist: 0.25,
+    colorGrade: "archCool",
+    hatchPattern: "none",
+    styleBlend: 0.9,
+  },
+  noirGraphic: {
+    mode: "noirInk",
+    shadowCut: 0.44,
+    outlineStrength: 0.55,
+    paperGrain: 0.18,
+    colorGrade: "highContrastMono",
+    hatchPattern: "crossHatch",
+    styleBlend: 1,
+  },
+  watercolorConcept: {
+    mode: "watercolor",
+    outlineStrength: 0.28,
+    paperGrain: 0.32,
+    depthMist: 0.18,
+    colorGrade: "pastelStudio",
+    hatchPattern: "none",
+    styleBlend: 0.85,
+  },
+  midCenturyPoster: {
+    mode: "silkscreen",
+    printPalette: "terracottaTeal",
+    shadowCut: 0.46,
+    outlineStrength: 0.2,
+    paperGrain: 0.22,
+    colorGrade: "kodakWarm",
+    styleBlend: 0.95,
+  },
+  daylightAudit: {
+    mode: "solarHeatmap",
+    outlineStrength: 0.4,
+    paperGrain: 0,
+    depthMist: 0,
+    colorGrade: "none",
+    hatchPattern: "none",
+    styleBlend: 0.9,
+  },
 };
 
 const clamp = (v: number, lo: number, hi: number): number => (v < lo ? lo : v > hi ? hi : v);
@@ -178,6 +294,37 @@ export function hatchPatternIndex(pattern: HatchPatternMode | undefined): number
   }
 }
 
+export function printPaletteIndex(palette: PrintPaletteMode | undefined): number {
+  switch (palette) {
+    case "bauhaus":
+      return 1;
+    case "cyanotype":
+      return 2;
+    case "ochre":
+      return 3;
+    case "terracottaTeal":
+      return 4;
+    case "classic":
+    default:
+      return 0;
+  }
+}
+
+export function printPaletteByIndex(idx: number): PrintPaletteColors {
+  switch (idx) {
+    case 1:
+      return PRINT_PALETTE_COLORS.bauhaus;
+    case 2:
+      return PRINT_PALETTE_COLORS.cyanotype;
+    case 3:
+      return PRINT_PALETTE_COLORS.ochre;
+    case 4:
+      return PRINT_PALETTE_COLORS.terracottaTeal;
+    default:
+      return PRINT_PALETTE_COLORS.classic;
+  }
+}
+
 export function isStylizationActive(state: RenderStylizationState | undefined): boolean {
   if (!state) return false;
   return (
@@ -189,7 +336,9 @@ export function isStylizationActive(state: RenderStylizationState | undefined): 
     Math.abs((state.shadowCut ?? 0.46) - 0.46) > 0.005 ||
     (state.hatchPattern ?? "none") !== "none" ||
     (state.chromaticAberration ?? 0) > 0.001 ||
-    (state.parallaxStrength ?? 0) > 0.001
+    (state.parallaxStrength ?? 0) > 0.001 ||
+    (state.printPalette ?? "classic") !== "classic" ||
+    Math.abs((state.styleBlend ?? 1) - 1) > 0.005
   );
 }
 
@@ -210,6 +359,10 @@ export function normalizeStylizationState(
     patch.hatchPattern && (HATCH_PATTERN_MODES as readonly string[]).includes(patch.hatchPattern)
       ? patch.hatchPattern
       : base.hatchPattern;
+  const printPalette =
+    patch.printPalette && (PRINT_PALETTE_MODES as readonly string[]).includes(patch.printPalette)
+      ? patch.printPalette
+      : base.printPalette ?? "classic";
   return {
     mode,
     outlineStrength: clamp01(
@@ -246,6 +399,10 @@ export function normalizeStylizationState(
       -1,
       1,
     ),
+    styleBlend: clamp01(
+      Number.isFinite(patch.styleBlend) ? (patch.styleBlend as number) : (base.styleBlend ?? 1),
+    ),
+    printPalette,
   };
 }
 
@@ -416,6 +573,8 @@ export function applyCpuStylizationFrame(opts: {
   const depthMist = clamp01(stylization.depthMist);
   const shadowCut = clamp(Number.isFinite(stylization.shadowCut) ? stylization.shadowCut : 0.46, 0.05, 0.95);
   const hatchIdx = hatchPatternIndex(stylization.hatchPattern);
+  const styleBlend = clamp01(Number.isFinite(stylization.styleBlend) ? stylization.styleBlend : 1);
+  const pal = printPaletteByIndex(printPaletteIndex(stylization.printPalette));
   const chromaticAb = clamp01(Number.isFinite(stylization.chromaticAberration) ? stylization.chromaticAberration : 0);
   const parallaxStrength = clamp01(Number.isFinite(stylization.parallaxStrength) ? stylization.parallaxStrength : 0);
   let pOffX = clamp(Number.isFinite(stylization.parallaxOffsetX) ? stylization.parallaxOffsetX : 0, -1, 1);
@@ -590,6 +749,10 @@ export function applyCpuStylizationFrame(opts: {
         [hR, hG, hB] = sampleHdrRgb(su, sv);
       }
 
+      const baseSr = sr;
+      const baseSg = sg;
+      const baseSb = sb;
+
       const hit = gAlbedo[gi + 3] ?? 0;
       const cAlbR = Math.max(0.05, clamp01(gAlbedo[gi] ?? 0.7));
       const cAlbG = Math.max(0.05, clamp01(gAlbedo[gi + 1] ?? 0.7));
@@ -723,7 +886,7 @@ export function applyCpuStylizationFrame(opts: {
           sb = mix1(0.84, 0.92, v);
         }
       } else if (modeIdx === 8) {
-        // Risograph 2-Color Halftone (staggered coral & teal screens)
+        // Risograph 2-Color Halftone (staggered custom palette screens)
         const cellX = ((px % 6) + 0.5) / 6 - 0.5;
         const cellY = ((py % 6) + 0.5) / 6 - 0.5;
         const dist = Math.hypot(cellX, cellY);
@@ -731,17 +894,22 @@ export function applyCpuStylizationFrame(opts: {
         const cCellY = (((py + 2) % 6) + 0.5) / 6 - 0.5;
         const cDist = Math.hypot(cCellX, cCellY);
         const dark = 1 - clamp01(luma);
-        const tealInk = hit > 0.5 ? (dist < dark * 0.62 ? 0.92 : 0) : 0;
-        const coralInk = hit > 0.5 ? (cDist < smoothstep(0.10, 0.85, dark) * 0.58 ? 0.88 : 0) : 0;
-        sr = 0.96;
-        sg = 0.94;
-        sb = 0.89;
-        sr = mix1(sr, 0.89, coralInk);
-        sg = mix1(sg, 0.34, coralInk);
-        sb = mix1(sb, 0.24, coralInk);
-        sr = mix1(sr, 0.07, Math.min(1, tealInk + edge * 0.9));
-        sg = mix1(sg, 0.34, Math.min(1, tealInk + edge * 0.9));
-        sb = mix1(sb, 0.44, Math.min(1, tealInk + edge * 0.9));
+        const inkA = hit > 0.5 ? (dist < dark * 0.62 ? 0.92 : 0) : 0;
+        const inkB = hit > 0.5 ? (cDist < smoothstep(0.10, 0.85, dark) * 0.58 ? 0.88 : 0) : 0;
+        const useClassicRiso = printPaletteIndex(stylization.printPalette) === 0;
+        const colPaper = useClassicRiso ? ([0.96, 0.94, 0.89] as const) : pal.paper;
+        const colB = useClassicRiso ? ([0.89, 0.34, 0.24] as const) : pal.mid;
+        const colA = useClassicRiso ? ([0.07, 0.34, 0.44] as const) : pal.dark;
+        sr = colPaper[0];
+        sg = colPaper[1];
+        sb = colPaper[2];
+        sr = mix1(sr, colB[0], inkB);
+        sg = mix1(sg, colB[1], inkB);
+        sb = mix1(sb, colB[2], inkB);
+        const aMix = Math.min(1, inkA + edge * 0.9);
+        sr = mix1(sr, colA[0], aMix);
+        sg = mix1(sg, colA[1], aMix);
+        sb = mix1(sb, colA[2], aMix);
       } else if (modeIdx === 9) {
         // True Watercolor (Kuwahara brush wash + wet-edge pigment rims + ultramarine shadows)
         const bloom = valueNoise(px * 0.025, py * 0.025) * 0.16 - 0.08;
@@ -887,30 +1055,30 @@ export function applyCpuStylizationFrame(opts: {
           sb = mix1(0.81, 0.48, skyBand) + wood * 0.6;
         }
       } else if (modeIdx === 14) {
-        // 4-Color Silkscreen Poster (crisp binary cut driven by shadowCut)
+        // 4-Color Silkscreen Poster (crisp binary cut driven by shadowCut + custom palette)
         if (hit > 0.5) {
           const sig = clamp01(mix1(luma, clamp01(irrLuma * 0.52), 0.42));
           const c0 = Math.max(0.06, shadowCut - 0.18);
           const c1 = shadowCut;
           const c2 = Math.min(0.94, shadowCut + 0.22);
           if (sig < c0) {
-            sr = 0.05; sg = 0.09; sb = 0.17; // midnight navy
+            sr = pal.dark[0]; sg = pal.dark[1]; sb = pal.dark[2];
           } else if (sig < c1) {
-            sr = 0.82; sg = 0.24; sb = 0.17; // terracotta red
+            sr = pal.mid[0]; sg = pal.mid[1]; sb = pal.mid[2];
           } else if (sig < c2) {
-            sr = 0.93; sg = 0.69; sb = 0.24; // ochre gold
+            sr = pal.highlight[0]; sg = pal.highlight[1]; sb = pal.highlight[2];
           } else {
-            sr = 0.97; sg = 0.94; sb = 0.86; // cream
+            sr = pal.paper[0]; sg = pal.paper[1]; sb = pal.paper[2];
           }
           const line = smoothstep(0.24, 0.36, edge);
-          sr = mix1(sr, 0.05, line);
-          sg = mix1(sg, 0.09, line);
-          sb = mix1(sb, 0.17, line);
+          sr = mix1(sr, pal.dark[0], line);
+          sg = mix1(sg, pal.dark[1], line);
+          sb = mix1(sb, pal.dark[2], line);
         } else {
           const skyCut = smoothstep(0.24, 0.36, edge);
-          sr = mix1(0.96, 0.05, skyCut);
-          sg = mix1(0.93, 0.09, skyCut);
-          sb = mix1(0.85, 0.17, skyCut);
+          sr = mix1(pal.paper[0], pal.dark[0], skyCut);
+          sg = mix1(pal.paper[1], pal.dark[1], skyCut);
+          sb = mix1(pal.paper[2], pal.dark[2], skyCut);
         }
       } else if (modeIdx === 15) {
         // Oil Impasto / Palette Knife (Kuwahara brush wash + broken knife dabs + paint-edge relief + linen weave)
@@ -1034,6 +1202,12 @@ export function applyCpuStylizationFrame(opts: {
         sr = sr * vig + grain;
         sg = sg * vig + grain;
         sb = sb * vig + grain;
+      }
+
+      if (styleBlend < 0.999) {
+        sr = mix1(baseSr, sr, styleBlend);
+        sg = mix1(baseSg, sg, styleBlend);
+        sb = mix1(baseSb, sb, styleBlend);
       }
 
       pixels[pi] = Math.max(0, Math.min(255, Math.round(clamp01(sr) * 255)));

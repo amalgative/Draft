@@ -14,6 +14,7 @@ import { resolveBackReference } from "./cdMarkers";
 import { resolveSchedule } from "./schedule";
 import { revisionsOnSheet, revisionSchedule, type Revision } from "./revision";
 import {
+  effectiveSheetSize,
   SHEET_SIZES,
   titleblockFields,
   titleblockStripHeight,
@@ -199,7 +200,7 @@ export function autoArrangeSheetViewports(model: ElementModel, sheet: Sheet): vo
   const n = sheet.viewports.length;
   if (n === 0) return;
   const titleblock = sheet.titleblockId ? model.titleblock(sheet.titleblockId) : undefined;
-  const size = SHEET_SIZES[titleblock?.size ?? "A1"];
+  const size = effectiveSheetSize(SHEET_SIZES[titleblock?.size ?? "A1"], sheet.orientation);
   const bounds = printableSheetBounds(size, titleblock);
   const { cols, rows } = gridShapeFor(n);
 
@@ -220,7 +221,7 @@ export function nextViewportPlacement(
   sheet: Sheet,
 ): { at: { x: number; y: number }; widthMm: number; heightMm: number } {
   const titleblock = sheet.titleblockId ? model.titleblock(sheet.titleblockId) : undefined;
-  const size = SHEET_SIZES[titleblock?.size ?? "A1"];
+  const size = effectiveSheetSize(SHEET_SIZES[titleblock?.size ?? "A1"], sheet.orientation);
   const bounds = printableSheetBounds(size, titleblock);
 
   if (sheet.viewports.length === 0) {
@@ -365,7 +366,7 @@ export function buildViewportMiniLines(
 /** Build the complete derived preview snapshot for `sheet`. */
 export function buildSheetPreview(model: ElementModel, sheet: Sheet): SheetPreviewModel {
   const titleblock = sheet.titleblockId ? model.titleblock(sheet.titleblockId) : undefined;
-  const size = SHEET_SIZES[titleblock?.size ?? "A1"];
+  const size = effectiveSheetSize(SHEET_SIZES[titleblock?.size ?? "A1"], sheet.orientation);
   const stripH = titleblockStripHeight(titleblock);
   const revisions = revisionsOnSheet(sheet, model.clouds(), model.revisions());
   const firstView = sheet.viewports[0] ? model.view(sheet.viewports[0].viewId) : undefined;

@@ -174,6 +174,7 @@ export function RenderPanel({
   const [walkPlaying, setWalkPlaying] = useState(false);
   const [walkDurationSec, setWalkDurationSec] = useState(8);
   const [walkProgress, setWalkProgress] = useState(0);
+  const [compactMode, setCompactMode] = useState(false);
   const [matNotice, setMatNotice] = useState<string | null>(null);
   const amrenInputRef = useRef<HTMLInputElement>(null);
   const hdriInputRef = useRef<HTMLInputElement>(null);
@@ -489,8 +490,44 @@ export function RenderPanel({
             onClick: () => bus.emit("dialog:sunVisual", undefined),
             primary: true,
           },
+          {
+            label: t("renderPanel.openStudio"),
+            onClick: () => {
+              if (drawing) bus.emit("pane:mode", { documentId: drawing.id, mode: "render" });
+            },
+          },
         ]}
       />
+      <div
+        data-testid="render-panel-studio-hint"
+        style={{
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "space-between",
+          gap: 6,
+          padding: "5px 7px",
+          borderRadius: 4,
+          border: "1px solid var(--border)",
+          background: "var(--bg-panel)",
+          fontSize: 10,
+          color: "var(--text-dim)",
+          lineHeight: 1.35,
+        }}
+      >
+        <span style={{ flex: 1, minWidth: 0 }}>{t("renderPanel.studioSyncHint")}</span>
+        <button
+          type="button"
+          data-testid="render-panel-compact-toggle"
+          aria-pressed={compactMode}
+          onClick={() => setCompactMode((v) => !v)}
+          style={{ ...smallBtn, fontSize: 9.5, padding: "2px 6px", flexShrink: 0 }}
+        >
+          {compactMode ? t("renderPanel.modeFull") : t("renderPanel.modeCompact")}
+        </button>
+      </div>
+
+      {!compactMode && (
+      <>
 
       {/* Quick Studio Render */}
       <div style={cardStyle}>
@@ -1831,6 +1868,8 @@ export function RenderPanel({
           ))}
         </div>
       </div>
+      </>
+      )}
 
       <RenderPreviewModal
         open={previewOpen}
