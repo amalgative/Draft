@@ -106,7 +106,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            zstd flatpak flatpak-builder
+            zstd elfutils flatpak flatpak-builder
 
       # ⚠ Before `npm ci`: a kernel pinned anywhere but its public repository fails the
       # install with an error that reads like a broken dependency. This names the cause.
