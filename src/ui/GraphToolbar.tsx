@@ -2,7 +2,7 @@ import { useMemo, useState } from "react";
 import { nodeAddCommand, nodeDeleteCommand, nodeTextCommand } from "../commands/graph/nodeCommands";
 import { GRAPH_RECIPES } from "../engine/graph/recipes";
 import { runGesture } from "../commands/gesture";
-import { groupKey, paletteShelves } from "./nodePalette";
+import { groupKey, nodeLabelKey, paletteShelves } from "./nodePalette";
 import { t } from "../i18n/t";
 import { useLanguage } from "../i18n/useLanguage";
 import type { CommandSession } from "../commands/session";
@@ -71,7 +71,11 @@ export function GraphToolbar({
           ...s,
           types: groupMatches
             ? s.types
-            : s.types.filter((d) => d.type.toLowerCase().includes(q)),
+            : s.types.filter((d) => {
+                if (d.type.toLowerCase().includes(q)) return true;
+                const lk = nodeLabelKey(d.type);
+                return lk !== undefined && t(lk).toLowerCase().includes(q);
+              }),
         };
       })
       .filter((s) => s.types.length > 0);
@@ -286,17 +290,21 @@ export function GraphToolbar({
             {t(groupKey(group))}
           </div>
           <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 3 }}>
-            {types.map((d) => (
-              <button
-                key={d.type}
-                type="button"
-                style={button}
-                title={t("graphToolbar.tip.add", { type: d.type })}
-                onClick={() => void runGesture(session, nodeAddCommand, [d.type]).catch(() => {})}
-              >
-                {d.type}
-              </button>
-            ))}
+            {types.map((d) => {
+              const lk = nodeLabelKey(d.type);
+              const tipType = lk ? `${d.type} (${t(lk)})` : d.type;
+              return (
+                <button
+                  key={d.type}
+                  type="button"
+                  style={button}
+                  title={t("graphToolbar.tip.add", { type: tipType })}
+                  onClick={() => void runGesture(session, nodeAddCommand, [d.type]).catch(() => {})}
+                >
+                  {d.type}
+                </button>
+              );
+            })}
           </div>
         </div>
       ))}

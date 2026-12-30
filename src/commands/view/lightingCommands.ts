@@ -19,6 +19,17 @@ import {
   type LightingRigState,
 } from "../../engine/render3d/lightingRig";
 import { sectionBoxForPreset } from "../../engine/render3d/turntablePlan";
+import {
+  BUILTIN_IES_PRESETS,
+  computeWorkplaneIlluminanceGrid,
+  parseIesPhotometry,
+  type IesPhotometryProfile,
+  type IesPresetId,
+} from "../../engine/render3d/iesPhotometry";
+import { AddEntitiesCommand, DeleteEntitiesCommand } from "../../engine/commands/entityCommands";
+import { historyFor } from "../../engine/commands/historyFor";
+import { makeLayer } from "../../engine/scene/layer";
+import { pickFileToRead, readTextFile } from "../../ipc/commands";
 import { useSettingsStore } from "../../state/settingsStore";
 import type { CommandContext, CommandDef } from "../types";
 
@@ -402,6 +413,187 @@ export const sectionBoxCommand: CommandDef = {
             : "sectionBox.echo.enabled"
           : "sectionBox.echo.disabled",
       ),
+    );
+  },
+};
+
+const customIesProfiles: Record<string, IesPhotometryProfile> = {};
+
+export const iesLightCommand: CommandDef = {
+  id: "view.iesLight",
+  title: "IES / Lux Map",
+  aliases: ["ieslight", "luxmap", "ugrcheck"],
+  async run(ctx) {
+    const modeRes = await ctx.getString({
+      prompt: t("iesLight.prompt.mode"),
+      keywords: [
+        "ImportIES",
+        "PresetDownlight",
+        "PresetWallwash",
+        "PresetSpot",
+        "LuxGrid",
+        "ToggleFalseColor",
+        "ClearLux",
+      ],
+    });
+    if (modeRes.kind === "cancelled") return;
+    const raw = (modeRes.kind === "keyword" ? modeRes.keyword : modeRes.value).trim().toLowerCase();
+
+    if (raw === "clearlux" || raw === "clear") {
+      const toRemove = [...ctx.drawing.all()].filter((e) => e.layerId === "LUX_HEATMAP");
+      if (toRemove.length > 0) {
+        historyFor(ctx.drawing).execute(new DeleteEntitiesCommand(ctx.drawing, toRemove.map((e) => e.id)));
+      }
+      updateLightingState({ falseColorLux: false });
+      ctx.echo(t("iesLight.echo.cleared"));
+      return;
+    }
+
+    if (raw === "togglefalsecolor" || raw === "falsecolor") {
+      const cur = getLightingState();
+      const enabled = !cur.falseColorLux;
+      updateLightingState({ falseColorLux: enabled });
+      if (enabled) {
+        ctx.echo(t("iesLight.echo.falseColorOn"));
+      } else {
+        ctx.echo(t("iesLight.echo.falseColorOff"));
+      }
+      return;
+    }
+
+    if (raw === "luxgrid" || raw === "lux" || raw === "ugr") {
+      const cur = getLightingState();
+      const lights = cur.sceneLights;
+      let minX = Infinity;
+      let maxX = -Infinity;
+      let minY = Infinity;
+      let maxY = -Infinity;
+      for (const e of ctx.drawing.all()) {
+        if (e.layerId === "LUX_HEATMAP") continue;
+        if (e.type === "line") {
+          minX = Math.min(minX, e.a.x, e.b.x);
+          maxX = Math.max(maxX, e.a.x, e.b.x);
+          minY = Math.min(minY, e.a.y, e.b.y);
+          maxY = Math.max(maxY, e.a.y, e.b.y);
+        } else if (e.type === "polyline") {
+          for (const v of e.vertices) {
+            minX = Math.min(minX, v.x);
+            maxX = Math.max(maxX, v.x);
+            minY = Math.min(minY, v.y);
+            maxY = Math.max(maxY, v.y);
+          }
+        }
+      }
+      if (!Number.isFinite(minX) || maxX - minX < 500 || maxY - minY < 500) {
+        minX = 0;
+        maxX = 8000;
+        minY = 0;
+        maxY = 6000;
+      }
+
+      const activeLights =
+        lights.length > 0
+          ? lights
+          : [
+              {
+                id: "ies-auto-1",
+                name: "IES-Auto-1",
+                kind: "spot" as const,
+                enabled: true,
+                x: (minX + maxX) * 0.5,
+                y: (minY + maxY) * 0.5,
+                z: 2800,
+                color: 0xfff5e4,
+                intensity: 1.0,
+                distance: 10000,
+                iesProfileId: "downlight-wide",
+                iesCandelaPeak: BUILTIN_IES_PRESETS["downlight-wide"].peakCandela,
+              },
+            ];
+
+      const report = computeWorkplaneIlluminanceGrid(
+        activeLights,
+        { minX, maxX, minY, maxY },
+        () => ctx.drawing.nextId(),
+        { profiles: customIesProfiles },
+      );
+
+      if (!ctx.drawing.layer("LUX_HEATMAP")) {
+        ctx.drawing.addLayer(makeLayer("LUX_HEATMAP", "#eab308"));
+      }
+      const old = [...ctx.drawing.all()].filter((e) => e.layerId === "LUX_HEATMAP");
+      if (old.length > 0) {
+        historyFor(ctx.drawing).execute(new DeleteEntitiesCommand(ctx.drawing, old.map((e) => e.id)));
+      }
+      historyFor(ctx.drawing).execute(
+        new AddEntitiesCommand(ctx.drawing, [...report.heatmapEntities]),
+      );
+      updateLightingState({ falseColorLux: true });
+      ctx.echo(
+        t("iesLight.echo.luxSummary", {
+          mean: String(report.meanLux),
+          min: String(report.minLux),
+          max: String(report.maxLux),
+          u0: String(report.uniformity),
+          ugr: String(report.ugr),
+        }),
+      );
+      return;
+    }
+
+    let profile: IesPhotometryProfile | null = null;
+    if (raw === "importies" || raw === "import") {
+      const path = await pickFileToRead(t("cmd.view.iesLight.title"), "IES", ["ies", "txt"]).catch(() => null);
+      if (!path) return;
+      const text = await readTextFile(path).catch(() => "");
+      profile = parseIesPhotometry(text, "ies-" + String(Date.now()));
+      if (!profile) {
+        ctx.refuse(t("iesLight.refuse.invalidIes"));
+        return;
+      }
+      customIesProfiles[profile.id] = profile;
+    } else {
+      const presetId: IesPresetId =
+        raw === "presetwallwash" || raw === "wallwash"
+          ? "wallwasher-asym"
+          : raw === "presetspot" || raw === "spot"
+            ? "track-spot-24"
+            : "downlight-wide";
+      profile = BUILTIN_IES_PRESETS[presetId];
+    }
+
+    const ptRes = await ctx.getPoint({ prompt: t("iesLight.prompt.origin") });
+    const at = ptRes.kind === "point" ? ptRes.point : { x: 3000, y: 3000 };
+    const cur = getLightingState();
+    const lightId = "ies-" + String(cur.sceneLights.length + 1);
+    updateLightingState({
+      sceneLights: [
+        ...cur.sceneLights,
+        {
+          id: lightId,
+          name: profile.label,
+          kind: "spot",
+          enabled: true,
+          x: at.x,
+          y: at.y,
+          z: 2800,
+          targetX: at.x,
+          targetY: at.y,
+          targetZ: 0,
+          color: 0xfff5e4,
+          intensity: 1.0,
+          distance: 10000,
+          angleDeg: 55,
+          iesProfileId: profile.id,
+          iesCandelaPeak: profile.peakCandela,
+        },
+      ],
+    });
+    ctx.echo(
+      t("iesLight.echo.placed", {
+        label: profile.label,
+        peak: String(profile.peakCandela),
+      }),
     );
   },
 };

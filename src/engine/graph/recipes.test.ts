@@ -4,10 +4,10 @@ import { evaluateGraph } from "./evaluate";
 import { GRAPH_RECIPES } from "./recipes";
 
 describe("Node Graph starter recipes", () => {
-  it("exposes 11 unique starter recipes that all parse and evaluate cleanly", () => {
-    expect(GRAPH_RECIPES).toHaveLength(11);
+  it("exposes 15 unique starter recipes that all parse and evaluate cleanly", () => {
+    expect(GRAPH_RECIPES).toHaveLength(15);
     const ids = new Set(GRAPH_RECIPES.map((r) => r.id));
-    expect(ids.size).toBe(11);
+    expect(ids.size).toBe(15);
 
     for (const recipe of GRAPH_RECIPES) {
       const parsed = parseGraph(recipe.code);

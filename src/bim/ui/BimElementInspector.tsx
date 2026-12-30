@@ -16,7 +16,7 @@ import { registry } from "../../commands/registry";
 import type { CommandSession } from "../../commands/session";
 import { updatePlacementOptions } from "../state/placementOptions";
 import { detach, isGenerated } from "../../engine/scene/generated";
-import { ModifyEntitiesCommand } from "../../engine/commands/entityCommands";
+import { DeleteEntitiesCommand, ModifyEntitiesCommand } from "../../engine/commands/entityCommands";
 import { historyFor } from "../../engine/commands/historyFor";
 import { elementOfEmitted } from "../element/solve";
 import { applySectionLateralEdit } from "../element/sectionLateralEdit";
@@ -401,6 +401,99 @@ export function BimElementInspector({
             </button>
           ))}
         </div>
+        {(() => {
+          const OVERLAY_IDS = new Set([
+            "MEP_SPRINKLER",
+            "BIM_FRAMING",
+            "BIM_REBAR",
+            "ACOUSTIC_RAYS",
+            "ACOUSTIC_SEATS",
+            "BIM_DIGITAL_TWIN",
+            "BIM_SOLAR_PV",
+            "BIM_STEEL_CONN",
+            "BIM_CRANE_LOGISTICS",
+            "BIM_CLASH_SOLVED",
+          ]);
+          const allEnts = [...drawing.all()];
+          const activeLayers = drawing
+            .layers()
+            .filter((l) => OVERLAY_IDS.has(l.id) && allEnts.some((e) => e.layerId === l.id));
+          if (activeLayers.length === 0) return null;
+          return (
+            <div
+              data-testid="bim-analysis-overlays-bar"
+              style={{
+                display: "flex",
+                flexDirection: "column",
+                gap: 4,
+                padding: "5px 6px",
+                borderRadius: 4,
+                border: "1px solid var(--border)",
+                background: "color-mix(in srgb, var(--accent) 6%, var(--bg))",
+              }}
+            >
+              <div
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "space-between",
+                  gap: 4,
+                }}
+              >
+                <span style={{ fontSize: 10, fontWeight: 600, color: "var(--text-dim)" }}>
+                  {t("bim.inspector.overlaysLabel")}
+                </span>
+                <button
+                  type="button"
+                  data-testid="bim-clear-overlays-btn"
+                  onClick={() => {
+                    const ids = allEnts
+                      .filter((e) => OVERLAY_IDS.has(e.layerId))
+                      .map((e) => e.id);
+                    if (ids.length > 0) {
+                      historyFor(drawing).execute(new DeleteEntitiesCommand(drawing, ids));
+                    }
+                  }}
+                  style={{
+                    padding: "1px 5px",
+                    borderRadius: 3,
+                    border: "1px solid var(--border)",
+                    background: "var(--bg)",
+                    color: "var(--text-dim)",
+                    fontSize: 9.5,
+                    cursor: "pointer",
+                  }}
+                >
+                  {t("bim.inspector.clearOverlays")}
+                </button>
+              </div>
+              <div style={{ display: "flex", flexWrap: "wrap", gap: 3 }}>
+                {activeLayers.map((layer) => (
+                  <button
+                    key={layer.id}
+                    type="button"
+                    data-testid={`bim-overlay-toggle-${layer.id}`}
+                    onClick={() => drawing.updateLayer(layer.id, { on: !layer.on })}
+                    style={{
+                      padding: "2px 5px",
+                      borderRadius: 3,
+                      border: `1px solid ${layer.on ? "var(--accent)" : "var(--border)"}`,
+                      background: layer.on
+                        ? "color-mix(in srgb, var(--accent) 16%, transparent)"
+                        : "transparent",
+                      color: layer.on ? "var(--text)" : "var(--text-dim)",
+                      fontSize: 9.5,
+                      cursor: "pointer",
+                      opacity: layer.on ? 1 : 0.6,
+                    }}
+                  >
+                    {layer.id.replace(/^(BIM_|MEP_|ACOUSTIC_)/, "")}
+                  </button>
+                ))}
+              </div>
+            </div>
+          );
+        })()}
         {activeView && activeView.filterIds.includes("filter:isolate") && (
           <button
             type="button"

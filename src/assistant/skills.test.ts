@@ -17,13 +17,17 @@ beforeEach(() => {
 });
 
 describe("assistant skills and project briefs", () => {
-  it("ships 9 built-in starter skills", () => {
+  it("ships 13 built-in starter skills", () => {
     const builtIn = starterSkills();
-    expect(builtIn).toHaveLength(9);
+    expect(builtIn).toHaveLength(13);
     expect(builtIn.some((s) => s.id === "builtin.visualCritic")).toBe(true);
     expect(builtIn.some((s) => s.id === "builtin.renderStylist")).toBe(true);
     expect(builtIn.some((s) => s.id === "builtin.cdAutoDrafter")).toBe(true);
     expect(builtIn.some((s) => s.id === "builtin.planToBim")).toBe(true);
+    expect(builtIn.some((s) => s.id === "builtin.codeEgressAuditor")).toBe(true);
+    expect(builtIn.some((s) => s.id === "builtin.valueEngineer")).toBe(true);
+    expect(builtIn.some((s) => s.id === "builtin.openBimGatekeeper")).toBe(true);
+    expect(builtIn.some((s) => s.id === "builtin.fmTwinArchitect")).toBe(true);
     expect(builtIn.every((s) => s.builtIn && s.name.length > 0 && s.prompt.length > 0)).toBe(true);
   });
 
@@ -35,7 +39,7 @@ describe("assistant skills and project briefs", () => {
     });
     expect(created).not.toBeNull();
     expect(listCustomSkills()).toHaveLength(1);
-    expect(listSkills()).toHaveLength(10);
+    expect(listSkills()).toHaveLength(14);
 
     const exported = exportSkillsJson();
     expect(deleteCustomSkill(created!.id)).toBe(true);

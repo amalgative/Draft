@@ -245,7 +245,8 @@ import { renameCommand } from "./layer/renameCommand";
 import { viewPresetCommand } from "./view/viewPreset";
 import { planCommand } from "./view/planCommand";
 import { hideCommand, visualStyleCommand } from "./view/visualStyleCommands";
-import { lightingCommand, sectionBoxCommand } from "./view/lightingCommands";
+import { iesLightCommand, lightingCommand, sectionBoxCommand } from "./view/lightingCommands";
+import { modelDiffCommand } from "./view/modelDiffCommand";
 import { renderCommand, rtBenchCommand } from "./view/renderCommand";
 import { walkthroughCommand } from "./view/walkthroughCommand";
 import { unitsCommand } from "./settings/unitsCommand";
@@ -534,6 +535,8 @@ registry.register(planCommand);
 registry.register(visualStyleCommand);
 registry.register(lightingCommand);
 registry.register(sectionBoxCommand);
+registry.register(iesLightCommand);
+registry.register(modelDiffCommand);
 registry.register(renderCommand);
 registry.register(rtBenchCommand);
 registry.register(walkthroughCommand);
@@ -713,6 +716,30 @@ registry.register(
   lazyCommand(
     { id: "file.usdout", title: "USD Export", aliases: ["usdout", "usdexport", "usda"] },
     () => import("./file/meshCommands").then((m) => m.usdOutCommand),
+  ),
+);
+registry.register(
+  lazyCommand(
+    { id: "file.webPresent", title: "Export Interactive HTML Deck", aliases: ["webexport", "present", "clientdeck"] },
+    () => import("./file/webPresentCommand").then((m) => m.webPresentCommand),
+  ),
+);
+registry.register(
+  lazyCommand(
+    { id: "file.siteImport", title: "Import Site Context (GeoJSON / XYZ)", aliases: ["siteimport", "geojsonin", "osmin"] },
+    () => import("./file/siteImportCommand").then((m) => m.siteImportCommand),
+  ),
+);
+registry.register(
+  lazyCommand(
+    { id: "draw3d.scatter", title: "Scatter 3D", aliases: ["scatter3d", "entourage", "scatter"] },
+    () => import("./draw3d/scatterCommand").then((m) => m.scatter3dCommand),
+  ),
+);
+registry.register(
+  lazyCommand(
+    { id: "view.sightline", title: "Sightline & Isovist", aliases: ["sightline", "isovist", "cvalue"] },
+    () => import("./view/sightlineCommand").then((m) => m.sightlineCommand),
   ),
 );
 registry.register(

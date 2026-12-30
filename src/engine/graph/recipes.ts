@@ -12,7 +12,11 @@ export interface GraphRecipeDef {
     | "structuralBay"
     | "waffleFabrication"
     | "siteMassing"
-    | "structuralFrame";
+    | "structuralFrame"
+    | "diagridTower"
+    | "hillsideGrading"
+    | "netZeroSolarCanopy"
+    | "theaterAcousticBowl";
   readonly titleKey: StringKey;
   readonly descKey: StringKey;
   readonly code: string;
@@ -233,6 +237,80 @@ export const GRAPH_RECIPES: readonly GraphRecipeDef[] = [
       "fea = frameAnalyze(members: bay.curve, supports: sup.support, loadAt: load.at, loadKn: load.loadKn, material: \"steel\", depthMm: 300, widthMm: 150, uniformLoadKnM: 12) @ 700,140 [group:Analysis]",
       "heat = beamUtilization(members: bay.curve, utilizationPct: fea.utilizationPct, sectionMm: 180, limitPct: 100) @ 960,140 [group:Analysis]",
       "outHeat = draw(curve: heat.heatmap, solid: heat.tubes) @ 1200,140",
+    ].join("\n"),
+  },
+  {
+    id: "diagridTower",
+    titleKey: "graphRecipe.diagridTower.title",
+    descKey: "graphRecipe.diagridTower.desc",
+    code: [
+      "zero = number(value: 0) @ 20,40 [group:Tower]",
+      "width = number(value: 18000) @ 20,120 [group:Tower]",
+      "p0 = point(x: zero.value, y: zero.value) @ 220,60 [group:Tower]",
+      "p1 = point(x: width.value, y: width.value) @ 220,150 [group:Tower]",
+      "base = rectangle(corner: p0.point, opposite: p1.point) @ 420,100 [group:Tower]",
+      "diag = diagridPanel(footprint: base.curve, heightMm: 28000, uCount: 10, vCount: 6, twistDeg: 28, taperPct: 14) @ 640,40 [group:Facade]",
+      "qp = quadPanelize(footprint: base.curve, heightMm: 28000, uCount: 10, vCount: 6, twistDeg: 28, taperPct: 14) @ 640,200 [group:Facade]",
+      "chk = planarCheck(panels: qp.panels, twistMm: qp.twistMm, toleranceMm: 18) @ 900,200 [group:Rationalize]",
+      "outBraces = draw(curve: diag.braces) @ 920,40",
+      "outHeat = draw(curve: chk.heatmap) @ 1140,200",
+    ].join("\n"),
+  },
+  {
+    id: "hillsideGrading",
+    titleKey: "graphRecipe.hillsideGrading.title",
+    descKey: "graphRecipe.hillsideGrading.desc",
+    code: [
+      "zero = number(value: 0) @ 20,40 [group:Site]",
+      "padW = number(value: 24000) @ 20,120 [group:Site]",
+      "padD = number(value: 16000) @ 20,200 [group:Site]",
+      "p0 = point(x: zero.value, y: zero.value) @ 220,60 [group:Site]",
+      "p1 = point(x: padW.value, y: padD.value) @ 220,150 [group:Site]",
+      "pad = rectangle(corner: p0.point, opposite: p1.point) @ 420,100 [group:Site]",
+      "tm = terrainMesh(points: p0.point, gridCols: 8, gridRows: 8, reliefMm: 2800, contourStepMm: 500) @ 640,40 [group:Terrain]",
+      "gp = gradePad(pad: pad.curve, padElevationMm: 1600, batterRatio: 2, naturalSlopePct: 8) @ 640,210 [group:Grading]",
+      "wf = watershedFlow(boundary: pad.curve, dropCount: 8, slopeAngleDeg: 225, stepCount: 10) @ 640,410 [group:Drainage]",
+      "outCont = draw(curve: tm.contours, solid: tm.terrainSolid) @ 920,40",
+      "outGrad = draw(curve: gp.earthwork, solid: gp.padSolid) @ 920,210",
+      "outFlow = draw(curve: wf.streamlines) @ 920,410",
+    ].join("\n"),
+  },
+  {
+    id: "netZeroSolarCanopy",
+    titleKey: "graphRecipe.netZeroSolarCanopy.title",
+    descKey: "graphRecipe.netZeroSolarCanopy.desc",
+    code: [
+      "zero = number(value: 0) @ 20,40 [group:Canopy]",
+      "roofW = number(value: 20000) @ 20,130 [group:Canopy]",
+      "roofD = number(value: 14000) @ 20,220 [group:Canopy]",
+      "tilt = number(value: 22) @ 20,310 [group:Solar]",
+      "p0 = point(x: zero.value, y: zero.value) @ 220,60 [group:Canopy]",
+      "p1 = point(x: roofW.value, y: roofD.value) @ 220,160 [group:Canopy]",
+      "roof = rectangle(corner: p0.point, opposite: p1.point) @ 420,100 [group:Canopy]",
+      "pv = pvArrayLayout(boundary: roof.curve, tiltDeg: tilt.value, latitudeDeg: 38, setbackMm: 800) @ 640,40 [group:Solar]",
+      "yld = pvYieldAnnual(capacityKw: pv.capacityKw, tiltDeg: tilt.value, latitudeDeg: 38, demandKwhYr: 42000) @ 900,40 [group:Solar]",
+      "wind = windRoseComfort(footprint: roof.curve, windSpeedMs: 5.5, towerHeightM: 16) @ 640,220 [group:Microclimate]",
+      "utci = utciThermalMap(site: roof.curve, airTempC: 30, shadePct: 55, gridDivs: 5) @ 640,410 [group:Microclimate]",
+      "outPv = draw(curve: pv.modules, solid: pv.solids) @ 1140,40",
+      "outWind = draw(curve: wind.zones) @ 900,220",
+      "outUtci = draw(curve: utci.cells) @ 900,410",
+    ].join("\n"),
+  },
+  {
+    id: "theaterAcousticBowl",
+    titleKey: "graphRecipe.theaterAcousticBowl.title",
+    descKey: "graphRecipe.theaterAcousticBowl.desc",
+    code: [
+      "rows = number(value: 10) @ 20,40 [group:Bowl]",
+      "riser = number(value: 220) @ 20,140 [group:Bowl]",
+      "ceilH = number(value: 9500) @ 20,240 [group:Acoustics]",
+      "tilt = number(value: 8) @ 20,340 [group:Acoustics]",
+      "bowl = tierSeatingBowl(rowCount: rows.value, riserStepMm: riser.value, rowDepthMm: 950, rakeBoostMm: 18, arcAngleDeg: 75, stageRadiusMm: 5000) @ 260,60 [group:Bowl]",
+      "sight = sightlineCheck(seats: bowl.seats, riserStepMm: riser.value, focalHeightMm: 950, rakeBoostMm: 18) @ 540,60 [group:Sightline]",
+      "ac = acousticRayTrace(seats: bowl.seats, ceilingHeightMm: ceilH.value, reflectorTiltDeg: tilt.value, hallWidthMm: 18000, wallAbsorption: 0.14, rayCount: 18) @ 540,260 [group:Acoustics]",
+      "outRows = draw(curve: bowl.rows, solid: bowl.solids) @ 840,40",
+      "outSight = draw(curve: sight.rays, solid: sight.tubes) @ 840,180",
+      "outRays = draw(curve: ac.rayPaths, solid: ac.tubes) @ 840,320",
     ].join("\n"),
   },
 ] as const;

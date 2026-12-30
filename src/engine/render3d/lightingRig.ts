@@ -81,6 +81,8 @@ export interface SceneLightSpec {
   readonly decay?: number;
   readonly width?: number;
   readonly height?: number;
+  readonly iesProfileId?: string;
+  readonly iesCandelaPeak?: number;
 }
 
 export interface SectionBoxState {
@@ -248,6 +250,7 @@ export interface LightingRigState {
   readonly fogDensity: number;
   readonly compositionGuide: CompositionGuide;
   readonly aspectFrame: AspectFrame;
+  readonly falseColorLux?: boolean;
   readonly solar: SolarStudyState;
   readonly sectionBox: SectionBoxState;
   readonly sectionPocheColor: number;

@@ -1349,6 +1349,10 @@ export function GraphPane({
               { value: "embodiedCarbonKg", label: t("graphPane.optimize.metric.carbon") },
               { value: "maxDeflectionMm", label: t("graphPane.optimize.metric.deflection") },
               { value: "maxUtilizationPct", label: t("graphPane.optimize.metric.utilization") },
+              { value: "maxTwistMm", label: t("graphPane.optimize.metric.twist") },
+              { value: "netCutFillM3", label: t("graphPane.optimize.metric.cutFill") },
+              { value: "pvYieldMwhYr", label: t("graphPane.optimize.metric.pvYield") },
+              { value: "clarityC80Db", label: t("graphPane.optimize.metric.clarityC80") },
             ];
             const dirOptions = [
               { value: "maximize", label: t("graphPane.optimize.mode.max") },
@@ -1545,6 +1549,10 @@ export function GraphPane({
                     { value: "embodiedCarbonKg", label: t("graphPane.optimize.metric.carbon") },
                     { value: "maxDeflectionMm", label: t("graphPane.optimize.metric.deflection") },
                     { value: "maxUtilizationPct", label: t("graphPane.optimize.metric.utilization") },
+                    { value: "maxTwistMm", label: t("graphPane.optimize.metric.twist") },
+              { value: "netCutFillM3", label: t("graphPane.optimize.metric.cutFill") },
+                    { value: "pvYieldMwhYr", label: t("graphPane.optimize.metric.pvYield") },
+                    { value: "clarityC80Db", label: t("graphPane.optimize.metric.clarityC80") },
                     { value: "entities", label: t("graphPane.optimize.metric.entities") },
                     { value: "totalLength", label: t("graphPane.optimize.metric.length") },
                   ]}

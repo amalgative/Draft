@@ -246,3 +246,74 @@ export function tableRowsToSequenceWrites(
   }
   return writes;
 }
+
+/**
+ * Push a full 2D grid (row 0 = headers, rows 1..N = records) to Amalgative Sequence.
+ * Attempts the atomic batch `sheet.upsertGrid` MCP tool first (1 RPC, 1 undo step,
+ * auto-provisions columns/rows), and gracefully falls back to `sheet.readSnapshot`
+ * + `sheet.writeCell` when connected to an older Sequence server.
+ */
+export async function upsertSequenceGrid(
+  serverUrl: string,
+  token: string,
+  params: {
+    readonly roomId: string;
+    readonly sheetId: string;
+    readonly grid: readonly (readonly string[])[];
+    readonly keyColumn?: string;
+    readonly readOnlyColumns?: readonly string[];
+  },
+): Promise<{ readonly written: number; readonly mode: "batch" | "cellFallback" }> {
+  const headers = params.grid[0] ?? [];
+  const dataRows = params.grid.slice(1).map((row) =>
+    row.map((raw) => (raw.trim() !== "" && Number.isFinite(Number(raw)) ? Number(raw) : raw)),
+  );
+  if (headers.length === 0 || dataRows.length === 0) {
+    return { written: 0, mode: "batch" };
+  }
+
+  try {
+    const res = await callMcpTool<{ written?: number; rowsUpserted?: number; cellsWritten?: number }>(
+      serverUrl,
+      token,
+      "sheet.upsertGrid",
+      {
+        roomId: params.roomId.trim(),
+        sheetId: params.sheetId.trim(),
+        headers,
+        rows: dataRows,
+        ...(params.keyColumn ? { keyColumn: params.keyColumn } : {}),
+        ...(params.readOnlyColumns && params.readOnlyColumns.length > 0
+          ? { readOnlyColumns: params.readOnlyColumns }
+          : {}),
+      },
+    );
+    const written =
+      typeof res.cellsWritten === "number"
+        ? res.cellsWritten
+        : typeof res.written === "number"
+          ? res.written
+          : typeof res.rowsUpserted === "number"
+            ? res.rowsUpserted * headers.length
+            : dataRows.length * headers.length;
+    return { written, mode: "batch" };
+  } catch (err) {
+    // Only fall back when the remote MCP server doesn't implement `sheet.upsertGrid` yet;
+    // propagate auth/network failures directly.
+    if (err instanceof SequenceClientError && (err.status === 401 || err.status === 403)) {
+      throw err;
+    }
+    const snap = await readSequenceSheet(serverUrl, token, {
+      roomId: params.roomId,
+      sheetId: params.sheetId,
+    });
+    const writes = tableRowsToSequenceWrites(params.grid, snap, true);
+    if (writes.length === 0) return { written: 0, mode: "cellFallback" };
+    const res = await writeSequenceCells(serverUrl, token, {
+      roomId: params.roomId,
+      sheetId: params.sheetId,
+      writes,
+    });
+    return { written: res.written, mode: "cellFallback" };
+  }
+}

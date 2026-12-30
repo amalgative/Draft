@@ -12,7 +12,7 @@ import { PANEL_PATHS } from "./icons";
  * data-driven surface has — the ribbon reads `categories.ts` and `groups.ts` and
  * has nothing else to look an icon up by.
  *
- * **A missing icon is not an error.** 518 commands and no drawing tool needs a
+ * **A missing icon is not an error.** 543 commands and no drawing tool needs a
  * glyph for VIEWTRANS; a command with no icon shows its label alone, and the
  * ribbon lays out fine either way. *(⚠ This said **128** until 2026-08-30 —
  * `registry.all().length`, and it had doubled underneath the sentence.)* That is deliberate: the alternative is a
@@ -3049,6 +3049,73 @@ export const COMMAND_ICONS: Record<string, ReactNode> = {
       <line x1="12" y1="14.5" x2="12" y2="21" {...REF} />
     </>
   ),
+  "view.modelDiff": (
+    <>
+      <rect x="3" y="4" width="11" height="14" {...S} />
+      <rect x="10" y="6" width="11" height="14" {...REF} />
+      <path d="M7 10h3M14 13h3M15.5 11.5v3" {...S} />
+    </>
+  ),
+  "file.webPresent": (
+    <>
+      <rect x="3" y="4" width="18" height="13" rx="1.5" {...S} />
+      <polygon points="10,8 16,10.5 10,13" {...REF} />
+      <line x1="8" y1="20" x2="16" y2="20" {...S} />
+    </>
+  ),
+  "bim.layoutSolve": (
+    <>
+      <rect x="3" y="4" width="18" height="16" {...S} />
+      <line x1="3" y1="11" x2="21" y2="11" {...REF} />
+      <line x1="10" y1="4" x2="10" y2="11" {...S} />
+      <line x1="14" y1="11" x2="14" y2="20" {...S} />
+    </>
+  ),
+  "bim.codeCheck": (
+    <>
+      <path d="M12 3l8 3.5v5.5c0 4.5-3.2 7.8-8 9-4.8-1.2-8-4.5-8-9V6.5L12 3z" {...S} />
+      <polyline points="8.5,12 11,14.5 16,9.5" {...REF} />
+    </>
+  ),
+  "file.siteImport": (
+    <>
+      <path d="M3 18l5-8 4 5 3-4 6 7H3z" {...S} />
+      <circle cx="17" cy="6" r="2.2" {...REF} />
+    </>
+  ),
+  "bim.energyAudit": (
+    <>
+      <polygon points="13,2 5,14 11,14 10,22 19,10 13,10" {...S} />
+    </>
+  ),
+  "bim.mepRoute": (
+    <>
+      <polyline points="3,6 10,6 10,18 21,18" {...S} />
+      <circle cx="3" cy="6" r="1.5" {...REF} />
+      <circle cx="21" cy="18" r="1.5" {...REF} />
+    </>
+  ),
+  "bim.acousticCheck": (
+    <>
+      <path d="M4 10v4h4l5 4V6l-5 4H4z" {...S} />
+      <path d="M16 9a4 4 0 0 1 0 6M19 6.5a8 8 0 0 1 0 11" {...REF} />
+    </>
+  ),
+  "bim.dataLink": (
+    <>
+      <rect x="3" y="4" width="18" height="16" {...S} />
+      <line x1="3" y1="9" x2="21" y2="9" {...REF} />
+      <line x1="9" y1="9" x2="9" y2="20" {...REF} />
+      <line x1="15" y1="9" x2="15" y2="20" {...REF} />
+    </>
+  ),
+  "bim.modelQa": (
+    <>
+      <circle cx="11" cy="11" r="7" {...S} />
+      <line x1="16.2" y1="16.2" x2="21" y2="21" {...S} />
+      <polyline points="8,11.2 10.2,13.4 14.2,9" {...REF} />
+    </>
+  ),
   "bim.section": (
     <>
       <line x1="3" y1="12" x2="21" y2="12" strokeDasharray="3 2" {...S} />
@@ -3133,6 +3200,124 @@ export const COMMAND_ICONS: Record<string, ReactNode> = {
       <path d="M6 4h9l4 4v12H6z" {...S} />
       <polyline points="15,4 15,8 19,8" {...S} />
       <path d="M8 14h8m-8 3h5" {...S} />
+    </>
+  ),
+  "bim.scanToBim": (
+    <>
+      <rect x="4" y="5" width="16" height="14" {...REF} />
+      {dot(7, 9)}
+      {dot(12, 8)}
+      {dot(17, 10)}
+      {dot(9, 15)}
+      {dot(15, 14)}
+    </>
+  ),
+  "bim.frameAssembly": (
+    <>
+      <rect x="4" y="5" width="16" height="14" {...S} />
+      <line x1="9" y1="5" x2="9" y2="19" {...S} />
+      <line x1="15" y1="5" x2="15" y2="19" {...S} />
+      <line x1="9" y1="10" x2="15" y2="10" {...REF} />
+    </>
+  ),
+  "bim.idsCheck": (
+    <>
+      <path d="M12 3l7 3v5c0 4.5-3 8-7 10-4-2-7-5.5-7-10V6l7-3z" {...S} />
+      <polyline points="9,12 11,14 15.5,9.5" {...REF} />
+    </>
+  ),
+  "bim.solarPv": (
+    <>
+      <polygon points="4,15 8,7 20,7 16,15" {...S} />
+      <line x1="12" y1="7" x2="10" y2="15" {...REF} />
+      <line x1="6" y1="11" x2="18" y2="11" {...REF} />
+      <line x1="12" y1="15" x2="12" y2="20" {...S} />
+    </>
+  ),
+  "view.iesLight": (
+    <>
+      <path d="M9 5h6l-1 4h-4z" {...S} />
+      <path d="M10 9l-5 10h14l-5-10" {...REF} />
+      <circle cx="12" cy="14" r="2" {...S} />
+    </>
+  ),
+  "draw3d.scatter": (
+    <>
+      <circle cx="8" cy="9" r="3" {...S} />
+      <line x1="8" y1="12" x2="8" y2="18" {...S} />
+      <circle cx="16" cy="11" r="2.5" {...REF} />
+      <line x1="16" y1="13.5" x2="16" y2="18" {...REF} />
+    </>
+  ),
+  "bim.rebar": (
+    <>
+      <rect x="5" y="5" width="14" height="14" {...REF} />
+      <line x1="8" y1="4" x2="8" y2="20" {...S} />
+      <line x1="16" y1="4" x2="16" y2="20" {...S} />
+      <line x1="4" y1="9" x2="20" y2="9" {...S} />
+      <line x1="4" y1="15" x2="20" y2="15" {...S} />
+    </>
+  ),
+  "bim.sprinkler": (
+    <>
+      <line x1="12" y1="4" x2="12" y2="9" {...S} />
+      <circle cx="12" cy="11" r="2" {...S} />
+      <path d="M7 17a7 7 0 0 1 10 0" {...REF} />
+      <path d="M4.5 19.5a10 10 0 0 1 15 0" {...REF} />
+    </>
+  ),
+  "view.sightline": (
+    <>
+      <circle cx="6" cy="12" r="2" {...S} />
+      <path d="M8 11l12-6M8 12h12M8 13l12 6" {...REF} />
+      <path d="M18 6a8 8 0 0 1 0 12" {...S} />
+    </>
+  ),
+  "bim.acousticRay": (
+    <>
+      <polyline points="4,15 11,6 16,14 20,9" {...S} />
+      <circle cx="4" cy="15" r="1.5" {...S} />
+      <path d="M14 18a4 4 0 0 0 6 0" {...REF} />
+    </>
+  ),
+  "bim.steelConn": (
+    <>
+      <rect x="5" y="5" width="14" height="14" rx="1" {...S} />
+      {dot(8.5, 8.5)}
+      {dot(15.5, 8.5)}
+      {dot(8.5, 15.5)}
+      {dot(15.5, 15.5)}
+    </>
+  ),
+  "bim.digitalTwin": (
+    <>
+      <rect x="5" y="8" width="14" height="11" {...S} />
+      <path d="M9 5a4 4 0 0 1 6 0" {...REF} />
+      <polyline points="8,14 10.5,14 12,11 13.5,16 15,14 17,14" {...S} />
+    </>
+  ),
+  "bim.auralize": (
+    <>
+      <path d="M5 10v4h3l4 3V7l-4 3H5z" {...S} />
+      <path d="M15 9.5a3.5 3.5 0 0 1 0 5" {...S} />
+      <path d="M17.5 7.5a6.5 6.5 0 0 1 0 9" {...REF} />
+    </>
+  ),
+  "bim.craneReach": (
+    <>
+      <line x1="7" y1="20" x2="7" y2="5" {...S} />
+      <line x1="4" y1="7" x2="20" y2="7" {...S} />
+      <line x1="7" y1="5" x2="18" y2="7" {...REF} />
+      <line x1="16" y1="7" x2="16" y2="14" {...S} />
+      <rect x="14" y="14" width="4" height="3" {...S} />
+    </>
+  ),
+  "bim.clashSolve": (
+    <>
+      <line x1="4" y1="12" x2="9" y2="12" {...S} />
+      <path d="M9 12v4h6v-4" {...S} />
+      <line x1="15" y1="12" x2="20" y2="12" {...S} />
+      <rect x="10" y="6" width="4" height="4" {...REF} />
     </>
   ),
 };

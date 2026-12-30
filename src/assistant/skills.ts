@@ -94,6 +94,34 @@ export function starterSkills(): readonly AssistantSkill[] {
       prompt: t("assistant.skill.planToBim.prompt"),
       builtIn: true,
     },
+    {
+      id: "builtin.codeEgressAuditor",
+      name: t("assistant.skill.codeEgressAuditor.name"),
+      description: t("assistant.skill.codeEgressAuditor.desc"),
+      prompt: t("assistant.skill.codeEgressAuditor.prompt"),
+      builtIn: true,
+    },
+    {
+      id: "builtin.valueEngineer",
+      name: t("assistant.skill.valueEngineer.name"),
+      description: t("assistant.skill.valueEngineer.desc"),
+      prompt: t("assistant.skill.valueEngineer.prompt"),
+      builtIn: true,
+    },
+    {
+      id: "builtin.openBimGatekeeper",
+      name: t("assistant.skill.openBimGatekeeper.name"),
+      description: t("assistant.skill.openBimGatekeeper.desc"),
+      prompt: t("assistant.skill.openBimGatekeeper.prompt"),
+      builtIn: true,
+    },
+    {
+      id: "builtin.fmTwinArchitect",
+      name: t("assistant.skill.fmTwinArchitect.name"),
+      description: t("assistant.skill.fmTwinArchitect.desc"),
+      prompt: t("assistant.skill.fmTwinArchitect.prompt"),
+      builtIn: true,
+    },
   ];
 }
 

@@ -1,4 +1,5 @@
 import { NODE_TYPES, type NodeType } from "../engine/graph/nodeTypes";
+import type { StringKey } from "../i18n/catalog";
 
 /**
  * How §17.7's node palette is organised (decided 2026-09-04).
@@ -53,6 +54,32 @@ const GROUP_KEY = {
 } as const satisfies Record<NodeGroup, string>;
 
 export const groupKey = (g: NodeGroup) => GROUP_KEY[g];
+
+/**
+ * Literal localized descriptive labels for domain-specific parametric nodes.
+ * Keeping every key literal ensures §11's orphan-key guard sees the consumer
+ * and lets drafters search the node palette in their active language.
+ */
+const NODE_LABEL_KEYS: Readonly<Record<string, StringKey>> = {
+  diagridPanel: "node.diagridPanel.label",
+  quadPanelize: "node.quadPanelize.label",
+  planarCheck: "node.planarCheck.label",
+  panelUnfold: "node.panelUnfold.label",
+  terrainMesh: "node.terrainMesh.label",
+  gradePad: "node.gradePad.label",
+  watershedFlow: "node.watershedFlow.label",
+  roadAlignment: "node.roadAlignment.label",
+  pvArrayLayout: "node.pvArrayLayout.label",
+  pvYieldAnnual: "node.pvYieldAnnual.label",
+  windRoseComfort: "node.windRoseComfort.label",
+  utciThermalMap: "node.utciThermalMap.label",
+  tierSeatingBowl: "node.tierSeatingBowl.label",
+  sightlineCheck: "node.sightlineCheck.label",
+  isovist2d: "node.isovist2d.label",
+  acousticRayTrace: "node.acousticRayTrace.label",
+};
+
+export const nodeLabelKey = (type: string): StringKey | undefined => NODE_LABEL_KEYS[type];
 
 const kindOf = (s: { kind: string } | undefined) => s?.kind;
 

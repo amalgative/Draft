@@ -199,7 +199,9 @@ function authoredMenus(): Menu[] {
         // ⚠ Not a format entry — the rule above still holds: it asks which
         // format exactly as IMPORT does. It is a different ACT on the same files.
         item("file.importInto", "Import into Drawing…", false, "menuItem.file.importInto"),
+        item("file.siteImport"),
         item("file.export", "Export…", false, "menuItem.file.export"),
+        item("file.webPresent"),
         /**
          * ⚠ Beside Export because it IS one — the drafter is sending the drawing
          * somewhere — and **the thing that separates them is the only reason it
@@ -293,6 +295,7 @@ function authoredMenus(): Menu[] {
         item("view.visualStyle", "Visual Style…", false, "menuItem.view.visualStyle"),
         item("view.lighting", "3D Lighting…", false, "menuItem.view.lighting"),
         item("view.sectionBox"),
+        item("view.modelDiff"),
         item("view.render", "Render…", false, "menuItem.view.render"),
         item("view.vports", "Viewports…", false, "menuItem.view.vports"),
       ],
@@ -540,8 +543,8 @@ export function aliasOf(i: MenuItem): string {
  * type: the whole point of a two-letter alias is that it is what the hand
  * learns.
  *
- * **228 of the 411 commands this menu names have one**, out of 261 in the whole
- * registry of 518 — the shorthands re-measured 2026-12-30, across all commands
+ * **253 of the 436 commands this menu names have one**, out of 286 in the whole
+ * registry of 543 — the shorthands re-measured 2026-12-30, across all commands
  * below, with `shorthandAlias(def, registry.aliasOverrides()) !== ""`.
  *
  * ⚠ 2026-12-14 (Track 2): `SURFREBUILD` (`srebuild`), `SURFEXTRACTISO` (`sextractiso`),

@@ -41,6 +41,7 @@ import {
   type SkyMode,
 } from "../../engine/render3d/lightingRig";
 import { sectionBoxForPreset } from "../../engine/render3d/turntablePlan";
+import { RenderTimelineBar } from "./RenderTimelineBar";
 import { VISUAL_STYLES, visualStyleLabel, type VisualStyle } from "../../engine/render3d/visualStyle";
 import { applyVisualStyle } from "../../commands/view/visualStyleCommands";
 import {
@@ -4651,6 +4652,7 @@ export function RenderWorkspaceViewport({
           </div>
         )}
       </div>
+      <RenderTimelineBar />
       <ShaderGraphEditorModal
         open={shaderMatId !== null}
         drawing={drawing}

@@ -26,6 +26,10 @@ export interface DesignOptionMetrics {
   readonly embodiedCarbonKg: number;
   readonly maxDeflectionMm: number;
   readonly maxUtilizationPct: number;
+  readonly maxTwistMm: number;
+  readonly netCutFillM3: number;
+  readonly pvYieldMwhYr: number;
+  readonly clarityC80Db: number;
 }
 
 export type OptimizeMetric =
@@ -38,6 +42,10 @@ export type OptimizeMetric =
   | "embodiedCarbonKg"
   | "maxDeflectionMm"
   | "maxUtilizationPct"
+  | "maxTwistMm"
+  | "netCutFillM3"
+  | "pvYieldMwhYr"
+  | "clarityC80Db"
   | "entities"
   | "totalLength";
 
@@ -226,6 +234,10 @@ export function computeGraphMetrics(
   let gfaExplicit = 0;
   let maxDeflectionMm = 0;
   let maxUtilizationPct = 0;
+  let maxTwistMm = 0;
+  let netCutFillM3 = 0;
+  let pvYieldMwhYr = 0;
+  let clarityC80Db = 0;
 
   const hasAuxMetricNode = graph.nodes.some(
     (n) =>
@@ -233,7 +245,11 @@ export function computeGraphMetrics(
       n.type === "daylightFactor" ||
       n.type === "embodiedCarbonKg" ||
       n.type === "floorPlateStack" ||
-      n.type === "frameAnalyze",
+      n.type === "frameAnalyze" ||
+      n.type === "planarCheck" ||
+      n.type === "gradePad" ||
+      n.type === "pvYieldAnnual" ||
+      n.type === "acousticRayTrace",
   );
   if (hasAuxMetricNode) {
     const order = evaluationOrder(graph);
@@ -292,6 +308,22 @@ export function computeGraphMetrics(
           for (const v of (r.outputs?.maxUtilizationPct?.items ?? []) as number[]) {
             if (Number.isFinite(v) && v > maxUtilizationPct) maxUtilizationPct = v;
           }
+        } else if (node.type === "planarCheck") {
+          for (const v of (r.outputs?.maxTwistMm?.items ?? []) as number[]) {
+            if (Number.isFinite(v) && v > maxTwistMm) maxTwistMm = v;
+          }
+        } else if (node.type === "gradePad") {
+          for (const v of (r.outputs?.netCutFillM3?.items ?? []) as number[]) {
+            if (Number.isFinite(v) && v > netCutFillM3) netCutFillM3 = v;
+          }
+        } else if (node.type === "pvYieldAnnual") {
+          for (const v of (r.outputs?.pvYieldMwhYr?.items ?? []) as number[]) {
+            if (Number.isFinite(v) && v > pvYieldMwhYr) pvYieldMwhYr = v;
+          }
+        } else if (node.type === "acousticRayTrace") {
+          for (const v of (r.outputs?.clarityC80Db?.items ?? []) as number[]) {
+            if (Number.isFinite(v)) clarityC80Db = v;
+          }
         }
       }
     }
@@ -321,6 +353,10 @@ export function computeGraphMetrics(
     embodiedCarbonKg,
     maxDeflectionMm: Math.round(maxDeflectionMm * 100) / 100,
     maxUtilizationPct: Math.round(maxUtilizationPct * 10) / 10,
+    maxTwistMm: Math.round(maxTwistMm * 100) / 100,
+    netCutFillM3: Math.round(netCutFillM3 * 10) / 10,
+    pvYieldMwhYr: Math.round(pvYieldMwhYr * 100) / 100,
+    clarityC80Db: Math.round(clarityC80Db * 10) / 10,
   };
 }
 

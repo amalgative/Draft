@@ -17,6 +17,10 @@ import { ENV_ANALYSIS_NODE_TYPES } from "./envAnalysisNodes";
 import { FAB_NODE_TYPES } from "./fabNodes";
 import { SITE_MASSING_NODE_TYPES } from "./siteMassingNodes";
 import { STRUCT_ANALYSIS_NODE_TYPES } from "./structAnalysisNodes";
+import { FACADE_NODE_TYPES } from "./facadeNodes";
+import { SITE_CIVIL_NODE_TYPES } from "./siteCivilNodes";
+import { SOLAR_MICROCLIMATE_NODE_TYPES } from "./solarMicroclimateNodes";
+import { THEATER_SIGHTLINE_NODE_TYPES } from "./theaterSightlineNodes";
 import { componentContents } from "../scene/component";
 import { profileBase, profileLoop } from "../scene/profile";
 import { toLocal } from "../scene/solid";
@@ -1195,6 +1199,10 @@ export const NODE_TYPES: readonly NodeType[] = [
   ...FAB_NODE_TYPES,
   ...SITE_MASSING_NODE_TYPES,
   ...STRUCT_ANALYSIS_NODE_TYPES,
+  ...FACADE_NODE_TYPES,
+  ...SITE_CIVIL_NODE_TYPES,
+  ...SOLAR_MICROCLIMATE_NODE_TYPES,
+  ...THEATER_SIGHTLINE_NODE_TYPES,
   {
     type: "draw",
     inputs: [curve("curve"), sol("solid"), { name: "surface", kind: "surface" }],
