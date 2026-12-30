@@ -140,6 +140,7 @@ import {
   bimSheetCommand,
   bimTagAllCommand,
   bimAutoCdCommand,
+  bimTraceWallsCommand,
   bimTakeoffCommand,
   bimViewCommand,
 } from "./commands/docCommands";
@@ -189,6 +190,7 @@ const BIM_COMMANDS = [
   bimDimCommand,
   bimTagAllCommand,
   bimAutoCdCommand,
+  bimTraceWallsCommand,
   bimSectionCommand,
   bimElevationCommand,
   bimCalloutCommand,

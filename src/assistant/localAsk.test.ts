@@ -34,7 +34,7 @@ describe("what the model is told", () => {
     expect(cat).not.toContain("settings.aikey");
     expect(cat).not.toContain("settings.assistant");
     expect(cat).not.toContain("file.quit");
-    expect(cat.split("\n").length).toBe(510);
+    expect(cat.split("\n").length).toBe(512);
   });
 
   it("encodes image attachments cleanly for Ollama and OpenAI-compatible runners", () => {

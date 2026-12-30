@@ -125,8 +125,14 @@ const UPDATABLE = [
   // Both are listed because this tool is vendored into three repositories that do
   // not upgrade on the same day, and a table that knew only one would silently
   // stop finding update targets on whichever side moved first.
+  // ⚠ `aarch64` rules MUST precede the generic `.AppImage` x86_64 fallback so ARM64
+  // AppImages write `linux-aarch64.json` instead of colliding with `linux-x86_64.json`.
+  [/_aarch64\.AppImage\.tar\.gz$/, "linux-aarch64", ["linux-aarch64"]],
+  [/_aarch64\.AppImage$/, "linux-aarch64", ["linux-aarch64"]],
   [/\.AppImage\.tar\.gz$/, "linux-x86_64", ["linux-x86_64"]],
   [/\.AppImage$/, "linux-x86_64", ["linux-x86_64"]],
+  [/_(arm64|aarch64)-setup\.nsis\.zip$/, "windows-aarch64", ["windows-aarch64-nsis", "windows-aarch64"]],
+  [/_(arm64|aarch64)-setup\.exe$/, "windows-aarch64", ["windows-aarch64-nsis", "windows-aarch64"]],
   [/_x64-setup\.nsis\.zip$/, "windows-x86_64", ["windows-x86_64-nsis", "windows-x86_64"]],
   [/_x64\.msi\.zip$/, "windows-x86_64", ["windows-x86_64-msi"]],
   [/_x64-setup\.exe$/, "windows-x86_64", ["windows-x86_64-nsis", "windows-x86_64"]],
@@ -137,7 +143,16 @@ const UPDATABLE = [
   [/_x64\.app\.tar\.gz$/, "darwin-x86_64", ["darwin-x86_64"]],
   [/_aarch64\.app\.tar\.gz$/, "darwin-aarch64", ["darwin-aarch64"]],
 ];
-const ALSO_UPLOAD = [/\.AppImage$/, /\.deb$/, /\.rpm$/, /\.msi$/, /-setup\.exe$/, /\.dmg$/];
+const ALSO_UPLOAD = [
+  /\.AppImage$/,
+  /\.deb$/,
+  /\.rpm$/,
+  /\.flatpak$/,
+  /\.pkg\.tar\.zst$/,
+  /\.msi$/,
+  /-setup\.exe$/,
+  /\.dmg$/,
+];
 
 const BUNDLE_DIR = (process.env.AMED_BUNDLE_DIR ?? "").trim() || "src-tauri/target/release/bundle";
 

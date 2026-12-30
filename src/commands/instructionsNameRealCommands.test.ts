@@ -495,6 +495,7 @@ describe("⚠⚠ an instruction a drafter reads names a command that EXISTS", ()
       // ⚠ 2026-12-30: 511 -> 514 (SHADERGRAPH, COMPGRAPHTEXT, GRAPHBAKEBIM).
       // ⚠ 2026-12-30: 514 -> 515 (PARAMETERIZE).
       // ⚠ 2026-12-30: 515 -> 516 (AUTOCD).
-    ).toBe(516);
+      // ⚠ 2026-12-30: 516 -> 518 (SECTIONBOX, BIMTRACE).
+    ).toBe(518);
   });
 });

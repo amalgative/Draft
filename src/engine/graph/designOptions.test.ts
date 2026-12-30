@@ -9,6 +9,8 @@ import {
   formatDesignOptionsCsv,
   listDesignOptions,
   runGoalSeekOptimizer,
+  runParetoExplorer,
+  saveParetoCandidateAsOption,
   snapshotDesignOption,
 } from "./designOptions";
 
@@ -103,8 +105,19 @@ describe("parametric design options", () => {
 
     const csv = formatDesignOptionsCsv(listDesignOptions(drawing));
     expect(csv.split("\n")[0]).toBe(
-      "Option,Entities,Curves,Solids,FloorAreaM2,EnvelopeAreaM2,FacadeToFloorRatio,VolumeM3,SolarKwhM2,DaylightFactorPct,EmbodiedCarbonKg",
+      "Option,Entities,Curves,Solids,FloorAreaM2,EnvelopeAreaM2,FacadeToFloorRatio,VolumeM3,SolarKwhM2,DaylightFactorPct,EmbodiedCarbonKg,MaxDeflectionMm,MaxUtilizationPct",
     );
     expect(csv.split("\n").length).toBe(opt.saved.length + 1);
+
+    const pareto = runParetoExplorer(drawing, {
+      xGoal: { metric: "floorAreaM2", mode: "maximize" },
+      yGoal: { metric: "embodiedCarbonKg", mode: "minimize" },
+      evaluations: 24,
+    });
+    expect(pareto.points.length).toBeGreaterThan(5);
+    expect(pareto.frontier.length).toBeGreaterThan(0);
+    expect(pareto.frontier.every((p) => p.paretoOptimal)).toBe(true);
+    const savedPf = saveParetoCandidateAsOption(drawing, pareto.frontier[0]!, "Trade-off 1");
+    expect(savedPf).not.toBeNull();
   });
 });

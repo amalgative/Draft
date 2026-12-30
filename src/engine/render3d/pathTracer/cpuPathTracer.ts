@@ -730,6 +730,12 @@ export class CpuPathTracer {
             nx = -nx;
             ny = -ny;
             nz = -nz;
+            if (bounce === 0 && (env.clipPlane || env.sectionBox) && env.sectionPocheColor) {
+              directR += thrR * env.sectionPocheColor[0];
+              directG += thrG * env.sectionPocheColor[1];
+              directB += thrB * env.sectionPocheColor[2];
+              break;
+            }
           }
 
           const mat = materials[triMatIndices[hit.triIndex] ?? 0] ?? DEFAULT_MAT;

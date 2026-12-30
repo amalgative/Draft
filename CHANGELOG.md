@@ -18,6 +18,27 @@ Versions are `X.Y.Z` with a channel suffix: **B**eta, **RC**, **R**elease.
 
 ---
 
+## 0.9.42 — 2026-12-30
+### Added
+
+- **Urban / Site Massing Nodes & Multi-Objective Pareto Explorer (`66 → 70` Node Graph Nodes):** added `setbackEnvelope`, `floorPlateStack`, `viewConeCheck`, and `parkingGrid` plus the **`Site Massing Study`** starter recipe, and an interactive **`Pareto`** frontier scatter explorer in `GraphPane` (`X` / `Y` minimize/maximize objectives, live frontier dots, click-to-preview, and **`Save Frontier`** into Design Options).
+- **3D Structural Frame FEA & Live Load-Path Utilization (`70 → 74` Node Graph Nodes):** added `supportPoint`, `pointLoad`, `frameAnalyze` (Euler-Bernoulli 3D beam-column solver with deflection, axial/bending stress, and utilization %), and `beamUtilization` (false-color heatmap curves + 3D structural tubes), plus the **`Structural Frame FEA`** starter recipe (`9 → 11` recipes) and `Defl mm` / `Util %` objectives in the Optimizer & Pareto explorer.
+- **6-Face `SECTIONBOX`, Dollhouse Auto-Hide, Path-Traced Poché & 1-Click Isometric Cutaway:** added `SECTIONBOX` (`view.sectionBox`, aliases `3DCLIPBOX`/`CUTAWAY`) with presets (`Top`, `Front`, `Right`, `Plan`, `IsoCutaway`) and camera-aware **`Dollhouse`** auto-hide, solid backface poché shading on clipped path-traced rays, and one-click **Iso Cutaway** / **Dollhouse** controls in Render Studio and the Render panel.
+- **2D Sketch / Underlay → Native BIM Auto-Trace (`BIMTRACE`) & `Plan-to-BIM` AI Skill:** added `BIMTRACE` (`bim.traceWalls`, aliases `TRACEWALLS`/`PLANTOBIM`) to pair double-line/centerline 2D walls, detect collinear door (swing arc) & window openings, snap L/T junctions, and generate closed BIM rooms, paired with the 9th built-in **`Plan-to-BIM`** AI skill.
+- **Expanded Cross-Platform Release Matrix (Linux ARM64, Flatpak, Arch & Windows ARM64):** added native Linux ARM64 (`aarch64`) builds alongside x64 across all five Linux formats (`AppImage`, `.deb`, `.rpm`, single-file `.flatpak`, and Arch `.pkg.tar.zst`) with `linux-aarch64` updater feeds and `glibc <= 2.35` compatibility, plus native Windows ARM64 NSIS (`_arm64-setup.exe`) installers with `windows-aarch64` updater feeds.
+
+### Changed
+
+- **21-Locale Parity & Command Register:** expanded the catalogue from `10,439` to **`10,469` keys (`100.0%`, `0 missing`)** across all 21 locales and updated `COMMAND_REGISTER` to **`518` commands / `1,001` aliases / `74` node types**.
+
+### Fixed
+
+- **macOS `macos-15-intel` Headless DMG Bundling:** hardened `.github/workflows/macos.yml` with `--ci`, Cargo caching, and a deterministic `hdiutil` DMG fallback so headless Finder `bundle_dmg.sh` races cannot break Intel or Apple Silicon release cuts.
+
+### Removed
+
+---
+
 ## 0.9.41 — 2026-12-30
 ### Added
 

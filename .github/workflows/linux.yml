@@ -49,9 +49,17 @@ permissions:
 
 jobs:
   build:
-    name: build AppImage, deb, rpm
+    name: build Linux bundles (${{ matrix.arch }})
     if: github.repository == 'amalgative/Draft' || github.event_name == 'workflow_dispatch'
-    runs-on: ubuntu-22.04
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x86_64
+            runner: ubuntu-22.04
+          - arch: aarch64
+            runner: ubuntu-24.04-arm
 
     steps:
       - uses: actions/checkout@v5
@@ -64,23 +72,41 @@ jobs:
           node-version: 22
           cache: npm
 
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            src-tauri/target
+          key: cargo-linux-${{ matrix.arch }}-${{ hashFiles('src-tauri/Cargo.lock') }}
+          restore-keys: |
+            cargo-linux-${{ matrix.arch }}-
+
       # ⚠⚠ Tauri needs the WebKitGTK stack, which the runner image does not carry.
       # ⚠ `libwebkit2gtk-4.1` and `libjavascriptcoregtk-4.1` are the Tauri 2 names;
       # the 4.0 packages are Tauri 1's and resolve to a webview this will not build
-      # against. ⚠ ubuntu-22.04 is pinned rather than `latest`: 24.04 ships a
-      # different WebKit and the AppImage's glibc floor rises with the runner, so
-      # "latest" silently narrows which distributions the build will run on.
-      # ⛔ That floor is now CHECKED: `npm run tauri:build` reads the glibc the
-      # binary needs (tools/glibcFloor.mjs), writes it into the .deb and .rpm
-      # dependencies, and with CI=true (set by Actions) FAILS before packaging
-      # when it is above 2.35, the README's Ubuntu 22.04 / Debian 12 promise.
-      - name: System dependencies
+      # against. ⚠ ubuntu-22.04 is pinned on x86_64 rather than `latest`: 24.04 ships
+      # a different WebKit and the AppImage's glibc floor rises with the runner. On
+      # aarch64, hosted `ubuntu-24.04-arm` builds inside a native arm64 `ubuntu:22.04`
+      # container so ARM64 binaries keep the same glibc <= 2.35 release floor.
+      # ⛔ That floor is CHECKED: `npm run tauri:build` reads the glibc the binary
+      # needs (tools/glibcFloor.mjs), writes it into the .deb and .rpm dependencies,
+      # and with CI=true FAILS before packaging when it is above 2.35.
+      - name: System dependencies (x86_64)
+        if: matrix.arch == 'x86_64'
         run: |
           sudo apt-get update
           sudo apt-get install -y \
             libwebkit2gtk-4.1-dev libjavascriptcoregtk-4.1-dev \
             libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev \
-            patchelf file desktop-file-utils rpm
+            patchelf file desktop-file-utils rpm zstd flatpak flatpak-builder
+
+      - name: System dependencies (aarch64 host)
+        if: matrix.arch == 'aarch64'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            zstd flatpak flatpak-builder
 
       # ⚠ Before `npm ci`: a kernel pinned anywhere but its public repository fails the
       # install with an error that reads like a broken dependency. This names the cause.
@@ -94,19 +120,9 @@ jobs:
 
       # ⛔⛔ AN UNSET SECRET IS NOT AN ABSENT ENV VAR. `${{ secrets.X }}` for a
       # secret that does not exist expands to the EMPTY STRING, and Tauri reads an
-      # empty key as a MALFORMED one — "incorrect updater private key password:
-      # Missing comment in secret key", which describes a key that exists and is
-      # wrong. On 2026-09-14 that message sent a reader hunting a password problem
-      # when the truth was that no key existed. Unsetting restores the honest one.
-      # ⚠⚠ GH_TOKEN is for the AppImage RUNTIME's auto-record (tools/runtimeAutoRecord.mjs,
-      # ruled 2026-10-20). appimagetool packs type2-runtime's moving `continuous`; when
-      # that is a runtime tools/appimage-licences.config.json does not record, the licence
-      # step reads its upstream build to record it — and GitHub serves a job's LOG only to
-      # an authenticated request, even for a public repository (anonymous: HTTP 403).
-      # ⚠ UNVERIFIED: whether this job's own GITHUB_TOKEN may read ANOTHER repository's job
-      # log. If it may not, the step FAILS saying "the token given cannot read it", and a
-      # token that can goes in the optional RUNTIME_LOG_TOKEN secret, which wins when set.
-      - name: Build the Linux bundles
+      # empty key as a MALFORMED one. Unsetting restores the honest error message.
+      - name: Build the Linux bundles (x86_64)
+        if: matrix.arch == 'x86_64'
         env:
           NODE_OPTIONS: --max-old-space-size=6144
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
@@ -118,22 +134,66 @@ jobs:
                  "The bundles are still built and uploaded; only the updater signature is missing."
             unset TAURI_SIGNING_PRIVATE_KEY TAURI_SIGNING_PRIVATE_KEY_PASSWORD
           fi
-          # ⛔⛔ `NO_STRIP=true`, matching `package.json`'s `tauri:build`. Without it
-          # the local container build fails outright with "failed to run linuxdeploy",
-          # and CI does NOT fail — it succeeds and produces a STRIPPED AppImage 24%
-          # smaller than the one that has been tested for weeks. A release must ship
-          # the shape that was tested. The literal `true`: `NO_STRIP=` EMPTY also
-          # disables stripping, so never "test" this by emptying it.
-          # ⛔⛔ `npm run tauri:build`, NOT `npx tauri build`: it is what puts the
-          # licences of the ~165 system libraries linuxdeploy copies into the
-          # AppImage (tools/appimage-licences.mjs), and it must run HERE, on the
-          # machine the libraries came from — this runner's dpkg names Ubuntu's
-          # packages, which are the ones this AppImage carries. It repacks the
-          # AppImage and re-signs it with the same key, and it FAILS the step when
-          # a library's owner or licence cannot be found. It sets NO_STRIP=true
-          # itself (tools/tauri-build.mjs); the prefix stays so this line still
-          # says what it builds.
-          NO_STRIP=true npm run tauri:build -- --bundles appimage,deb,rpm
+          NO_STRIP=true APPIMAGE_EXTRACT_AND_RUN=1 npm run tauri:build -- --bundles appimage,deb,rpm
+
+      - name: Build the Linux bundles (aarch64 in Ubuntu 22.04 container)
+        if: matrix.arch == 'aarch64'
+        env:
+          NODE_OPTIONS: --max-old-space-size=6144
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          GH_TOKEN: ${{ secrets.RUNTIME_LOG_TOKEN || github.token }}
+        run: |
+          set -euo pipefail
+          DOCKER_DIR="$(mktemp -d)"
+          trap 'rm -rf "$DOCKER_DIR"' EXIT
+          cat > "$DOCKER_DIR/Dockerfile" <<'EOF'
+          FROM ubuntu:22.04
+          ENV DEBIAN_FRONTEND=noninteractive
+          RUN apt-get update && apt-get install -y --no-install-recommends \
+            ca-certificates curl xz-utils git build-essential pkg-config libssl-dev \
+            libwebkit2gtk-4.1-dev libjavascriptcoregtk-4.1-dev \
+            libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev \
+            patchelf file desktop-file-utils rpm squashfs-tools xdg-utils \
+            && rm -rf /var/lib/apt/lists/*
+          RUN curl -fsSL "https://nodejs.org/dist/v22.14.0/node-v22.14.0-linux-arm64.tar.xz" \
+            | tar -xJ --strip-components=1 -C /usr/local
+          RUN curl -fsSL https://sh.rustup.rs | sh -s -- -y --default-toolchain stable
+          ENV PATH="/root/.cargo/bin:${PATH}"
+          EOF
+          docker build -t draft-linux-arm64:22.04 "$DOCKER_DIR"
+          mkdir -p "$HOME/.cargo/registry" "$HOME/.cargo/git"
+          ENV_ARGS=(
+            -e CI=true
+            -e NO_STRIP=true
+            -e APPIMAGE_EXTRACT_AND_RUN=1
+            -e NODE_OPTIONS=--max-old-space-size=6144
+            -e GH_TOKEN="$GH_TOKEN"
+          )
+          if [ -n "${TAURI_SIGNING_PRIVATE_KEY:-}" ]; then
+            ENV_ARGS+=(-e TAURI_SIGNING_PRIVATE_KEY="$TAURI_SIGNING_PRIVATE_KEY")
+            if [ -n "${TAURI_SIGNING_PRIVATE_KEY_PASSWORD:-}" ]; then
+              ENV_ARGS+=(-e TAURI_SIGNING_PRIVATE_KEY_PASSWORD="$TAURI_SIGNING_PRIVATE_KEY_PASSWORD")
+            fi
+          else
+            echo "::warning::TAURI_SIGNING_PRIVATE_KEY is not a repository secret." \
+                 "The bundles are still built and uploaded; only the updater signature is missing."
+          fi
+          docker run --rm \
+            -v "$PWD:/work" -w /work \
+            -v "$HOME/.cargo/registry:/root/.cargo/registry" \
+            -v "$HOME/.cargo/git:/root/.cargo/git" \
+            "${ENV_ARGS[@]}" \
+            draft-linux-arm64:22.04 \
+            npm run tauri:build -- --bundles appimage,deb,rpm
+          sudo chown -R "$(id -u):$(id -g)" src-tauri/target tools "$HOME/.cargo" 2>/dev/null || true
+
+      - name: Build Flatpak and Arch packages
+        run: |
+          set -euo pipefail
+          flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+          flatpak install --user -y --noninteractive flathub org.gnome.Platform//47 org.gnome.Sdk//47
+          node tools/linux-extra-packages.mjs --arch "${{ matrix.arch }}"
 
       # ⚠ The ARTEFACT, not the exit code: `tauri build` can fail at signing after
       # writing the bundles, and it can also fail before writing them. Only a file
@@ -142,7 +202,7 @@ jobs:
         if: always()
         run: |
           find src-tauri/target/release/bundle -maxdepth 2 -type f \
-            \( -name '*.AppImage' -o -name '*.deb' -o -name '*.rpm' -o -name '*.sig' \) \
+            \( -name '*.AppImage' -o -name '*.deb' -o -name '*.rpm' -o -name '*.flatpak' -o -name '*.pkg.tar.zst' -o -name '*.sig' \) \
             -printf '  %10s  %p\n' | sort -k2 || true
           if ! ls src-tauri/target/release/bundle/appimage/*.AppImage >/dev/null 2>&1; then
             echo "::error::no AppImage was produced — this is not a signing failure, the build did not get that far"
@@ -151,17 +211,13 @@ jobs:
           fi
 
       # ⛔ An AUTO-RECORDED runtime is written into the checkout, and nothing here commits.
-      # The AppImage already carries its licences; the RECORD must still reach the
-      # repository, so it is shown here and uploaded as its own artifact. Unzip it into
-      # tools/ of a checkout of the same ref and commit it (the next release's step 1
-      # refuses a dirty tree, so a local build that recorded one cannot be forgotten either).
       - name: An auto-recorded AppImage runtime
         id: runtime-record
         if: always()
         run: |
           changed="$(git status --porcelain -- tools/appimage-licences.config.json tools/appimage-texts)"
           if [ -n "$changed" ]; then
-            echo "::warning title=Commit the auto-recorded runtime::the build recorded a new AppImage runtime; it is uploaded as the 'appimage-runtime-record' artifact"
+            echo "::warning title=Commit the auto-recorded runtime::the build recorded a new AppImage runtime; it is uploaded as the 'appimage-runtime-record-${{ matrix.arch }}' artifact"
             printf '%s\n' "$changed"
             git diff -- tools/appimage-licences.config.json
             echo "changed=true" >> "$GITHUB_OUTPUT"
@@ -171,7 +227,7 @@ jobs:
         if: always() && steps.runtime-record.outputs.changed == 'true'
         uses: actions/upload-artifact@v7
         with:
-          name: appimage-runtime-record
+          name: appimage-runtime-record-${{ matrix.arch }}
           if-no-files-found: error
           path: |
             tools/appimage-licences.config.json
@@ -181,20 +237,22 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: amalgative-draft-linux
+          name: amalgative-draft-linux-${{ matrix.arch }}
           if-no-files-found: error
           path: |
             src-tauri/target/release/bundle/appimage/*.AppImage
             src-tauri/target/release/bundle/appimage/*.AppImage.sig
             src-tauri/target/release/bundle/deb/*.deb
             src-tauri/target/release/bundle/rpm/*.rpm
+            src-tauri/target/release/bundle/flatpak/*.flatpak
+            src-tauri/target/release/bundle/arch/*.pkg.tar.zst
 
       # ⚠ The build's own `src/version.ts` (regenerated by the build): `publish.mjs` reads the
       # `builtOn` the artefacts carry from it, not today's date.
       - name: Upload what the publish reads
         uses: actions/upload-artifact@v7
         with:
-          name: publish-inputs-linux
+          name: publish-inputs-linux-${{ matrix.arch }}
           if-no-files-found: error
           path: src/version.ts
 
@@ -225,12 +283,17 @@ jobs:
       # ⚠ AFTER the checkout: `publish.mjs` refuses an artefact older than version.json.
       - uses: actions/download-artifact@v8
         with:
-          name: amalgative-draft-linux
+          name: amalgative-draft-linux-x86_64
           path: src-tauri/target/release/bundle
 
       - uses: actions/download-artifact@v8
         with:
-          name: publish-inputs-linux
+          name: amalgative-draft-linux-aarch64
+          path: src-tauri/target/release/bundle
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: publish-inputs-linux-x86_64
           path: src
 
       # The plan, in the log, before anything is written.

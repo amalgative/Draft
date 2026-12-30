@@ -15,7 +15,8 @@ import { createGridChain, createWallFaceDimension, createWallOpeningChain, equal
 import type { Category } from "../element/category";
 import type { Dimension } from "../views/annotation";
 import { exportLinks, serializeLinks } from "../io/quantityLink";
-import { echoBimRefusal, finishBimSync, requireBimState } from "./bimContext";
+import { echoBimRefusal, finishBimSync, requireBimLevel, requireBimState } from "./bimContext";
+import { tracePlanToBim } from "../ops/planTrace";
 
 export const bimViewCommand: CommandDef = {
   id: "bim.view",
@@ -489,6 +490,49 @@ export const bimAutoCdCommand: CommandDef = {
         viewports: String(viewports),
         dims: String(cd.dimsAdded),
         tags: String(cd.tagsAdded),
+      }),
+    );
+  },
+};
+
+export const bimTraceWallsCommand: CommandDef = {
+  id: "bim.traceWalls",
+  title: "Trace Plan to BIM",
+  aliases: ["bimtrace", "tracewalls", "plantobim"],
+  docKinds: ["ambd"],
+  async run(ctx) {
+    const state = requireBimState(ctx);
+    if (!state) return;
+    const level = requireBimLevel(ctx, state.model);
+    if (!level) return;
+
+    const sel = await ctx.getSelection({
+      prompt: t("bim.trace.promptSelect"),
+      useExisting: true,
+    });
+    if (sel.kind !== "selection") return;
+
+    const sketchEntities = sel.ids
+      .map((id) => ctx.drawing.get(id))
+      .filter((e): e is NonNullable<typeof e> => e != null && !elementOfEmitted(e));
+
+    if (sketchEntities.length === 0) {
+      ctx.echo(t("bim.trace.refuse.noneEligible"), "error");
+      return;
+    }
+
+    const res = tracePlanToBim(state.model, sketchEntities, level.id);
+    if (res.wallsAdded === 0) {
+      ctx.echo(t("bim.trace.refuse.noneEligible"), "error");
+      return;
+    }
+    finishBimSync(ctx, state, t("cmd.bim.traceWalls.title"));
+    ctx.echo(
+      t("bim.trace.echo.done", {
+        walls: String(res.wallsAdded),
+        doors: String(res.doorsAdded),
+        windows: String(res.windowsAdded),
+        rooms: String(res.roomsAdded),
       }),
     );
   },

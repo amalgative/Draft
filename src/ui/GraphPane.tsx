@@ -31,9 +31,13 @@ import {
   listDesignOptions,
   onDesignOptionsChange,
   runGoalSeekOptimizer,
+  runParetoExplorer,
+  saveParetoCandidateAsOption,
   snapshotDesignOption,
   type OptimizeMetric,
   type OptimizeMode,
+  type ParetoCandidate,
+  type ParetoExploreResult,
 } from "../engine/graph/designOptions";
 import { requestAskFocus, setAskDraft } from "../assistant/askThread";
 import { bus } from "../ipc/bus";
@@ -98,6 +102,51 @@ const CMP_TH_MID: React.CSSProperties = { padding: "2px 6px" };
 const CMP_TH_RIGHT: React.CSSProperties = { padding: "2px 0 2px 6px" };
 const CMP_TD_LEFT: React.CSSProperties = { textAlign: "left", padding: "2px 6px 2px 0", color: "var(--text)" };
 const CMP_TD_MID: React.CSSProperties = { padding: "2px 6px" };
+const PARETO_BAR_STYLE: React.CSSProperties = {
+  display: "flex",
+  flexDirection: "column",
+  gap: 6,
+  padding: "6px 8px",
+  borderBottom: "1px solid var(--border, #2a2d33)",
+  background: "color-mix(in srgb, #a78bfa 7%, var(--bg-panel))",
+  fontSize: 10.5,
+  flex: "0 0 auto",
+};
+const PARETO_ROW_STYLE: React.CSSProperties = {
+  display: "flex",
+  alignItems: "center",
+  gap: 6,
+  flexWrap: "wrap",
+};
+const PARETO_RUN_BTN_STYLE: React.CSSProperties = {
+  height: 22,
+  padding: "0 8px",
+  borderRadius: 3,
+  border: "1px solid #a78bfa",
+  background: "rgba(167, 139, 250, 0.2)",
+  color: "#c4b5fd",
+  font: "inherit",
+  fontWeight: 600,
+  cursor: "pointer",
+};
+const PARETO_SAVE_BTN_STYLE: React.CSSProperties = {
+  height: 22,
+  padding: "0 8px",
+  borderRadius: 3,
+  border: "1px solid var(--border)",
+  background: "transparent",
+  color: "var(--text)",
+  font: "inherit",
+  cursor: "pointer",
+};
+const PARETO_SVG_STYLE: React.CSSProperties = {
+  width: 260,
+  height: 132,
+  borderRadius: 4,
+  border: "1px solid var(--border)",
+  background: "var(--bg)",
+  display: "block",
+};
 
 function roundedRectPath(
   ctx: CanvasRenderingContext2D,
@@ -779,6 +828,13 @@ export function GraphPane({
   const [optTarget, setOptTarget] = useState("100");
   const [optStatus, setOptStatus] = useState<string | null>(null);
   const [optTick, setOptTick] = useState(0);
+  const [paretoOpen, setParetoOpen] = useState(false);
+  const [paretoXMetric, setParetoXMetric] = useState<OptimizeMetric>("floorAreaM2");
+  const [paretoXMode, setParetoXMode] = useState<"minimize" | "maximize">("maximize");
+  const [paretoYMetric, setParetoYMetric] = useState<OptimizeMetric>("embodiedCarbonKg");
+  const [paretoYMode, setParetoYMode] = useState<"minimize" | "maximize">("minimize");
+  const [paretoResult, setParetoResult] = useState<ParetoExploreResult | null>(null);
+  const [activeParetoId, setActiveParetoId] = useState<string | null>(null);
 
   const panFrom = useRef<{ x: number; y: number } | null>(null);
   const spaceDown = useRef(false);
@@ -1151,7 +1207,7 @@ export function GraphPane({
                 padding: "3px 8px",
                 borderBottom: "1px solid var(--border, #2a2d33)",
                 background: "var(--bg)",
-                font: "10.5px system-ui, sans-serif",
+                fontSize: 10.5,
                 overflowX: "auto",
                 flex: "0 0 auto",
               }}
@@ -1261,8 +1317,204 @@ export function GraphPane({
               >
                 {t("graphPane.options.optimize")}
               </button>
+              <button
+                type="button"
+                data-testid="graph-pareto-toggle"
+                aria-pressed={paretoOpen}
+                onClick={() => setParetoOpen((v) => !v)}
+                style={{
+                  padding: "1px 6px",
+                  borderRadius: 3,
+                  border: paretoOpen ? "1px solid #a78bfa" : "1px solid var(--border)",
+                  background: paretoOpen ? "rgba(167, 139, 250, 0.16)" : "transparent",
+                  color: paretoOpen ? "#c4b5fd" : "var(--text-dim)",
+                  font: "inherit",
+                  cursor: "pointer",
+                  flexShrink: 0,
+                }}
+              >
+                {t("graphPane.pareto.toggle")}
+              </button>
             </div>
           )}
+          {/* Multi-Objective Pareto Trade-Off Explorer */}
+          {paretoOpen && graph.nodes.length > 0 && (() => {
+            const metricOptions = [
+              { value: "floorAreaM2", label: t("graphPane.optimize.metric.floorArea") },
+              { value: "envelopeAreaM2", label: t("graphPane.optimize.metric.envelope") },
+              { value: "facadeToFloorRatio", label: t("graphPane.optimize.metric.ratio") },
+              { value: "volumeM3", label: t("graphPane.optimize.metric.volume") },
+              { value: "solarKwhM2", label: t("graphPane.optimize.metric.solar") },
+              { value: "daylightFactorPct", label: t("graphPane.optimize.metric.daylight") },
+              { value: "embodiedCarbonKg", label: t("graphPane.optimize.metric.carbon") },
+              { value: "maxDeflectionMm", label: t("graphPane.optimize.metric.deflection") },
+              { value: "maxUtilizationPct", label: t("graphPane.optimize.metric.utilization") },
+            ];
+            const dirOptions = [
+              { value: "maximize", label: t("graphPane.optimize.mode.max") },
+              { value: "minimize", label: t("graphPane.optimize.mode.min") },
+            ];
+            const pts = paretoResult?.points ?? [];
+            const frontier = paretoResult?.frontier ?? [];
+            let minX = Infinity;
+            let maxX = -Infinity;
+            let minY = Infinity;
+            let maxY = -Infinity;
+            for (const p of pts) {
+              if (p.x < minX) minX = p.x;
+              if (p.x > maxX) maxX = p.x;
+              if (p.y < minY) minY = p.y;
+              if (p.y > maxY) maxY = p.y;
+            }
+            const spanX = Math.max(1e-6, maxX - minX);
+            const spanY = Math.max(1e-6, maxY - minY);
+            const sx = (v: number) => 18 + ((v - minX) / spanX) * 224;
+            const sy = (v: number) => 114 - ((v - minY) / spanY) * 96;
+            const polyPoints = frontier.map((p) => `${sx(p.x).toFixed(1)},${sy(p.y).toFixed(1)}`).join(" ");
+            const applyCandidate = (cand: ParetoCandidate) => {
+              setActiveParetoId(cand.id);
+              const nextG = applyDesignOptionGraph(drawing.nodeGraph(), {
+                id: cand.id,
+                name: cand.id,
+                createdAt: 0,
+                numberParams: cand.params,
+                metrics: cand.metrics,
+              });
+              void runGesture(session, nodeTextCommand, [printGraph(nextG)]).catch(() => {});
+            };
+            const activePt = pts.find((p) => p.id === activeParetoId) ?? frontier[0] ?? null;
+            const activeReadout = activePt
+              ? [activePt.x.toFixed(1), activePt.y.toFixed(1)].join(" / ")
+              : "";
+            return (
+              <div data-testid="graph-pareto-panel" style={PARETO_BAR_STYLE}>
+                <div style={PARETO_ROW_STYLE}>
+                  <span style={{ color: "var(--text-dim)" }}>X</span>
+                  <div style={{ width: 122 }}>
+                    <Select
+                      ariaLabel={t("graphPane.pareto.xAxis")}
+                      value={paretoXMetric}
+                      options={metricOptions}
+                      onChange={(val) => setParetoXMetric(val as OptimizeMetric)}
+                    />
+                  </div>
+                  <div style={{ width: 78 }}>
+                    <Select
+                      ariaLabel={t("graphPane.pareto.xDir")}
+                      value={paretoXMode}
+                      options={dirOptions}
+                      onChange={(val) => setParetoXMode(val as "minimize" | "maximize")}
+                    />
+                  </div>
+                  <span style={{ color: "var(--text-dim)" }}>Y</span>
+                  <div style={{ width: 122 }}>
+                    <Select
+                      ariaLabel={t("graphPane.pareto.yAxis")}
+                      value={paretoYMetric}
+                      options={metricOptions}
+                      onChange={(val) => setParetoYMetric(val as OptimizeMetric)}
+                    />
+                  </div>
+                  <div style={{ width: 78 }}>
+                    <Select
+                      ariaLabel={t("graphPane.pareto.yDir")}
+                      value={paretoYMode}
+                      options={dirOptions}
+                      onChange={(val) => setParetoYMode(val as "minimize" | "maximize")}
+                    />
+                  </div>
+                  <button
+                    type="button"
+                    data-testid="graph-pareto-run"
+                    style={PARETO_RUN_BTN_STYLE}
+                    onClick={() => {
+                      const res = runParetoExplorer(drawing, {
+                        xGoal: { metric: paretoXMetric, mode: paretoXMode },
+                        yGoal: { metric: paretoYMetric, mode: paretoYMode },
+                      });
+                      setParetoResult(res);
+                      setActiveParetoId(res.frontier[0]?.id ?? null);
+                    }}
+                  >
+                    {t("graphPane.pareto.explore")}
+                  </button>
+                  {frontier.length > 0 && (
+                    <button
+                      type="button"
+                      data-testid="graph-pareto-save-frontier"
+                      style={PARETO_SAVE_BTN_STYLE}
+                      onClick={() => {
+                        const picks = frontier.slice(0, 3);
+                        for (let i = 0; i < picks.length; i++) {
+                          saveParetoCandidateAsOption(drawing, picks[i]!);
+                        }
+                        setCompareOpen(true);
+                      }}
+                    >
+                      {t("graphPane.pareto.saveFrontier")}
+                    </button>
+                  )}
+                </div>
+                {pts.length > 0 && (
+                  <div style={PARETO_ROW_STYLE}>
+                    <svg
+                      data-testid="graph-pareto-chart"
+                      viewBox="0 0 260 132"
+                      style={PARETO_SVG_STYLE}
+                      role="img"
+                      aria-label={t("graphPane.pareto.chartAria")}
+                    >
+                      <line x1={18} y1={114} x2={242} y2={114} stroke="rgba(148,163,184,0.35)" strokeWidth={1} />
+                      <line x1={18} y1={18} x2={18} y2={114} stroke="rgba(148,163,184,0.35)" strokeWidth={1} />
+                      {frontier.length >= 2 && (
+                        <polyline
+                          points={polyPoints}
+                          fill="none"
+                          stroke="#a78bfa"
+                          strokeWidth={1.6}
+                          strokeDasharray="3 2"
+                        />
+                      )}
+                      {pts.map((p) => {
+                        const cx = sx(p.x);
+                        const cy = sy(p.y);
+                        const isSelected = p.id === activeParetoId;
+                        const fill = isSelected ? "#38bdf8" : p.paretoOptimal ? "#4ade80" : "#64748b";
+                        const radius = isSelected ? 4.5 : p.paretoOptimal ? 3.5 : 2.3;
+                        const opacity = p.paretoOptimal || isSelected ? 1 : 0.55;
+                        return (
+                          <circle
+                            key={p.id}
+                            cx={cx}
+                            cy={cy}
+                            r={radius}
+                            fill={fill}
+                            fillOpacity={opacity}
+                            style={{ cursor: "pointer" }}
+                            onClick={() => applyCandidate(p)}
+                          />
+                        );
+                      })}
+                    </svg>
+                    <div style={{ display: "flex", flexDirection: "column", gap: 3, fontSize: 10, color: "var(--text-dim)" }}>
+                      <span>
+                        {t("graphPane.pareto.summary", {
+                          frontier: String(frontier.length),
+                          total: String(pts.length),
+                        })}
+                      </span>
+                      {activeReadout && (
+                        <span style={{ fontFamily: "ui-monospace, monospace", color: "var(--text)" }}>
+                          {activeReadout}
+                        </span>
+                      )}
+                      <span>{t("graphPane.pareto.clickHint")}</span>
+                    </div>
+                  </div>
+                )}
+              </div>
+            );
+          })()}
           {/* Goal-Seeking Optimizer Bar */}
           {optimizeOpen && graph.nodes.length > 0 && (
             <div
@@ -1274,7 +1526,7 @@ export function GraphPane({
                 padding: "4px 8px",
                 borderBottom: "1px solid var(--border, #2a2d33)",
                 background: "color-mix(in srgb, #38bdf8 8%, var(--bg-panel))",
-                font: "10.5px system-ui, sans-serif",
+                fontSize: 10.5,
                 flex: "0 0 auto",
                 flexWrap: "wrap",
               }}
@@ -1291,6 +1543,8 @@ export function GraphPane({
                     { value: "solarKwhM2", label: t("graphPane.optimize.metric.solar") },
                     { value: "daylightFactorPct", label: t("graphPane.optimize.metric.daylight") },
                     { value: "embodiedCarbonKg", label: t("graphPane.optimize.metric.carbon") },
+                    { value: "maxDeflectionMm", label: t("graphPane.optimize.metric.deflection") },
+                    { value: "maxUtilizationPct", label: t("graphPane.optimize.metric.utilization") },
                     { value: "entities", label: t("graphPane.optimize.metric.entities") },
                     { value: "totalLength", label: t("graphPane.optimize.metric.length") },
                   ]}

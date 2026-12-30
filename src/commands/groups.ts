@@ -552,7 +552,7 @@ export const COMMAND_GROUPS: Record<CommandCategory, readonly CommandGroup[]> = 
     },
     {
       title: "Render & Lighting",
-      commands: ["view.render", "view.lighting"],
+      commands: ["view.render", "view.lighting", "view.sectionBox"],
     },
     {
       title: "3D Views",
@@ -661,6 +661,7 @@ export const COMMAND_GROUPS: Record<CommandCategory, readonly CommandGroup[]> = 
         "bim.place",
         "bim.tagAll",
         "bim.autoCd",
+        "bim.traceWalls",
         "bim.publish",
         "bim.dwgSheet",
       ],

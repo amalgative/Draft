@@ -292,6 +292,7 @@ function authoredMenus(): Menu[] {
         item("view.pane3d", "3D Pane", true, "menuItem.view.pane3d"),
         item("view.visualStyle", "Visual Style…", false, "menuItem.view.visualStyle"),
         item("view.lighting", "3D Lighting…", false, "menuItem.view.lighting"),
+        item("view.sectionBox"),
         item("view.render", "Render…", false, "menuItem.view.render"),
         item("view.vports", "Viewports…", false, "menuItem.view.vports"),
       ],
@@ -539,8 +540,8 @@ export function aliasOf(i: MenuItem): string {
  * type: the whole point of a two-letter alias is that it is what the hand
  * learns.
  *
- * **227 of the 409 commands this menu names have one**, out of 260 in the whole
- * registry of 516 — the shorthands re-measured 2026-12-29, across all commands
+ * **228 of the 411 commands this menu names have one**, out of 261 in the whole
+ * registry of 518 — the shorthands re-measured 2026-12-30, across all commands
  * below, with `shorthandAlias(def, registry.aliasOverrides()) !== ""`.
  *
  * ⚠ 2026-12-14 (Track 2): `SURFREBUILD` (`srebuild`), `SURFEXTRACTISO` (`sextractiso`),

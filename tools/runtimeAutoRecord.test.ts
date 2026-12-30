@@ -100,6 +100,8 @@ test("⛔⛔ fedfad5, from what upstream served: recorded automatically, and equ
   // recorder can reproduce; everything else must be identical.
   const facts = (e: typeof HAND) => ({
     ...e,
+    // This fixture exercises the x86_64 auto-record path only; HAND also carries the aarch64 digest.
+    digest: { x86_64: e.digest.x86_64 },
     read: undefined,
     recordedBy: undefined,
     components: e.components.map((c: { name: string; sourceCode: string[] }) => ({ ...c, from: undefined, sourceCode: c.name === "zlib" ? c.sourceCode.slice(0, 1) : c.sourceCode })),

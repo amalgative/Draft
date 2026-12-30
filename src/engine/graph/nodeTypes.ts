@@ -15,6 +15,8 @@ import { SURFACE_NODE_TYPES } from "./surfaceNodes";
 import { ARCH_NODE_TYPES } from "./archNodes";
 import { ENV_ANALYSIS_NODE_TYPES } from "./envAnalysisNodes";
 import { FAB_NODE_TYPES } from "./fabNodes";
+import { SITE_MASSING_NODE_TYPES } from "./siteMassingNodes";
+import { STRUCT_ANALYSIS_NODE_TYPES } from "./structAnalysisNodes";
 import { componentContents } from "../scene/component";
 import { profileBase, profileLoop } from "../scene/profile";
 import { toLocal } from "../scene/solid";
@@ -1191,6 +1193,8 @@ export const NODE_TYPES: readonly NodeType[] = [
   ...ARCH_NODE_TYPES,
   ...ENV_ANALYSIS_NODE_TYPES,
   ...FAB_NODE_TYPES,
+  ...SITE_MASSING_NODE_TYPES,
+  ...STRUCT_ANALYSIS_NODE_TYPES,
   {
     type: "draw",
     inputs: [curve("curve"), sol("solid"), { name: "surface", kind: "surface" }],

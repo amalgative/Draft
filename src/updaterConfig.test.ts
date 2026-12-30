@@ -85,7 +85,9 @@ describe("the updater is wired to the path publish.mjs actually writes", () => {
     expect([...new Set(targets)].sort(), "could not read publish.mjs's UPDATABLE targets").toEqual([
       "darwin-aarch64",
       "darwin-x86_64",
+      "linux-aarch64",
       "linux-x86_64",
+      "windows-aarch64",
       "windows-x86_64",
     ]);
     for (const t of new Set(targets)) {

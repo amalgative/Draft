@@ -9,7 +9,7 @@ function runGraph(codeNodes: Parameters<typeof evaluateGraph>[0]) {
 }
 
 describe("computational architecture & BIM-bridge nodes", () => {
-  it("registers all 11 arch nodes bringing NODE_TYPES to 66 (with env & fab nodes)", () => {
+  it("registers all 11 arch nodes bringing NODE_TYPES to 74 (with env, fab, site & struct nodes)", () => {
     for (const name of [
       "remap",
       "attractor",
@@ -25,7 +25,7 @@ describe("computational architecture & BIM-bridge nodes", () => {
     ]) {
       expect(nodeTypeOf(name), name).toBeDefined();
     }
-    expect(NODE_TYPES.length).toBe(66);
+    expect(NODE_TYPES.length).toBe(74);
   });
 
   it("remaps numeric values using parameter defaults and optional clamping", () => {

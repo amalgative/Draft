@@ -66,6 +66,16 @@ jobs:
           node-version: 22
           cache: npm
 
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            src-tauri/target
+          key: cargo-macos-${{ matrix.arch }}-${{ hashFiles('src-tauri/Cargo.lock') }}
+          restore-keys: |
+            cargo-macos-${{ matrix.arch }}-
+
       # ⚠ Before `npm ci`: a kernel pinned anywhere but its public repository fails the
       # install with an error that reads like a broken dependency. This names the cause.
       - name: The kernel is pinned to its public repository
@@ -93,7 +103,28 @@ jobs:
           fi
           unset APPLE_SIGNING_IDENTITY
           rustup target add "${{ matrix.target }}"
-          npx tauri build --target "${{ matrix.target }}" --bundles app,dmg
+          if ! npx tauri build --ci --target "${{ matrix.target }}" --bundles app,dmg; then
+            APP_BUNDLE="src-tauri/target/${{ matrix.target }}/release/bundle/macos/Amalgative Draft.app"
+            if [ ! -d "$APP_BUNDLE" ]; then
+              echo "::error::macOS build failed before producing Amalgative Draft.app"
+              exit 1
+            fi
+            echo "::warning::tauri build exited non-zero after producing .app (likely headless bundle_dmg.sh); falling back to tauri bundle --bundles app + hdiutil"
+            if ! ls "src-tauri/target/${{ matrix.target }}/release/bundle/macos/"*.app.tar.gz >/dev/null 2>&1; then
+              npx tauri bundle --ci --target "${{ matrix.target }}" --bundles app
+            fi
+            if ! ls "src-tauri/target/${{ matrix.target }}/release/bundle/dmg/"*.dmg >/dev/null 2>&1; then
+              VER="$(node -p "require('./src-tauri/tauri.conf.json').version")"
+              DMG_DIR="src-tauri/target/${{ matrix.target }}/release/bundle/dmg"
+              DMG_OUT="${DMG_DIR}/Amalgative Draft_${VER}_${{ matrix.arch }}.dmg"
+              STAGE="$(mktemp -d)"
+              trap 'rm -rf "$STAGE"' EXIT
+              cp -R "$APP_BUNDLE" "$STAGE/"
+              ln -s /Applications "$STAGE/Applications"
+              mkdir -p "$DMG_DIR"
+              hdiutil create -volname "Amalgative Draft" -srcfolder "$STAGE" -ov -format UDZO "$DMG_OUT"
+            fi
+          fi
           shopt -s nullglob
           for f in "src-tauri/target/${{ matrix.target }}/release/bundle/macos/"*.app.tar.gz; do
             stem="${f%.app.tar.gz}"

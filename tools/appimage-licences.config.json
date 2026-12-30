@@ -90,7 +90,8 @@
         "commit": "fedfad51acc2860b2916a1eef32ba4a500ff31ef",
         "built": "type2-runtime continuous release of 2026-10-19, GitHub Actions run 39320578745, job 'build (x86_64, ubuntu-24.04)' in alpine:3.21",
         "digest": {
-          "x86_64": "617aa77314d57c8b8e4fae9c3f0b35af7b30d5529cb69e98f64f92510ed98a46"
+          "x86_64": "617aa77314d57c8b8e4fae9c3f0b35af7b30d5529cb69e98f64f92510ed98a46",
+          "aarch64": "9a72a744d221576c9347ec074243acc5c3c7568896b12714e0e82e9f0bf47900"
         },
         "source": "https://github.com/AppImage/type2-runtime/tree/fedfad51acc2860b2916a1eef32ba4a500ff31ef",
         "read": "2026-10-19",
@@ -177,6 +178,18 @@
         "version": "continuous (5735cc5)",
         "license": "MIT",
         "built": "AppImageKit's continuous release (target 5735cc5), mirrored by Tauri's bundler as tauri-apps/binary-releases 'apprun-old' AppRun-x86_64; the two are byte-identical (sha256 f30140a4…)",
+        "texts": ["tools/appimage-texts/AppImage/AppImageKit@5735cc5/LICENSE", "tools/appimage-texts/AppImage/AppImageKit@5735cc5/src-AppRun.c-lines-1-26.txt"],
+        "from": "github.com/AppImage/AppImageKit LICENSE at 5735cc5bed206497cddfbd2a75e1982c2606c35d, and the licence block that opens its src/AppRun.c (lines 1-26, verbatim; it adds a second copyright line), read 2026-10-13. src/AppRun.c last changed in 2d36ff7 (2019-07-07) and LICENSE in 2020, so both are what any later build compiled.",
+        "sourceCode": ["https://github.com/AppImage/AppImageKit/blob/5735cc5bed206497cddfbd2a75e1982c2606c35d/src/AppRun.c"]
+      },
+      "072f17c0895a85c490282fe5395c5007e5fc75da727e553b3b8fb680feb11578": {
+        "arch": "aarch64",
+        "dir": "apprun-AppImageKit",
+        "name": "AppImageKit AppRun",
+        "sourceName": "AppImageKit",
+        "version": "continuous (5735cc5)",
+        "license": "MIT",
+        "built": "AppImageKit's continuous release (target 5735cc5), mirrored by Tauri's bundler as tauri-apps/binary-releases 'apprun-old' AppRun-aarch64 (sha256 072f17c0…)",
         "texts": ["tools/appimage-texts/AppImage/AppImageKit@5735cc5/LICENSE", "tools/appimage-texts/AppImage/AppImageKit@5735cc5/src-AppRun.c-lines-1-26.txt"],
         "from": "github.com/AppImage/AppImageKit LICENSE at 5735cc5bed206497cddfbd2a75e1982c2606c35d, and the licence block that opens its src/AppRun.c (lines 1-26, verbatim; it adds a second copyright line), read 2026-10-13. src/AppRun.c last changed in 2d36ff7 (2019-07-07) and LICENSE in 2020, so both are what any later build compiled.",
         "sourceCode": ["https://github.com/AppImage/AppImageKit/blob/5735cc5bed206497cddfbd2a75e1982c2606c35d/src/AppRun.c"]

@@ -10,7 +10,9 @@ export interface GraphRecipeDef {
     | "radialRibs"
     | "attractorFacade"
     | "structuralBay"
-    | "waffleFabrication";
+    | "waffleFabrication"
+    | "siteMassing"
+    | "structuralFrame";
   readonly titleKey: StringKey;
   readonly descKey: StringKey;
   readonly code: string;
@@ -194,6 +196,43 @@ export const GRAPH_RECIPES: readonly GraphRecipeDef[] = [
       "outParts = draw(curve: nest.nested) @ 980,260",
       "outSheet = draw(curve: nest.sheets) @ 980,360",
       "outEtch = draw(curve: etch.labels) @ 980,460",
+    ].join("\n"),
+  },
+  {
+    id: "siteMassing",
+    titleKey: "graphRecipe.siteMassing.title",
+    descKey: "graphRecipe.siteMassing.desc",
+    code: [
+      "zero = number(value: 0) @ 20,40 [group:Lot]",
+      "lotW = number(value: 32000) @ 20,120 [group:Lot]",
+      "lotD = number(value: 24000) @ 20,200 [group:Lot]",
+      "p0 = point(x: zero.value, y: zero.value) @ 220,60 [group:Lot]",
+      "p1 = point(x: lotW.value, y: lotD.value) @ 220,160 [group:Lot]",
+      "lot = rectangle(corner: p0.point, opposite: p1.point) @ 420,110 [group:Lot]",
+      "env = setbackEnvelope(lot: lot.curve, setback: 3000, maxHeight: 21600, stepbackZ: 10800, stepback: 2500) @ 640,60 [group:Massing]",
+      "stack = floorPlateStack(footprint: env.footprint, floors: 6, floorHeight: 3600, slabThickness: 250, taperPct: 12) @ 640,220 [group:Massing]",
+      "carbon = embodiedCarbonKg(solids: stack.slabs, material: \"concrete\") @ 900,260 [group:Metrics]",
+      "outEnv = draw(solid: env.envelope) @ 920,60",
+      "outSlabs = draw(solid: stack.slabs) @ 920,160",
+    ].join("\n"),
+  },
+  {
+    id: "structuralFrame",
+    titleKey: "graphRecipe.structuralFrame.title",
+    descKey: "graphRecipe.structuralFrame.desc",
+    code: [
+      "zero = number(value: 0) @ 20,40 [group:Frame]",
+      "span = number(value: 8000) @ 20,120 [group:Frame]",
+      "bayD = number(value: 5000) @ 20,200 [group:Frame]",
+      "p0 = point(x: zero.value, y: zero.value) @ 220,40 [group:Frame]",
+      "p1 = point(x: span.value, y: zero.value) @ 220,130 [group:Frame]",
+      "p2 = point(x: span.value, y: bayD.value) @ 220,220 [group:Frame]",
+      "bay = rectangle(corner: p0.point, opposite: p2.point) @ 440,120 [group:Frame]",
+      "sup = supportPoint(point: p0.point, fixity: \"pinned\") @ 440,280 [group:Loads]",
+      "load = pointLoad(point: p1.point, fzKn: -60) @ 440,380 [group:Loads]",
+      "fea = frameAnalyze(members: bay.curve, supports: sup.support, loadAt: load.at, loadKn: load.loadKn, material: \"steel\", depthMm: 300, widthMm: 150, uniformLoadKnM: 12) @ 700,140 [group:Analysis]",
+      "heat = beamUtilization(members: bay.curve, utilizationPct: fea.utilizationPct, sectionMm: 180, limitPct: 100) @ 960,140 [group:Analysis]",
+      "outHeat = draw(curve: heat.heatmap, solid: heat.tubes) @ 1200,140",
     ].join("\n"),
   },
 ] as const;

@@ -221,9 +221,9 @@ const REGISTER: Record<string, string> = {
   // Shortcuts cheat-sheet modal sits above dock and floating panels.
   "ui/ShortcutsCheatSheetModal.tsx:150": "1200",
   // Composition guide overlay sits over the Render Studio canvas below compare wipe.
-  "ui/viewports/RenderWorkspaceViewport.tsx:4084": "4",
+  "ui/viewports/RenderWorkspaceViewport.tsx:4164": "4",
   // Compare A/B wipe overlay sits above composition guide inside Render Studio.
-  "ui/viewports/RenderWorkspaceViewport.tsx:4107": "8",
+  "ui/viewports/RenderWorkspaceViewport.tsx:4187": "8",
   // Floating BIM tool options bar sits above the 2D canvas, below floating palettes.
   "bim/ui/BimToolOptionsBar.tsx:140": "60",
   // Spec Studio export dropdown popover sits above the viewport body.

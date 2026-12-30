@@ -24,6 +24,7 @@ import {
   applyLightingPreset,
   BACKDROP_MODES,
   COMPOSITION_GUIDES,
+  DEFAULT_SECTION_BOX,
   ENVIRONMENT_LOOK_PRESETS,
   getLightingState,
   removeSceneLight,
@@ -39,6 +40,7 @@ import {
   type SceneLightKind,
   type SkyMode,
 } from "../../engine/render3d/lightingRig";
+import { sectionBoxForPreset } from "../../engine/render3d/turntablePlan";
 import { VISUAL_STYLES, visualStyleLabel, type VisualStyle } from "../../engine/render3d/visualStyle";
 import { applyVisualStyle } from "../../commands/view/visualStyleCommands";
 import {
@@ -3497,6 +3499,84 @@ export function RenderWorkspaceViewport({
                   </label>
                 </div>
               )}
+              <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+                <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 6 }}>
+                  <label style={{ display: "flex", alignItems: "center", gap: 5, cursor: "pointer", color: "var(--text)" }}>
+                    <input
+                      type="checkbox"
+                      data-testid="render-studio-sectionbox-toggle"
+                      checked={rig.sectionBox.enabled}
+                      onChange={(e) => updateLightingState({ sectionBox: { enabled: e.target.checked } })}
+                    />
+                    {t("renderPanel.sectionBox.enable")}
+                  </label>
+                  <button
+                    type="button"
+                    data-testid="render-studio-iso-cutaway"
+                    onClick={() =>
+                      updateLightingState({
+                        projection: "orthographic",
+                        sectionBox: { ...sectionBoxForPreset("isoCutaway"), enabled: true, showCaps: true, dollhouse: false },
+                      })
+                    }
+                    style={{
+                      padding: "2px 6px",
+                      borderRadius: 3,
+                      border: "1px solid var(--accent)",
+                      background: "color-mix(in srgb, var(--accent) 14%, transparent)",
+                      color: "var(--accent)",
+                      font: "inherit",
+                      cursor: "pointer",
+                    }}
+                  >
+                    {t("renderPanel.sectionBox.presetIsoCutaway")}
+                  </button>
+                </div>
+                <div style={{ display: "flex", flexWrap: "wrap", gap: 4 }}>
+                  <button
+                    type="button"
+                    data-testid="render-studio-dollhouse-toggle"
+                    aria-pressed={Boolean(rig.sectionBox.dollhouse)}
+                    onClick={() =>
+                      updateLightingState({
+                        sectionBox: { enabled: true, dollhouse: !rig.sectionBox.dollhouse, showCaps: true },
+                      })
+                    }
+                    style={{
+                      padding: "2px 6px",
+                      borderRadius: 3,
+                      border: rig.sectionBox.dollhouse ? "1px solid var(--accent)" : "1px solid var(--border)",
+                      background: rig.sectionBox.dollhouse ? "color-mix(in srgb, var(--accent) 16%, transparent)" : "transparent",
+                      color: rig.sectionBox.dollhouse ? "var(--accent)" : "var(--text)",
+                      font: "inherit",
+                      cursor: "pointer",
+                    }}
+                  >
+                    {t("renderPanel.sectionBox.dollhouse")}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => updateLightingState({ sectionBox: { ...sectionBoxForPreset("planSlice"), enabled: true, dollhouse: false } })}
+                    style={{ padding: "2px 6px", borderRadius: 3, border: "1px solid var(--border)", background: "transparent", color: "var(--text)", font: "inherit", cursor: "pointer" }}
+                  >
+                    {t("renderPanel.sectionBox.presetPlan")}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => updateLightingState({ sectionBox: { ...sectionBoxForPreset("frontCut"), enabled: true, dollhouse: false } })}
+                    style={{ padding: "2px 6px", borderRadius: 3, border: "1px solid var(--border)", background: "transparent", color: "var(--text)", font: "inherit", cursor: "pointer" }}
+                  >
+                    {t("renderPanel.sectionBox.presetFront")}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => updateLightingState({ sectionBox: { ...DEFAULT_SECTION_BOX, enabled: false } })}
+                    style={{ padding: "2px 6px", borderRadius: 3, border: "1px solid var(--border)", background: "transparent", color: "var(--text-dim)", font: "inherit", cursor: "pointer" }}
+                  >
+                    {t("renderPanel.sectionBox.reset")}
+                  </button>
+                </div>
+              </div>
               <div style={{ display: "flex", flexDirection: "column", gap: 3 }}>
                 <span style={{ color: "var(--text-dim)" }}>{t("renderStudio.pocheColor")}</span>
                 <div style={{ display: "flex", alignItems: "center", gap: 4 }}>

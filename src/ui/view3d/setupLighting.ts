@@ -146,6 +146,7 @@ export function guardOrthographicBackground(
 }
 import {
   clipPlaneVector,
+  effectiveSectionBoxForCamera,
   iblPaletteForPreset,
   sectionBoxPlanes,
   type BoxBounds3D,
@@ -163,6 +164,7 @@ export interface CreateLightingOptions {
   readonly getLineMaterials: () => readonly { clippingPlanes: Plane[] | null }[];
   readonly getCustomPbrMaterials: () => readonly MeshStandardMaterial[];
   readonly getSceneBounds?: () => BoxBounds3D | null;
+  readonly getCameraDirection?: () => { readonly x: number; readonly y: number; readonly z: number } | null;
   readonly getSolidMeshes?: () => readonly Mesh[];
   readonly getAllowShadows?: () => boolean;
   readonly onAsyncEnvLoaded?: () => void;
@@ -757,7 +759,8 @@ export function createLightingController(opts: CreateLightingOptions): LightingC
     }
     const cv = clipPlaneVector(rig.clipPlane);
     const bounds = opts.getSceneBounds?.() ?? null;
-    const sbEqs = rig.sectionBox.enabled && bounds ? sectionBoxPlanes(rig.sectionBox, bounds) : [];
+    const effBox = effectiveSectionBoxForCamera(rig.sectionBox, opts.getCameraDirection?.() ?? null);
+    const sbEqs = effBox.enabled && bounds ? sectionBoxPlanes(effBox, bounds) : [];
     const nextPlanes: Plane[] = [];
     if (cv) {
       sectionPlane.setComponents(cv.normal[0], cv.normal[1], cv.normal[2], cv.constant);

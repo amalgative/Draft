@@ -279,3 +279,75 @@ describe("native Tauri 2 macOS bundle and AMED_BUNDLE_DIR", () => {
     }
   });
 });
+
+describe("dual-arch Linux (x64 + ARM64, Flatpak + Arch) and Windows ARM64", () => {
+  it("writes separate linux-x86_64 and linux-aarch64 feeds and uploads all 10 Linux packages", () => {
+    const { root, cleanup } = appRoot({
+      [`appimage/${P}_0.6.6_amd64.AppImage`]: "appimage-x64",
+      [`appimage/${P}_0.6.6_amd64.AppImage.sig`]: "sig-x64",
+      [`appimage/${P}_0.6.6_aarch64.AppImage`]: "appimage-arm64",
+      [`appimage/${P}_0.6.6_aarch64.AppImage.sig`]: "sig-arm64",
+      "deb/amalgative-draft_0.6.6_amd64.deb": "deb-x64",
+      "deb/amalgative-draft_0.6.6_arm64.deb": "deb-arm64",
+      "rpm/amalgative-draft-0.6.6-1.x86_64.rpm": "rpm-x64",
+      "rpm/amalgative-draft-0.6.6-1.aarch64.rpm": "rpm-arm64",
+      "flatpak/Amalgative-Draft-0.6.6-x86_64.flatpak": "fp-x64",
+      "flatpak/Amalgative-Draft-0.6.6-aarch64.flatpak": "fp-arm64",
+      "arch/amalgative-draft-0.6.6-1-x86_64.pkg.tar.zst": "arch-x64",
+      "arch/amalgative-draft-0.6.6-1-aarch64.pkg.tar.zst": "arch-arm64",
+    });
+    try {
+      const r = dryRun(root);
+      expect(r.code, r.out).toBe(0);
+      expect(r.feeds["updates-beta/linux-x86_64.json"]).toEqual({
+        "linux-x86_64": { signature: "sig-x64", url: `${BASE}/Amalgative-Draft_amd64.AppImage` },
+      });
+      expect(r.feeds["updates-beta/linux-aarch64.json"]).toEqual({
+        "linux-aarch64": { signature: "sig-arm64", url: `${BASE}/Amalgative-Draft_aarch64.AppImage` },
+      });
+      for (const asset of [
+        "Amalgative-Draft_amd64.AppImage",
+        "Amalgative-Draft_amd64.AppImage.sig",
+        "Amalgative-Draft_aarch64.AppImage",
+        "Amalgative-Draft_aarch64.AppImage.sig",
+        "amalgative-draft_0.6.6_amd64.deb",
+        "amalgative-draft_0.6.6_arm64.deb",
+        "amalgative-draft-0.6.6-1.x86_64.rpm",
+        "amalgative-draft-0.6.6-1.aarch64.rpm",
+        "Amalgative-Draft-0.6.6-x86_64.flatpak",
+        "Amalgative-Draft-0.6.6-aarch64.flatpak",
+        "amalgative-draft-0.6.6-1-x86_64.pkg.tar.zst",
+        "amalgative-draft-0.6.6-1-aarch64.pkg.tar.zst",
+      ]) {
+        expect(r.puts).toContain(`v0.6.6-beta/${asset}`);
+      }
+    } finally {
+      cleanup();
+    }
+  });
+
+  it("writes separate windows-x86_64 and windows-aarch64 feeds when both Windows arches are staged", () => {
+    const { root, cleanup } = appRoot({
+      ...windows("nsis", "msi"),
+      [`nsis/${P}_0.6.6_arm64-setup.exe`]: "exe-arm64",
+      [`nsis/${P}_0.6.6_arm64-setup.exe.sig`]: "sig-arm64",
+    });
+    try {
+      const r = dryRun(root);
+      expect(r.code, r.out).toBe(0);
+      expect(Object.keys(r.feeds["updates-beta/windows-x86_64.json"] ?? {}).sort()).toEqual([
+        "windows-x86_64",
+        "windows-x86_64-msi",
+        "windows-x86_64-nsis",
+      ]);
+      expect(r.feeds["updates-beta/windows-aarch64.json"]).toEqual({
+        "windows-aarch64": { signature: "sig-arm64", url: `${BASE}/Amalgative-Draft_0.6.6_arm64-setup.exe` },
+        "windows-aarch64-nsis": { signature: "sig-arm64", url: `${BASE}/Amalgative-Draft_0.6.6_arm64-setup.exe` },
+      });
+      expect(r.puts).toContain("v0.6.6-beta/Amalgative-Draft_0.6.6_arm64-setup.exe");
+      expect(r.puts).toContain("v0.6.6-beta/Amalgative-Draft_0.6.6_arm64-setup.exe.sig");
+    } finally {
+      cleanup();
+    }
+  });
+});

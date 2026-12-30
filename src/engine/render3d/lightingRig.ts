@@ -93,6 +93,7 @@ export interface SectionBoxState {
   readonly maxZ: number;
   readonly showCaps: boolean;
   readonly capColor: number;
+  readonly dollhouse?: boolean;
 }
 
 export const DEFAULT_SECTION_BOX: SectionBoxState = {
@@ -105,7 +106,40 @@ export const DEFAULT_SECTION_BOX: SectionBoxState = {
   maxZ: 1,
   showCaps: true,
   capColor: 0x334155,
+  dollhouse: false,
 };
+
+/**
+ * When Dollhouse auto-hide is active on a Section Box, automatically peel back
+ * the camera-facing exterior faces and roof so interior rooms open up from any
+ * orbit angle without manually adjusting all six sliders.
+ */
+export function effectiveSectionBoxForCamera(
+  box: SectionBoxState,
+  camDirFromTarget?: { readonly x: number; readonly y: number; readonly z: number } | null,
+): SectionBoxState {
+  if (!box.enabled || !box.dollhouse || !camDirFromTarget) return box;
+  const len = Math.hypot(camDirFromTarget.x, camDirFromTarget.y, camDirFromTarget.z);
+  if (len < 1e-6) return box;
+  const nx = camDirFromTarget.x / len;
+  const ny = camDirFromTarget.y / len;
+  const nz = camDirFromTarget.z / len;
+  let minX = box.minX;
+  let maxX = box.maxX;
+  let minY = box.minY;
+  let maxY = box.maxY;
+  const minZ = box.minZ;
+  let maxZ = box.maxZ;
+  if (nx > 0.22) maxX = Math.min(maxX, 0.88);
+  else if (nx < -0.22) minX = Math.max(minX, 0.12);
+  if (ny > 0.22) maxY = Math.min(maxY, 0.88);
+  else if (ny < -0.22) minY = Math.max(minY, 0.12);
+  if (nz > 0.2) maxZ = Math.min(maxZ, 0.82);
+  if (maxX <= minX + 0.04) maxX = Math.min(1, minX + 0.04);
+  if (maxY <= minY + 0.04) maxY = Math.min(1, minY + 0.04);
+  if (maxZ <= minZ + 0.04) maxZ = Math.min(1, minZ + 0.04);
+  return { ...box, minX, maxX, minY, maxY, minZ, maxZ };
+}
 
 export interface BoxBounds3D {
   readonly minX: number;

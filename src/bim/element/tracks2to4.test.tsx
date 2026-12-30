@@ -69,7 +69,7 @@ function mount(node: React.ReactElement): HTMLDivElement {
 
 describe("Track 2 — Render Section Box Presets, Turntable & CAM Tool Library", () => {
   it("returns normalized [0..1] section box presets and evenly spaced turntable angles", () => {
-    expect(SECTION_BOX_PRESETS).toHaveLength(5);
+    expect(SECTION_BOX_PRESETS).toHaveLength(6);
     for (const p of SECTION_BOX_PRESETS) {
       const b = sectionBoxForPreset(p);
       expect(b.minX).toBeGreaterThanOrEqual(0);

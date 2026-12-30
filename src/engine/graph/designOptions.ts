@@ -24,6 +24,8 @@ export interface DesignOptionMetrics {
   readonly solarKwhM2: number;
   readonly daylightFactorPct: number;
   readonly embodiedCarbonKg: number;
+  readonly maxDeflectionMm: number;
+  readonly maxUtilizationPct: number;
 }
 
 export type OptimizeMetric =
@@ -34,6 +36,8 @@ export type OptimizeMetric =
   | "solarKwhM2"
   | "daylightFactorPct"
   | "embodiedCarbonKg"
+  | "maxDeflectionMm"
+  | "maxUtilizationPct"
   | "entities"
   | "totalLength";
 
@@ -212,7 +216,6 @@ export function computeGraphMetrics(
   const floorAreaM2 = floorAreaMm2 / 1e6;
   const envelopeAreaM2 = envelopeAreaMm2 / 1e6;
   const volumeM3 = volumeMm3 / 1e9;
-  const facadeToFloorRatio = floorAreaM2 > 1e-6 ? envelopeAreaM2 / floorAreaM2 : 0;
 
   let solarSum = 0;
   let solarCount = 0;
@@ -220,14 +223,19 @@ export function computeGraphMetrics(
   let dfCount = 0;
   let carbonExplicit = 0;
   let hasCarbonNode = false;
+  let gfaExplicit = 0;
+  let maxDeflectionMm = 0;
+  let maxUtilizationPct = 0;
 
-  const hasEnvNode = graph.nodes.some(
+  const hasAuxMetricNode = graph.nodes.some(
     (n) =>
       n.type === "solarIrradiance" ||
       n.type === "daylightFactor" ||
-      n.type === "embodiedCarbonKg",
+      n.type === "embodiedCarbonKg" ||
+      n.type === "floorPlateStack" ||
+      n.type === "frameAnalyze",
   );
-  if (hasEnvNode) {
+  if (hasAuxMetricNode) {
     const order = evaluationOrder(graph);
     if (order) {
       let envSeq = 1;
@@ -273,11 +281,25 @@ export function computeGraphMetrics(
           for (const v of (r.outputs?.kgCO2e?.items ?? []) as number[]) {
             if (Number.isFinite(v)) carbonExplicit += v;
           }
+        } else if (node.type === "floorPlateStack") {
+          for (const v of (r.outputs?.gfaM2?.items ?? []) as number[]) {
+            if (Number.isFinite(v)) gfaExplicit += v;
+          }
+        } else if (node.type === "frameAnalyze") {
+          for (const v of (r.outputs?.maxDeflectionMm?.items ?? []) as number[]) {
+            if (Number.isFinite(v) && v > maxDeflectionMm) maxDeflectionMm = v;
+          }
+          for (const v of (r.outputs?.maxUtilizationPct?.items ?? []) as number[]) {
+            if (Number.isFinite(v) && v > maxUtilizationPct) maxUtilizationPct = v;
+          }
         }
       }
     }
   }
 
+  const effectiveFloorAreaM2 = Math.max(floorAreaM2, gfaExplicit);
+  const effectiveFacadeToFloorRatio =
+    effectiveFloorAreaM2 > 1e-6 ? envelopeAreaM2 / effectiveFloorAreaM2 : 0;
   const solarKwhM2 = solarCount > 0 ? Math.round((solarSum / solarCount) * 100) / 100 : 0;
   const daylightFactorPct = dfCount > 0 ? Math.round((dfSum / dfCount) * 100) / 100 : 0;
   const embodiedCarbonKg = hasCarbonNode
@@ -290,13 +312,15 @@ export function computeGraphMetrics(
     solids,
     totalArea,
     totalLength,
-    floorAreaM2,
+    floorAreaM2: effectiveFloorAreaM2,
     envelopeAreaM2,
-    facadeToFloorRatio,
+    facadeToFloorRatio: effectiveFacadeToFloorRatio,
     volumeM3,
     solarKwhM2,
     daylightFactorPct,
     embodiedCarbonKg,
+    maxDeflectionMm: Math.round(maxDeflectionMm * 100) / 100,
+    maxUtilizationPct: Math.round(maxUtilizationPct * 10) / 10,
   };
 }
 
@@ -319,6 +343,8 @@ export function formatDesignOptionsCsv(options: readonly DesignOption[]): string
     "SolarKwhM2",
     "DaylightFactorPct",
     "EmbodiedCarbonKg",
+    "MaxDeflectionMm",
+    "MaxUtilizationPct",
   ].join(",");
   const rows = options.map((o) =>
     [
@@ -333,6 +359,8 @@ export function formatDesignOptionsCsv(options: readonly DesignOption[]): string
       csvCell(o.metrics.solarKwhM2 ?? 0),
       csvCell(o.metrics.daylightFactorPct ?? 0),
       csvCell(o.metrics.embodiedCarbonKg ?? 0),
+      csvCell(o.metrics.maxDeflectionMm ?? 0),
+      csvCell(o.metrics.maxUtilizationPct ?? 0),
     ].join(","),
   );
   return [header, ...rows].join("\n");
@@ -560,4 +588,168 @@ export function deleteDesignOption(drawing: Drawing, id: string): void {
 export function onDesignOptionsChange(fn: () => void): () => void {
   listeners.add(fn);
   return () => listeners.delete(fn);
+}
+
+export interface ParetoAxisGoal {
+  readonly metric: OptimizeMetric;
+  readonly mode: "minimize" | "maximize";
+}
+
+export interface ParetoCandidate {
+  readonly id: string;
+  readonly params: Readonly<Record<string, number>>;
+  readonly metrics: DesignOptionMetrics;
+  readonly x: number;
+  readonly y: number;
+  readonly paretoOptimal: boolean;
+}
+
+export interface ParetoExploreResult {
+  readonly points: readonly ParetoCandidate[];
+  readonly frontier: readonly ParetoCandidate[];
+  readonly evaluated: number;
+}
+
+function isBetterOrEqual(a: number, b: number, mode: "minimize" | "maximize"): boolean {
+  return mode === "minimize" ? a <= b + 1e-9 : a >= b - 1e-9;
+}
+
+function isStrictlyBetter(a: number, b: number, mode: "minimize" | "maximize"): boolean {
+  return mode === "minimize" ? a < b - 1e-9 : a > b + 1e-9;
+}
+
+/**
+ * Multi-objective deterministic Halton Pareto explorer over unlocked `number` nodes.
+ * Computes non-dominated frontier points across `(xGoal, yGoal)` with optional
+ * structural utilization ceiling (`maxUtilizationLimitPct`).
+ */
+export function runParetoExplorer(
+  drawing: Drawing,
+  opts: {
+    readonly xGoal: ParetoAxisGoal;
+    readonly yGoal: ParetoAxisGoal;
+    readonly evaluations?: number;
+    readonly maxUtilizationLimitPct?: number;
+  },
+): ParetoExploreResult {
+  const graph = drawing.nodeGraph();
+  const freeNodes = graph.nodes.filter(
+    (n) => !n.locked && n.type === "number" && typeof n.params.value === "number",
+  );
+  if (freeNodes.length === 0) {
+    return { points: [], frontier: [], evaluated: 0 };
+  }
+
+  const bounds = freeNodes.map((n) => {
+    const v = Number(n.params.value ?? 0);
+    if (v === 0) return { id: n.id, lo: -100, hi: 100, base: 0 };
+    if (v > 0) return { id: n.id, lo: Math.max(1e-3, v * 0.5), hi: v * 1.5, base: v };
+    return { id: n.id, lo: v * 1.5, hi: v * 0.5, base: v };
+  });
+
+  const evalOpts = {
+    layerId: drawing.activeLayer,
+    lookup: (id: string) => drawing.get(id),
+    definition: (id: string) => drawing.block(id),
+  };
+
+  const raw: { params: Record<string, number>; metrics: DesignOptionMetrics; x: number; y: number }[] = [];
+  let evaluated = 0;
+
+  const evalOne = (params: Record<string, number>) => {
+    const candidateGraph: NodeGraph = {
+      nodes: graph.nodes.map((n) => {
+        if (n.locked || n.type !== "number") return n;
+        const v = params[n.id];
+        return typeof v === "number" ? { ...n, params: { ...n.params, value: v } } : n;
+      }),
+      wires: graph.wires,
+    };
+    const metrics = computeGraphMetrics(candidateGraph, evalOpts);
+    evaluated++;
+    if (metrics.entities === 0) return;
+    if (
+      typeof opts.maxUtilizationLimitPct === "number" &&
+      opts.maxUtilizationLimitPct > 0 &&
+      metrics.maxUtilizationPct > opts.maxUtilizationLimitPct
+    ) {
+      return;
+    }
+    const x = Number(metrics[opts.xGoal.metric] ?? 0);
+    const y = Number(metrics[opts.yGoal.metric] ?? 0);
+    if (!Number.isFinite(x) || !Number.isFinite(y)) return;
+    const fullParams: Record<string, number> = {};
+    for (const n of graph.nodes) {
+      if (n.type === "number" && typeof n.params.value === "number") {
+        fullParams[n.id] = n.locked ? n.params.value : (params[n.id] ?? n.params.value);
+      }
+    }
+    raw.push({ params: fullParams, metrics, x, y });
+  };
+
+  const baseParams: Record<string, number> = {};
+  for (const b of bounds) baseParams[b.id] = b.base;
+  evalOne(baseParams);
+
+  const count = Math.max(8, Math.min(100, Math.round(opts.evaluations ?? 42)));
+  for (let i = 1; i <= count; i++) {
+    const params: Record<string, number> = {};
+    for (let d = 0; d < bounds.length; d++) {
+      const b = bounds[d]!;
+      const prime = HALTON_PRIMES[d % HALTON_PRIMES.length]!;
+      const u = halton(i + d * 7, prime);
+      params[b.id] = Math.round((b.lo + u * (b.hi - b.lo)) * 100) / 100;
+    }
+    evalOne(params);
+  }
+
+  const points: ParetoCandidate[] = raw.map((a, i) => {
+    let dominated = false;
+    for (let j = 0; j < raw.length; j++) {
+      if (i === j) continue;
+      const b = raw[j]!;
+      const bxBetterEq = isBetterOrEqual(b.x, a.x, opts.xGoal.mode);
+      const byBetterEq = isBetterOrEqual(b.y, a.y, opts.yGoal.mode);
+      const strictly =
+        isStrictlyBetter(b.x, a.x, opts.xGoal.mode) ||
+        isStrictlyBetter(b.y, a.y, opts.yGoal.mode);
+      if (bxBetterEq && byBetterEq && strictly) {
+        dominated = true;
+        break;
+      }
+    }
+    return {
+      id: `pareto-${i}`,
+      params: a.params,
+      metrics: a.metrics,
+      x: a.x,
+      y: a.y,
+      paretoOptimal: !dominated,
+    };
+  });
+
+  const frontier = points
+    .filter((p) => p.paretoOptimal)
+    .sort((a, b) => a.x - b.x || a.y - b.y);
+
+  return { points, frontier, evaluated };
+}
+
+/** Save a Pareto candidate into the Design Options strip (respecting `MAX_OPTIONS`). */
+export function saveParetoCandidateAsOption(
+  drawing: Drawing,
+  candidate: ParetoCandidate,
+  name?: string,
+): DesignOption | null {
+  const existing = loadOptions(drawing);
+  if (existing.length >= MAX_OPTIONS) return null;
+  const opt: DesignOption = {
+    id: `opt-pf-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 5)}`,
+    name: name?.trim() || ["Pareto", String(existing.length + 1)].join(" "),
+    createdAt: Date.now(),
+    numberParams: { ...candidate.params },
+    metrics: candidate.metrics,
+  };
+  saveOptions(drawing, [...existing, opt]);
+  return opt;
 }

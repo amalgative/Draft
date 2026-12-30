@@ -28,7 +28,7 @@ function readStorage(): Storage | null {
   }
 }
 
-/** 8 localized built-in starter skills covering BIM, CD Auto-Drafter, Node Graph, CAD, CAM, 3D, Visual Critic & Render. */
+/** 9 localized built-in starter skills covering BIM, Plan-to-BIM, CD Auto-Drafter, Node Graph, CAD, CAM, 3D, Visual Critic & Render. */
 export function starterSkills(): readonly AssistantSkill[] {
   return [
     {
@@ -85,6 +85,13 @@ export function starterSkills(): readonly AssistantSkill[] {
       name: t("assistant.skill.cdAutoDrafter.name"),
       description: t("assistant.skill.cdAutoDrafter.desc"),
       prompt: t("assistant.skill.cdAutoDrafter.prompt"),
+      builtIn: true,
+    },
+    {
+      id: "builtin.planToBim",
+      name: t("assistant.skill.planToBim.name"),
+      description: t("assistant.skill.planToBim.desc"),
+      prompt: t("assistant.skill.planToBim.prompt"),
       builtIn: true,
     },
   ];

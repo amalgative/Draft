@@ -10,6 +10,7 @@ import {
   saveCameraBookmark,
 } from "../../engine/render3d/cameraBookmarks";
 import {
+  DEFAULT_SECTION_BOX,
   LIGHTING_PRESETS,
   applyLightingPreset,
   getLightingState,
@@ -17,6 +18,7 @@ import {
   updateLightingState,
   type LightingRigState,
 } from "../../engine/render3d/lightingRig";
+import { sectionBoxForPreset } from "../../engine/render3d/turntablePlan";
 import { useSettingsStore } from "../../state/settingsStore";
 import type { CommandContext, CommandDef } from "../types";
 
@@ -348,5 +350,58 @@ export const lightingCommand: CommandDef = {
           break;
       }
     }
+  },
+};
+
+export const sectionBoxCommand: CommandDef = {
+  id: "view.sectionBox",
+  title: "Section Box",
+  aliases: ["sectionbox", "3dclipbox", "cutaway"],
+  async run(ctx) {
+    const cur = getLightingState();
+    const res = await ctx.getString({
+      prompt: t("sectionBox.prompt.option"),
+      keywords: ["On", "Off", "Reset", "Top", "Front", "Right", "Plan", "IsoCutaway", "Dollhouse"],
+    });
+    if (res.kind === "cancelled") return;
+    const raw = (res.kind === "keyword" ? res.keyword : res.value).trim().toLowerCase();
+    let next: LightingRigState;
+    if (raw === "on") {
+      next = updateLightingState({ sectionBox: { enabled: true } });
+    } else if (raw === "off") {
+      next = updateLightingState({ sectionBox: { enabled: false, dollhouse: false } });
+    } else if (raw === "reset" || raw === "full") {
+      next = updateLightingState({ sectionBox: { ...DEFAULT_SECTION_BOX, enabled: true } });
+    } else if (raw === "top" || raw === "tophalf") {
+      next = updateLightingState({ sectionBox: { ...sectionBoxForPreset("topHalf"), enabled: true, dollhouse: false } });
+    } else if (raw === "front" || raw === "frontcut") {
+      next = updateLightingState({ sectionBox: { ...sectionBoxForPreset("frontCut"), enabled: true, dollhouse: false } });
+    } else if (raw === "right" || raw === "rightcut") {
+      next = updateLightingState({ sectionBox: { ...sectionBoxForPreset("rightCut"), enabled: true, dollhouse: false } });
+    } else if (raw === "plan" || raw === "planslice") {
+      next = updateLightingState({ sectionBox: { ...sectionBoxForPreset("planSlice"), enabled: true, dollhouse: false } });
+    } else if (raw.startsWith("iso") || raw === "cutaway") {
+      next = updateLightingState({
+        sectionBox: { ...sectionBoxForPreset("isoCutaway"), enabled: true, showCaps: true, dollhouse: false },
+      });
+    } else if (raw.startsWith("doll")) {
+      const nextDollhouse = !cur.sectionBox.dollhouse;
+      next = updateLightingState({
+        sectionBox: { enabled: true, dollhouse: nextDollhouse, showCaps: true },
+      });
+    } else {
+      ctx.refuse(t("lighting.refuse.unknownOption"));
+      return;
+    }
+    echoViewMode(ctx, next);
+    ctx.echo(
+      t(
+        next.sectionBox.enabled
+          ? next.sectionBox.dollhouse
+            ? "sectionBox.echo.dollhouseOn"
+            : "sectionBox.echo.enabled"
+          : "sectionBox.echo.disabled",
+      ),
+    );
   },
 };

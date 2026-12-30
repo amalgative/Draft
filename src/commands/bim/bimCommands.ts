@@ -71,6 +71,7 @@ export const BIM_COMMAND_STUBS: readonly CommandDef[] = [
   bimStub({ id: "bim.dim", title: "BIM Dimension", aliases: ["bimdim", "chaindim", "eqdim"] }),
   bimStub({ id: "bim.tagAll", title: "Tag All", aliases: ["tagall", "bimtag", "bimtagall"] }),
   bimStub({ id: "bim.autoCd", title: "Auto CD Sheet Set", aliases: ["autocd", "bimautocd", "autosheets"] }),
+  bimStub({ id: "bim.traceWalls", title: "Trace Plan to BIM", aliases: ["bimtrace", "tracewalls", "plantobim"] }),
   bimStub({ id: "bim.section", title: "BIM Section", aliases: ["bimsection", "sectionview"] }),
   bimStub({ id: "bim.elevation", title: "BIM Elevation", aliases: ["bimelevation", "elevationview"] }),
   bimStub({ id: "bim.callout", title: "BIM Callout", aliases: ["callout", "bimcallout"] }),

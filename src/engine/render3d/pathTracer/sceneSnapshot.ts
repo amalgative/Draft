@@ -29,6 +29,7 @@ import {
 } from "three";
 import {
   clipPlaneVector,
+  effectiveSectionBoxForCamera,
   iblPaletteForPreset,
   sunDirectionFromAngles,
   type BoxBounds3D,
@@ -131,6 +132,7 @@ export interface PathTraceEnvironment {
   readonly shadowsEnabled: boolean;
   readonly clipPlane: readonly [number, number, number, number] | null;
   readonly sectionBox?: PathTraceSectionBox | null;
+  readonly sectionPocheColor?: readonly [number, number, number];
   readonly envMap?: PathTraceEnvMap | null;
   readonly bloomIntensity?: number;
   readonly stylization?: RenderStylizationState;
@@ -701,6 +703,7 @@ export function extractHdriDominantLight(
 export function extractPathTraceEnvironment(
   rig: LightingRigState,
   sceneBounds?: BoxBounds3D | null,
+  camera?: PathTraceCamera | null,
 ): PathTraceEnvironment {
   let az = rig.sunAzimuth;
   let el = rig.sunElevation;
@@ -735,15 +738,19 @@ export function extractPathTraceEnvironment(
 
   let sectionBox: PathTraceSectionBox | null = null;
   if (rig.sectionBox?.enabled && sceneBounds) {
+    const camDir = camera
+      ? { x: -camera.forward[0], y: -camera.forward[1], z: -camera.forward[2] }
+      : null;
+    const effBox = effectiveSectionBoxForCamera(rig.sectionBox, camDir);
     const sx = Math.max(1e-3, sceneBounds.maxX - sceneBounds.minX);
     const sy = Math.max(1e-3, sceneBounds.maxY - sceneBounds.minY);
     const sz = Math.max(1e-3, sceneBounds.maxZ - sceneBounds.minZ);
-    const loX = Math.max(0, Math.min(0.98, rig.sectionBox.minX));
-    const hiX = Math.max(loX + 0.02, Math.min(1, rig.sectionBox.maxX));
-    const loY = Math.max(0, Math.min(0.98, rig.sectionBox.minY));
-    const hiY = Math.max(loY + 0.02, Math.min(1, rig.sectionBox.maxY));
-    const loZ = Math.max(0, Math.min(0.98, rig.sectionBox.minZ));
-    const hiZ = Math.max(loZ + 0.02, Math.min(1, rig.sectionBox.maxZ));
+    const loX = Math.max(0, Math.min(0.98, effBox.minX));
+    const hiX = Math.max(loX + 0.02, Math.min(1, effBox.maxX));
+    const loY = Math.max(0, Math.min(0.98, effBox.minY));
+    const hiY = Math.max(loY + 0.02, Math.min(1, effBox.maxY));
+    const loZ = Math.max(0, Math.min(0.98, effBox.minZ));
+    const hiZ = Math.max(loZ + 0.02, Math.min(1, effBox.maxZ));
     sectionBox = {
       min: [
         sceneBounds.minX + loX * sx,
@@ -757,6 +764,7 @@ export function extractPathTraceEnvironment(
       ],
     };
   }
+  const sectionPocheColor = hexToLinear(rig.sectionPocheColor ?? 0x262b33);
 
   const cachedHdr = getCustomPathTraceHdr(rig.customEnvUrl);
   const envMap: PathTraceEnvMap | null = cachedHdr
@@ -782,6 +790,7 @@ export function extractPathTraceEnvironment(
     shadowsEnabled: rig.shadowsEnabled,
     clipPlane,
     sectionBox,
+    sectionPocheColor,
     envMap,
     bloomIntensity: Math.max(0, Math.min(1, rig.bloomIntensity ?? 0)),
     stylization: rig.stylization ? { ...rig.stylization } : DEFAULT_STYLIZATION_STATE,
@@ -1007,6 +1016,13 @@ export function extractPathTraceScene(
         ? Math.max(0.5, Math.hypot(camWorld.x - cx, camWorld.y - cy, camWorld.z - cz))
         : 10;
 
+  const ptCamera = extractPathTraceCamera(camera, options?.aspect, {
+    focusDistance: autoFocusDist,
+    dofAperture: rig.dofAperture ?? 0,
+    dofFocusScale: rig.dofFocusScale ?? 1,
+    twoPointPerspective: rig.twoPointPerspective,
+  });
+
   return {
     positions: new Float32Array(posOut),
     normals: new Float32Array(normOut),
@@ -1019,13 +1035,8 @@ export function extractPathTraceScene(
     materials,
     texAtlas: packTextureAtlas(texTiles, ATLAS_TILE_SIZE),
     lights,
-    camera: extractPathTraceCamera(camera, options?.aspect, {
-      focusDistance: autoFocusDist,
-      dofAperture: rig.dofAperture ?? 0,
-      dofFocusScale: rig.dofFocusScale ?? 1,
-      twoPointPerspective: rig.twoPointPerspective,
-    }),
-    env: extractPathTraceEnvironment(rig, boxBounds),
+    camera: ptCamera,
+    env: extractPathTraceEnvironment(rig, boxBounds, ptCamera),
     bounds,
   };
 }

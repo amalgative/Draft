@@ -1346,6 +1346,31 @@ export function RenderPanel({
                 >
                   {t("renderPanel.sectionBox.presetRight")}
                 </button>
+                <button
+                  type="button"
+                  data-testid="render-sbox-iso"
+                  style={smallBtn}
+                  onClick={() =>
+                    updateLightingState({
+                      sectionBox: { ...sectionBoxForPreset("isoCutaway"), enabled: true, showCaps: true },
+                    })
+                  }
+                >
+                  {t("renderPanel.sectionBox.presetIsoCutaway")}
+                </button>
+                <button
+                  type="button"
+                  data-testid="render-sbox-dollhouse"
+                  aria-pressed={Boolean(rig.sectionBox.dollhouse)}
+                  style={smallBtn}
+                  onClick={() =>
+                    updateLightingState({
+                      sectionBox: { enabled: true, dollhouse: !rig.sectionBox.dollhouse },
+                    })
+                  }
+                >
+                  {t("renderPanel.sectionBox.dollhouse")}
+                </button>
               </div>
               <label style={checkStyle}>
                 <input

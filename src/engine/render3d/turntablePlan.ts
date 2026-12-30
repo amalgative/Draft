@@ -9,6 +9,7 @@ export const SECTION_BOX_PRESETS = [
   "frontCut",
   "planSlice",
   "rightCut",
+  "isoCutaway",
 ] as const;
 export type SectionBoxPreset = (typeof SECTION_BOX_PRESETS)[number];
 
@@ -31,6 +32,8 @@ export function sectionBoxForPreset(preset: SectionBoxPreset): NormalizedSection
       return { minX: 0, maxX: 1, minY: 0, maxY: 1, minZ: 0, maxZ: 0.55 };
     case "rightCut":
       return { minX: 0, maxX: 0.5, minY: 0, maxY: 1, minZ: 0, maxZ: 1 };
+    case "isoCutaway":
+      return { minX: 0, maxX: 0.62, minY: 0.38, maxY: 1, minZ: 0, maxZ: 0.72 };
     case "full":
     default:
       return { minX: 0, maxX: 1, minY: 0, maxY: 1, minZ: 0, maxZ: 1 };
