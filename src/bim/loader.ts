@@ -47,6 +47,9 @@ import {
   saveFamilyEditOnClose,
 } from "./state/familyEditSession";
 import { applyBim3dHandleDrag, collectBim3dHandles } from "./element/bim3dGrips";
+import { GRID_A_PARAMETER, GRID_B_PARAMETER, SECTION_DEPTH_PARAMETER, SECTION_WIDTH_PARAMETER, gridIntersection } from "./element/column";
+import { ensureDefaultElementType } from "./commands/bimContext";
+import { LAYERS_PARAMETER } from "./element/wallType";
 import { closeSheetTab, sheetTabFor } from "./state/sheetTabSession";
 import { makeView } from "./views/view";
 import {
@@ -136,6 +139,7 @@ import {
   bimPublishCommand,
   bimSheetCommand,
   bimTagAllCommand,
+  bimAutoCdCommand,
   bimTakeoffCommand,
   bimViewCommand,
 } from "./commands/docCommands";
@@ -184,6 +188,7 @@ const BIM_COMMANDS = [
   bimTakeoffCommand,
   bimDimCommand,
   bimTagAllCommand,
+  bimAutoCdCommand,
   bimSectionCommand,
   bimElevationCommand,
   bimCalloutCommand,
@@ -799,6 +804,458 @@ const bimCanvasHooks: BimCanvasHooks = {
     return [...state.model.levels()]
       .sort((a, b) => a.elevation - b.elevation)
       .map((l) => ({ id: l.id, name: l.name, elevation: l.elevation }));
+  },
+  getBimSummary(drawing) {
+    const state = getBimState(drawing);
+    if (!state) return null;
+    const counts: Record<string, number> = {};
+    for (const el of state.model.elements()) {
+      counts[el.category] = (counts[el.category] ?? 0) + 1;
+    }
+    return {
+      levels: [...state.model.levels()]
+        .sort((a, b) => a.elevation - b.elevation)
+        .map((l) => ({ id: l.id, name: l.name, elevationMm: l.elevation })),
+      counts,
+      sheetCount: state.model.sheets().length,
+      specItemCount: state.model.spec()?.items.length ?? 0,
+    };
+  },
+  bakeGraphToBim(drawing, specs) {
+    const state = getBimState(drawing);
+    if (!state) return null;
+    const model = state.model;
+    const level = model.activeLevel() ?? model.levels()[0];
+    if (!level) return null;
+
+    const GRAPH_SOURCE_KEY = "__graphSource";
+    const existingBySource = new Map<string, ReturnType<typeof model.elements>[number]>();
+    for (const el of model.elements()) {
+      const sk = el.parameters[GRAPH_SOURCE_KEY];
+      if (typeof sk === "string" && sk.length > 0) {
+        existingBySource.set(sk, el);
+      }
+    }
+    const seenKeys = new Set<string>();
+
+    let walls = 0;
+    let floors = 0;
+    let columns = 0;
+    let beams = 0;
+    let roofs = 0;
+    let curtainWalls = 0;
+    let rooms = 0;
+    let updated = 0;
+    let removed = 0;
+    let refused = 0;
+
+    if (specs.walls.length > 0) {
+      const wallTypeId = ensureDefaultElementType(
+        model,
+        "wall",
+        "Basic Wall 200 mm",
+        [{ name: "thickness", kind: "length", binding: "type" }],
+        {
+          thickness: specs.walls[0]!.thickness,
+          [LAYERS_PARAMETER]: JSON.stringify([
+            { name: "Core", thickness: specs.walls[0]!.thickness, function: "structure", core: true },
+          ]),
+        },
+      );
+      for (const w of specs.walls) {
+        seenKeys.add(w.sourceKey);
+        const existing = existingBySource.get(w.sourceKey);
+        const res = model.addElement(
+          existing
+            ? {
+                ...existing,
+                location: { kind: "line", start: { ...w.start }, end: { ...w.end } },
+                parameters: {
+                  ...existing.parameters,
+                  height: w.height,
+                  baseOffset: w.baseElevation - level.elevation,
+                  [GRAPH_SOURCE_KEY]: w.sourceKey,
+                },
+              }
+            : {
+                id: model.mint(),
+                category: "wall",
+                typeId: wallTypeId,
+                host: { kind: "level", id: level.id },
+                level: level.id,
+                location: { kind: "line", start: { ...w.start }, end: { ...w.end } },
+                parameters: {
+                  height: w.height,
+                  baseOffset: w.baseElevation - level.elevation,
+                  [GRAPH_SOURCE_KEY]: w.sourceKey,
+                },
+              },
+        );
+        if (res) refused++;
+        else {
+          walls++;
+          if (existing) updated++;
+        }
+      }
+    }
+
+    if (specs.floors.length > 0) {
+      const floorTypeId = ensureDefaultElementType(
+        model,
+        "floor",
+        "Concrete Slab 200 mm",
+        [{ name: "thickness", kind: "length", binding: "type" }],
+        {
+          thickness: specs.floors[0]!.thickness,
+          [LAYERS_PARAMETER]: JSON.stringify([
+            { name: "Core", thickness: specs.floors[0]!.thickness, function: "structure", core: true },
+          ]),
+        },
+      );
+      for (const f of specs.floors) {
+        seenKeys.add(f.sourceKey);
+        const existing = existingBySource.get(f.sourceKey);
+        const res = model.addElement(
+          existing
+            ? {
+                ...existing,
+                location: { kind: "boundary", points: f.points.map((p) => ({ ...p })) },
+                parameters: {
+                  ...existing.parameters,
+                  heightOffset: f.elevation - level.elevation,
+                  [GRAPH_SOURCE_KEY]: f.sourceKey,
+                },
+              }
+            : {
+                id: model.mint(),
+                category: "floor",
+                typeId: floorTypeId,
+                host: { kind: "level", id: level.id },
+                level: level.id,
+                location: { kind: "boundary", points: f.points.map((p) => ({ ...p })) },
+                parameters: {
+                  heightOffset: f.elevation - level.elevation,
+                  [GRAPH_SOURCE_KEY]: f.sourceKey,
+                },
+              },
+        );
+        if (res) refused++;
+        else {
+          floors++;
+          if (existing) updated++;
+        }
+      }
+    }
+
+    if (specs.beams.length > 0) {
+      const beamTypeId = ensureDefaultElementType(
+        model,
+        "beam",
+        "Concrete Beam 300x500",
+        [
+          { name: "width", kind: "length", binding: "type" },
+          { name: "depth", kind: "length", binding: "type" },
+        ],
+        { width: specs.beams[0]!.width, depth: specs.beams[0]!.depth, profile: "rectangle" },
+      );
+      for (const b of specs.beams) {
+        seenKeys.add(b.sourceKey);
+        const existing = existingBySource.get(b.sourceKey);
+        const res = model.addElement(
+          existing
+            ? {
+                ...existing,
+                location: { kind: "line", start: { ...b.start }, end: { ...b.end } },
+                parameters: {
+                  ...existing.parameters,
+                  zOffset: b.elevation - level.elevation,
+                  [GRAPH_SOURCE_KEY]: b.sourceKey,
+                },
+              }
+            : {
+                id: model.mint(),
+                category: "beam",
+                typeId: beamTypeId,
+                host: { kind: "level", id: level.id },
+                level: level.id,
+                location: { kind: "line", start: { ...b.start }, end: { ...b.end } },
+                parameters: {
+                  zOffset: b.elevation - level.elevation,
+                  [GRAPH_SOURCE_KEY]: b.sourceKey,
+                },
+              },
+        );
+        if (res) refused++;
+        else {
+          beams++;
+          if (existing) updated++;
+        }
+      }
+    }
+
+    if (specs.columns.length > 0) {
+      const colTypeId = ensureDefaultElementType(
+        model,
+        "column",
+        "Concrete Column 400x400",
+        [
+          { name: SECTION_WIDTH_PARAMETER, kind: "length", binding: "type" },
+          { name: SECTION_DEPTH_PARAMETER, kind: "length", binding: "type" },
+        ],
+        {
+          [SECTION_WIDTH_PARAMETER]: specs.columns[0]!.width,
+          [SECTION_DEPTH_PARAMETER]: specs.columns[0]!.depth,
+          profile: "rectangle",
+        },
+      );
+      let gridSeq = model.grids().length + 1;
+      const resolveGridPair = (point: { x: number; y: number }): [string, string] => {
+        const grids = model.grids();
+        let bestDist = 150;
+        let pair: [string, string] | null = null;
+        for (let i = 0; i < grids.length; i++) {
+          for (let j = i + 1; j < grids.length; j++) {
+            const hit = gridIntersection(grids[i]!, grids[j]!);
+            if (!hit) continue;
+            const d = Math.hypot(hit.x - point.x, hit.y - point.y);
+            if (d <= bestDist) {
+              bestDist = d;
+              pair = [grids[i]!.id, grids[j]!.id];
+            }
+          }
+        }
+        if (pair) return pair;
+        const gA = {
+          id: model.mint(),
+          name: "P" + gridSeq,
+          sequence: "number" as const,
+          start: { x: point.x, y: point.y - 2500 },
+          end: { x: point.x, y: point.y + 2500 },
+          bubbleStart: true,
+          bubbleEnd: true,
+          bottomLevelId: null,
+          topLevelId: null,
+        };
+        const gB = {
+          id: model.mint(),
+          name: "P" + String.fromCharCode(65 + ((gridSeq - 1) % 24)),
+          sequence: "letter" as const,
+          start: { x: point.x - 2500, y: point.y },
+          end: { x: point.x + 2500, y: point.y },
+          bubbleStart: true,
+          bubbleEnd: true,
+          bottomLevelId: null,
+          topLevelId: null,
+        };
+        gridSeq++;
+        model.addGrid(gA);
+        model.addGrid(gB);
+        return [gA.id, gB.id];
+      };
+      for (const c of specs.columns) {
+        seenKeys.add(c.sourceKey);
+        const existing = existingBySource.get(c.sourceKey);
+        let pair: [string, string] | null = null;
+        if (existing) {
+          const gAId = String(existing.parameters[GRID_A_PARAMETER] ?? "");
+          const gBId = String(existing.parameters[GRID_B_PARAMETER] ?? "");
+          const gA = model.grid(gAId);
+          const gB = model.grid(gBId);
+          const hit = gA && gB ? gridIntersection(gA, gB) : null;
+          if (hit && Math.hypot(hit.x - c.point.x, hit.y - c.point.y) <= 1) {
+            pair = [gAId, gBId];
+          }
+        }
+        if (!pair) pair = resolveGridPair(c.point);
+        const res = model.addElement(
+          existing
+            ? {
+                ...existing,
+                host: { kind: "grid", id: pair[0] },
+                parameters: {
+                  ...existing.parameters,
+                  [GRID_A_PARAMETER]: pair[0],
+                  [GRID_B_PARAMETER]: pair[1],
+                  baseOffset: c.baseElevation - level.elevation,
+                  [GRAPH_SOURCE_KEY]: c.sourceKey,
+                },
+              }
+            : {
+                id: model.mint(),
+                category: "column",
+                typeId: colTypeId,
+                host: { kind: "grid", id: pair[0] },
+                level: level.id,
+                parameters: {
+                  [GRID_A_PARAMETER]: pair[0],
+                  [GRID_B_PARAMETER]: pair[1],
+                  baseOffset: c.baseElevation - level.elevation,
+                  [GRAPH_SOURCE_KEY]: c.sourceKey,
+                },
+              },
+        );
+        if (res) refused++;
+        else {
+          columns++;
+          if (existing) updated++;
+        }
+      }
+    }
+
+    if (specs.roofs.length > 0) {
+      const roofTypeId = ensureDefaultElementType(
+        model,
+        "roof",
+        "Roof 250 mm",
+        [{ name: "thickness", kind: "length", binding: "type" }],
+        {
+          thickness: specs.roofs[0]!.thickness,
+          overhang: specs.roofs[0]!.overhang,
+          [LAYERS_PARAMETER]: JSON.stringify([
+            { name: "Core", thickness: specs.roofs[0]!.thickness, function: "structure", core: true },
+          ]),
+        },
+      );
+      for (const rf of specs.roofs) {
+        seenKeys.add(rf.sourceKey);
+        const existing = existingBySource.get(rf.sourceKey);
+        const res = model.addElement(
+          existing
+            ? {
+                ...existing,
+                location: { kind: "boundary", points: rf.points.map((p) => ({ ...p })) },
+                parameters: {
+                  ...existing.parameters,
+                  slope: rf.slope,
+                  overhang: rf.overhang,
+                  heightOffset: rf.elevation - level.elevation,
+                  [GRAPH_SOURCE_KEY]: rf.sourceKey,
+                },
+              }
+            : {
+                id: model.mint(),
+                category: "roof",
+                typeId: roofTypeId,
+                host: { kind: "level", id: level.id },
+                level: level.id,
+                location: { kind: "boundary", points: rf.points.map((p) => ({ ...p })) },
+                parameters: {
+                  slope: rf.slope,
+                  overhang: rf.overhang,
+                  heightOffset: rf.elevation - level.elevation,
+                  [GRAPH_SOURCE_KEY]: rf.sourceKey,
+                },
+              },
+        );
+        if (res) refused++;
+        else {
+          roofs++;
+          if (existing) updated++;
+        }
+      }
+    }
+
+    if (specs.curtainWalls.length > 0) {
+      const cwTypeId = ensureDefaultElementType(
+        model,
+        "curtainWall",
+        "Exterior Glazing",
+        [],
+        {
+          spacing: specs.curtainWalls[0]!.spacing,
+          thickness: specs.curtainWalls[0]!.thickness,
+        },
+      );
+      for (const cw of specs.curtainWalls) {
+        seenKeys.add(cw.sourceKey);
+        const existing = existingBySource.get(cw.sourceKey);
+        const res = model.addElement(
+          existing
+            ? {
+                ...existing,
+                location: { kind: "line", start: { ...cw.start }, end: { ...cw.end } },
+                parameters: {
+                  ...existing.parameters,
+                  height: cw.height,
+                  spacing: cw.spacing,
+                  baseOffset: cw.baseElevation - level.elevation,
+                  [GRAPH_SOURCE_KEY]: cw.sourceKey,
+                },
+              }
+            : {
+                id: model.mint(),
+                category: "curtainWall",
+                typeId: cwTypeId,
+                host: { kind: "level", id: level.id },
+                level: level.id,
+                location: { kind: "line", start: { ...cw.start }, end: { ...cw.end } },
+                parameters: {
+                  height: cw.height,
+                  spacing: cw.spacing,
+                  baseOffset: cw.baseElevation - level.elevation,
+                  [GRAPH_SOURCE_KEY]: cw.sourceKey,
+                },
+              },
+        );
+        if (res) refused++;
+        else {
+          curtainWalls++;
+          if (existing) updated++;
+        }
+      }
+    }
+
+    if (specs.rooms.length > 0) {
+      const roomTypeId = ensureDefaultElementType(model, "room", "Room", [], {});
+      for (const rm of specs.rooms) {
+        seenKeys.add(rm.sourceKey);
+        const existing = existingBySource.get(rm.sourceKey);
+        const res = model.addElement(
+          existing
+            ? {
+                ...existing,
+                location: { kind: "line", start: { ...rm.point }, end: { ...rm.point } },
+                parameters: {
+                  ...existing.parameters,
+                  name: rm.name,
+                  number: rm.number,
+                  [GRAPH_SOURCE_KEY]: rm.sourceKey,
+                },
+              }
+            : {
+                id: model.mint(),
+                category: "room",
+                typeId: roomTypeId,
+                host: { kind: "level", id: level.id },
+                level: level.id,
+                location: { kind: "line", start: { ...rm.point }, end: { ...rm.point } },
+                parameters: {
+                  name: rm.name,
+                  number: rm.number,
+                  [GRAPH_SOURCE_KEY]: rm.sourceKey,
+                },
+              },
+        );
+        if (res) refused++;
+        else {
+          rooms++;
+          if (existing) updated++;
+        }
+      }
+    }
+
+    for (const [sourceKey, el] of existingBySource.entries()) {
+      if (seenKeys.has(sourceKey)) continue;
+      const del = model.deleteElement(el.id);
+      removed += del.deleted.length;
+    }
+
+    const total = walls + floors + columns + beams + roofs + curtainWalls + rooms;
+    if (total > 0 || updated > 0 || removed > 0) {
+      syncEmitted(drawing, model, "Bake Graph to BIM");
+      notifyBimState(drawing);
+    }
+    return { walls, floors, columns, beams, roofs, curtainWalls, rooms, updated, removed, refused };
   },
 };
 

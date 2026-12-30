@@ -47,6 +47,8 @@ export interface EvalResult {
    * thrown away rather than that something was.
    */
   readonly undrawn: number;
+  /** Per-node primary output count & kind for live badge rendering in `GraphPane`. */
+  readonly nodeStats?: Readonly<Record<string, { readonly count: number; readonly kind: string }>>;
   /**
    * Why the graph could not run at all, or null.
    *
@@ -155,6 +157,7 @@ export function evaluateGraph(
 
   /** Output values by `node/socket`, filled as the topological walk proceeds. */
   const outputs = new Map<string, Value>();
+  const nodeStats: Record<string, { count: number; kind: string }> = {};
   const entities: Entity[] = [];
   const truncated: string[] = [];
   /**
@@ -209,6 +212,12 @@ export function evaluateGraph(
       outputs.set(`${node.id}/${name}`, v);
       if (v.kind === "curve" || v.kind === "surface") curvesProduced += v.items.length;
     }
+    const primaryOut = Object.values(r.outputs ?? {})[0];
+    if (primaryOut) {
+      nodeStats[node.id] = { count: primaryOut.items.length, kind: primaryOut.kind };
+    } else if ((r.entities?.length ?? 0) > 0) {
+      nodeStats[node.id] = { count: r.entities!.length, kind: "draw" };
+    }
     for (const e of r.entities ?? []) {
       // §17.3's stamp, applied HERE rather than by each node: a node that had to
       // remember it would eventually forget, and the field is the only thing
@@ -220,5 +229,5 @@ export function evaluateGraph(
 
   // §17.3: computed something, committed nothing. Reported rather than silent.
   const undrawn = entities.length === 0 ? curvesProduced : 0;
-  return { entities, truncated, undrawn, refusal: null };
+  return { entities, truncated, undrawn, refusal: null, nodeStats };
 }

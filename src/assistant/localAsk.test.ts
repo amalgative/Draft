@@ -25,11 +25,35 @@ const GOOD = JSON.stringify({
 
 describe("what the model is told", () => {
   /** ⚠⚠ From the REGISTRY, so a renamed command cannot leave the prompt stale. */
-  it("the catalogue is built from the registry and holds only proposable commands", () => {
+  it("the catalogue is built from the registry and holds all non-restricted commands with effect tags", () => {
     const cat = commandCatalogue();
-    expect(cat).toContain("draw.line");
+    expect(cat).toContain("[drawing] draw.line");
+    expect(cat).toContain("[read] inquiry.list");
+    expect(cat).toContain("[view] view.pane3d");
+    expect(cat).toContain("[confirm] file.save");
     expect(cat).not.toContain("settings.aikey");
-    expect(cat.split("\n").length).toBeGreaterThan(20);
+    expect(cat).not.toContain("settings.assistant");
+    expect(cat).not.toContain("file.quit");
+    expect(cat.split("\n").length).toBe(510);
+  });
+
+  it("encodes image attachments cleanly for Ollama and OpenAI-compatible runners", () => {
+    const att = [{ id: "a1", name: "sketch.png", mimeType: "image/png" as const, base64: "AAAA" }];
+    const plain = chatBody(runner(0), "m", "hi") as { messages: Array<Record<string, unknown>> };
+    expect(plain.messages[1]).toEqual({ role: "user", content: "hi" });
+
+    const ollamaImg = chatBody(runner(0), "m", "hi", undefined, att) as {
+      messages: Array<Record<string, unknown>>;
+    };
+    expect(ollamaImg.messages[1]).toEqual({ role: "user", content: "hi", images: ["AAAA"] });
+
+    const oaiImg = chatBody(runner(1), "m", "hi", undefined, att) as {
+      messages: Array<Record<string, unknown>>;
+    };
+    expect(oaiImg.messages[1]?.content).toEqual([
+      { type: "text", text: "hi" },
+      { type: "image_url", image_url: { url: "data:image/png;base64,AAAA" } },
+    ]);
   });
 
   it("the system prompt carries the catalogue and asks for JSON", () => {

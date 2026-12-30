@@ -1,6 +1,7 @@
 import { askCloud, type CloudSpec } from "./cloudAsk";
 import type { AskResult } from "./askRefusal";
 import type { FetchLike } from "./localRunner";
+import type { AskAttachment } from "./providers";
 
 export const GOOGLE_MODEL = "gemini-2.5-pro";
 export const GOOGLE_URL =
@@ -50,9 +51,22 @@ export const GOOGLE_SPEC: CloudSpec = {
     "content-type": "application/json",
     "x-goog-api-key": key,
   }),
-  body: (system, question) => ({
+  body: (system, question, attachments) => ({
     systemInstruction: { parts: [{ text: system }] },
-    contents: [{ role: "user", parts: [{ text: question }] }],
+    contents: [
+      {
+        role: "user",
+        parts:
+          attachments && attachments.length > 0
+            ? [
+                { text: question },
+                ...attachments.map((a) => ({
+                  inline_data: { mime_type: a.mimeType, data: a.base64 },
+                })),
+              ]
+            : [{ text: question }],
+      },
+    ],
     generationConfig: {
       maxOutputTokens: GOOGLE_MAX_TOKENS,
       responseMimeType: "application/json",
@@ -68,4 +82,12 @@ export const askGoogle = (
   question: string,
   key: string | null,
   doFetch: FetchLike,
-): Promise<AskResult> => askCloud(GOOGLE_SPEC, key, system, question, doFetch);
+  attachments?: readonly AskAttachment[],
+  modelOverride?: string | null,
+): Promise<AskResult> => {
+  const model = modelOverride?.trim();
+  const urlOverride = model
+    ? `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`
+    : null;
+  return askCloud(GOOGLE_SPEC, key, system, question, doFetch, undefined, attachments, urlOverride);
+};

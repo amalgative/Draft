@@ -3,6 +3,8 @@ import { commandTitle } from "../commands/commandTitle";
 import { effectiveAliases } from "../commands/aliases";
 import { categoryOf } from "../commands/categories";
 import { runsWithoutADrawing } from "../commands/withoutADrawing";
+import { commandEffect } from "../commands/commandEffect";
+import type { CommandEffect as DeclaredCommandEffect } from "../commands/types";
 import type { AvailabilityState } from "../commands/availability";
 import type { CommandSession, CommandEffect, PendingPrompt } from "../commands/session";
 
@@ -88,6 +90,8 @@ export interface CommandSummary {
   readonly surface: "prompt" | "dialog";
   /** False when §11.9 refuses it with no drawing open. */
   readonly needsDrawing: boolean;
+  /** Declared AI/automation governance effect class (`commandEffect.ts`). */
+  readonly effect: DeclaredCommandEffect;
 }
 
 /** A command plus why it cannot run right now. */
@@ -132,6 +136,7 @@ function summarise(id: string): CommandSummary | null {
     transparent: def.transparent === true,
     surface: DIALOG_COMMANDS.includes(def.id) ? "dialog" : "prompt",
     needsDrawing: !runsWithoutADrawing(def.id),
+    effect: commandEffect(def),
   };
 }
 

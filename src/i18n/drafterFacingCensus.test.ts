@@ -735,7 +735,11 @@ const tally = (rows: Sentence[]): Record<string, number> => {
 // ⚠ 174 → 173 on 2026-12-17, LOWERED (-1 in solve.ts room tag emission).
 const BIM_DOMAIN_UNCOUNTED_CEILING = 173;
 
-const UNCOUNTED_CEILING = 167;
+// ⚠ 2026-12-29: 167 -> 172 (+5 LLM system-prompt/protocol strings — 3 effect/continue/graph directives in assistant/localAsk.ts, 1 history line in assistant/askThread.ts, 1 follow-up observation prompt in commands/settings/assistantCommand.ts; 0 drafter-facing unkeyed UI strings).
+// ⚠ 2026-12-30: 172 -> 178 (+6 MCP JSON-Schema tool/param descriptions in bridge/protocol.ts — draft_graph_read, draft_graph_apply + text param, draft_bim_summary, draft_skills, draft_capture_viewport; 0 drafter-facing unkeyed UI strings).
+// ⚠ 2026-12-30: 178 -> 189 (+11 Wave v3: 6 MCP JSON-Schema tool/param descriptions in bridge/protocol.ts, 2 canonical gestureCommand titles in commands/graph/nodeCommands.ts, 1 canonical undo label in bim/loader.ts, 1 LLM directive in assistant/localAsk.ts, 1 LLM shader reference line in engine/render3d/shaderGraph.ts; 0 drafter-facing unkeyed UI strings).
+// ⚠ 2026-12-30: 189 -> 190 (+1 Wave v5: canonical undo/callout label in bim/commands/docCommands.ts for bim.autoCd; 0 drafter-facing unkeyed UI strings).
+const UNCOUNTED_CEILING = 190;
 // ⚠ 133 → 132 on 2026-09-14, LOWERED because `src/version.ts` left the census —
 // it is generated, and the one string it contributed ("built", in the build
 // stamp) appeared only while unreleased. ⛔ The number did not improve; an

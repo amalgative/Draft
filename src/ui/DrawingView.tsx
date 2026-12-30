@@ -5,6 +5,10 @@ import { useEffect, useRef, useState } from "react";
 import { ContextMenu } from "./common/ContextMenu";
 import { rightClickMenu, type RightClickItem } from "../commands/rightClick";
 import { assignSelectionToNodeGraph } from "./assignToNodeGraph";
+import { ParametricHudOverlay } from "./ParametricHudOverlay";
+import { collectSelectedParametricPoints } from "../engine/graph/parametricRig";
+import { nodeParameterizeCommand } from "../commands/graph/nodeCommands";
+import { runGesture } from "../commands/gesture";
 import { exportSelectionAsAmfam } from "./exportSelectionAsAmfam";
 import { getBlockSelectionContextActions } from "./blockContextActions";
 import { preselectBlockToEdit } from "../commands/block/blockEditCommands";
@@ -36,7 +40,8 @@ import { gripRoles, gripStretchLabel } from "../engine/geometry/gripEdit";
 import { solveConstrainedGripDrag } from "../engine/constraints/gripSolve";
 import { ModifyEntitiesCommand } from "../engine/commands/entityCommands";
 import { historyFor } from "../engine/commands/historyFor";
-import { gripPoints, type Entity } from "../engine/scene/entity";
+import { entityBounds, gripPoints, type Entity } from "../engine/scene/entity";
+import { onProposalHighlightChange, proposalHighlightFor } from "../assistant/proposalHighlight";
 import { computePaperSnapGuides, type PaperSnapGuide } from "../engine/scene/sheetOrganizer";
 import { previewContext, previewPaths } from "../engine/render/previewGeometry";
 import { projectToPlan } from "../engine/scene/project";
@@ -313,7 +318,11 @@ export function DrawingView({
   const [menu, setMenu] = useState<{
     x: number;
     y: number;
-    items: (RightClickItem | { kind: "assignGraph"; label: string; separatorBefore?: boolean })[];
+    items: (
+      | RightClickItem
+      | { kind: "assignGraph"; label: string; separatorBefore?: boolean }
+      | { kind: "parameterize"; label: string; separatorBefore?: boolean }
+    )[];
   } | null>(null);
   // §16.18: the active-viewport border on this pane — `useDrawingPaneBordered`.
   const bordered = useDrawingPaneBordered(drawing.id);
@@ -691,7 +700,7 @@ export function DrawingView({
       };
       const { gripSizePx: gripPx, gripStyle, gripLineWidthPx: gripLinePx } = useSettingsStore.getState().drafting;
       stack.withLayer("dynamic", (ctx) =>
-        clipped(ctx, () =>
+        clipped(ctx, () => {
           // The point style goes to the HIGHLIGHT too: it traces the same symbol,
           // and the default would draw a cross over a square (§5.7).
           drawSelection(ctx, cam, drawing, colors, { ...gripRef.current, hidden: session.isBusy }, {
@@ -701,8 +710,34 @@ export function DrawingView({
             gripSizePx: gripPx,
             gripStyle,
             gripLineWidthPx: gripLinePx,
-          }),
-        ),
+          });
+          const propHl = proposalHighlightFor(drawing);
+          if (propHl) {
+            ctx.save();
+            ctx.setLineDash([6, 4]);
+            ctx.lineWidth = 2;
+            const paintIds = (ids: ReadonlySet<string>, stroke: string, fill: string) => {
+              ctx.strokeStyle = stroke;
+              ctx.fillStyle = fill;
+              for (const id of ids) {
+                const ent = drawing.get(id);
+                if (!ent || !drawing.visible(ent)) continue;
+                const b = entityBounds(ent);
+                const s0 = worldToScreen(cam, b.minX, b.maxY);
+                const s1 = worldToScreen(cam, b.maxX, b.minY);
+                const x = Math.min(s0.x, s1.x) - 4;
+                const y = Math.min(s0.y, s1.y) - 4;
+                const w = Math.max(8, Math.abs(s1.x - s0.x) + 8);
+                const h = Math.max(8, Math.abs(s1.y - s0.y) + 8);
+                ctx.fillRect(x, y, w, h);
+                ctx.strokeRect(x, y, w, h);
+              }
+            };
+            paintIds(propHl.created, "#22c55e", "rgba(34, 197, 94, 0.12)");
+            paintIds(propHl.modified, "#f59e0b", "rgba(245, 158, 11, 0.12)");
+            ctx.restore();
+          }
+        }),
       );
       stack.withLayer("interaction", (ctx) => clipped(ctx, () => {
         // The marquee is view state, not command state, so it is painted here
@@ -731,6 +766,32 @@ export function DrawingView({
           gripLinePx,
         );
         listeningDimRectsRef.current = [];
+        if (!session.isBusy && drawing.selected.size > 0) {
+          const paramPts = collectSelectedParametricPoints(
+            drawing.nodeGraph(),
+            drawing.selected,
+            (id) => drawing.get(id),
+          );
+          if (paramPts.length > 0) {
+            const half = Math.max(5, gripPx / 2 + 1.5);
+            ctx.save();
+            ctx.lineWidth = 1.5;
+            for (const pp of paramPts) {
+              const s = worldToScreen(cam, pp.point.x, pp.point.y);
+              ctx.beginPath();
+              ctx.moveTo(s.x, s.y - half);
+              ctx.lineTo(s.x + half, s.y);
+              ctx.lineTo(s.x, s.y + half);
+              ctx.lineTo(s.x - half, s.y);
+              ctx.closePath();
+              ctx.fillStyle = pp.locked ? "rgba(167, 139, 250, 0.35)" : "#a78bfa";
+              ctx.strokeStyle = "#f5f3ff";
+              ctx.fill();
+              ctx.stroke();
+            }
+            ctx.restore();
+          }
+        }
         if (!session.isBusy && documentKindOf(drawing) === "ambd") {
           const bimGrips = getBimCanvasHooks()?.getSelectedGrips(drawing, drawing.selected) ?? [];
           if (bimGrips.length > 0) {
@@ -2921,13 +2982,16 @@ export function DrawingView({
        * and no command yet there is nothing contextual to offer, and a popup
        * holding one dead line teaches less than no popup.
        */
-      const items: (RightClickItem | { kind: "assignGraph"; label: string; separatorBefore?: boolean })[] =
-        rightClickMenu({
-          busy: session.isBusy,
-          keywords: session.keywords,
-          lastCommandTitle: session.lastCommandTitle,
-          selectionCount: drawing.selected.size,
-        });
+      const items: (
+        | RightClickItem
+        | { kind: "assignGraph"; label: string; separatorBefore?: boolean }
+        | { kind: "parameterize"; label: string; separatorBefore?: boolean }
+      )[] = rightClickMenu({
+        busy: session.isBusy,
+        keywords: session.keywords,
+        lastCommandTitle: session.lastCommandTitle,
+        selectionCount: drawing.selected.size,
+      });
       if (items.length && !session.isBusy && drawing.selected.size > 0) {
         const deselectIdx = items.findIndex((it) => it.kind === "deselect");
         const assignItem = {
@@ -2935,8 +2999,21 @@ export function DrawingView({
           label: t("vpMenu.assignNodeGraph"),
           separatorBefore: true,
         };
-        if (deselectIdx >= 0) items.splice(deselectIdx, 0, assignItem);
-        else items.push(assignItem);
+        const hasPlainSelected = [...drawing.selected].some((id) => {
+          const ent = drawing.get(id);
+          return ent && !ent.generatedBy;
+        });
+        const extra = hasPlainSelected
+          ? [
+              assignItem,
+              {
+                kind: "parameterize" as const,
+                label: t("vpMenu.parameterizeSelection"),
+              },
+            ]
+          : [assignItem];
+        if (deselectIdx >= 0) items.splice(deselectIdx, 0, ...extra);
+        else items.push(...extra);
       }
       if (items.length) setMenu({ x: e.clientX, y: e.clientY, items });
       else if (!session.isBusy) {
@@ -3266,6 +3343,7 @@ export function DrawingView({
     const offState = bus.on("session:state", scheduleOverlay);
     const offCamPreview = subscribeCamPreview(scheduleOverlay);
     const offWsTool = subscribeWorkspaceCanvasTool(scheduleOverlay);
+    const offPropHl = onProposalHighlightChange(scheduleOverlay);
 
     return () => {
       ro.disconnect();
@@ -3276,6 +3354,7 @@ export function DrawingView({
       offState();
       offCamPreview();
       offWsTool();
+      offPropHl();
       if (panBlitTimer) {
         clearTimeout(panBlitTimer);
         panBlitTimer = null;
@@ -3374,6 +3453,7 @@ export function DrawingView({
           }}
         />
       )}
+      <ParametricHudOverlay drawing={drawing} session={session} />
       {editingListeningDim && (
         <input
           type="number"
@@ -3458,6 +3538,8 @@ export function DrawingView({
                 else if (item.kind === "deselect") drawing.clearSelection();
                 else if (item.kind === "assignGraph") {
                   void assignSelectionToNodeGraph(drawing, session).catch(() => {});
+                } else if (item.kind === "parameterize") {
+                  void runGesture(session, nodeParameterizeCommand, []).catch(() => {});
                 } else {
                   // ⚠ Through the registry by id, so the menu runs the SAME
                   // command the palette and the command line do.

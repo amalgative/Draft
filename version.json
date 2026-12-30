@@ -1,8 +1,8 @@
 {
   "_comment": "Authoritative. Everything else is generated - run: npm run version:sync. releasedOn is a PLACEHOLDER until tools/release.mjs sets it at actual release time; expiryDays is null because open-source builds never expire.",
-  "version": "0.9.40",
+  "version": "0.9.41",
   "channel": "release",
-  "releasedOn": "2026-12-29",
+  "releasedOn": "2026-12-30",
   "betaWave": 1,
   "expiryDays": null
 }

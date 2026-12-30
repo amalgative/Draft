@@ -1,59 +1,53 @@
+import { commandEffect, isAiProposableEffect } from "../commands/commandEffect";
 import { registry } from "../commands/registryCore";
+import { compactNodeCatalogue } from "../engine/graph/llmReference";
 import type { FetchLike, LocalRunner } from "./localRunner";
-import { PROPOSABLE_PREFIXES, parseProposal } from "./proposal";
-// ⚠ Imported as well as re-exported below: a `export type { … } from` does not
-// put the name in this file's scope, and `askLocal`'s own return type needs it.
+import type { AskAttachment } from "./providers";
+import { parseProposal } from "./proposal";
 import type { AskResult } from "./askRefusal";
 
 /**
  * Asking a local model for a proposal.
  *
- * ⚠⚠ **The only thing here that is Draft's judgement is the REFUSAL.** What a
- * model sends back is whatever it likes; `parseProposal` decides what may run,
- * and this file's job is to get an answer and hand it over unexamined.
- *
- * ⚠ **Nothing leaves the machine.** The endpoint is `127.0.0.1`, gated as such
- * in `localRunner.ts`, so this is the one provider that needs no drawing
- * consent — and `leavesTheMachine: false` is what says so, not this comment.
+ * The model sends back JSON; `parseProposal` and `CommandEffect` decide what
+ * may run. Nothing leaves the machine (`leavesTheMachine: false`).
  */
 
-/**
- * ⚠ Long, because a model on a laptop is slow and a drafter who asked a question
- * expects to wait. **The probe's timeout is short for the opposite reason: it
- * runs before anyone asked for anything.**
- */
 export const ASK_TIMEOUT_MS = 120_000;
 
 /**
- * What the model is told it may do.
- *
- * ⚠⚠ **Built from the REGISTRY, not from a list.** A hand-written prompt naming
- * commands would drift the first time one was renamed — and a model told about a
- * command that no longer exists proposes it, which `parseProposal` then refuses
- * with the drafter left wondering why. **The same argument that makes the
- * registry the vocabulary makes it the prompt.**
- *
- * ⚠ Ids and aliases only. Sending 307 titles would be a translation problem and
- * a token bill for no gain: the model must answer with ids.
+ * Built live from the registry: all non-restricted commands tagged with their
+ * effect class (`[read]`, `[view]`, `[drawing]`, `[confirm]`).
  */
 export function commandCatalogue(): string {
   return registry
     .all()
-    .filter((c) => PROPOSABLE_PREFIXES.some((p) => c.id.startsWith(p)))
-    .map((c) => `${c.id} (${c.aliases.join(", ")})`)
+    .filter((c) => isAiProposableEffect(commandEffect(c)))
+    .map((c) => {
+      const eff = commandEffect(c);
+      const shortAliases = c.aliases.slice(0, 2).join(", ");
+      return `[${eff}] ${c.id} (${shortAliases})`;
+    })
     .sort()
     .join("\n");
 }
 
-/** ⚠ ASCII and terse: it is read by a model, not by a person. */
+/** ASCII and terse: read by a model, not a person. */
 export function systemPrompt(drawingContext?: string): string {
   const base = [
     "You drive a CAD program by naming its commands.",
-    "Answer ONLY with JSON: {\"commands\":[{\"id\":\"...\",\"answers\":[\"...\"]}],\"note\":\"...\"}",
+    "Answer ONLY with JSON: {\"commands\":[{\"id\":\"...\",\"answers\":[\"...\"]}],\"note\":\"...\",\"continue\":false,\"inspectViewport\":false}",
     "Each answer is one reply to one prompt, in order, as the user would type it.",
     "A point is x,y. An empty string ends a command that repeats.",
+    "Effect tags: [read]=inspect only, [view]=camera/panel/selection, [drawing]=undoable edit, [confirm]=disk/settings/history (prompts user first).",
+    "Set \"continue\":true with [read] commands to inspect outputs; add \"inspectViewport\":true (with [read]/[view]) to receive a viewport snapshot before acting.",
+    "Edit the Node Graph via graph.nodeText (or component graph via graph.componentText: [name, .graph.txt]) using: id = type(param: val, in: other.out) @ x,y [group:Name] [locked]. Preserve [locked] nodes unchanged.",
+    "Bake bim* graph nodes into native BIM elements via graph.bakeBim. Edit PBR shader graphs via material.shaderGraph: [materialName, .shader.txt|JSON|templateId].",
     "Use only these commands:",
     commandCatalogue(),
+    "",
+    "[Node types]",
+    compactNodeCatalogue(),
   ].join("\n");
   return drawingContext ? `${base}\n\n[Drawing context]\n${drawingContext}` : base;
 }
@@ -64,23 +58,39 @@ export function chatBody(
   model: string,
   question: string,
   drawingContext?: string,
+  attachments?: readonly AskAttachment[],
 ): unknown {
+  const hasImages = attachments !== undefined && attachments.length > 0;
+  const userMessage =
+    !hasImages
+      ? { role: "user", content: question }
+      : runner.endpoint.dialect === "ollama"
+        ? {
+            role: "user",
+            content: question,
+            images: attachments.map((a) => a.base64),
+          }
+        : {
+            role: "user",
+            content: [
+              { type: "text", text: question },
+              ...attachments.map((a) => ({
+                type: "image_url",
+                image_url: { url: `data:${a.mimeType};base64,${a.base64}` },
+              })),
+            ],
+          };
+
   const messages = [
     { role: "system", content: systemPrompt(drawingContext) },
-    { role: "user", content: question },
+    userMessage,
   ];
   return runner.endpoint.dialect === "ollama"
-    ? // ⚠ `stream:false` or the body arrives as newline-delimited fragments and
-      // the single `json()` below reads only the first.
-      { model, messages, stream: false, format: "json" }
+    ? { model, messages, stream: false, format: "json" }
     : { model, messages, stream: false, response_format: { type: "json_object" } };
 }
 
-/**
- * The assistant's text out of whichever shape came back.
- *
- * ⚠ Two dialects, every element checked — this is a process Draft did not start.
- */
+/** Extract assistant text from Ollama or OpenAI-compatible payloads. */
 export function contentIn(body: unknown): string | null {
   if (!body || typeof body !== "object" || Array.isArray(body)) return null;
   const b = body as { message?: unknown; choices?: unknown };
@@ -94,27 +104,9 @@ export function contentIn(body: unknown): string | null {
   return null;
 }
 
-/**
- * ⚠⚠ **RE-EXPORTED, NOT DECLARED HERE ANY MORE.** Both names moved to
- * `askRefusal.ts` when the first cloud row landed: a rejected key and a rate
- * limit are not events a loopback runner produces, and declaring them in a file
- * whose own heading says *"asking a LOCAL model"* would have made the heading
- * wrong. **Every existing importer reads them from here unchanged**, which is
- * the whole reason the re-export exists rather than a sweep of the call sites.
- *
- * ⚠ This file still produces only the three in `LocalAskRefusal`, and
- * `localAsk.test.ts` gates that.
- */
 export type { AskRefusal, AskResult } from "./askRefusal";
 
-/**
- * Ask, and come back with a proposal or a refusal. **Never throws.**
- *
- * ⚠⚠ **A model that answers with prose is `not-json`, not a crash.** Small local
- * models ignore a format instruction routinely, and *"it did not answer in the
- * shape asked for"* is an ordinary Tuesday that the drafter should be told about
- * plainly — **not an exception escaping into a command's `run`.**
- */
+/** Ask a local model, returning a proposal or refusal. Never throws. */
 export async function askLocal(
   runner: LocalRunner,
   model: string,
@@ -122,6 +114,7 @@ export async function askLocal(
   doFetch: FetchLike,
   timeoutMs = ASK_TIMEOUT_MS,
   drawingContext?: string,
+  attachments?: readonly AskAttachment[],
 ): Promise<AskResult> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
@@ -130,7 +123,7 @@ export async function askLocal(
       signal: controller.signal,
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify(chatBody(runner, model, question, drawingContext)),
+      body: JSON.stringify(chatBody(runner, model, question, drawingContext, attachments)),
     });
     if (!res.ok) return { ok: false, refusal: "unreachable", detail: null };
     const content = contentIn(await res.json());
@@ -139,8 +132,6 @@ export async function askLocal(
     try {
       parsed = JSON.parse(content);
     } catch {
-      // ⚠ The model's own words are the detail: a drafter reading "it said this
-      // instead" can judge whether the model understood them.
       return { ok: false, refusal: "not-json", detail: content.slice(0, 200) };
     }
     return parseProposal(parsed);

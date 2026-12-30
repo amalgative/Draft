@@ -90,12 +90,13 @@ describe("§358: the attribute is on the fields that are not prose", () => {
       (total, f) => total + (f.text.match(/spellCheck=\{false\}/g) ?? []).length,
       0,
     );
+    // 2026-12-30: 11 -> 12 for ShaderGraphEditorModal.tsx's `.shader.txt` code `<textarea>`.
     expect(
       n,
       "the number of inputs that opt OUT of spell checking has changed. If you added " +
         "an input, is it prose? A file name, a layer name or a number is not, and " +
         "keeping the attribute is right. If you REMOVED one, does that field want " +
         "squiggles — and did you mean the text editor instead?",
-    ).toBe(11);
+    ).toBe(12);
   });
 });

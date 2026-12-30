@@ -213,7 +213,11 @@ const REGISTER: Record<string, string> = {
   "bim/ui/BimLevelsModal.tsx:452": "1000",
   "bim/ui/BimPhasingModal.tsx:242": "1000",
   "bim/ui/BimQuickDialogs.tsx:496": "1000",
-  "ui/panels/materials/ShaderGraphEditorModal.tsx:239": "1000",
+  "ui/panels/materials/ShaderGraphEditorModal.tsx:542": "1000",
+  // Shader node context menu opens above the Shader Graph modal backdrop (1000).
+  "ui/panels/materials/ShaderGraphEditorModal.tsx:1614": "1100",
+  // Floating on-canvas parametric HUD sits above the viewport canvas, below menus/modals.
+  "ui/ParametricHudOverlay.tsx:109": "25",
   // Shortcuts cheat-sheet modal sits above dock and floating panels.
   "ui/ShortcutsCheatSheetModal.tsx:150": "1200",
   // Composition guide overlay sits over the Render Studio canvas below compare wipe.

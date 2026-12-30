@@ -3,6 +3,7 @@ import { useLanguage } from "../i18n/useLanguage";
 import { isImeComposing } from "./ime";
 import type { StringKey } from "../i18n/catalog";
 import { useEffect, useRef, useState } from "react";
+import { onProposalHighlightChange, proposalHighlightFor } from "../assistant/proposalHighlight";
 import { Select } from "./common/Select";
 import {
   BackSide,
@@ -272,6 +273,9 @@ import { useSettingsStore } from "../state/settingsStore";
 import { suppressesNativeMenu } from "./nativeContextMenu";
 import { resolve3dViewportBg } from "../theme/viewportColors";
 import { assignSelectionToNodeGraph } from "./assignToNodeGraph";
+import { ParametricHudOverlay } from "./ParametricHudOverlay";
+import { nodeParameterizeCommand } from "../commands/graph/nodeCommands";
+import { runGesture } from "../commands/gesture";
 import { exportSelectionAsAmfam } from "./exportSelectionAsAmfam";
 import { getBlockSelectionContextActions } from "./blockContextActions";
 import { wheelZoomFactor } from "../engine/viewport/zoomSpeed";
@@ -1898,10 +1902,15 @@ export function View3D({
       // and reported 2026-10-30 as "just slightly gray".
       const selectionColor = cssVar("--selection", "#a78bfa");
       const selected = drawing.selected;
+      const propHl = proposalHighlightFor(drawing);
       const colorOf = (e: Parameters<typeof hasFaces>[0]) =>
         selected.has(e.id)
           ? selectionColor
-          : resolveAppearance(e, drawing.layer(e.layerId), defaults).color;
+          : propHl?.created.has(e.id)
+            ? "#22c55e"
+            : propHl?.modified.has(e.id)
+              ? "#f59e0b"
+              : resolveAppearance(e, drawing.layer(e.layerId), defaults).color;
       /**
        * §16.7's lineweight, in MILLIMETRES and through the same resolver as the
        * colour beside it — so ByLayer means here what it means in the 2D pane.
@@ -2365,6 +2374,7 @@ export function View3D({
         if (drawing.selected.size) sync();
       }
     });
+    const offPropHl = onProposalHighlightChange(() => sync());
 
     const resize = () => {
       const { w, h } = size();
@@ -5253,6 +5263,7 @@ export function View3D({
       if (silhouetteTimer) clearTimeout(silhouetteTimer);
       clearSilhouettes();
       offBusy();
+      offPropHl();
       clearEdges();
       clearSectionPoche();
       clearCustomPbrMeshes();
@@ -6333,6 +6344,7 @@ export function View3D({
             </div>
           );
         })()}
+      <ParametricHudOverlay drawing={drawing} session={session} rightOffset={132} />
       {vpMenu && (
         <ContextMenu
           hideTail
@@ -6435,6 +6447,20 @@ export function View3D({
                       void assignSelectionToNodeGraph(drawing, session).catch(() => {});
                     },
                   },
+                  ...([...drawing.selected].some((id) => {
+                    const ent = drawing.get(id);
+                    return ent && !ent.generatedBy;
+                  })
+                    ? [
+                        {
+                          label: t("vpMenu.parameterizeSelection"),
+                          onClick: () => {
+                            setVpMenu(null);
+                            void runGesture(session, nodeParameterizeCommand, []).catch(() => {});
+                          },
+                        },
+                      ]
+                    : []),
                   ...(documentKindOf(drawing) !== "ambd"
                     ? [
                         ...getBlockSelectionContextActions(drawing, session).map((act) => ({

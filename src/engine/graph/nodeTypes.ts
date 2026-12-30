@@ -12,6 +12,9 @@ import { pt } from "../geometry/vec";
 import { nodeKey, type NodeDef, type NodeGraph, type Refusal } from "./nodeGraph";
 import { SOLID_NODE_TYPES } from "./solidNodes";
 import { SURFACE_NODE_TYPES } from "./surfaceNodes";
+import { ARCH_NODE_TYPES } from "./archNodes";
+import { ENV_ANALYSIS_NODE_TYPES } from "./envAnalysisNodes";
+import { FAB_NODE_TYPES } from "./fabNodes";
 import { componentContents } from "../scene/component";
 import { profileBase, profileLoop } from "../scene/profile";
 import { toLocal } from "../scene/solid";
@@ -1185,6 +1188,9 @@ export const NODE_TYPES: readonly NodeType[] = [
   },
   ...SOLID_NODE_TYPES,
   ...SURFACE_NODE_TYPES,
+  ...ARCH_NODE_TYPES,
+  ...ENV_ANALYSIS_NODE_TYPES,
+  ...FAB_NODE_TYPES,
   {
     type: "draw",
     inputs: [curve("curve"), sol("solid"), { name: "surface", kind: "surface" }],

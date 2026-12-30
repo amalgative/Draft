@@ -33,6 +33,21 @@ describe("§17.8 — the graph is in the file", () => {
     expect(round(graph)).toEqual(graph);
   });
 
+  it("round-trips locked nodes and omits locked flag when absent", () => {
+    const lockedGraph: NodeGraph = {
+      nodes: [
+        { id: "n1", type: "number", params: { value: 7 }, locked: true, group: "Core" },
+        { id: "n2", type: "number", params: { value: 3 } },
+      ],
+      wires: [],
+    };
+    const back = round(lockedGraph);
+    expect(back.nodes[0]?.locked).toBe(true);
+    expect(back.nodes[0]?.group).toBe("Core");
+    expect(back.nodes[1]?.locked).toBeUndefined();
+    expect(back.nodes[1]?.group).toBeUndefined();
+  });
+
   it("⚠ a drawing with NO graph writes no field at all", () => {
     // The sparseness every optional table here keeps: a file from before nodes
     // existed, and a file that never had one, are the same bytes.

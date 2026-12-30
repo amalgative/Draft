@@ -1,6 +1,19 @@
 import { bridgeState, describeCommand, listCommands } from "./discovery";
-import { readEntities, readStubs, readSummary } from "./geometry";
+import { mayRead, readEntities, readStubs, readSummary } from "./geometry";
 import { pluginIdOf } from "../plugins/pluginConsent";
+import { printGraph } from "../engine/graph/graphText";
+import { evaluateGraph } from "../engine/graph/evaluate";
+import { graphLockViolation } from "../assistant/proposal";
+import { getProjectBrief, listSkills } from "../assistant/skills";
+import { documentKindOf } from "../state/documents";
+import { getBimCanvasHooks } from "../state/bimCanvasHooks";
+import {
+  buildShaderGraphLlmReference,
+  parseShaderGraphInput,
+  printShaderGraph,
+  shaderGraphLockViolation,
+} from "../engine/render3d/shaderGraph";
+import { materialsNamed } from "../engine/scene/materialEdit";
 import type { BridgeDriver } from "./driver";
 import type { AvailabilityState } from "../commands/availability";
 import type { CommandSession } from "../commands/session";
@@ -137,6 +150,74 @@ export function manifest(): ToolSpec[] {
         required: ["ids"],
       },
     },
+    {
+      name: "draft_graph_read",
+      description:
+        "Read the current drawing's (or a named component's) parametric Node Graph as .graph.txt, including node/wire counts, locked AI node ids, and any evaluation error. Consent-gated.",
+      inputSchema: {
+        type: "object",
+        properties: {
+          component: { type: "string", description: "Optional component definition name." },
+        },
+        required: [],
+      },
+    },
+    {
+      name: "draft_graph_apply",
+      description:
+        "Apply a .graph.txt update to the current drawing (graph.nodeText) or a named component (graph.componentText), refusing edits touching [locked] nodes.",
+      inputSchema: {
+        type: "object",
+        properties: {
+          text: { type: "string", description: "Full .graph.txt definition to apply." },
+          component: { type: "string", description: "Optional component definition name." },
+        },
+        required: ["text"],
+      },
+    },
+    {
+      name: "draft_shader_read",
+      description:
+        "Read material PBR shader graphs as .shader.txt plus the shader node reference. Consent-gated.",
+      inputSchema: {
+        type: "object",
+        properties: {
+          name: { type: "string", description: "Optional material name to inspect." },
+        },
+        required: [],
+      },
+    },
+    {
+      name: "draft_shader_apply",
+      description:
+        "Apply a .shader.txt, JSON, or template shader graph update to a material via material.shaderGraph, refusing edits touching [locked] shader nodes.",
+      inputSchema: {
+        type: "object",
+        properties: {
+          name: { type: "string", description: "Target material name." },
+          graph: { type: "string", description: ".shader.txt, JSON ShaderGraphDoc, or template id." },
+        },
+        required: ["name", "graph"],
+      },
+    },
+    {
+      name: "draft_bim_summary",
+      description:
+        "Read a compact BIM summary (document kind, levels, element counts by category, sheet count, and spec item count). Consent-gated.",
+      inputSchema: noParams,
+    },
+    {
+      name: "draft_skills",
+      description:
+        "List built-in starter skills, custom saved skills, and the active drawing's Project Brief for AI workflows.",
+      inputSchema: noParams,
+    },
+    {
+      name: "draft_capture_viewport",
+      description:
+        "Capture the largest visible CAD/3D viewport canvas as a base64 JPEG snapshot for multimodal inspection. Consent-gated.",
+      inputSchema: noParams,
+    },
   ];
 }
 
@@ -169,6 +250,13 @@ export interface BridgeContext {
    * second decision, which is only expressible if the id reaches here.
    */
   readonly connectionId: string;
+  /** Optional viewport snapshot hook supplied by the live UI shell. */
+  readonly captureViewport?: () => {
+    readonly mimeType: string;
+    readonly base64: string;
+    readonly width: number;
+    readonly height: number;
+  } | null;
 }
 
 const bad = (detail: string): DispatchResult => ({ ok: false, error: { code: "bad-params", detail } });
@@ -312,6 +400,202 @@ export async function dispatch(
         ok: true,
         value: readEntities(ctx.connectionId, ctx.session.currentDrawing(), raw as string[]),
       };
+    }
+
+    case "draft_graph_read": {
+      const drawing = ctx.session.currentDrawing();
+      if (!mayRead(ctx.connectionId, drawing.id)) {
+        return { ok: true, value: { allowed: false, reason: "not-consented" } };
+      }
+      const rawComp = str(params, "component");
+      const compName = rawComp && rawComp.trim() ? rawComp.trim() : null;
+      const compDef = compName
+        ? drawing.blocks().find((b) => b.name.toLowerCase() === compName.toLowerCase())
+        : undefined;
+      if (compName && !compDef) {
+        return { ok: true, value: { allowed: true, found: false, component: compName } };
+      }
+      const graph = compDef ? (compDef.graph ?? { nodes: [], wires: [] }) : drawing.nodeGraph();
+      const lockedNodes = graph.nodes.filter((n) => n.locked).map((n) => n.id).sort();
+      const evalResult =
+        graph.nodes.length > 0
+          ? evaluateGraph(graph, {
+              nextId: () => "mcp_0",
+              layerId: drawing.activeLayer,
+              ...(compDef
+                ? {}
+                : {
+                    lookup: (id) => drawing.get(id),
+                    definition: (id) => drawing.block(id),
+                  }),
+            })
+          : null;
+      return {
+        ok: true,
+        value: {
+          allowed: true,
+          ...(compName ? { component: compDef!.name, found: true } : {}),
+          text: printGraph(graph),
+          nodeCount: graph.nodes.length,
+          wireCount: graph.wires.length,
+          lockedNodes,
+          error: evalResult?.refusal?.key ?? null,
+        },
+      };
+    }
+
+    case "draft_graph_apply": {
+      const text = str(params, "text");
+      if (text === null) return bad("text must be a string");
+      const rawComp = str(params, "component");
+      const compName = rawComp && rawComp.trim() ? rawComp.trim() : null;
+      const drawing = ctx.session.currentDrawing();
+      if (compName) {
+        const compGraphOf = (n: string) =>
+          drawing.blocks().find((b) => b.name.toLowerCase() === n.toLowerCase())?.graph;
+        const violations = graphLockViolation(
+          { nodes: [], wires: [] },
+          { commands: [{ id: "graph.componentText", answers: [compName, text] }], note: null },
+          compGraphOf,
+        );
+        if (violations.length > 0) {
+          return {
+            ok: true,
+            value: { applied: false, refusal: "locked-node", lockedNodes: violations },
+          };
+        }
+        const started = await ctx.driver.run("graph.componentText");
+        if (started.status === "refused") {
+          return { ok: true, value: { applied: false, refusal: started.refusal, run: started } };
+        }
+        let current = started;
+        if (current.status === "prompting") {
+          current = await ctx.driver.answer(current.runId, compName);
+        }
+        if (current.status === "prompting") {
+          current = await ctx.driver.answer(current.runId, text);
+        }
+        return { ok: true, value: { applied: current.status === "done", run: current } };
+      }
+      const violations = graphLockViolation(drawing.nodeGraph(), {
+        commands: [{ id: "graph.nodeText", answers: [text] }],
+        note: null,
+      });
+      if (violations.length > 0) {
+        return {
+          ok: true,
+          value: { applied: false, refusal: "locked-node", lockedNodes: violations },
+        };
+      }
+      const started = await ctx.driver.run("graph.nodeText");
+      if (started.status === "refused") {
+        return { ok: true, value: { applied: false, refusal: started.refusal, run: started } };
+      }
+      const done =
+        started.status === "prompting"
+          ? await ctx.driver.answer(started.runId, text)
+          : started;
+      return {
+        ok: true,
+        value: { applied: done.status === "done", run: done },
+      };
+    }
+
+    case "draft_shader_read": {
+      const drawing = ctx.session.currentDrawing();
+      if (!mayRead(ctx.connectionId, drawing.id)) {
+        return { ok: true, value: { allowed: false, reason: "not-consented" } };
+      }
+      const rawName = str(params, "name");
+      const nameFilter = rawName && rawName.trim() ? rawName.trim() : null;
+      const mats = nameFilter
+        ? materialsNamed(drawing.materials(), nameFilter)
+        : drawing.materials();
+      return {
+        ok: true,
+        value: {
+          allowed: true,
+          reference: buildShaderGraphLlmReference(),
+          materials: mats.map((m) => ({
+            id: m.id,
+            name: m.name,
+            hasShaderGraph: Boolean(m.shaderGraph),
+            lockedNodes: m.shaderGraph
+              ? m.shaderGraph.nodes.filter((n) => n.locked).map((n) => n.id).sort()
+              : [],
+            text: m.shaderGraph ? printShaderGraph(m.shaderGraph) : null,
+          })),
+        },
+      };
+    }
+
+    case "draft_shader_apply": {
+      const name = str(params, "name");
+      const graph = str(params, "graph");
+      if (name === null) return bad("name must be a string");
+      if (graph === null) return bad("graph must be a string");
+      const drawing = ctx.session.currentDrawing();
+      const parsed = parseShaderGraphInput(graph);
+      if ("error" in parsed) {
+        return { ok: true, value: { applied: false, refusal: "invalid-shader", error: parsed.error } };
+      }
+      const existing = materialsNamed(drawing.materials(), name)[0];
+      const violations = shaderGraphLockViolation(existing?.shaderGraph, parsed.graph);
+      if (violations.length > 0) {
+        return {
+          ok: true,
+          value: { applied: false, refusal: "locked-node", lockedNodes: violations },
+        };
+      }
+      const started = await ctx.driver.run("material.shaderGraph");
+      if (started.status === "refused") {
+        return { ok: true, value: { applied: false, refusal: started.refusal, run: started } };
+      }
+      let current = started;
+      if (current.status === "prompting") current = await ctx.driver.answer(current.runId, name);
+      if (current.status === "prompting") current = await ctx.driver.answer(current.runId, graph);
+      return { ok: true, value: { applied: current.status === "done", run: current } };
+    }
+
+    case "draft_bim_summary": {
+      const drawing = ctx.session.currentDrawing();
+      if (!mayRead(ctx.connectionId, drawing.id)) {
+        return { ok: true, value: { allowed: false, reason: "not-consented" } };
+      }
+      const docKind = documentKindOf(drawing);
+      const summary = getBimCanvasHooks()?.getBimSummary?.(drawing) ?? null;
+      return {
+        ok: true,
+        value: {
+          allowed: true,
+          docKind,
+          isBim: docKind === "ambd" || summary !== null,
+          summary,
+        },
+      };
+    }
+
+    case "draft_skills": {
+      const drawing = ctx.session.currentDrawing();
+      return {
+        ok: true,
+        value: {
+          skills: listSkills(),
+          projectBrief: getProjectBrief(drawing.id),
+        },
+      };
+    }
+
+    case "draft_capture_viewport": {
+      const drawing = ctx.session.currentDrawing();
+      if (!mayRead(ctx.connectionId, drawing.id)) {
+        return { ok: true, value: { allowed: false, reason: "not-consented" } };
+      }
+      const shot = ctx.captureViewport?.() ?? null;
+      if (!shot) {
+        return { ok: true, value: { allowed: true, captured: false, reason: "no-viewport" } };
+      }
+      return { ok: true, value: { allowed: true, captured: true, ...shot } };
     }
 
     /**

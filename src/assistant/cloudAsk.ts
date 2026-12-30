@@ -1,6 +1,7 @@
 import { parseProposal } from "./proposal";
 import type { AskResult, CloudAskRefusal } from "./askRefusal";
 import type { FetchLike } from "./localRunner";
+import type { AskAttachment } from "./providers";
 
 /**
  * Asking a provider that is NOT on this machine.
@@ -53,7 +54,7 @@ export interface CloudSpec {
   readonly url: string;
   /** ⚠ The ONE place the key is allowed to appear. */
   headers(key: string): Record<string, string>;
-  body(system: string, question: string): unknown;
+  body(system: string, question: string, attachments?: readonly AskAttachment[]): unknown;
   /**
    * The assistant's text out of this vendor's response shape, or `null`.
    *
@@ -123,6 +124,14 @@ const no = (refusal: CloudProducible, detail: string | null = null): AskResult =
   detail,
 });
 
+/** Normalize an OpenAI-compatible base URL into its `/chat/completions` endpoint. */
+export function normalizeOpenAiChatUrl(baseUrl: string): string {
+  const clean = baseUrl.trim().replace(/\/+$/, "");
+  if (clean.endsWith("/chat/completions")) return clean;
+  if (clean.endsWith("/v1")) return `${clean}/chat/completions`;
+  return `${clean}/v1/chat/completions`;
+}
+
 /**
  * Ask a cloud provider, and come back with a proposal or a refusal. **Never
  * throws**, for `askLocal`'s reason: a model failing is an ordinary Tuesday and
@@ -140,17 +149,19 @@ export async function askCloud(
   question: string,
   doFetch: FetchLike,
   timeoutMs = CLOUD_ASK_TIMEOUT_MS,
+  attachments?: readonly AskAttachment[],
+  urlOverride?: string | null,
 ): Promise<AskResult> {
   if (!key) return no("no-key");
 
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
-    const res = await doFetch(spec.url, {
+    const res = await doFetch(urlOverride || spec.url, {
       signal: controller.signal,
       method: "POST",
       headers: spec.headers(key),
-      body: JSON.stringify(spec.body(system, question)),
+      body: JSON.stringify(spec.body(system, question, attachments)),
     });
     /**
      * ⚠⚠ **THE ERROR BODY IS NOT READ, AND THAT IS THE SECURITY DECISION ON

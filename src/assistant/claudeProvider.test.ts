@@ -315,6 +315,21 @@ describe("⚠ the row in the table is this implementation", () => {
     expect(system).not.toContain("settings.aikey");
   });
 
+  it("sends multimodal image blocks when attachments are provided", async () => {
+    let raw = "";
+    const spy: FetchLike = async (_u, init) => {
+      raw = init?.body ?? "";
+      return { ok: true, status: 200, json: async () => ANSWERED };
+    };
+    const att = [{ id: "1", name: "vp.jpg", mimeType: "image/jpeg" as const, base64: "BBBB" }];
+    await askClaude("sys", "describe", PLACEHOLDER, spy, att);
+    const body = JSON.parse(raw);
+    expect(body.messages[0].content).toEqual([
+      { type: "image", source: { type: "base64", media_type: "image/jpeg", data: "BBBB" } },
+      { type: "text", text: "describe" },
+    ]);
+  });
+
   it("⚠ a row that stays on the machine is not this one — the table decides, not a name", () => {
     const leaving = ASSISTANT_PROVIDERS.filter((p) => p.leavesTheMachine && isBuilt(p));
     expect(leaving.map((p) => p.id)).toContain("claude");

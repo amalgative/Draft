@@ -498,6 +498,9 @@ export const COMMAND_GROUPS: Record<CommandCategory, readonly CommandGroup[]> = 
         "graph.nodePromote",
         "graph.nodeMove",
         "graph.nodeText",
+        "graph.componentText",
+        "graph.bakeBim",
+        "graph.parameterize",
         "graph.nodeWindow",
         "graph.nodeList",
       ],
@@ -545,7 +548,7 @@ export const COMMAND_GROUPS: Record<CommandCategory, readonly CommandGroup[]> = 
   Visualize: [
     {
       title: "Materials",
-      commands: ["material.assign", "material.preset"],
+      commands: ["material.assign", "material.preset", "material.shaderGraph"],
     },
     {
       title: "Render & Lighting",
@@ -657,6 +660,7 @@ export const COMMAND_GROUPS: Record<CommandCategory, readonly CommandGroup[]> = 
         "bim.sheet",
         "bim.place",
         "bim.tagAll",
+        "bim.autoCd",
         "bim.publish",
         "bim.dwgSheet",
       ],

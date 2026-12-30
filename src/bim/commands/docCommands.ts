@@ -4,6 +4,7 @@ import { pickSavePdf, writeFileBytes } from "../../ipc/commands";
 import { elementOfEmitted } from "../element/solve";
 import { makeView } from "../views/view";
 import { createCalloutView } from "../views/cdMarkers";
+import { generateCdSheetSet, renumberMarksInSchedule } from "../views/cdAutomation";
 import { emitDoorWindowLegend, emitWallAssemblyLegend } from "../views/legends";
 import { PHASE_DEMOLISHED_PARAMETER } from "../element/phase";
 import { historyFor } from "../../engine/commands/historyFor";
@@ -419,5 +420,76 @@ export const bimDesignOptionCommand: CommandDef = {
     });
     finishBimSync(ctx, state, t("cmd.bim.designOption.title"));
     ctx.echo(t("bim.options.created", { name: nameRes.value.trim() }));
+  },
+};
+
+export const bimAutoCdCommand: CommandDef = {
+  id: "bim.autoCd",
+  title: "Auto CD Sheet Set",
+  aliases: ["autocd", "bimautocd", "autosheets"],
+  docKinds: ["ambd"],
+  async run(ctx) {
+    const state = requireBimState(ctx);
+    if (!state) return;
+    const model = state.model;
+    renumberMarksInSchedule(model, "door");
+    renumberMarksInSchedule(model, "window");
+
+    const cd = generateCdSheetSet(model, {
+      includePlans: true,
+      includeElevations: true,
+      includeSections: true,
+      includeSchedules: true,
+      autoDimAndTag: true,
+    });
+
+    let sheets = cd.sheetsCreated;
+    let views = cd.viewsCreated;
+    let viewports = cd.viewportsPlaced;
+
+    const walls = model.elementsOfCategory("wall");
+    const planView = model.views().find((v) => v.type === "plan");
+    const hasCallout = model.views().some((v) => v.type === "callout");
+    if (walls.length > 0 && planView && !hasCallout) {
+      const w = walls[0]!;
+      if (w.location?.kind === "line") {
+        const mx = (w.location.start.x + w.location.end.x) * 0.5;
+        const my = (w.location.start.y + w.location.end.y) * 0.5;
+        const callout = createCalloutView(
+          model,
+          planView,
+          "Wall Detail 1",
+          { minX: mx - 1200, minY: my - 1200, maxX: mx + 1200, maxY: my + 1200 },
+          20,
+        );
+        views += 1;
+        let detSheet = model.sheets().find((s) => s.number === "A501");
+        if (!detSheet) {
+          const tb = model.titleblocks()[0];
+          detSheet = makeSheet(model.mint(), "A501", "Typical Details");
+          if (tb) detSheet.titleblockId = tb.id;
+          model.addSheet(detSheet);
+          sheets += 1;
+        }
+        detSheet.viewports.push({
+          id: model.mint(),
+          viewId: callout.id,
+          at: { x: 420, y: 297 },
+          showTitle: true,
+        });
+        viewports += 1;
+      }
+    }
+
+    finishBimSync(ctx, state, "Auto CD Sheet Set");
+    ctx.echo(
+      t("bim.autoCd.echo.done", {
+        sheets: String(sheets),
+        views: String(views),
+        viewports: String(viewports),
+        dims: String(cd.dimsAdded),
+        tags: String(cd.tagsAdded),
+      }),
+    );
   },
 };

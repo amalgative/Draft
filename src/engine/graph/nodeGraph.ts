@@ -85,6 +85,16 @@ export interface NodeInstance {
    * gesture the pane may perform on its own.
    */
   readonly at?: { readonly x: number; readonly y: number };
+  /**
+   * When true, AI Assistant proposals are refused if they attempt to delete,
+   * move, modify, rewire, or alter this node (`graphLockViolation`).
+   */
+  readonly locked?: boolean;
+  /**
+   * Optional node group label used for visual framing and group-level AI locks
+   * in the Node Graph editor (`[group:Name]` in `.graph.txt`).
+   */
+  readonly group?: string;
 }
 
 /** A wire from one output to one input. */

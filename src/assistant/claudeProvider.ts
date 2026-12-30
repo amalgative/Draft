@@ -2,7 +2,7 @@ import { hasTauri } from "../ipc/commands";
 import { askCloud, type CloudSpec } from "./cloudAsk";
 import type { AskResult } from "./askRefusal";
 import type { FetchLike } from "./localRunner";
-import type { Pricing } from "./providers";
+import type { AskAttachment, Pricing } from "./providers";
 
 /**
  * The `claude` row: the first provider that is not on this machine.
@@ -171,11 +171,25 @@ export const CLAUDE_SPEC: CloudSpec = {
    * family, and the sampling parameters were removed from it — sending one is a
    * 400. **Omitting is what the current shape asks for**, not an oversight.
    */
-  body: (system, question) => ({
+  body: (system, question, attachments) => ({
     model: CLAUDE_MODEL,
     max_tokens: CLAUDE_MAX_TOKENS,
     system,
-    messages: [{ role: "user", content: question }],
+    messages: [
+      {
+        role: "user",
+        content:
+          attachments && attachments.length > 0
+            ? [
+                ...attachments.map((a) => ({
+                  type: "image",
+                  source: { type: "base64", media_type: a.mimeType, data: a.base64 },
+                })),
+                { type: "text", text: question },
+              ]
+            : question,
+      },
+    ],
   }),
   textIn: claudeTextIn,
   stopIn: claudeStopIn,
@@ -193,4 +207,18 @@ export const askClaude = (
   question: string,
   key: string | null,
   doFetch: FetchLike,
-): Promise<AskResult> => askCloud(CLAUDE_SPEC, key, system, question, doFetch);
+  attachments?: readonly AskAttachment[],
+  modelOverride?: string | null,
+): Promise<AskResult> => {
+  const model = modelOverride?.trim();
+  const spec: CloudSpec = model
+    ? {
+        ...CLAUDE_SPEC,
+        body: (sys, q, att) => ({
+          ...(CLAUDE_SPEC.body(sys, q, att) as Record<string, unknown>),
+          model,
+        }),
+      }
+    : CLAUDE_SPEC;
+  return askCloud(spec, key, system, question, doFetch, undefined, attachments);
+};

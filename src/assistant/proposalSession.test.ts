@@ -10,9 +10,12 @@ import {
   ACCEPT_KEYWORD,
   REJECT_KEYWORD,
   answerAccept,
+  answerConfirm,
   isAwaitingAccept,
+  isAwaitingConfirm,
   startProposal,
 } from "./proposalSession";
+import { askThread } from "./askThread";
 import { registry } from "../commands/registry";
 import type { Proposal } from "./proposal";
 
@@ -274,5 +277,117 @@ describe("⚠⚠ a BUTTON answering the accept prompt is the same keyboard", () 
     expect(h.session.idle).toBe(true);
     expect(answerAccept(h.session, ACCEPT_KEYWORD)).toBe(false);
     expect(h.said.length).toBe(0);
+  });
+});
+
+describe("pre-flight confirmation and closed-loop inspection", () => {
+  it("gates confirm-tier commands behind __confirm and executes nothing when cancelled", async () => {
+    const h = harness();
+    const empty = snap(new Drawing("d1", "D1"));
+    const running = startProposal(h.session, "local", {
+      commands: [
+        { id: "draw.line", answers: ["0,0", "10,0", ""] },
+        { id: "settings.theme", answers: ["dark"] },
+      ],
+      note: null,
+    });
+    for (let i = 0; i < 200; i++) {
+      if (isAwaitingConfirm(h.session.pendingPrompt)) break;
+      await settle();
+    }
+    expect(isAwaitingConfirm(h.session.pendingPrompt)).toBe(true);
+    expect(answerConfirm(h.session, REJECT_KEYWORD)).toBe(true);
+    await running;
+    expect(snap(h.drawing)).toBe(empty);
+  });
+
+  it("runs a 2-round read-only inspection loop followed by a Keep/Discard drawing edit", async () => {
+    const h = harness();
+    h.drawing.setNodeGraph({
+      nodes: [{ id: "n1", type: "number", params: { value: 7 } }],
+      wires: [],
+    });
+    const seenObservations: string[] = [];
+    const running = startProposal(
+      h.session,
+      "local",
+      {
+        commands: [{ id: "graph.nodeList", answers: [] }],
+        note: "Checking graph first.",
+        continue: true,
+      },
+      {
+        followUp: async (obs) => {
+          seenObservations.push(obs);
+          return {
+            ok: true,
+            proposal: {
+              commands: [{ id: "draw.line", answers: ["0,0", "10,0", ""] }],
+              note: "Drew line after inspection.",
+            },
+          };
+        },
+      },
+    );
+    for (let i = 0; i < 200; i++) {
+      if (isAwaitingAccept(h.session.pendingPrompt)) break;
+      await settle();
+    }
+    expect(seenObservations).toHaveLength(1);
+    expect(seenObservations[0]).toContain("graph.nodeList");
+    expect(isAwaitingAccept(h.session.pendingPrompt)).toBe(true);
+    expect(answerAccept(h.session, ACCEPT_KEYWORD)).toBe(true);
+    await running;
+    expect([...h.drawing.all()].length).toBe(1);
+    expect(askThread(h.drawing).progress).toBeNull();
+    expect(askThread(h.drawing).pendingDiff).toBeNull();
+  });
+
+  it("captures viewport snapshot on inspectViewport visual-critic rounds and populates pendingDiff", async () => {
+    const h = harness();
+    const seenAttachments: number[] = [];
+    let sawDiffDuringPrompt = false;
+    const running = startProposal(
+      h.session,
+      "local",
+      {
+        commands: [{ id: "graph.nodeList", answers: [] }],
+        note: "Inspecting viewport.",
+        continue: true,
+        inspectViewport: true,
+      },
+      {
+        captureViewport: () => ({
+          id: "vp-test",
+          name: "viewport.jpg",
+          mimeType: "image/jpeg",
+          base64: "AAAA",
+        }),
+        followUp: async (obs, atts) => {
+          expect(obs).toContain("[Viewport snapshot attached]");
+          seenAttachments.push(atts?.length ?? 0);
+          return {
+            ok: true,
+            proposal: {
+              commands: [{ id: "draw.line", answers: ["0,0", "10,0", ""] }],
+              note: "Line after visual check.",
+            },
+          };
+        },
+      },
+    );
+    for (let i = 0; i < 200; i++) {
+      if (isAwaitingAccept(h.session.pendingPrompt)) {
+        sawDiffDuringPrompt = (askThread(h.drawing).pendingDiff?.createdCount ?? 0) === 1;
+        break;
+      }
+      await settle();
+    }
+    expect(seenAttachments).toEqual([1]);
+    expect(sawDiffDuringPrompt).toBe(true);
+    expect(answerAccept(h.session, ACCEPT_KEYWORD)).toBe(true);
+    await running;
+    expect(askThread(h.drawing).progress).toBeNull();
+    expect(askThread(h.drawing).pendingDiff).toBeNull();
   });
 });

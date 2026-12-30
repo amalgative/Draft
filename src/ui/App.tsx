@@ -608,11 +608,16 @@ function Workspace({
    */
   useEffect(
     () =>
-      bus.on("assistant:propose", ({ provider, proposal }) => {
+      bus.on("assistant:propose", ({ provider, proposal, followUp, captureViewport }) => {
         // ⚠⚠ CAUGHT, not voided. `startProposal` reports every outcome itself,
         // so a rejection here is a BUG — and a bug that reached a floating
         // promise would leave the drafter's question answered by nothing at all.
-        startProposal(session, provider, proposal).catch((err: unknown) => {
+        startProposal(
+          session,
+          provider,
+          proposal,
+          followUp || captureViewport ? { followUp, captureViewport } : undefined,
+        ).catch((err: unknown) => {
           session.echo(failureText(err), "error");
         });
       }),

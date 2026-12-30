@@ -1,15 +1,18 @@
+import { commandEffect, commandEffectOf, isAiProposableEffect } from "../commands/commandEffect";
 import { registry } from "../commands/registryCore";
+import type { CommandEffect } from "../commands/types";
+import { parseGraph } from "../engine/graph/graphText";
+import type { NodeGraph, NodeInstance } from "../engine/graph/nodeGraph";
 
 /**
- * What the assistant may propose, and what it may not.
+ * What the assistant may propose, and what it may not (`plan.md` Phase 7.3).
  *
- * ⚠⚠ **A model chooses these command ids, so this file's job is REFUSAL.**
- * `plan.md` 7.3 makes the registry the vocabulary — *"whatever the assistant can
- * do, it does by running commands"* — and the corollary nobody wrote down is
- * that a model can name any of the 307.
+ * Driven by declared `CommandEffect` classification (`commandEffect.ts`):
+ * - `"read"`, `"view"`, `"drawing"`, and `"confirm"` are all proposable.
+ * - `"restricted"` (security/credential/bridge/plugin/session boundaries and
+ *   unclassified commands) is refused.
  *
- * ⚠ **Everything here is pure.** No session, no fetch, no history: given a blob
- * a model produced, decide what may run.
+ * Everything here is pure.
  */
 
 /** One step of a proposal: a command, and the answers to its prompts in order. */
@@ -21,15 +24,18 @@ export interface ProposedCommand {
 export interface Proposal {
   readonly commands: readonly ProposedCommand[];
   /**
-   * What the model said about what it did.
-   *
-   * ⚠⚠ **MODEL-AUTHORED TEXT, in whatever language the model chose** — the same
-   * seam a plugin's reply was refused at. **The difference is that a drafter
-   * ASKED**, so showing the answer is the point rather than a leak; but it must
-   * never be mistaken for one of Draft's own sentences, and it is not keyed,
-   * counted, or translated.
+   * Model-authored text in whatever language the model chose. Framed as the
+   * model's when echoed; never treated as a Draft catalogue string.
    */
   readonly note: string | null;
+  /**
+   * When true and every step is a pure `"read"` command (or `"read"`/`"view"`
+   * when `inspectViewport` is true), `proposalSession` runs a closed-loop
+   * follow-up round feeding outputs (and optional viewport snapshot) back.
+   */
+  readonly continue?: boolean;
+  /** When true alongside `continue`, capture the largest viewport canvas for visual critique. */
+  readonly inspectViewport?: boolean;
 }
 
 export type ProposalRefusal =
@@ -44,38 +50,14 @@ export type ParsedProposal =
   | { readonly ok: true; readonly proposal: Proposal }
   | { readonly ok: false; readonly refusal: ProposalRefusal; readonly detail: string | null };
 
-/**
- * ⚠⚠ **A CEILING WELL BELOW THE HISTORY'S DEPTH, and that is a safety property
- * rather than a performance one.** `History`'s default `maxDepth` is 100, and a
- * proposal longer than the stack cannot be grouped — `group()` answers
- * `"beyond-depth"` **after the earliest entries are already gone**, so `undo`
- * cannot get them back and REJECT becomes a promise the machinery cannot keep.
- *
- * ⚠ Twenty rather than ninety-nine, because the other bound is a person: a
- * proposal a drafter is asked to accept or reject has to be reviewable, and
- * twenty commands is already a lot to take on trust.
- */
+/** Safety bound well below `History`'s default `maxDepth` (100). */
 export const MAX_PROPOSAL_COMMANDS = 20;
 
-/**
- * The command families a proposal may run.
- *
- * ⚠⚠ **A RESTRICTION, not a classification, and it is stated as one.** Draft has
- * no notion of "a command whose effect is undoable" — `CommandDef` carries an
- * id, a title, aliases and two flags — **so there is nothing to ask.** A
- * proposal containing `file.save` would write a file that no rejection can take
- * back; one containing a `settings.` command would change the application rather
- * than the drawing.
- *
- * ⚠ **Refusing by default is the safe direction**, and the cost is a proposal
- * that could have been fine being turned down. **Deriving this properly means
- * giving 307 commands a declared effect, which is a larger change than §7.3's
- * first slice and should not be smuggled into it.**
- */
-export const PROPOSABLE_PREFIXES = ["draw.", "modify.", "annotate."] as const;
+/** All effect classes permitted inside an AI proposal. */
+export const PROPOSABLE_EFFECTS = ["read", "view", "drawing", "confirm"] as const;
 
-const proposable = (id: string): boolean =>
-  PROPOSABLE_PREFIXES.some((p) => id.startsWith(p));
+/** Kept for compatibility with callers referencing legacy prefixes. */
+export const PROPOSABLE_PREFIXES = ["draw.", "modify.", "annotate."] as const;
 
 const no = (refusal: ProposalRefusal, detail: string | null = null): ParsedProposal => ({
   ok: false,
@@ -83,15 +65,132 @@ const no = (refusal: ProposalRefusal, detail: string | null = null): ParsedPropo
   detail,
 });
 
+/** Declared effect class for every step in a proposal. */
+export function proposalEffects(proposal: Proposal): readonly CommandEffect[] {
+  return proposal.commands.map((c) => commandEffectOf(c.id));
+}
+
+/** Unique command IDs in `proposal` that require pre-flight user confirmation. */
+export function proposalConfirmCommands(proposal: Proposal): readonly string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const step of proposal.commands) {
+    if (commandEffectOf(step.id) === "confirm" && !seen.has(step.id)) {
+      seen.add(step.id);
+      out.push(step.id);
+    }
+  }
+  return out;
+}
+
+/** Whether any step has `"drawing"` effect. */
+export function proposalHasDrawingMutations(proposal: Proposal): boolean {
+  return proposal.commands.some((c) => commandEffectOf(c.id) === "drawing");
+}
+
+/** Whether every step is strictly read-only (`"read"`). */
+export function proposalIsPureRead(proposal: Proposal): boolean {
+  return (
+    proposal.commands.length > 0 &&
+    proposal.commands.every((c) => commandEffectOf(c.id) === "read")
+  );
+}
+
+/** Whether every step is read-only or view/panel/selection-only. */
+export function proposalIsReadOrViewOnly(proposal: Proposal): boolean {
+  return (
+    proposal.commands.length > 0 &&
+    proposal.commands.every((c) => {
+      const e = commandEffectOf(c.id);
+      return e === "read" || e === "view";
+    })
+  );
+}
+
+function stableParamsJson(params: Readonly<Record<string, number | string | boolean>>): string {
+  const out: Record<string, number | string | boolean> = {};
+  for (const k of Object.keys(params).sort()) {
+    out[k] = params[k]!;
+  }
+  return JSON.stringify(out);
+}
+
+function incomingWiresSignature(graph: NodeGraph, nodeId: string): string {
+  return graph.wires
+    .filter((w) => w.to.node === nodeId)
+    .map((w) => `${w.to.socket}<=${w.from.node}.${w.from.socket}`)
+    .sort()
+    .join("|");
+}
+
 /**
- * Read a model's answer into a proposal, or refuse it.
- *
- * ⚠ Every element is checked, not the array — this arrived from a process Draft
- * did not start, which is the rule the bridge already paid for.
+ * Detect whether a proposal would delete, modify, move, disconnect, or alter a
+ * node marked `locked: true` in `before`. Returns sorted offending node IDs.
  */
+export function graphLockViolation(
+  before: NodeGraph,
+  proposal: Proposal,
+  componentGraphOf?: (name: string) => NodeGraph | undefined,
+): readonly string[] {
+  const locked = new Map<string, NodeInstance>();
+  for (const n of before.nodes) {
+    if (n.locked) locked.set(n.id, n);
+  }
+  const offenders = new Set<string>();
+  const checkTextAgainst = (targetGraph: NodeGraph, text: string, prefix = ""): void => {
+    const targetLocked = targetGraph.nodes.filter((n) => n.locked);
+    if (targetLocked.length === 0) return;
+    const parsed = parseGraph(text);
+    if ("problems" in parsed) return;
+    for (const orig of targetLocked) {
+      const nextNode = parsed.graph.nodes.find((n) => n.id === orig.id);
+      if (
+        !nextNode ||
+        nextNode.type !== orig.type ||
+        !nextNode.locked ||
+        stableParamsJson(nextNode.params) !== stableParamsJson(orig.params) ||
+        incomingWiresSignature(parsed.graph, orig.id) !== incomingWiresSignature(targetGraph, orig.id)
+      ) {
+        offenders.add(prefix ? `${prefix}:${orig.id}` : orig.id);
+      }
+    }
+  };
+
+  for (const step of proposal.commands) {
+    if (step.id === "graph.componentText" && componentGraphOf) {
+      const compName = (step.answers[0] ?? "").trim();
+      const compGraph = compName ? componentGraphOf(compName) : undefined;
+      if (compGraph) checkTextAgainst(compGraph, step.answers[1] ?? "", compName);
+      continue;
+    }
+    if (locked.size === 0) continue;
+    if (step.id === "graph.nodeDelete" || step.id === "graph.nodeSet" || step.id === "graph.nodeMove") {
+      const target = (step.answers[0] ?? "").trim();
+      if (locked.has(target)) offenders.add(target);
+      continue;
+    }
+    if (step.id === "graph.nodeDisconnect") {
+      const raw = (step.answers[0] ?? "").trim();
+      const nodeId = raw.split(".")[0] ?? "";
+      if (locked.has(nodeId)) offenders.add(nodeId);
+      continue;
+    }
+    if (step.id === "graph.nodeText") {
+      checkTextAgainst(before, step.answers[0] ?? "");
+    }
+  }
+  return [...offenders].sort();
+}
+
+/** Read a model's answer into a proposal, or refuse it. */
 export function parseProposal(raw: unknown): ParsedProposal {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return no("not-an-object");
-  const body = raw as { commands?: unknown; note?: unknown };
+  const body = raw as {
+    commands?: unknown;
+    note?: unknown;
+    continue?: unknown;
+    inspectViewport?: unknown;
+  };
   if (!Array.isArray(body.commands) || body.commands.length === 0) return no("no-commands");
   if (body.commands.length > MAX_PROPOSAL_COMMANDS) {
     return no("too-many", String(body.commands.length));
@@ -102,10 +201,9 @@ export function parseProposal(raw: unknown): ParsedProposal {
     if (!c || typeof c !== "object" || Array.isArray(c)) return no("not-an-object");
     const id = (c as { id?: unknown }).id;
     if (typeof id !== "string" || !id) return no("unknown-command", null);
-    // ⚠ The registry decides what exists. A model naming `draw.squarewall`
-    // invents a command, and inventing is what models do.
-    if (!registry.get(id)) return no("unknown-command", id);
-    if (!proposable(id)) return no("not-proposable", id);
+    const def = registry.get(id);
+    if (!def) return no("unknown-command", id);
+    if (!isAiProposableEffect(commandEffect(def))) return no("not-proposable", id);
     const answers = (c as { answers?: unknown }).answers ?? [];
     if (!Array.isArray(answers) || answers.some((a) => typeof a !== "string")) {
       return no("bad-answers", id);
@@ -114,5 +212,15 @@ export function parseProposal(raw: unknown): ParsedProposal {
   }
 
   const note = typeof body.note === "string" && body.note ? body.note : null;
-  return { ok: true, proposal: { commands: out, note } };
+  const cont = body.continue === true;
+  const inspectViewport = body.inspectViewport === true;
+  return {
+    ok: true,
+    proposal: {
+      commands: out,
+      note,
+      ...(cont ? { continue: true } : {}),
+      ...(inspectViewport ? { inspectViewport: true } : {}),
+    },
+  };
 }

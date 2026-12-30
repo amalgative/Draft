@@ -13,6 +13,18 @@ import type { CommitAs } from "./stamp";
 export type CommandDocKind = "amdr" | "amsys" | "ambd";
 
 /**
+ * What a command can change, declared for AI Assistant & MCP Bridge governance
+ * (`plan.md` Phase 7.3).
+ *
+ * - `"read"`: inspects state only; never changes drawing, view, or files.
+ * - `"view"`: changes viewport/panel/selection state only.
+ * - `"drawing"`: mutates the active drawing in undoable steps (`Keep`/`Discard`).
+ * - `"confirm"`: disk/network/app-setting/history action requiring pre-flight confirm.
+ * - `"restricted"`: security/credential/boundary command refused to automated proposals.
+ */
+export type CommandEffect = "read" | "view" | "drawing" | "confirm" | "restricted";
+
+/**
  * The command contract (plan.md §4).
  *
  * A command is an async coroutine that REQUESTS input. It does not receive
@@ -658,5 +670,9 @@ export interface CommandDef {
    * Restrict or prioritise this command for specific workflow modes.
    */
   readonly workspaceModes?: readonly string[];
+  /**
+   * Optional explicit AI/automation governance effect class (`commandEffect.ts`).
+   */
+  readonly effect?: CommandEffect;
   run(ctx: CommandContext): Promise<void>;
 }

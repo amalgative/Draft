@@ -492,6 +492,9 @@ describe("⚠⚠ an instruction a drafter reads names a command that EXISTS", ()
       // ⚠ 2026-12-25: 506 -> 508 (PERFMODE, WALKTHROUGH).
       // ⚠ 2026-12-29: 508 -> 509 (USDOUT).
       // ⚠ 2026-12-29: 509 -> 511 (RTBENCH, SHORTCUTS).
-    ).toBe(511);
+      // ⚠ 2026-12-30: 511 -> 514 (SHADERGRAPH, COMPGRAPHTEXT, GRAPHBAKEBIM).
+      // ⚠ 2026-12-30: 514 -> 515 (PARAMETERIZE).
+      // ⚠ 2026-12-30: 515 -> 516 (AUTOCD).
+    ).toBe(516);
   });
 });

@@ -248,4 +248,44 @@ describe("⚠⚠ has this text been applied?", () => {
     // a comment does not read as an unapplied change.
     expect(matchesGraph("# a note\n\n" + printGraph(graph()) + "\n", graph())).toBe(true);
   });
+
+  it("round-trips [locked] nodes while keeping unlocked statements unchanged", () => {
+    const g = {
+      nodes: [
+        { id: "n1", type: "number", params: { value: 5 }, at: { x: 40, y: 20 }, locked: true },
+        { id: "n2", type: "number", params: { value: 9 } },
+      ],
+      wires: [],
+    };
+    const printed = printGraph(g);
+    expect(printed).toContain("n1 = number(value: 5) @ 40,20 [locked]");
+    expect(printed).toContain("n2 = number(value: 9)");
+    expect(printed).not.toContain("n2 = number(value: 9) [locked]");
+    const reparsed = parseGraph(printed);
+    expect("graph" in reparsed).toBe(true);
+    if ("graph" in reparsed) {
+      expect(reparsed.graph.nodes.find((n) => n.id === "n1")?.locked).toBe(true);
+      expect(reparsed.graph.nodes.find((n) => n.id === "n2")?.locked).toBeUndefined();
+    }
+  });
+
+  it("round-trips [group:Name] alongside [locked] in either order", () => {
+    const g = {
+      nodes: [
+        { id: "n1", type: "number", params: { value: 5 }, at: { x: 40, y: 20 }, group: "Facade", locked: true },
+        { id: "n2", type: "number", params: { value: 9 }, group: "Grid" },
+      ],
+      wires: [],
+    };
+    const printed = printGraph(g);
+    expect(printed).toContain("[group:Facade] [locked]");
+    expect(printed).toContain("[group:Grid]");
+    const reparsed = parseGraph("n1 = number(value: 5) @ 40,20 [locked] [group:Facade]\nn2 = number(value: 9) [group:Grid]");
+    expect("graph" in reparsed).toBe(true);
+    if ("graph" in reparsed) {
+      expect(reparsed.graph.nodes.find((n) => n.id === "n1")?.locked).toBe(true);
+      expect(reparsed.graph.nodes.find((n) => n.id === "n1")?.group).toBe("Facade");
+      expect(reparsed.graph.nodes.find((n) => n.id === "n2")?.group).toBe("Grid");
+    }
+  });
 });

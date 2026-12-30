@@ -203,10 +203,44 @@ export async function probeLocal(
  */
 export async function detectLocalRunner(
   doFetch: FetchLike,
-  timeoutMs = PROBE_TIMEOUT_MS,
+  timeoutMsOrCustomUrl?: number | string | null,
+  customBaseUrlArg?: string | null,
 ): Promise<LocalDetection> {
+  const timeoutMs =
+    typeof timeoutMsOrCustomUrl === "number" ? timeoutMsOrCustomUrl : PROBE_TIMEOUT_MS;
+  const customBaseUrl =
+    typeof timeoutMsOrCustomUrl === "string"
+      ? timeoutMsOrCustomUrl.trim().replace(/\/+$/, "")
+      : customBaseUrlArg
+        ? customBaseUrlArg.trim().replace(/\/+$/, "")
+        : "";
+  const endpoints: LocalEndpoint[] = customBaseUrl
+    ? [
+        {
+          name: "Custom Ollama",
+          base: customBaseUrl,
+          probe: "/api/tags",
+          dialect: "ollama",
+          chat: "/api/chat",
+          docs: customBaseUrl,
+          pull: null,
+          knownOn: "2026-12-29",
+        },
+        {
+          name: "Custom OpenAI",
+          base: customBaseUrl,
+          probe: "/v1/models",
+          dialect: "openai",
+          chat: "/v1/chat/completions",
+          docs: customBaseUrl,
+          pull: null,
+          knownOn: "2026-12-29",
+        },
+        ...LOCAL_ENDPOINTS,
+      ]
+    : [...LOCAL_ENDPOINTS];
   const results = await Promise.all(
-    LOCAL_ENDPOINTS.map((e) => probeLocal(e, doFetch, timeoutMs)),
+    endpoints.map((e) => probeLocal(e, doFetch, timeoutMs)),
   );
   return results.find((r) => r !== null) ?? null;
 }

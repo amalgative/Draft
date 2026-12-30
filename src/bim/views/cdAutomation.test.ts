@@ -4,6 +4,13 @@ import { IdMinter } from "../element/ids";
 import { defaultLevels } from "../element/datum/level";
 import { DISTANCE_PARAMETER, HEIGHT_PARAMETER, WIDTH_PARAMETER } from "../element/opening";
 import { ensureDefaultElementTypeFromModel } from "../commands/bimTypeUtil";
+import { Drawing } from "../../engine/scene/drawing";
+import { defaultLayers } from "../../engine/scene/layer";
+import { CommandSession } from "../../commands/session";
+import { runGesture } from "../../commands/gesture";
+import { loadBimWorkspace } from "../loader";
+import { setBimState } from "../state/bimDocumentStore";
+import { bimAutoCdCommand } from "../commands/docCommands";
 import { autoDimensionAllWallsInView, generateCdSheetSet, renumberMarksInSchedule } from "./cdAutomation";
 
 function buildTestBuilding(): ElementModel {
@@ -141,5 +148,28 @@ describe("BIM CD automation", () => {
     const winRes = renumberMarksInSchedule(model, "window");
     expect(winRes.updated).toBe(1);
     expect(model.elementsOfCategory("window")[0]!.parameters["mark"]).toBe("W-01");
+  });
+
+  it("runs bim.autoCd end-to-end creating CD sheets, A501 detail callout, dims, tags, and marks", async () => {
+    await loadBimWorkspace();
+    const model = buildTestBuilding();
+    const drawing = new Drawing("autocd-1", "AutoCD");
+    drawing.setLayers(defaultLayers());
+    setBimState(drawing, model);
+    const echoes: string[] = [];
+    const session = new CommandSession(drawing, {
+      onRepaint: () => {},
+      onPromptChange: () => {},
+      onEcho: (msg) => echoes.push(msg),
+    });
+
+    await runGesture(session, bimAutoCdCommand, []);
+    expect(model.sheets().some((s) => s.number === "A101")).toBe(true);
+    expect(model.sheets().some((s) => s.number === "A201")).toBe(true);
+    expect(model.sheets().some((s) => s.number === "A301")).toBe(true);
+    expect(model.sheets().some((s) => s.number === "A501")).toBe(true);
+    expect(model.sheets().some((s) => s.number === "A601")).toBe(true);
+    expect(model.views().some((v) => v.type === "callout")).toBe(true);
+    expect(echoes.length).toBeGreaterThan(0);
   });
 });

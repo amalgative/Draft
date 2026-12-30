@@ -18,6 +18,29 @@ Versions are `X.Y.Z` with a channel suffix: **B**eta, **RC**, **R**elease.
 
 ---
 
+## 0.9.41 — 2026-12-30
+### Added
+
+- **AI-Editable Material Shader Node Graph v2, Live 3D & MaterialX Export:** added `SHADERGRAPH` (`material.shaderGraph`) with full `.shader.txt` DSL editing, node groups, `[locked]` AI protection, `Graph | Split | <> Code` live editor, pan/zoom/bezier sockets, `Ask AI…`, `AI from Photo`, **`Live 3D`** non-destructive viewport streaming, **MaterialX 1.38 `.mtlx` + PBR PNG ZIP export** (round-trippable via drag-and-drop), and 8 new procedural nodes (`voronoi`, `brick`, `gradient`, `bumpNormal`, `triplanar`, `edgeWear`, `aoDirt`, `heightBlend` — `17` shader node kinds total).
+- **Associative Parametric ↔ BIM Live Sync v2 (`53 → 66` Node Graph Nodes):** added `bimColumnFromPoint`, `bimBeamFromCurve`, `bimRoofFromCurve`, `bimCurtainWallFromCurve`, and `bimRoomFromCurve` alongside `GRAPHBAKEBIM` / `BAKEBIM` with idempotent in-place reconciliation (`__graphSource` preserving element IDs, types, hosted openings, and tags while pruning stale elements), a debounced **`Live BIM`** toggle, `Structural Bay` starter recipe, component-graph text editing (`COMPGRAPHTEXT`), and MCP Bridge v3 (`15 → 17` tools).
+- **On-Canvas Parametric HUD, Point Gizmos & `PARAMETERIZE`:** added `PARAMETERIZE` / `PARAMRIG` (`graph.parameterize`) and right-click **`Parameterize Selection`** to convert plain lines, circles, arcs, and rectangles into live parametric rigs in one undo step, paired with purple diamond point gizmos on the 2D canvas and a responsive floating **`Parametric Controls`** HUD overlay across 2D and 3D viewports.
+- **Goal-Seeking Optimizer, Option Compare Matrix & Environmental Analysis Nodes:** added `solarIrradiance` (with false-color heatmaps), `daylightFactor`, `shadowHours`, and `embodiedCarbonKg` (`ICE-v3` densities), plus the **Design Options** strip, deterministic Halton + coordinate-sweep **`Optimize…`** Goal-Seeker (respecting `[locked]` nodes), and **`Compare`** matrix table with `Floor m²`, `Env m²`, `Env/Flr`, `CO₂ kg`, `Δ Floor`, and **`Copy CSV`**.
+- **Parametric Fabrication Unroll & CNC Nesting Bridge:** added `unrollSheet`, `ribContour` (interlocking X/Y waffle ribs), `labelEtch` (single-stroke vector engraving labels), and `nestingPack` (wired directly to `nestParts2d`), plus the 9th starter recipe **`Waffle Fabrication`**.
+- **BIM Auto CD Sheet Set & Closed-Loop Visual Skills:** added `AUTOCD` (`bim.autoCd`, aliases `BIMAUTOCD`/`AUTOSHEETS`) to idempotently renumber doors/windows, generate plans/elevations/sections/detail callout (`A501`)/schedules sheets, auto-dimension walls/grids, and tag all elements, plus 3 new built-in AI skills (**`Visual Critic`**, **`AI Render Stylist`**, and **`CD Auto-Drafter`** — `5 → 8` total) and viewport snapshot self-critique.
+
+### Changed
+
+- **Node Graph, Assistant & Materials UI Polish:** added native non-passive wheel zoom, live output-count badges, ellipsis-clipped node param footers, wire-drop compatible quick-add, minimap, group colors + rename, `AI Rig…`, prompt history (`↑`/`↓`), collapsible diff cards with **`Visual Check`**, Copy/Rerun buttons, tightened narrow-dock composer sizing, `NG` material badges, and non-overlapping auto-placement in `Shader Nodes`.
+- **21-Locale Parity & Command Register:** expanded the catalogue from `10,329` to **`10,439` keys (`100.0%`, `0 missing`)** across all 21 locales and updated `COMMAND_REGISTER` to **`516` commands / `995` aliases / `66` node types**.
+
+### Fixed
+
+- **Shader Graph & Parametric Fabrication Edge Cases:** widened all Shader Graph templates for clean socket clearance, ensured duplicate closing vertices from `profileLoop` do not suppress `labelEtch` engraving strokes, and added `ResizeObserver` narrow-pane clamping/hiding for `Parametric Controls`.
+
+### Removed
+
+---
+
 ## 0.9.40 — 2026-12-29
 ### Added
 

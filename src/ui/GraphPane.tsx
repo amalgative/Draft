@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { nodeTypeOf, NODE_TYPES } from "../engine/graph/nodeTypes";
 import { evaluateGraph } from "../engine/graph/evaluate";
+import { printGraph } from "../engine/graph/graphText";
 import type { NodeGraph, Wire } from "../engine/graph/nodeGraph";
 import { t } from "../i18n/t";
 import { useLanguage } from "../i18n/useLanguage";
@@ -14,12 +15,28 @@ import { Select } from "./common/Select";
 import { groupKey, nodeGroup } from "./nodePalette";
 import {
   nodeAddCommand,
+  nodeBakeBimCommand,
   nodeConnectCommand,
   nodeDeleteCommand,
   nodeDisconnectCommand,
   nodeMoveCommand,
   nodeSetCommand,
+  nodeTextCommand,
 } from "../commands/graph/nodeCommands";
+import { graphHasBimNodes } from "../engine/graph/bimBake";
+import {
+  applyDesignOptionGraph,
+  deleteDesignOption,
+  formatDesignOptionsCsv,
+  listDesignOptions,
+  onDesignOptionsChange,
+  runGoalSeekOptimizer,
+  snapshotDesignOption,
+  type OptimizeMetric,
+  type OptimizeMode,
+} from "../engine/graph/designOptions";
+import { requestAskFocus, setAskDraft } from "../assistant/askThread";
+import { bus } from "../ipc/bus";
 import {
   BOX_W,
   HEADER_H,
@@ -76,6 +93,11 @@ const sameWire = (a: Wire | null, b: Wire | null): boolean =>
 
 const MATH_OP_VALUES = ["add", "subtract", "multiply", "divide"] as const;
 const BOOL_OP_VALUES = ["union", "subtract", "intersect"] as const;
+const CMP_TH_LEFT: React.CSSProperties = { textAlign: "left", padding: "2px 6px 2px 0" };
+const CMP_TH_MID: React.CSSProperties = { padding: "2px 6px" };
+const CMP_TH_RIGHT: React.CSSProperties = { padding: "2px 0 2px 6px" };
+const CMP_TD_LEFT: React.CSSProperties = { textAlign: "left", padding: "2px 6px 2px 0", color: "var(--text)" };
+const CMP_TD_MID: React.CSSProperties = { padding: "2px 6px" };
 
 function roundedRectPath(
   ctx: CanvasRenderingContext2D,
@@ -119,6 +141,31 @@ function topRoundedRectPath(
   ctx.closePath();
 }
 
+const GROUP_TINTS: readonly { fill: string; stroke: string; text: string }[] = [
+  { fill: "rgba(56, 189, 248, 0.06)", stroke: "rgba(56, 189, 248, 0.42)", text: "#7dd3fc" },
+  { fill: "rgba(52, 211, 153, 0.06)", stroke: "rgba(52, 211, 153, 0.42)", text: "#6ee7b7" },
+  { fill: "rgba(251, 191, 36, 0.06)", stroke: "rgba(251, 191, 36, 0.42)", text: "#fcd34d" },
+  { fill: "rgba(244, 114, 182, 0.06)", stroke: "rgba(244, 114, 182, 0.42)", text: "#f9a8d4" },
+  { fill: "rgba(129, 140, 248, 0.07)", stroke: "rgba(129, 140, 248, 0.42)", text: "#a5b4fc" },
+];
+
+function groupTint(name: string): { fill: string; stroke: string; text: string } {
+  let h = 0;
+  for (let i = 0; i < name.length; i++) h = (h * 31 + name.charCodeAt(i)) | 0;
+  return GROUP_TINTS[Math.abs(h) % GROUP_TINTS.length]!;
+}
+
+const SHORT_KIND: Readonly<Record<string, string>> = {
+  number: "num",
+  point: "pt",
+  curve: "crv",
+  solid: "sol",
+  surface: "srf",
+  vector: "vec",
+  angle: "ang",
+  draw: "out",
+};
+
 interface Paint {
   readonly graph: NodeGraph;
   readonly selectedIds: readonly string[];
@@ -131,6 +178,7 @@ interface Paint {
   readonly moving: Moving | null;
   readonly marquee?: Marquee | null;
   readonly errorNodeId?: string | null;
+  readonly nodeStats?: Readonly<Record<string, { readonly count: number; readonly kind: string }>>;
 }
 
 export function paintGraph(cv: HTMLCanvasElement, p: Paint): void {
@@ -194,6 +242,46 @@ export function paintGraph(cv: HTMLCanvasElement, p: Paint): void {
     }
   }
 
+  // GROUP FRAMES behind wires and nodes
+  const groups = new Map<string, { minX: number; minY: number; maxX: number; maxY: number; allLocked: boolean; count: number }>();
+  for (const n of graph.nodes) {
+    if (!n.group) continue;
+    const place = at.get(n.id);
+    if (!place) continue;
+    const cur = groups.get(n.group);
+    const gx0 = place.x - 16;
+    const gy0 = place.y - 26;
+    const gx1 = place.x + BOX_W + 16;
+    const gy1 = place.y + place.h + PARAM_DY + 12;
+    if (!cur) {
+      groups.set(n.group, { minX: gx0, minY: gy0, maxX: gx1, maxY: gy1, allLocked: Boolean(n.locked), count: 1 });
+    } else {
+      cur.minX = Math.min(cur.minX, gx0);
+      cur.minY = Math.min(cur.minY, gy0);
+      cur.maxX = Math.max(cur.maxX, gx1);
+      cur.maxY = Math.max(cur.maxY, gy1);
+      cur.allLocked = cur.allLocked && Boolean(n.locked);
+      cur.count++;
+    }
+  }
+  for (const [gName, gb] of groups) {
+    const tint = groupTint(gName);
+    ctx.save();
+    roundedRectPath(ctx, gb.minX, gb.minY, gb.maxX - gb.minX, gb.maxY - gb.minY, 8);
+    ctx.fillStyle = gb.allLocked ? "rgba(167, 139, 250, 0.09)" : tint.fill;
+    ctx.fill();
+    ctx.strokeStyle = gb.allLocked ? accent : tint.stroke;
+    ctx.lineWidth = gb.allLocked ? 1.5 : 1;
+    ctx.setLineDash(gb.allLocked ? [] : [5, 4]);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.fillStyle = gb.allLocked ? accent : tint.text;
+    ctx.font = "600 10.5px system-ui, sans-serif";
+    const label = gb.allLocked ? `${gName}  LOCK` : gName;
+    ctx.fillText(label, gb.minX + 10, gb.minY + 15);
+    ctx.restore();
+  }
+
   // WIRES first, type-colored + hover/selected highlight
   for (const wire of graph.wires) {
     const a = at.get(wire.from.node);
@@ -248,13 +336,13 @@ export function paintGraph(cv: HTMLCanvasElement, p: Paint): void {
     }
 
     roundedRectPath(ctx, place.x, place.y, BOX_W, place.h, 6);
-    ctx.strokeStyle = isSelected ? accent : hasError ? bad : line;
-    ctx.lineWidth = isSelected ? 2 : 1;
+    ctx.strokeStyle = isSelected ? accent : hasError ? bad : n.locked ? accent : line;
+    ctx.lineWidth = isSelected ? 2 : n.locked ? 1.5 : 1;
     ctx.stroke();
 
     ctx.fillStyle = ink;
     ctx.font = "600 11.5px system-ui, sans-serif";
-    ctx.fillText(n.type, place.x + 10, place.y + 15, BOX_W - 22);
+    ctx.fillText(n.type, place.x + 10, place.y + 15, n.locked ? BOX_W - 60 : BOX_W - 22);
     ctx.fillStyle = dim;
     ctx.font = "10.5px ui-monospace, monospace";
     ctx.fillText(n.id, place.x + 10, place.y + 28, BOX_W - 22);
@@ -264,6 +352,27 @@ export function paintGraph(cv: HTMLCanvasElement, p: Paint): void {
       ctx.arc(place.x + BOX_W - 9, place.y + 11, 3.5, 0, Math.PI * 2);
       ctx.fillStyle = bad;
       ctx.fill();
+    } else if (n.locked) {
+      const badgeW = 40;
+      const badgeH = 14;
+      const bx = place.x + BOX_W - badgeW - 6;
+      const by = place.y + 5;
+      roundedRectPath(ctx, bx, by, badgeW, badgeH, 3);
+      ctx.fillStyle = "rgba(167, 139, 250, 0.16)";
+      ctx.fill();
+      ctx.strokeStyle = accent;
+      ctx.lineWidth = 1;
+      ctx.stroke();
+      // Tiny padlock icon + LOCK text
+      ctx.strokeStyle = accent;
+      ctx.fillStyle = accent;
+      ctx.beginPath();
+      ctx.arc(bx + 7, by + 6, 2.2, Math.PI, 0);
+      ctx.stroke();
+      ctx.fillRect(bx + 4.5, by + 6.5, 5, 4);
+      ctx.font = "700 8px ui-monospace, monospace";
+      ctx.textAlign = "left";
+      ctx.fillText("LOCK", bx + 12.5, by + 10);
     }
 
     ctx.strokeStyle = line;
@@ -305,10 +414,47 @@ export function paintGraph(cv: HTMLCanvasElement, p: Paint): void {
     const shown = Object.entries(params)
       .map(([k, v]) => `${k}=${v}`)
       .join("  ");
+    const stat = p.nodeStats?.[n.id];
+    let badgeW = 0;
+    const badgeText = stat
+      ? [String(stat.count), SHORT_KIND[stat.kind] ?? stat.kind].join(" ")
+      : "";
+    if (stat) {
+      ctx.save();
+      ctx.font = "600 9px ui-monospace, monospace";
+      badgeW = Math.max(30, ctx.measureText(badgeText).width + 8);
+      ctx.restore();
+    }
     if (shown) {
-      ctx.fillStyle = dim;
+      const maxFooterW = stat ? Math.max(24, BOX_W - badgeW - 18) : BOX_W - 12;
+      ctx.save();
       ctx.font = "10.5px ui-monospace, monospace";
-      ctx.fillText(shown, place.x + 8, place.y + place.h + PARAM_DY, BOX_W - 12);
+      ctx.fillStyle = dim;
+      ctx.beginPath();
+      ctx.rect(place.x + 6, place.y + place.h + 1, maxFooterW + 2, 18);
+      ctx.clip();
+      let display = shown;
+      if (ctx.measureText(display).width > maxFooterW) {
+        while (display.length > 1 && ctx.measureText(display + "…").width > maxFooterW) {
+          display = display.slice(0, -1);
+        }
+        display = display + "…";
+      }
+      ctx.fillText(display, place.x + 8, place.y + place.h + PARAM_DY);
+      ctx.restore();
+    }
+    if (stat) {
+      ctx.save();
+      ctx.font = "600 9px ui-monospace, monospace";
+      const bx = place.x + BOX_W - badgeW - 2;
+      const by = place.y + place.h + 4;
+      roundedRectPath(ctx, bx, by, badgeW, 13, 3);
+      ctx.fillStyle = "rgba(148, 163, 184, 0.14)";
+      ctx.fill();
+      ctx.fillStyle = socketKindColor(stat.kind === "draw" ? "curve" : stat.kind);
+      ctx.textAlign = "center";
+      ctx.fillText(badgeText, bx + badgeW / 2, by + 9.5);
+      ctx.restore();
     }
   }
 
@@ -422,12 +568,147 @@ function InlineInspectorField({
     );
   }
 
+  /** Live range scrub slider + editable bounds for numeric parameters. */
+  const isNumber = typeof defaultValue === "number";
+  const numericVal = isNumber ? Number(draft) : NaN;
+  const fallbackSpan = (() => {
+    const abs = Math.max(Math.abs(Number(value) || 0), Math.abs(Number(defaultValue) || 0));
+    if (abs <= 1) return { min: 0, max: 2, step: 0.01 };
+    if (abs <= 20) return { min: 0, max: Math.max(20, Math.ceil(abs * 2)), step: 0.1 };
+    if (abs <= 500) return { min: 0, max: Math.max(500, Math.ceil((abs * 2) / 10) * 10), step: 1 };
+    return { min: 0, max: Math.max(2000, Math.ceil((abs * 2) / 100) * 100), step: 10 };
+  })();
+  const [sliderMin, setSliderMin] = useState(fallbackSpan.min);
+  const [sliderMax, setSliderMax] = useState(fallbackSpan.max);
+  useEffect(() => {
+    const num = Number(value);
+    if (Number.isFinite(num)) {
+      if (num < sliderMin) setSliderMin(Math.floor(num));
+      if (num > sliderMax) setSliderMax(Math.ceil(num * 1.25));
+    }
+    // Only expand bounds when the value jumps outside current range.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [nodeId, paramKey, value]);
+  const scrubTimerRef = useRef<number | null>(null);
+  useEffect(() => {
+    return () => {
+      if (scrubTimerRef.current !== null) window.clearTimeout(scrubTimerRef.current);
+    };
+  }, []);
+
+  if (isNumber) {
+    const clamped = Number.isFinite(numericVal)
+      ? Math.max(sliderMin, Math.min(sliderMax, numericVal))
+      : sliderMin;
+    const step = sliderMax - sliderMin <= 2 ? 0.01 : sliderMax - sliderMin <= 50 ? 0.1 : sliderMax - sliderMin <= 500 ? 1 : 10;
+    const showBounds = nodeType === "number" && paramKey === "value";
+    return (
+      <div style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 11.5 }}>
+        <span style={{ color: "var(--text-dim)" }}>{paramKey}</span>
+        {showBounds && (
+          <input
+            type="number"
+            aria-label={paramKey}
+            value={sliderMin}
+            onChange={(e) => {
+              const v = Number(e.target.value);
+              if (Number.isFinite(v) && v < sliderMax) setSliderMin(v);
+            }}
+            style={{
+              width: 44,
+              height: 22,
+              padding: "0 3px",
+              borderRadius: 3,
+              border: "1px solid var(--border)",
+              background: "var(--bg)",
+              color: "var(--text-dim)",
+              font: "10px ui-monospace, monospace",
+            }}
+          />
+        )}
+        <input
+          type="range"
+          data-testid={`graph-slider-${nodeId}-${paramKey}`}
+          aria-label={paramKey}
+          min={sliderMin}
+          max={sliderMax}
+          step={step}
+          value={clamped}
+          onChange={(e) => {
+            const raw = e.target.value;
+            setDraft(raw);
+            if (scrubTimerRef.current !== null) window.clearTimeout(scrubTimerRef.current);
+            scrubTimerRef.current = window.setTimeout(() => {
+              scrubTimerRef.current = null;
+              void runGesture(session, nodeSetCommand, [nodeId, paramKey, raw]).catch(() => {});
+            }, 60);
+          }}
+          onPointerUp={() => {
+            if (scrubTimerRef.current !== null) {
+              window.clearTimeout(scrubTimerRef.current);
+              scrubTimerRef.current = null;
+              commit(draft);
+            }
+          }}
+          style={{ width: 92, accentColor: "var(--accent, #a78bfa)", cursor: "ew-resize" }}
+        />
+        {showBounds && (
+          <input
+            type="number"
+            aria-label={paramKey}
+            value={sliderMax}
+            onChange={(e) => {
+              const v = Number(e.target.value);
+              if (Number.isFinite(v) && v > sliderMin) setSliderMax(v);
+            }}
+            style={{
+              width: 48,
+              height: 22,
+              padding: "0 3px",
+              borderRadius: 3,
+              border: "1px solid var(--border)",
+              background: "var(--bg)",
+              color: "var(--text-dim)",
+              font: "10px ui-monospace, monospace",
+            }}
+          />
+        )}
+        <input
+          type="text"
+          inputMode="decimal"
+          aria-label={paramKey}
+          value={draft}
+          onChange={(e) => setDraft(e.target.value)}
+          onBlur={() => commit(draft)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") {
+              e.preventDefault();
+              commit(draft);
+            } else if (e.key === "Escape") {
+              setDraft(String(value));
+            }
+          }}
+          style={{
+            width: 64,
+            height: 24,
+            padding: "0 6px",
+            borderRadius: 3,
+            border: "1px solid var(--border)",
+            background: "var(--bg)",
+            color: "var(--text)",
+            font: "11.5px ui-monospace, monospace",
+          }}
+        />
+      </div>
+    );
+  }
+
   return (
     <label style={{ display: "flex", alignItems: "center", gap: 5, fontSize: 11.5 }}>
       <span style={{ color: "var(--text-dim)" }}>{paramKey}</span>
       <input
         type="text"
-        inputMode={typeof defaultValue === "number" ? "decimal" : "text"}
+        inputMode="text"
         aria-label={paramKey}
         value={draft}
         onChange={(e) => setDraft(e.target.value)}
@@ -441,7 +722,7 @@ function InlineInspectorField({
           }
         }}
         style={{
-          width: typeof defaultValue === "number" ? 72 : 120,
+          width: 120,
           height: 24,
           padding: "0 6px",
           borderRadius: 3,
@@ -481,22 +762,79 @@ export function GraphPane({
   const [rightCollapsed, setRightCollapsed] = useState(false);
   const [viewMode, setViewMode] = useState<"graph" | "split" | "code">("graph");
   const [contextMenu, setContextMenu] = useState<ContextMenuState | null>(null);
-  const [quickAdd, setQuickAdd] = useState<{ screen: { x: number; y: number }; query: string; index: number } | null>(
-    null,
-  );
+  const [quickAdd, setQuickAdd] = useState<{
+    screen: { x: number; y: number };
+    query: string;
+    index: number;
+    graphAt?: { x: number; y: number };
+    fromSocket?: { node: string; socket: string; kind: string };
+  } | null>(null);
+  const [aiRigOpen, setAiRigOpen] = useState(false);
+  const [aiRigPrompt, setAiRigPrompt] = useState("");
+  const [liveBim, setLiveBim] = useState(false);
+  const [compareOpen, setCompareOpen] = useState(false);
+  const [optimizeOpen, setOptimizeOpen] = useState(false);
+  const [optMetric, setOptMetric] = useState<OptimizeMetric>("floorAreaM2");
+  const [optMode, setOptMode] = useState<OptimizeMode>("maximize");
+  const [optTarget, setOptTarget] = useState("100");
+  const [optStatus, setOptStatus] = useState<string | null>(null);
+  const [optTick, setOptTick] = useState(0);
 
   const panFrom = useRef<{ x: number; y: number } | null>(null);
   const spaceDown = useRef(false);
+  const panRef = useRef(pan);
+  const zoomRef = useRef(zoom);
+  panRef.current = pan;
+  zoomRef.current = zoom;
 
   const [version, setVersion] = useState(0);
   useEffect(() => drawing.subscribe(() => setVersion((v) => v + 1)), [drawing]);
+  useEffect(() => onDesignOptionsChange(() => setOptTick((v) => v + 1)), []);
 
   const graph = drawing.nodeGraph();
   const primarySelected = selectedIds.length === 1 ? selectedIds[0]! : null;
+  const designOptions = useMemo(() => listDesignOptions(drawing), [drawing, optTick, version]);
+  const hasBimNodes = useMemo(() => graphHasBimNodes(graph), [graph]);
 
-  // Lightweight live evaluation status so broken/refusing nodes display an indicator
-  const errorNodeId = useMemo(() => {
-    if (!graph.nodes.length) return null;
+  // Associative Live BIM auto-sync when enabled.
+  useEffect(() => {
+    if (!liveBim || !hasBimNodes || graph.nodes.length === 0) return;
+    const timer = window.setTimeout(() => {
+      void runGesture(session, nodeBakeBimCommand, []).catch(() => {});
+    }, 350);
+    return () => window.clearTimeout(timer);
+  }, [liveBim, hasBimNodes, graph, session, version]);
+
+  // Native non-passive wheel listener to zoom smoothly without passive listener warnings.
+  useEffect(() => {
+    const cv = ref.current;
+    if (!cv) return;
+    const onWheel = (e: WheelEvent) => {
+      e.preventDefault();
+      if (e.shiftKey) {
+        setPan((v) => ({ x: v.x - e.deltaY, y: v.y }));
+        return;
+      }
+      const rect = cv.getBoundingClientRect();
+      const sx = e.clientX - rect.left;
+      const sy = e.clientY - rect.top;
+      const curZoom = zoomRef.current;
+      const factor = Math.pow(1.0015, -e.deltaY);
+      const nextZoom = Math.max(0.25, Math.min(2.5, curZoom * factor));
+      const scaleRatio = nextZoom / curZoom;
+      setPan((v) => ({
+        x: sx - (sx - v.x) * scaleRatio,
+        y: sy - (sy - v.y) * scaleRatio,
+      }));
+      setZoom(nextZoom);
+    };
+    cv.addEventListener("wheel", onWheel, { passive: false });
+    return () => cv.removeEventListener("wheel", onWheel);
+  }, [viewMode]);
+
+  // Lightweight live evaluation status + per-node output count badges
+  const { errorNodeId, nodeStats } = useMemo(() => {
+    if (!graph.nodes.length) return { errorNodeId: null, nodeStats: undefined };
     try {
       let seq = 0;
       const evalRes = evaluateGraph(graph, {
@@ -505,13 +843,15 @@ export function GraphPane({
         lookup: (id) => drawing.get(id),
         definition: (id) => drawing.block(id),
       });
-      if (!evalRes.refusal) return null;
+      if (!evalRes.refusal) return { errorNodeId: null, nodeStats: evalRes.nodeStats };
       const msg = evalRes.refusal.params?.id ?? evalRes.refusal.params?.node ?? null;
-      if (msg && graph.nodes.some((n) => n.id === msg)) return msg;
+      return {
+        errorNodeId: msg && graph.nodes.some((n) => n.id === msg) ? msg : null,
+        nodeStats: evalRes.nodeStats,
+      };
     } catch {
-      return null;
+      return { errorNodeId: null, nodeStats: undefined };
     }
-    return null;
   }, [graph, drawing, version]);
 
   useEffect(() => {
@@ -530,13 +870,14 @@ export function GraphPane({
         moving,
         marquee,
         errorNodeId,
+        nodeStats,
       });
     paint();
     if (typeof ResizeObserver === "undefined") return;
     const ro = new ResizeObserver(paint);
     ro.observe(cv);
     return () => ro.disconnect();
-  }, [drawing, selectedIds, selectedWire, hoverWire, drag, over, pan, zoom, moving, marquee, errorNodeId, version]);
+  }, [drawing, selectedIds, selectedWire, hoverWire, drag, over, pan, zoom, moving, marquee, errorNodeId, nodeStats, version]);
 
   // Dismiss menus on outside click
   useEffect(() => {
@@ -599,9 +940,43 @@ export function GraphPane({
 
   const quickAddMatches = useMemo(() => {
     const q = (quickAdd?.query ?? "").trim().toLowerCase();
-    if (!q) return NODE_TYPES;
-    return NODE_TYPES.filter((d) => d.type.toLowerCase().includes(q));
-  }, [quickAdd?.query]);
+    const kindFilter = quickAdd?.fromSocket?.kind;
+    const base = kindFilter
+      ? NODE_TYPES.filter((d) => d.inputs.some((s) => s.kind === kindFilter))
+      : NODE_TYPES;
+    if (!q) return base;
+    return base.filter((d) => d.type.toLowerCase().includes(q));
+  }, [quickAdd?.query, quickAdd?.fromSocket?.kind]);
+
+  const commitQuickAdd = (type: string) => {
+    const qa = quickAdd;
+    setQuickAdd(null);
+    if (qa?.fromSocket) {
+      const def = nodeTypeOf(type);
+      const compat = def?.inputs.find((s) => s.kind === qa.fromSocket!.kind);
+      if (compat) {
+        const g = drawing.nodeGraph();
+        let seq = g.nodes.length + 1;
+        while (g.nodes.some((n) => n.id === `n${seq}`)) seq++;
+        const newId = `n${seq}`;
+        const gx = Math.round(qa.graphAt?.x ?? 200);
+        const gy = Math.round(qa.graphAt?.y ?? 100);
+        const nextGraph: NodeGraph = {
+          nodes: [...g.nodes, { id: newId, type, params: {}, at: { x: gx, y: gy } }],
+          wires: [
+            ...g.wires,
+            {
+              from: { node: qa.fromSocket.node, socket: qa.fromSocket.socket },
+              to: { node: newId, socket: compat.name },
+            },
+          ],
+        };
+        void runGesture(session, nodeTextCommand, [printGraph(nextGraph)]).catch(() => {});
+        return;
+      }
+    }
+    void runGesture(session, nodeAddCommand, [type]).catch(() => {});
+  };
 
   const singleSelectedNode = useMemo(() => {
     if (!primarySelected) return null;
@@ -709,6 +1084,451 @@ export function GraphPane({
                   {t(m.key)}
                 </button>
               ))}
+              <div style={{ flex: 1 }} />
+              <button
+                type="button"
+                data-testid="graph-ai-rig"
+                onClick={() => setAiRigOpen((v) => !v)}
+                style={{
+                  font: "11px system-ui, sans-serif",
+                  padding: "2px 8px",
+                  borderRadius: 3,
+                  border: "1px solid var(--accent)",
+                  background: "color-mix(in srgb, var(--accent) 14%, transparent)",
+                  color: "var(--accent)",
+                  cursor: "pointer",
+                }}
+              >
+                {t("graphPane.btn.aiRig")}
+              </button>
+              {hasBimNodes && (
+                <>
+                  <button
+                    type="button"
+                    data-testid="graph-live-bim"
+                    aria-pressed={liveBim}
+                    onClick={() => setLiveBim((v) => !v)}
+                    style={{
+                      font: "11px system-ui, sans-serif",
+                      padding: "2px 8px",
+                      borderRadius: 3,
+                      border: liveBim ? "1px solid #22c55e" : "1px solid var(--border, #2a2d33)",
+                      background: liveBim ? "rgba(34, 197, 94, 0.2)" : "transparent",
+                      color: liveBim ? "#4ade80" : "var(--text-dim, #9aa0a6)",
+                      cursor: "pointer",
+                    }}
+                  >
+                    {t("graphPane.btn.liveBim")}
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="graph-bake-bim"
+                    onClick={() => void runGesture(session, nodeBakeBimCommand, []).catch(() => {})}
+                    style={{
+                      font: "11px system-ui, sans-serif",
+                      padding: "2px 8px",
+                      borderRadius: 3,
+                      border: "1px solid #22c55e",
+                      background: "rgba(34, 197, 94, 0.14)",
+                      color: "#22c55e",
+                      cursor: "pointer",
+                    }}
+                  >
+                    {t("graphPane.btn.bakeBim")}
+                  </button>
+                </>
+              )}
+            </div>
+          )}
+          {/* Design Options Strip */}
+          {graph.nodes.length > 0 && (
+            <div
+              data-testid="graph-design-options"
+              style={{
+                display: "flex",
+                alignItems: "center",
+                gap: 4,
+                padding: "3px 8px",
+                borderBottom: "1px solid var(--border, #2a2d33)",
+                background: "var(--bg)",
+                font: "10.5px system-ui, sans-serif",
+                overflowX: "auto",
+                flex: "0 0 auto",
+              }}
+            >
+              <span style={{ color: "var(--text-dim)", flexShrink: 0 }}>
+                {t("graphPane.options.heading")}
+              </span>
+              {designOptions.map((opt) => (
+                <div
+                  key={opt.id}
+                  style={{
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: 4,
+                    padding: "1px 6px",
+                    borderRadius: 3,
+                    border: "1px solid var(--border)",
+                    background: "var(--bg-panel)",
+                    whiteSpace: "nowrap",
+                    flexShrink: 0,
+                  }}
+                >
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const next = applyDesignOptionGraph(drawing.nodeGraph(), opt);
+                      void runGesture(session, nodeTextCommand, [printGraph(next)]).catch(() => {});
+                    }}
+                    style={{
+                      border: "none",
+                      background: "transparent",
+                      color: "var(--text)",
+                      font: "inherit",
+                      cursor: "pointer",
+                      padding: 0,
+                    }}
+                  >
+                    {[opt.name, String(opt.metrics.entities) + "e"].join(" · ")}
+                  </button>
+                  <button
+                    type="button"
+                    aria-label={t("graphPane.options.delete")}
+                    onClick={() => deleteDesignOption(drawing, opt.id)}
+                    style={{
+                      border: "none",
+                      background: "transparent",
+                      color: "var(--text-dim)",
+                      cursor: "pointer",
+                      padding: 0,
+                      fontSize: 10,
+                    }}
+                  >
+                    ×
+                  </button>
+                </div>
+              ))}
+              <button
+                type="button"
+                data-testid="graph-option-add"
+                onClick={() => snapshotDesignOption(drawing)}
+                style={{
+                  padding: "1px 6px",
+                  borderRadius: 3,
+                  border: "1px solid var(--border)",
+                  background: "transparent",
+                  color: "var(--accent)",
+                  font: "inherit",
+                  cursor: "pointer",
+                  flexShrink: 0,
+                }}
+              >
+                {t("graphPane.options.add")}
+              </button>
+              <button
+                type="button"
+                data-testid="graph-option-compare"
+                aria-pressed={compareOpen}
+                onClick={() => setCompareOpen((v) => !v)}
+                style={{
+                  padding: "1px 6px",
+                  borderRadius: 3,
+                  border: compareOpen ? "1px solid var(--accent)" : "1px solid var(--border)",
+                  background: compareOpen ? "color-mix(in srgb, var(--accent) 16%, transparent)" : "transparent",
+                  color: compareOpen ? "var(--accent)" : "var(--text-dim)",
+                  font: "inherit",
+                  cursor: "pointer",
+                  flexShrink: 0,
+                }}
+              >
+                {t("graphPane.options.compare")}
+              </button>
+              <button
+                type="button"
+                data-testid="graph-option-optimize"
+                aria-pressed={optimizeOpen}
+                onClick={() => setOptimizeOpen((v) => !v)}
+                style={{
+                  padding: "1px 6px",
+                  borderRadius: 3,
+                  border: optimizeOpen ? "1px solid #38bdf8" : "1px solid var(--border)",
+                  background: optimizeOpen ? "rgba(56, 189, 248, 0.14)" : "transparent",
+                  color: optimizeOpen ? "#38bdf8" : "var(--text-dim)",
+                  font: "inherit",
+                  cursor: "pointer",
+                  flexShrink: 0,
+                }}
+              >
+                {t("graphPane.options.optimize")}
+              </button>
+            </div>
+          )}
+          {/* Goal-Seeking Optimizer Bar */}
+          {optimizeOpen && graph.nodes.length > 0 && (
+            <div
+              data-testid="graph-optimize-bar"
+              style={{
+                display: "flex",
+                alignItems: "center",
+                gap: 6,
+                padding: "4px 8px",
+                borderBottom: "1px solid var(--border, #2a2d33)",
+                background: "color-mix(in srgb, #38bdf8 8%, var(--bg-panel))",
+                font: "10.5px system-ui, sans-serif",
+                flex: "0 0 auto",
+                flexWrap: "wrap",
+              }}
+            >
+              <div style={{ width: 132 }}>
+                <Select
+                  ariaLabel={t("graphPane.optimize.metric")}
+                  value={optMetric}
+                  options={[
+                    { value: "floorAreaM2", label: t("graphPane.optimize.metric.floorArea") },
+                    { value: "envelopeAreaM2", label: t("graphPane.optimize.metric.envelope") },
+                    { value: "facadeToFloorRatio", label: t("graphPane.optimize.metric.ratio") },
+                    { value: "volumeM3", label: t("graphPane.optimize.metric.volume") },
+                    { value: "solarKwhM2", label: t("graphPane.optimize.metric.solar") },
+                    { value: "daylightFactorPct", label: t("graphPane.optimize.metric.daylight") },
+                    { value: "embodiedCarbonKg", label: t("graphPane.optimize.metric.carbon") },
+                    { value: "entities", label: t("graphPane.optimize.metric.entities") },
+                    { value: "totalLength", label: t("graphPane.optimize.metric.length") },
+                  ]}
+                  onChange={(val) => setOptMetric(val as OptimizeMetric)}
+                />
+              </div>
+              <div style={{ width: 96 }}>
+                <Select
+                  ariaLabel={t("graphPane.optimize.mode")}
+                  value={optMode}
+                  options={[
+                    { value: "maximize", label: t("graphPane.optimize.mode.max") },
+                    { value: "minimize", label: t("graphPane.optimize.mode.min") },
+                    { value: "target", label: t("graphPane.optimize.mode.target") },
+                  ]}
+                  onChange={(val) => setOptMode(val as OptimizeMode)}
+                />
+              </div>
+              {optMode === "target" && (
+                <input
+                  type="number"
+                  value={optTarget}
+                  aria-label={t("graphPane.optimize.target")}
+                  onChange={(e) => setOptTarget(e.target.value)}
+                  style={{
+                    width: 68,
+                    height: 22,
+                    padding: "0 4px",
+                    borderRadius: 3,
+                    border: "1px solid var(--border)",
+                    background: "var(--bg)",
+                    color: "var(--text)",
+                    font: "10.5px ui-monospace, monospace",
+                  }}
+                />
+              )}
+              <button
+                type="button"
+                data-testid="graph-optimize-solve"
+                onClick={() => {
+                  const res = runGoalSeekOptimizer(drawing, {
+                    metric: optMetric,
+                    mode: optMode,
+                    target: optMode === "target" ? Number(optTarget) || 0 : undefined,
+                  });
+                  setOptStatus(
+                    t("graphPane.optimize.done", {
+                      saved: String(res.saved.length),
+                      evals: String(res.evaluated),
+                    }),
+                  );
+                  if (res.saved.length > 0) setCompareOpen(true);
+                }}
+                style={{
+                  height: 22,
+                  padding: "0 8px",
+                  borderRadius: 3,
+                  border: "1px solid #38bdf8",
+                  background: "rgba(56, 189, 248, 0.2)",
+                  color: "#7dd3fc",
+                  font: "inherit",
+                  fontWeight: 600,
+                  cursor: "pointer",
+                }}
+              >
+                {t("graphPane.optimize.solve")}
+              </button>
+              {optStatus && (
+                <span style={{ color: "var(--text-dim)", fontSize: 10 }}>{optStatus}</span>
+              )}
+            </div>
+          )}
+          {/* Design Option Compare Matrix */}
+          {compareOpen && designOptions.length > 0 && (
+            <div
+              data-testid="graph-compare-matrix"
+              style={{
+                padding: "5px 8px",
+                borderBottom: "1px solid var(--border, #2a2d33)",
+                background: "var(--bg-panel)",
+                font: "10.5px ui-monospace, monospace",
+                flex: "0 0 auto",
+                overflowX: "auto",
+              }}
+            >
+              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 4 }}>
+                <span style={{ fontFamily: "system-ui, sans-serif", fontWeight: 600, color: "var(--text)" }}>
+                  {t("graphPane.compare.title")}
+                </span>
+                <button
+                  type="button"
+                  data-testid="graph-compare-copy-csv"
+                  onClick={() => {
+                    const csv = formatDesignOptionsCsv(designOptions);
+                    void navigator.clipboard?.writeText(csv).catch(() => {});
+                    setOptStatus(t("graphPane.compare.copied"));
+                  }}
+                  style={{
+                    padding: "1px 6px",
+                    borderRadius: 3,
+                    border: "1px solid var(--border)",
+                    background: "transparent",
+                    color: "var(--text)",
+                    font: "10px system-ui, sans-serif",
+                    cursor: "pointer",
+                  }}
+                >
+                  {t("graphPane.compare.copyCsv")}
+                </button>
+              </div>
+              <table style={{ width: "100%", borderCollapse: "collapse", textAlign: "right" }}>
+                <thead>
+                  <tr style={{ color: "var(--text-dim)", borderBottom: "1px solid var(--border)" }}>
+                    <th style={CMP_TH_LEFT}>{t("graphPane.compare.col.option")}</th>
+                    <th style={CMP_TH_MID}>{t("graphPane.compare.col.entities")}</th>
+                    <th style={CMP_TH_MID}>{t("graphPane.compare.col.floor")}</th>
+                    <th style={CMP_TH_MID}>{t("graphPane.compare.col.env")}</th>
+                    <th style={CMP_TH_MID}>{t("graphPane.compare.col.ratio")}</th>
+                    <th style={CMP_TH_MID}>{t("graphPane.compare.col.carbon")}</th>
+                    <th style={CMP_TH_RIGHT}>{t("graphPane.compare.col.delta")}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {designOptions.map((opt, idx) => {
+                    const baseFloor = designOptions[0]?.metrics.floorAreaM2 ?? 0;
+                    const floor = opt.metrics.floorAreaM2 ?? 0;
+                    const env = opt.metrics.envelopeAreaM2 ?? 0;
+                    const ratio = opt.metrics.facadeToFloorRatio ?? 0;
+                    const carbon = opt.metrics.embodiedCarbonKg ?? 0;
+                    const delta = floor - baseFloor;
+                    const deltaColor =
+                      idx === 0
+                        ? "var(--text-dim)"
+                        : delta > 0
+                          ? "#4ade80"
+                          : delta < 0
+                            ? "#f87171"
+                            : "var(--text-dim)";
+                    const deltaStyle: React.CSSProperties = {
+                      padding: "2px 0 2px 6px",
+                      color: deltaColor,
+                    };
+                    return (
+                      <tr key={opt.id} style={{ borderBottom: "1px solid rgba(148,163,184,0.12)" }}>
+                        <td style={CMP_TD_LEFT}>{opt.name}</td>
+                        <td style={CMP_TD_MID}>{opt.metrics.entities}</td>
+                        <td style={CMP_TD_MID}>{floor.toFixed(1)}</td>
+                        <td style={CMP_TD_MID}>{env.toFixed(1)}</td>
+                        <td style={CMP_TD_MID}>{ratio.toFixed(2)}</td>
+                        <td style={CMP_TD_MID}>{Math.round(carbon)}</td>
+                        <td style={deltaStyle}>
+                          {idx === 0 ? "—" : (delta >= 0 ? "+" : "") + delta.toFixed(1)}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+          {/* Compact AI Rig Popover */}
+          {aiRigOpen && (
+            <div
+              data-testid="graph-ai-rig-popover"
+              style={{
+                display: "flex",
+                alignItems: "center",
+                gap: 6,
+                padding: "5px 8px",
+                borderBottom: "1px solid var(--accent)",
+                background: "color-mix(in srgb, var(--accent) 8%, var(--bg-panel))",
+                flex: "0 0 auto",
+              }}
+            >
+              <input
+                type="text"
+                autoFocus
+                value={aiRigPrompt}
+                placeholder={t("graphPane.aiRig.placeholder")}
+                onChange={(e) => setAiRigPrompt(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" && aiRigPrompt.trim()) {
+                    setAskDraft(drawing, t("graphPane.aiRig.prompt", { desc: aiRigPrompt.trim() }));
+                    requestAskFocus(drawing);
+                    bus.emit("panel:show", "assistant");
+                    setAiRigOpen(false);
+                    setAiRigPrompt("");
+                  } else if (e.key === "Escape") {
+                    setAiRigOpen(false);
+                  }
+                }}
+                style={{
+                  flex: 1,
+                  minWidth: 0,
+                  height: 24,
+                  padding: "2px 6px",
+                  borderRadius: 3,
+                  border: "1px solid var(--border)",
+                  background: "var(--bg)",
+                  color: "var(--text)",
+                  font: "11px system-ui, sans-serif",
+                }}
+              />
+              <button
+                type="button"
+                onClick={() => {
+                  if (!aiRigPrompt.trim()) return;
+                  setAskDraft(drawing, t("graphPane.aiRig.prompt", { desc: aiRigPrompt.trim() }));
+                  requestAskFocus(drawing);
+                  bus.emit("panel:show", "assistant");
+                  setAiRigOpen(false);
+                  setAiRigPrompt("");
+                }}
+                style={{
+                  height: 24,
+                  padding: "0 8px",
+                  borderRadius: 3,
+                  border: "1px solid var(--accent)",
+                  background: "color-mix(in srgb, var(--accent) 20%, transparent)",
+                  color: "var(--accent)",
+                  font: "11px system-ui, sans-serif",
+                  cursor: "pointer",
+                }}
+              >
+                {t("graphPane.aiRig.send")}
+              </button>
+              <button
+                type="button"
+                onClick={() => setAiRigOpen(false)}
+                style={{
+                  border: "none",
+                  background: "transparent",
+                  color: "var(--text-dim)",
+                  cursor: "pointer",
+                }}
+              >
+                ×
+              </button>
             </div>
           )}
           <div style={{ position: "relative", flex: "1 1 auto", minHeight: 0, display: "flex" }}>
@@ -894,7 +1714,19 @@ export function GraphPane({
                     .catch(() => {});
                   return;
                 }
-                if (!onInput) return;
+                if (!onInput) {
+                  if (!h && e.currentTarget) {
+                    const rect = (e.currentTarget as HTMLCanvasElement).getBoundingClientRect();
+                    setQuickAdd({
+                      screen: { x: e.clientX - rect.left, y: e.clientY - rect.top },
+                      query: "",
+                      index: 0,
+                      graphAt: where(e, e.currentTarget as HTMLCanvasElement),
+                      fromSocket: from,
+                    });
+                  }
+                  return;
+                }
                 void runGesture(session, nodeConnectCommand, [
                   `${from.node}.${from.socket}`,
                   `${onInput.node}.${onInput.socket}`,
@@ -903,24 +1735,6 @@ export function GraphPane({
               onPointerLeave={() => {
                 setOver(null);
                 setHoverWire(null);
-              }}
-              onWheel={(e) => {
-                e.preventDefault();
-                if (e.shiftKey) {
-                  setPan((v) => ({ x: v.x - e.deltaY, y: v.y }));
-                  return;
-                }
-                const rect = (e.currentTarget as HTMLCanvasElement).getBoundingClientRect();
-                const sx = e.clientX - rect.left;
-                const sy = e.clientY - rect.top;
-                const factor = Math.pow(1.0015, -e.deltaY);
-                const nextZoom = Math.max(0.25, Math.min(2.5, zoom * factor));
-                const scaleRatio = nextZoom / zoom;
-                setPan((v) => ({
-                  x: sx - (sx - v.x) * scaleRatio,
-                  y: sy - (sy - v.y) * scaleRatio,
-                }));
-                setZoom(nextZoom);
               }}
               onDoubleClick={(e) => {
                 const h = hit(e, e.currentTarget as HTMLCanvasElement);
@@ -1039,6 +1853,80 @@ export function GraphPane({
               </button>
             </div>
 
+            {/* Interactive minimap for graphs with 5+ nodes */}
+            {graph.nodes.length >= 5 && (() => {
+              const layout = layoutGraph(graph);
+              const bounds = graphBounds(layout);
+              if (!bounds) return null;
+              const mmW = 132;
+              const mmH = 82;
+              const pad = 28;
+              const bw = Math.max(1, bounds.maxX - bounds.minX + pad * 2);
+              const bh = Math.max(1, bounds.maxY - bounds.minY + pad * 2);
+              const scale = Math.min(mmW / bw, mmH / bh);
+              const ox = (mmW - bw * scale) / 2 - (bounds.minX - pad) * scale;
+              const oy = (mmH - bh * scale) / 2 - (bounds.minY - pad) * scale;
+              const cv = ref.current;
+              const vw = cv ? cv.clientWidth / zoom : 600;
+              const vh = cv ? cv.clientHeight / zoom : 400;
+              const vx = -pan.x / zoom;
+              const vy = -pan.y / zoom;
+              return (
+                <svg
+                  data-testid="graph-minimap"
+                  data-graph-popover
+                  width={mmW}
+                  height={mmH}
+                  onClick={(e) => {
+                    const rect = e.currentTarget.getBoundingClientRect();
+                    const gx = (e.clientX - rect.left - ox) / scale;
+                    const gy = (e.clientY - rect.top - oy) / scale;
+                    if (!cv) return;
+                    setPan({
+                      x: cv.clientWidth / 2 - gx * zoom,
+                      y: cv.clientHeight / 2 - gy * zoom,
+                    });
+                  }}
+                  style={{
+                    position: "absolute",
+                    right: 10,
+                    bottom: 10,
+                    borderRadius: 5,
+                    border: "1px solid var(--border, #2a2d33)",
+                    background: "rgba(18, 20, 26, 0.86)",
+                    boxShadow: "0 4px 12px rgba(0,0,0,0.32)",
+                    cursor: "pointer",
+                  }}
+                >
+                  {graph.nodes.map((n) => {
+                    const pl = layout.get(n.id);
+                    if (!pl) return null;
+                    return (
+                      <rect
+                        key={n.id}
+                        x={pl.x * scale + ox}
+                        y={pl.y * scale + oy}
+                        width={Math.max(4, BOX_W * scale)}
+                        height={Math.max(3, pl.h * scale)}
+                        rx={1}
+                        fill={n.locked ? "#a78bfa" : "#64748b"}
+                        opacity={0.85}
+                      />
+                    );
+                  })}
+                  <rect
+                    x={vx * scale + ox}
+                    y={vy * scale + oy}
+                    width={Math.max(6, vw * scale)}
+                    height={Math.max(4, vh * scale)}
+                    fill="rgba(167,139,250,0.08)"
+                    stroke="#a78bfa"
+                    strokeWidth={1}
+                  />
+                </svg>
+              );
+            })()}
+
             {/* Right-click context menu */}
             {contextMenu && (
               <div
@@ -1104,6 +1992,110 @@ export function GraphPane({
                     >
                       {t("graphPane.menu.editParams")}
                     </button>
+                    <button
+                      type="button"
+                      style={menuItemStyle}
+                      onClick={() => {
+                        const id = contextMenu.nodeId;
+                        setContextMenu(null);
+                        const g = drawing.nodeGraph();
+                        const nextNodes = g.nodes.map((node) => {
+                          if (node.id !== id) return node;
+                          if (node.locked) {
+                            const { locked: _drop, ...rest } = node;
+                            return rest;
+                          }
+                          return { ...node, locked: true };
+                        });
+                        const nextGraph: NodeGraph = { nodes: nextNodes, wires: g.wires };
+                        void runGesture(session, nodeTextCommand, [printGraph(nextGraph)]).catch(() => {});
+                      }}
+                    >
+                      {drawing.nodeGraph().nodes.find((n) => n.id === contextMenu.nodeId)?.locked
+                        ? t("graphPane.node.unlockAi")
+                        : t("graphPane.node.lockAi")}
+                    </button>
+                    {(() => {
+                      const targetNode = drawing.nodeGraph().nodes.find((n) => n.id === contextMenu.nodeId);
+                      const grp = targetNode?.group;
+                      const groupNodes = grp ? drawing.nodeGraph().nodes.filter((n) => n.group === grp) : [];
+                      const allGroupLocked = groupNodes.length > 0 && groupNodes.every((n) => n.locked);
+                      return (
+                        <>
+                          <button
+                            type="button"
+                            style={menuItemStyle}
+                            onClick={() => {
+                              const id = contextMenu.nodeId;
+                              setContextMenu(null);
+                              const g = drawing.nodeGraph();
+                              const curNode = g.nodes.find((n) => n.id === id);
+                              if (!curNode) return;
+                              if (curNode.group) {
+                                const nextNodes = g.nodes.map((node) => {
+                                  if (node.id !== id) return node;
+                                  const { group: _drop, ...rest } = node;
+                                  return rest;
+                                });
+                                void runGesture(session, nodeTextCommand, [printGraph({ nodes: nextNodes, wires: g.wires })]).catch(() => {});
+                              } else {
+                                const existingGroups = new Set(g.nodes.map((n) => n.group).filter(Boolean));
+                                let idx = 1;
+                                while (existingGroups.has(`Group${idx}`)) idx++;
+                                const nextName = `Group${idx}`;
+                                const nextNodes = g.nodes.map((node) =>
+                                  node.id === id ? { ...node, group: nextName } : node,
+                                );
+                                void runGesture(session, nodeTextCommand, [printGraph({ nodes: nextNodes, wires: g.wires })]).catch(() => {});
+                              }
+                            }}
+                          >
+                            {grp ? t("graphPane.group.remove") : t("graphPane.group.add")}
+                          </button>
+                          {grp && (
+                            <>
+                              <button
+                                type="button"
+                                style={menuItemStyle}
+                                onClick={() => {
+                                  setContextMenu(null);
+                                  const nextName = window.prompt(t("graphPane.group.rename"), grp)?.trim();
+                                  if (!nextName || nextName === grp) return;
+                                  const g = drawing.nodeGraph();
+                                  const nextNodes = g.nodes.map((node) =>
+                                    node.group === grp ? { ...node, group: nextName } : node,
+                                  );
+                                  void runGesture(session, nodeTextCommand, [printGraph({ nodes: nextNodes, wires: g.wires })]).catch(() => {});
+                                }}
+                              >
+                                {t("graphPane.group.rename")}
+                              </button>
+                              <button
+                                type="button"
+                                style={menuItemStyle}
+                                onClick={() => {
+                                  setContextMenu(null);
+                                  const g = drawing.nodeGraph();
+                                  const nextNodes = g.nodes.map((node) => {
+                                    if (node.group !== grp) return node;
+                                    if (allGroupLocked) {
+                                      const { locked: _drop, ...rest } = node;
+                                      return rest;
+                                    }
+                                    return { ...node, locked: true };
+                                  });
+                                  void runGesture(session, nodeTextCommand, [printGraph({ nodes: nextNodes, wires: g.wires })]).catch(() => {});
+                                }}
+                              >
+                                {allGroupLocked
+                                  ? t("graphPane.group.unlockAi", { group: grp })
+                                  : t("graphPane.group.lockAi", { group: grp })}
+                              </button>
+                            </>
+                          )}
+                        </>
+                      );
+                    })()}
                     <button
                       type="button"
                       style={menuItemStyle}
@@ -1181,10 +2173,7 @@ export function GraphPane({
                     } else if (e.key === "Enter") {
                       e.preventDefault();
                       const chosen = quickAddMatches[quickAdd.index] ?? quickAddMatches[0];
-                      if (chosen) {
-                        setQuickAdd(null);
-                        void runGesture(session, nodeAddCommand, [chosen.type]).catch(() => {});
-                      }
+                      if (chosen) commitQuickAdd(chosen.type);
                     } else if (e.key === "Escape") {
                       e.preventDefault();
                       setQuickAdd(null);
@@ -1208,10 +2197,7 @@ export function GraphPane({
                     <button
                       key={d.type}
                       type="button"
-                      onClick={() => {
-                        setQuickAdd(null);
-                        void runGesture(session, nodeAddCommand, [d.type]).catch(() => {});
-                      }}
+                      onClick={() => commitQuickAdd(d.type)}
                       style={{
                         ...menuItemStyle,
                         display: "flex",
@@ -1234,6 +2220,61 @@ export function GraphPane({
               </div>
             )}
           </div>
+
+          {/* Multi-selection floating action pill */}
+          {selectedIds.length >= 2 && (
+            <div
+              data-testid="graph-multi-select-bar"
+              style={{
+                flex: "0 0 auto",
+                display: "flex",
+                alignItems: "center",
+                gap: 8,
+                padding: "5px 10px",
+                borderTop: "1px solid var(--border, #2a2d33)",
+                background: "var(--bg-panel)",
+                font: "11.5px system-ui, sans-serif",
+              }}
+            >
+              <span style={{ color: "var(--text-dim)" }}>
+                {t("graphPane.multi.count", { count: String(selectedIds.length) })}
+              </span>
+              <button
+                type="button"
+                className="btn"
+                style={{ fontSize: 11, padding: "2px 8px" }}
+                onClick={() => {
+                  const g = drawing.nodeGraph();
+                  const selSet = new Set(selectedIds);
+                  const existingGroups = new Set(g.nodes.map((n) => n.group).filter(Boolean));
+                  let idx = 1;
+                  while (existingGroups.has(`Group${idx}`)) idx++;
+                  const nextName = `Group${idx}`;
+                  const nextNodes = g.nodes.map((node) =>
+                    selSet.has(node.id) ? { ...node, group: nextName } : node,
+                  );
+                  void runGesture(session, nodeTextCommand, [printGraph({ nodes: nextNodes, wires: g.wires })]).catch(() => {});
+                }}
+              >
+                {t("graphPane.group.selected")}
+              </button>
+              <button
+                type="button"
+                className="btn"
+                style={{ fontSize: 11, padding: "2px 8px" }}
+                onClick={() => {
+                  const g = drawing.nodeGraph();
+                  const selSet = new Set(selectedIds);
+                  const nextNodes = g.nodes.map((node) =>
+                    selSet.has(node.id) ? { ...node, locked: true } : node,
+                  );
+                  void runGesture(session, nodeTextCommand, [printGraph({ nodes: nextNodes, wires: g.wires })]).catch(() => {});
+                }}
+              >
+                {t("graphPane.node.lockSelectedAi")}
+              </button>
+            </div>
+          )}
 
           {/* Inline Node Parameter Inspector Bar */}
           {singleSelectedNode && (

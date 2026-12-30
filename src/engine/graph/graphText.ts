@@ -89,7 +89,9 @@ export function printGraph(graph: NodeGraph): string {
       parts.push(`${key}: ${printValue(n.params[key])}`);
     }
     const at = n.at ? ` @ ${n.at.x},${n.at.y}` : "";
-    lines.push(`${n.id} = ${n.type}(${parts.join(", ")})${at}`);
+    const lock = n.locked ? " [locked]" : "";
+    const group = n.group ? ` [group:${n.group.replace(/[^A-Za-z0-9_-]/g, "_")}]` : "";
+    lines.push(`${n.id} = ${n.type}(${parts.join(", ")})${at}${group}${lock}`);
   }
   return lines.join("\n");
 }
@@ -172,7 +174,7 @@ function splitArgs(inner: string): string[] {
   return out.filter((s) => s.trim().length > 0);
 }
 
-const STATEMENT = /^([A-Za-z_][A-Za-z0-9_]*)\s*=\s*([A-Za-z_][A-Za-z0-9_]*)\s*\((.*)\)\s*(?:@\s*(-?[\d.]+)\s*,\s*(-?[\d.]+)\s*)?$/;
+const STATEMENT = /^([A-Za-z_][A-Za-z0-9_]*)\s*=\s*([A-Za-z_][A-Za-z0-9_]*)\s*\((.*)\)\s*(?:@\s*(-?[\d.]+)\s*,\s*(-?[\d.]+)\s*)?((?:\s*\[(?:locked|group:[A-Za-z0-9_-]+)\])*)\s*$/;
 
 /**
  * Read a graph back from text.
@@ -198,7 +200,7 @@ export function parseGraph(text: string): ParseResult {
       problems.push({ line: st.line, key: "graphText.refuse.statement", params: { text: st.text } });
       continue;
     }
-    const [, id, type, inner, ax, ay] = m;
+    const [, id, type, inner, ax, ay, rawTags] = m;
     if (seen.has(id)) {
       problems.push({ line: st.line, key: "graphText.refuse.duplicate", params: { id } });
       continue;
@@ -235,10 +237,16 @@ export function parseGraph(text: string): ParseResult {
     }
     if (bad) continue;
 
-    const node: NodeInstance =
-      ax !== undefined && ay !== undefined
-        ? { id, type, params, at: { x: Number(ax), y: Number(ay) } }
-        : { id, type, params };
+    const locked = Boolean(rawTags && /\[locked\]/.test(rawTags));
+    const groupMatch = rawTags ? /\[group:([A-Za-z0-9_-]+)\]/.exec(rawTags) : null;
+    const node: NodeInstance = {
+      id,
+      type,
+      params,
+      ...(ax !== undefined && ay !== undefined ? { at: { x: Number(ax), y: Number(ay) } } : {}),
+      ...(locked ? { locked: true } : {}),
+      ...(groupMatch ? { group: groupMatch[1] } : {}),
+    };
     nodes.push(node);
   }
 

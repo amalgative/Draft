@@ -12,7 +12,7 @@ import { PANEL_PATHS } from "./icons";
  * data-driven surface has — the ribbon reads `categories.ts` and `groups.ts` and
  * has nothing else to look an icon up by.
  *
- * **A missing icon is not an error.** 511 commands and no drawing tool needs a
+ * **A missing icon is not an error.** 516 commands and no drawing tool needs a
  * glyph for VIEWTRANS; a command with no icon shows its label alone, and the
  * ribbon lays out fine either way. *(⚠ This said **128** until 2026-08-30 —
  * `registry.all().length`, and it had doubled underneath the sentence.)* That is deliberate: the alternative is a
@@ -1031,6 +1031,13 @@ export const COMMAND_ICONS: Record<string, ReactNode> = {
       <path d="M16 15l2 2 3.5-4" {...S} strokeWidth={1.5} />
     </>
   ),
+  "material.shaderGraph": (
+    <>
+      <rect x="3" y="4" width="6" height="5" rx="1" {...S} />
+      <rect x="15" y="15" width="6" height="5" rx="1" {...S} />
+      <path d="M9 6.5c4 0 2 11 6 11" {...REF} />
+    </>
+  ),
   "layer.rename": (
     <>
       <path d="M12 4 4 8l8 4 8-4z" {...S} />
@@ -1968,6 +1975,26 @@ export const COMMAND_ICONS: Record<string, ReactNode> = {
       <path d="M8 6 H10 V12 H12" {...S} />
       <path d="M8 18 H10 V12" {...S} />
       <path d="M14 8 H21 M14 12 H21 M14 16 H18" {...S} />
+    </>
+  ),
+  "graph.componentText": (
+    <>
+      <rect x="3" y="3" width="18" height="18" rx="1.5" {...REF} />
+      <rect x="6" y="7" width="4" height="4" {...S} />
+      <rect x="14" y="13" width="4" height="4" {...S} />
+      <path d="M10 9h2v6h2" {...S} />
+    </>
+  ),
+  "graph.bakeBim": (
+    <>
+      <path d="M4 20V8l8-4 8 4v12" {...S} />
+      <path d="M9 20v-6h6v6" {...REF} />
+    </>
+  ),
+  "graph.parameterize": (
+    <>
+      <path d="M12 3l6 9-6 9-6-9z" {...S} />
+      <circle cx="12" cy="12" r="2.2" {...REF} />
     </>
   ),
   "graph.nodeMove": (
@@ -2997,6 +3024,14 @@ export const COMMAND_ICONS: Record<string, ReactNode> = {
     <>
       <path d="M5 12L9 7h10v10H9l-4-5z" {...S} />
       <circle cx="10.5" cy="12" r="1.2" {...REF} />
+    </>
+  ),
+  "bim.autoCd": (
+    <>
+      <rect x="4" y="4" width="12" height="15" {...S} />
+      <polyline points="8,4 8,2 20,2 20,16 16,16" {...REF} />
+      <path d="M7 9h6M7 13h4" {...S} />
+      <circle cx="15" cy="15" r="2.2" {...S} />
     </>
   ),
   "bim.section": (

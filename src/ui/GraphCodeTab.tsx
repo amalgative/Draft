@@ -5,6 +5,9 @@ import { Select } from "./common/Select";
 import { buildGraphLlmReference } from "../engine/graph/llmReference";
 import { resolveEditorCommand } from "../engine/externalEditor";
 import { nodeTextCommand } from "../commands/graph/nodeCommands";
+import { askTheAssistant } from "../commands/askTheAssistant";
+import { requestAskFocus, setAskDraft } from "../assistant/askThread";
+import { bus } from "../ipc/bus";
 import { runGesture } from "../commands/gesture";
 import { t } from "../i18n/t";
 import type { StringKey } from "../i18n/catalog";
@@ -26,6 +29,8 @@ type WebFileHandle = {
   createWritable: () => Promise<{ write: (data: string) => Promise<void>; close: () => Promise<void> }>;
 };
 
+let lastSelectedRecipe: GraphRecipeDef["id"] = GRAPH_RECIPES[0]!.id;
+
 export function GraphCodeTab({
   drawing,
   session,
@@ -44,7 +49,7 @@ export function GraphCodeTab({
   const webModRef = useRef<number>(0);
   const [webWatching, setWebWatching] = useState(false);
   const lastSyncedRef = useRef<string>(text);
-  const [selectedRecipe, setSelectedRecipe] = useState<GraphRecipeDef["id"]>(GRAPH_RECIPES[0]!.id);
+  const [selectedRecipe, setSelectedRecipe] = useState<GraphRecipeDef["id"]>(() => lastSelectedRecipe);
   const [livePreview, setLivePreview] = useState(false);
 
   const parseCheck = parseGraph(text);
@@ -170,6 +175,22 @@ export function GraphCodeTab({
     } else {
       finish();
     }
+  };
+
+  const askAiForGraph = () => {
+    if (!parseValid && parseError) {
+      const detail = t(parseError.key as StringKey, parseError.params);
+      const fixPrompt = t("graphCode.fixPrompt", {
+        line: String(parseError.line || 1),
+        detail,
+        code: text,
+      });
+      void askTheAssistant(session, fixPrompt, fixPrompt, false).catch(() => {});
+      return;
+    }
+    setAskDraft(drawing, t("graphCode.askPrompt"));
+    requestAskFocus(drawing);
+    bus.emit("panel:show", "assistant");
   };
 
   const openExternal = async () => {
@@ -312,6 +333,29 @@ export function GraphCodeTab({
         </button>
         <button
           type="button"
+          style={{
+            ...button,
+            ...(parseValid
+              ? {
+                  borderColor: "var(--accent, #a78bfa)",
+                  color: "var(--accent, #a78bfa)",
+                  background: "color-mix(in srgb, var(--accent, #a78bfa) 12%, transparent)",
+                  fontWeight: 600,
+                }
+              : {
+                  borderColor: "#ef4444",
+                  color: "#ef4444",
+                  background: "rgba(239, 68, 68, 0.12)",
+                  fontWeight: 600,
+                }),
+          }}
+          data-testid="graph-ask-ai"
+          onClick={askAiForGraph}
+        >
+          {parseValid ? t("graphCode.askAi") : t("graphCode.fixWithAi")}
+        </button>
+        <button
+          type="button"
           style={button}
           data-testid="graph-open-external"
           onClick={() => void openExternal().catch(() => {})}
@@ -324,7 +368,11 @@ export function GraphCodeTab({
               ariaLabel={t("graphRecipe.heading")}
               value={selectedRecipe}
               options={GRAPH_RECIPES.map((r) => ({ value: r.id, label: t(r.titleKey) }))}
-              onChange={(v) => setSelectedRecipe(v as GraphRecipeDef["id"])}
+              onChange={(v) => {
+                const next = v as GraphRecipeDef["id"];
+                lastSelectedRecipe = next;
+                setSelectedRecipe(next);
+              }}
             />
           </div>
           <button

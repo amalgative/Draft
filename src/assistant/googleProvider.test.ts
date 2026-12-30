@@ -124,4 +124,19 @@ describe("askGoogle", () => {
     expect(apiKey).toBe(PLACEHOLDER);
     expect(r).toMatchObject({ ok: true });
   });
+
+  it("sends multimodal inline_data parts when attachments are provided", async () => {
+    let raw = "";
+    const spy: FetchLike = async (_u, init) => {
+      raw = init?.body ?? "";
+      return { ok: true, status: 200, json: async () => ANSWERED };
+    };
+    const att = [{ id: "1", name: "s.webp", mimeType: "image/webp" as const, base64: "DDDD" }];
+    await askGoogle("sys", "trace this", PLACEHOLDER, spy, att);
+    const body = JSON.parse(raw);
+    expect(body.contents[0].parts).toEqual([
+      { text: "trace this" },
+      { inline_data: { mime_type: "image/webp", data: "DDDD" } },
+    ]);
+  });
 });

@@ -29,10 +29,12 @@ export function buildGraphLlmReference(graph?: NodeGraph): string {
     "",
     "## Example",
     "```text",
-    "n1 = point(x: 0, y: 0) @ 40,40",
-    "n2 = point(x: 100, y: 0) @ 40,140",
-    "n3 = line(start: n1.point, end: n2.point) @ 260,80",
-    "n4 = draw(geometry: n3.line) @ 480,80",
+    "n0 = number(value: 0) @ 40,40",
+    "nx = number(value: 100) @ 40,120",
+    "p1 = point(x: n0.value, y: n0.value) @ 240,40",
+    "p2 = point(x: nx.value, y: n0.value) @ 240,120",
+    "ln = line(start: p1.point, end: p2.point) @ 440,80",
+    "out = draw(curve: ln.curve) @ 640,80",
     "```",
     "",
     "## Nodes",
@@ -52,4 +54,23 @@ export function buildGraphLlmReference(graph?: NodeGraph): string {
   }
 
   return lines.join("\n");
+}
+
+/** Compact one-line-per-node socket schema injected into the AI system prompt. */
+export function compactNodeCatalogue(): string {
+  return [...NODE_TYPES]
+    .sort((a, b) => a.type.localeCompare(b.type))
+    .map((d) => {
+      const ins = d.inputs.map((s) => `${s.name}:${s.kind}`).join(",");
+      const ps = d.params
+        ? Object.keys(d.params)
+            .sort()
+            .map((k) => `${k}=${String(d.params![k])}`)
+            .join(",")
+        : "";
+      const args = [ins, ps].filter(Boolean).join("; ");
+      const outs = d.outputs.map((s) => `${s.name}:${s.kind}`).join(",") || "-";
+      return `${d.type}(${args})->${outs}`;
+    })
+    .join("\n");
 }

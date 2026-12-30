@@ -100,12 +100,24 @@ export interface AssistantProvider {
  * provider would put the branch in the caller**, which is the thing the table
  * exists to avoid.
  */
+/** An image/sketch/viewport snapshot attached to an assistant question. */
+export interface AskAttachment {
+  readonly id: string;
+  readonly name: string;
+  readonly mimeType: "image/png" | "image/jpeg" | "image/webp";
+  /** Raw base64 payload without the `data:...;base64,` prefix. */
+  readonly base64: string;
+}
+
 export interface AskIo {
   readonly runner: LocalRunner | null;
   readonly model: string | null;
   readonly key: string | null;
   readonly fetch: FetchLike;
   readonly drawingContext?: string;
+  readonly attachments?: readonly AskAttachment[];
+  readonly modelOverride?: string | null;
+  readonly customBaseUrl?: string | null;
 }
 
 export type ProviderAsk = (question: string, io: AskIo) => Promise<AskResult>;
@@ -136,8 +148,16 @@ export const ASSISTANT_PROVIDERS: readonly AssistantProvider[] = [
      * shown, and this is the same answer for a caller that did not check.
      */
     ask: async (question, io) =>
-      io.runner && io.model
-        ? await askLocal(io.runner, io.model, question, io.fetch, undefined, io.drawingContext)
+      io.runner && (io.modelOverride || io.model)
+        ? await askLocal(
+            io.runner,
+            io.modelOverride || io.model!,
+            question,
+            io.fetch,
+            undefined,
+            io.drawingContext,
+            io.attachments,
+          )
         : { ok: false, refusal: "unreachable", detail: null },
   },
   {
@@ -167,7 +187,14 @@ export const ASSISTANT_PROVIDERS: readonly AssistantProvider[] = [
      * and none of them is this function.
      */
     ask: async (question, io) =>
-      await askClaude(systemPrompt(io.drawingContext), question, io.key, io.fetch),
+      await askClaude(
+        systemPrompt(io.drawingContext),
+        question,
+        io.key,
+        io.fetch,
+        io.attachments,
+        io.modelOverride,
+      ),
   },
   // ⚠ `ask: null` is the honest state: not refused, not forgotten — UNBUILT, and
   // `isBuilt` reads it rather than a flag somebody has to remember to change.
@@ -185,7 +212,15 @@ export const ASSISTANT_PROVIDERS: readonly AssistantProvider[] = [
     leavesTheMachine: true,
     pricing: null,
     ask: async (question, io) =>
-      await askOpenAi(systemPrompt(io.drawingContext), question, io.key, io.fetch),
+      await askOpenAi(
+        systemPrompt(io.drawingContext),
+        question,
+        io.key,
+        io.fetch,
+        io.attachments,
+        io.modelOverride,
+        io.customBaseUrl,
+      ),
   },
   {
     id: "google",
@@ -193,7 +228,14 @@ export const ASSISTANT_PROVIDERS: readonly AssistantProvider[] = [
     leavesTheMachine: true,
     pricing: null,
     ask: async (question, io) =>
-      await askGoogle(systemPrompt(io.drawingContext), question, io.key, io.fetch),
+      await askGoogle(
+        systemPrompt(io.drawingContext),
+        question,
+        io.key,
+        io.fetch,
+        io.attachments,
+        io.modelOverride,
+      ),
   },
 ];
 

@@ -1,5 +1,6 @@
-import type { ProviderId } from "../assistant/providers";
+import type { AskAttachment, ProviderId } from "../assistant/providers";
 import type { Proposal } from "../assistant/proposal";
+import type { AskResult } from "../assistant/askRefusal";
 import type { VportArrangement } from "../engine/render3d/viewports";
 import type { ChromeState } from "../engine/workspace";
 import type { PresetView } from "../engine/render3d/views";
@@ -236,7 +237,12 @@ export type AppEvents = {
    * itself a running command, so running the proposal from inside it would
    * answer its own prompt with the first step. This lands on an IDLE session.
    */
-  "assistant:propose": { provider: ProviderId; proposal: Proposal };
+  "assistant:propose": {
+    provider: ProviderId;
+    proposal: Proposal;
+    followUp?: (observation: string, attachments?: readonly AskAttachment[]) => Promise<AskResult>;
+    captureViewport?: () => AskAttachment | null;
+  };
   /** Open the 3D pane (spec.md §16.5, plan.md Phase 4.1). */
   "pane:open3d": void;
   /**

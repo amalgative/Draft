@@ -595,6 +595,10 @@ const NodeRow = z.object({
    * editor lays it out by depth again — and never costs the drawing.
    */
   at: z.object({ x: z.number(), y: z.number() }).optional().catch(undefined),
+  /** Optional AI edit-protection lock flag (`NodeInstance.locked`). */
+  locked: z.boolean().optional().catch(undefined),
+  /** Optional visual/locking group tag (`NodeInstance.group`). */
+  group: z.string().optional().catch(undefined),
 });
 
 /** One wire. Both ends are plain strings for the reason `NodeRow.type` is. */
@@ -1773,6 +1777,8 @@ export function serialize(
               type: n.type,
               params: { ...n.params },
               ...(n.at ? { at: { ...n.at } } : {}),
+              ...(n.locked ? { locked: true } : {}),
+              ...(n.group ? { group: n.group } : {}),
             })),
             wires: b.graph.wires.map((w) => ({
               fromNode: w.from.node,
@@ -1813,6 +1819,8 @@ export function serialize(
             type: n.type,
             params: { ...n.params },
             ...(n.at ? { at: { ...n.at } } : {}),
+            ...(n.locked ? { locked: true } : {}),
+            ...(n.group ? { group: n.group } : {}),
           })),
           wires: drawing.nodeGraph().wires.map((w) => ({
             fromNode: w.from.node,
@@ -2898,6 +2906,8 @@ export function deserialize(
                     type: n.type,
                     params: n.params,
                     ...(n.at ? { at: n.at } : {}),
+                    ...(n.locked ? { locked: true } : {}),
+                    ...(n.group ? { group: n.group } : {}),
                   })),
                   wires: (row.wires ?? [])
                     .filter(
@@ -2944,6 +2954,8 @@ export function deserialize(
         type: n.type,
         params: n.params,
         ...(n.at ? { at: n.at } : {}),
+        ...(n.locked ? { locked: true } : {}),
+        ...(n.group ? { group: n.group } : {}),
       })),
       // ⚠ A wire whose ends name no node is DROPPED, and that is the one place
       // this reader is stricter than "keep the row": the evaluator treats a

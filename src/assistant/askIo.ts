@@ -1,5 +1,5 @@
 import { keyFor } from "./keyStore";
-import { providerById, type AskIo, type ProviderId } from "./providers";
+import { providerById, type AskAttachment, type AskIo, type ProviderId } from "./providers";
 import type { FetchLike, LocalRunner } from "./localRunner";
 
 /**
@@ -31,6 +31,9 @@ export interface AskEnvironment {
   readonly model: string | null;
   readonly fetch: FetchLike;
   readonly drawingContext?: string;
+  readonly attachments?: readonly AskAttachment[];
+  readonly modelOverride?: string | null;
+  readonly customBaseUrl?: string | null;
 }
 
 /**
@@ -56,5 +59,8 @@ export function askIoFor(provider: ProviderId, env: AskEnvironment): AskIo {
     key: p?.needsKey ? keyFor(provider) : null,
     fetch: env.fetch,
     ...(env.drawingContext !== undefined ? { drawingContext: env.drawingContext } : {}),
+    ...(env.attachments && env.attachments.length > 0 ? { attachments: env.attachments } : {}),
+    ...(env.modelOverride !== undefined ? { modelOverride: env.modelOverride } : {}),
+    ...(env.customBaseUrl !== undefined ? { customBaseUrl: env.customBaseUrl } : {}),
   };
 }

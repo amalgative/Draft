@@ -163,12 +163,48 @@ describe("⚠⚠ what it refuses, and what it leaves behind when it does", () =>
 
   it("a proposal whose commands do nothing is refused rather than reported as done", async () => {
     const { session, driver } = harness();
-    // ⚠ ZOOM is proposable by nothing, so this uses a real drawing command that
-    // is cancelled immediately — it pushes no history entry.
+    // ⚠ Cancelled drawing command pushes no history entry.
     const run = await runProposal(session, driver, {
       commands: [{ id: "draw.line", answers: [""] }],
       note: null,
     });
     expect(run.ok).toBe(false);
+  });
+
+  it("runs pure read-only commands with mutated:false and captured outputs", async () => {
+    const { drawing, session, driver } = harness();
+    drawing.setNodeGraph({
+      nodes: [{ id: "n1", type: "number", params: { value: 42 } }],
+      wires: [],
+    });
+    const before = snap(drawing);
+    const run = await runProposal(session, driver, {
+      commands: [{ id: "graph.nodeList", answers: [] }],
+      note: null,
+    });
+    expect(run.ok).toBe(true);
+    if (!run.ok) return;
+    expect(run.ran.mutated).toBe(false);
+    expect(run.ran.steps).toBe(0);
+    expect(run.ran.outputs.length).toBeGreaterThan(0);
+    expect(snap(drawing)).toBe(before);
+  });
+
+  it("refuses proposals touching locked graph nodes before executing anything", async () => {
+    const { drawing, session, driver } = harness();
+    drawing.setNodeGraph({
+      nodes: [{ id: "n1", type: "number", params: { value: 5 }, locked: true }],
+      wires: [],
+    });
+    const before = snap(drawing);
+    const run = await runProposal(session, driver, {
+      commands: [
+        { id: "draw.line", answers: ["0,0", "10,0", ""] },
+        { id: "graph.nodeDelete", answers: ["n1"] },
+      ],
+      note: null,
+    });
+    expect(run).toMatchObject({ ok: false, refusal: "locked-node", detail: "n1" });
+    expect(snap(drawing)).toBe(before);
   });
 });

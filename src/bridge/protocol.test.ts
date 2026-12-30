@@ -233,4 +233,136 @@ describe("the tools do what slices 1 and 2 already do", () => {
       revokeAllReads();
     }
   });
+
+  it("supports MCP Bridge v2 tools with consent and node-lock enforcement", async () => {
+    revokeAllReads();
+    const ctx = harness();
+    ctx.drawing.setNodeGraph({
+      nodes: [{ id: "n1", type: "number", params: { value: 5 }, locked: true }],
+      wires: [],
+    });
+
+    // Consent-gated read tools refuse until approved
+    expect(await dispatch(ctx, "draft_graph_read", {})).toMatchObject({
+      ok: true,
+      value: { allowed: false, reason: "not-consented" },
+    });
+    expect(await dispatch(ctx, "draft_bim_summary", {})).toMatchObject({
+      ok: true,
+      value: { allowed: false, reason: "not-consented" },
+    });
+    expect(await dispatch(ctx, "draft_capture_viewport", {})).toMatchObject({
+      ok: true,
+      value: { allowed: false, reason: "not-consented" },
+    });
+
+    // draft_skills requires no consent
+    const skills = await dispatch(ctx, "draft_skills", {});
+    expect(skills.ok && (skills.value as { skills: unknown[] }).skills.length).toBeGreaterThanOrEqual(5);
+
+    try {
+      approveDrawing("test-client", ctx.drawing.id);
+      const gr = await dispatch(ctx, "draft_graph_read", {});
+      expect(gr.ok).toBe(true);
+      if (gr.ok) {
+        const val = gr.value as { allowed: boolean; text: string; lockedNodes: string[] };
+        expect(val.allowed).toBe(true);
+        expect(val.lockedNodes).toEqual(["n1"]);
+        expect(val.text).toContain("[locked]");
+      }
+
+      // Refuses modifying locked node n1
+      const blocked = await dispatch(ctx, "draft_graph_apply", {
+        text: "n1 = number(value: 99) [locked]",
+      });
+      expect(blocked.ok && blocked.value).toMatchObject({
+        applied: false,
+        refusal: "locked-node",
+        lockedNodes: ["n1"],
+      });
+
+      // Allows preserving n1 and adding unlocked sibling n2
+      const applied = await dispatch(ctx, "draft_graph_apply", {
+        text: "n1 = number(value: 5) [locked]\nn2 = number(value: 12)",
+      });
+      expect(applied.ok && (applied.value as { applied: boolean }).applied).toBe(true);
+      expect(ctx.drawing.nodeGraph().nodes).toHaveLength(2);
+
+      // Viewport capture cleanly reports unavailable when no captureViewport hook supplied
+      const vp = await dispatch(ctx, "draft_capture_viewport", {});
+      expect(vp.ok && vp.value).toEqual({
+        allowed: true,
+        captured: false,
+        reason: "no-viewport",
+      });
+
+      // Hook returns snapshot when supplied
+      const vpHook = await dispatch(
+        {
+          ...ctx,
+          captureViewport: () => ({ mimeType: "image/jpeg", base64: "AAAA", width: 800, height: 600 }),
+        },
+        "draft_capture_viewport",
+        {},
+      );
+      expect(vpHook.ok && vpHook.value).toEqual({
+        allowed: true,
+        captured: true,
+        mimeType: "image/jpeg",
+        base64: "AAAA",
+        width: 800,
+        height: 600,
+      });
+
+      // BIM summary returns docKind honestly for non-BIM drawings
+      const bim = await dispatch(ctx, "draft_bim_summary", {});
+      expect(bim.ok && bim.value).toMatchObject({ allowed: true, docKind: "amdr", isBim: false });
+
+      // Component-targeted draft_graph_apply + read + locked node check
+      const compApplied = await dispatch(ctx, "draft_graph_apply", {
+        component: "DoorComp",
+        text: "w = number(value: 900) [locked]",
+      });
+      expect(compApplied.ok && (compApplied.value as { applied: boolean }).applied).toBe(true);
+      const compRead = await dispatch(ctx, "draft_graph_read", { component: "DoorComp" });
+      expect(compRead.ok && compRead.value).toMatchObject({
+        allowed: true,
+        found: true,
+        component: "DoorComp",
+        lockedNodes: ["w"],
+      });
+      const compBlocked = await dispatch(ctx, "draft_graph_apply", {
+        component: "DoorComp",
+        text: "w = number(value: 1200) [locked]",
+      });
+      expect(compBlocked.ok && compBlocked.value).toMatchObject({
+        applied: false,
+        refusal: "locked-node",
+        lockedNodes: ["DoorComp:w"],
+      });
+
+      // Shader graph MCP tools (apply, read, lock refusal)
+      const shApplied = await dispatch(ctx, "draft_shader_apply", {
+        name: "WallPaint",
+        graph: 'c = color(hex: "#dddddd") [locked]\nout = output(roughness: 0.6)',
+      });
+      expect(shApplied.ok && (shApplied.value as { applied: boolean }).applied).toBe(true);
+      const shRead = await dispatch(ctx, "draft_shader_read", { name: "WallPaint" });
+      expect(shRead.ok && shRead.value).toMatchObject({
+        allowed: true,
+        materials: [{ name: "WallPaint", hasShaderGraph: true, lockedNodes: ["c"] }],
+      });
+      const shBlocked = await dispatch(ctx, "draft_shader_apply", {
+        name: "WallPaint",
+        graph: 'c = color(hex: "#111111") [locked]\nout = output(roughness: 0.6)',
+      });
+      expect(shBlocked.ok && shBlocked.value).toMatchObject({
+        applied: false,
+        refusal: "locked-node",
+        lockedNodes: ["c"],
+      });
+    } finally {
+      revokeAllReads();
+    }
+  });
 });

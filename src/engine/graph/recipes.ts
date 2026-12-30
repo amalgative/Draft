@@ -7,7 +7,10 @@ export interface GraphRecipeDef {
     | "stairStringer"
     | "mountingPlate"
     | "enclosureBox"
-    | "radialRibs";
+    | "radialRibs"
+    | "attractorFacade"
+    | "structuralBay"
+    | "waffleFabrication";
   readonly titleKey: StringKey;
   readonly descKey: StringKey;
   readonly code: string;
@@ -131,6 +134,66 @@ export const GRAPH_RECIPES: readonly GraphRecipeDef[] = [
       "angs = angle(degrees: degs.values) @ 460,280",
       "ribs = rotate(curve: rib.curve, centre: c.point, angle: angs.angle) @ 680,200",
       "out = draw(curve: ribs.curve) @ 900,200",
+    ].join("\n"),
+  },
+  {
+    id: "attractorFacade",
+    titleKey: "graphRecipe.attractorFacade.title",
+    descKey: "graphRecipe.attractorFacade.desc",
+    code: [
+      "zero = number(value: 0) @ 40,40 [group:Grid]",
+      "tx = number(value: 2200) @ 40,200 [group:Attractor]",
+      "ty = number(value: 1500) @ 40,290 [group:Attractor]",
+      "origin = point(x: zero.value, y: zero.value) @ 240,40 [group:Grid]",
+      "focus = point(x: tx.value, y: ty.value) @ 240,235 [group:Attractor]",
+      "grid = subdividePanel(corner: origin.point, width: 4800, height: 3200, cols: 6, rows: 4, gap: 35) @ 460,40 [group:Grid]",
+      "att = attractor(point: grid.center, target: focus.point, minDist: 100, maxDist: 2800, minVal: 0.25, maxVal: 0.95, falloff: 1.4) @ 700,235 [group:Attractor]",
+      "panels = scale(curve: grid.curve, centre: grid.center, factor: att.value) @ 940,135",
+      "out = draw(curve: panels.curve) @ 1160,135",
+    ].join("\n"),
+  },
+  {
+    id: "structuralBay",
+    titleKey: "graphRecipe.structuralBay.title",
+    descKey: "graphRecipe.structuralBay.desc",
+    code: [
+      "x0 = number(value: 0) @ 40,40 [group:Structure]",
+      "bayX = number(value: 6000) @ 40,130 [group:Structure]",
+      "bayY = number(value: 4500) @ 40,220 [group:Structure]",
+      "pA = point(x: x0.value, y: x0.value) @ 240,40 [group:Structure]",
+      "pB = point(x: bayX.value, y: x0.value) @ 240,145 [group:Structure]",
+      "pC = point(x: bayX.value, y: bayY.value) @ 240,250 [group:Structure]",
+      "cols = bimColumnFromPoint(point: pA.point, width: 400, depth: 400, height: 3200, baseElevation: 0) @ 470,40 [group:Structure]",
+      "span = line(start: pA.point, end: pB.point) @ 470,180 [group:Structure]",
+      "beam = bimBeamFromCurve(curve: span.curve, width: 300, depth: 500, elevation: 3200) @ 700,180 [group:Structure]",
+      "footprint = rectangle(corner: pA.point, opposite: pC.point) @ 470,360 [group:Envelope]",
+      "slab = bimFloorFromCurve(curve: footprint.curve, thickness: 250, elevation: 0) @ 700,360 [group:Envelope]",
+      "wall = bimWallFromCurve(curve: span.curve, height: 3200, thickness: 200, baseElevation: 0) @ 700,500 [group:Envelope]",
+      "outC = draw(solid: cols.solid) @ 960,40",
+      "outB = draw(solid: beam.solid) @ 960,180",
+      "outS = draw(solid: slab.solid) @ 960,360",
+      "outW = draw(solid: wall.solid) @ 960,500",
+    ].join("\n"),
+  },
+  {
+    id: "waffleFabrication",
+    titleKey: "graphRecipe.waffleFabrication.title",
+    descKey: "graphRecipe.waffleFabrication.desc",
+    code: [
+      "zero = number(value: 0) @ 20,40 [group:Mass]",
+      "w = number(value: 600) @ 20,120 [group:Mass]",
+      "d = number(value: 400) @ 20,200 [group:Mass]",
+      "h = number(value: 220) @ 20,280 [group:Mass]",
+      "p0 = point(x: zero.value, y: zero.value) @ 220,60 [group:Mass]",
+      "p1 = point(x: w.value, y: d.value) @ 220,160 [group:Mass]",
+      "base = rectangle(corner: p0.point, opposite: p1.point) @ 420,110 [group:Mass]",
+      "body = extrude(curve: base.curve, height: h.value) @ 640,110 [group:Mass]",
+      "ribs = ribContour(solid: body.solid, axis: \"both\", count: 4, slotDepth: 0.5, materialThickness: 12, gap: 20) @ 220,360 [group:Fab]",
+      "nest = nestingPack(panels: ribs.ribs, sheetWidth: 2440, sheetHeight: 1220, spacing: 15, margin: 20, allowRotate: true) @ 480,360 [group:Fab]",
+      "etch = labelEtch(panels: nest.nested, prefix: \"R\", height: 32, start: 1) @ 740,360 [group:Fab]",
+      "outParts = draw(curve: nest.nested) @ 980,260",
+      "outSheet = draw(curve: nest.sheets) @ 980,360",
+      "outEtch = draw(curve: etch.labels) @ 980,460",
     ].join("\n"),
   },
 ] as const;

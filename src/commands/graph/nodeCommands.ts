@@ -7,6 +7,10 @@ import {
 } from "../../engine/commands/graphCommands";
 import { freezeLayout } from "../../ui/graphLayout";
 import { parseGraph } from "../../engine/graph/graphText";
+import { extractParametricBimSpecs } from "../../engine/graph/bimBake";
+import { buildRigFromEntities } from "../../engine/graph/parametricRig";
+import { DeleteEntitiesCommand } from "../../engine/commands/entityCommands";
+import { getBimCanvasHooks } from "../../state/bimCanvasHooks";
 import { bus } from "../../ipc/bus";
 import { RestoreCommand } from "../../engine/commands/restoreCommand";
 import { tableRowOf } from "../../engine/version/versionLog";
@@ -83,6 +87,24 @@ export const nodeDisconnectCommand = gestureCommand(
   "graph.nodeDisconnect", "Node Disconnect", ["nodedisconnect"], disconnect,
 );
 export const nodeTextCommand = gestureCommand("graph.nodeText", "Node Text", ["nodetext"], fromText);
+export const nodeComponentTextCommand = gestureCommand(
+  "graph.componentText",
+  "Component Graph Text",
+  ["compgraphtext"],
+  fromComponentText,
+);
+export const nodeBakeBimCommand = gestureCommand(
+  "graph.bakeBim",
+  "Bake Graph to BIM",
+  ["graphbakebim", "bakebim"],
+  bakeToBim,
+);
+export const nodeParameterizeCommand = gestureCommand(
+  "graph.parameterize",
+  "Parameterize Selection",
+  ["parameterize", "paramrig"],
+  parameterizeSelection,
+);
 export const nodeWindowCommand = gestureCommand(
   "graph.nodeWindow", "Node Graph Window", ["nodewindow", "graphwin"], openWindow,
 );
@@ -512,6 +534,148 @@ async function fromText(ctx: CommandContext): Promise<void> {
   ctx.history.execute(r.command);
   reportGraphEffects(ctx, r);
   ctx.echo(tPlural("graphText.echo.applied", parsed.graph.nodes.length));
+}
+
+async function fromComponentText(ctx: CommandContext): Promise<void> {
+  const nameRes = await ctx.getString({ prompt: t("graphText.prompt.componentName") });
+  if (nameRes.kind !== "string" || !nameRes.value.trim()) return;
+  const compName = nameRes.value.trim();
+
+  const textRes = await ctx.getString({ prompt: t("graphText.prompt.text") });
+  if (textRes.kind !== "string") return;
+
+  const parsed = parseGraph(textRes.value);
+  if ("problems" in parsed) {
+    for (const p of parsed.problems) {
+      const why = t(p.key as never, p.params);
+      if (p.line) ctx.echo(t("graphText.echo.atLine", { line: p.line, why }), "error");
+      else ctx.echo(t(p.key as never, p.params), "error");
+    }
+    return;
+  }
+
+  const existing = ctx.drawing
+    .blocks()
+    .find((b) => b.name.toLowerCase() === compName.toLowerCase());
+  const before = existing
+    ? { ...existing, entities: [...existing.entities], ...(existing.graph ? { graph: existing.graph } : {}) }
+    : null;
+  const nextDef: BlockDefinition = existing
+    ? { ...existing, graph: parsed.graph }
+    : {
+        id: ctx.drawing.nextId(),
+        name: compName,
+        basePoint: pt(0, 0),
+        entities: [],
+        graph: parsed.graph,
+      };
+  const cmd = {
+    label: t("cmd.graph.componentText.title"),
+    do: () => ctx.drawing.setBlock(nextDef),
+    undo: () => {
+      if (before) ctx.drawing.setBlock(before);
+      else ctx.drawing.deleteBlock(nextDef.id);
+    },
+  };
+  ctx.history.execute(cmd);
+  ctx.echo(
+    t("graphText.echo.componentApplied", {
+      name: nextDef.name,
+      count: String(parsed.graph.nodes.length),
+    }),
+  );
+}
+
+function bakeToBim(ctx: CommandContext): void {
+  const hooks = getBimCanvasHooks();
+  if (!hooks?.bakeGraphToBim) {
+    ctx.echo(t("graphBake.refuse.notBim"), "error");
+    return;
+  }
+  const graph = ctx.drawing.nodeGraph();
+  const specs = extractParametricBimSpecs(graph, {
+    layerId: ctx.drawing.activeLayer,
+    lookup: (id) => ctx.drawing.get(id),
+    definition: (id) => ctx.drawing.block(id),
+  });
+  const totalSpecs =
+    specs.walls.length +
+    specs.floors.length +
+    specs.columns.length +
+    specs.beams.length +
+    specs.roofs.length +
+    specs.curtainWalls.length +
+    specs.rooms.length;
+  if (totalSpecs === 0) {
+    ctx.echo(t("graphBake.refuse.empty"), "error");
+    return;
+  }
+  const res = hooks.bakeGraphToBim(ctx.drawing, specs);
+  if (!res) {
+    ctx.echo(t("graphBake.refuse.notBim"), "error");
+    return;
+  }
+  ctx.echo(
+    t("graphBake.echo.baked", {
+      walls: String(res.walls),
+      floors: String(res.floors),
+      columns: String(res.columns),
+      beams: String(res.beams),
+    }),
+  );
+  if (res.roofs + res.curtainWalls + res.rooms + res.updated + res.removed > 0) {
+    ctx.echo(
+      t("graphBake.echo.bakedExtra", {
+        roofs: String(res.roofs),
+        curtainWalls: String(res.curtainWalls),
+        rooms: String(res.rooms),
+        updated: String(res.updated),
+        removed: String(res.removed),
+      }),
+    );
+  }
+}
+
+async function parameterizeSelection(ctx: CommandContext): Promise<void> {
+  const sel = await ctx.getSelection({
+    prompt: t("graphRig.prompt.select"),
+    useExisting: true,
+  });
+  if (sel.kind !== "selection") return;
+  const entities = sel.ids
+    .map((id) => ctx.drawing.get(id))
+    .filter((e): e is NonNullable<typeof e> => Boolean(e));
+  const built = buildRigFromEntities(ctx.drawing.nodeGraph(), entities);
+  if (built.convertedIds.length === 0) {
+    ctx.echo(t("graphRig.refuse.noneEligible"), "error");
+    return;
+  }
+  const delCmd = new DeleteEntitiesCommand(ctx.drawing, built.convertedIds);
+  const r = graphEdit(ctx.drawing, built.graph, "Parameterize Selection");
+  if ("refusal" in r) {
+    ctx.echo(t(r.refusal.key, r.refusal.params), "error");
+    return;
+  }
+  ctx.history.execute({
+    label: nodeParameterizeCommand.title,
+    do: () => {
+      delCmd.do();
+      r.command.do();
+    },
+    undo: () => {
+      r.command.undo();
+      delCmd.undo();
+    },
+  });
+  ctx.drawing.clearSelection();
+  reportGraphEffects(ctx, r);
+  bus.emit("panel:show", "nodegraph");
+  ctx.echo(
+    t("graphRig.echo.created", {
+      count: String(built.convertedIds.length),
+      nodes: String(built.addedNodes),
+    }),
+  );
 }
 
 /**

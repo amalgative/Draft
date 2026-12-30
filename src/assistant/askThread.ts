@@ -1,46 +1,67 @@
+import type { AskAttachment, ProviderId } from "./providers";
+
 /**
  * The Assistant panel's conversation: the questions asked about one drawing,
- * the text waiting in its input, and whether its input should take the caret.
+ * the structured responses received, queued image attachments, the draft text
+ * waiting in its input, and whether its input should take the caret.
  *
- * ⚠⚠ **A STORE OUTSIDE REACT, because three doors write it and only one of
- * them is a component.** A question reaches the assistant from the panel's own
- * field, from a command-line line that starts with a backtick
- * (`commands/askPrefix.ts`), and from `ASSISTANT`'s own prompt. The panel's
- * input used to be React state — so a question typed anywhere else could not be
- * put into it, and a question that could not be sent was simply gone.
- *
- * ⚠ **Keyed by DRAWING**, for §7.3's reason: consent is per drawing, and so is
- * what was asked about it. Two open drawings keep two conversations; a closed
- * one is collected with it (a `WeakMap`).
- *
- * ⚠ Pure but for its own state. No session, no fetch, no React.
+ * Keyed by DRAWING (`WeakMap`), matching §7.3's per-drawing consent boundary.
  */
 
 export interface AskedLine {
   readonly question: string;
-  /**
-   * ⚠ `false` when the assistant could not take the question — no provider
-   * ready, no key, no consent. **It is kept anyway**, which is the point of
-   * recording it: the command line explains why, and the panel keeps the words.
-   */
+  /** `false` when the assistant could not take the question. */
   readonly sent: boolean;
+}
+
+export interface AssistantResponseEntry {
+  readonly provider: ProviderId;
+  readonly note: string | null;
+  readonly commands: readonly string[];
+  readonly outputs: readonly string[];
+  readonly mutated: boolean;
+}
+
+export interface AskProgressState {
+  readonly round: number;
+  readonly maxRounds: number;
+  readonly phase: "asking" | "inspecting" | "capturing" | "applying";
+}
+
+export interface PendingProposalDiff {
+  readonly steps: number;
+  readonly createdCount: number;
+  readonly modifiedCount: number;
+  readonly commands: readonly string[];
+  readonly layers: readonly { readonly name: string; readonly count: number }[];
 }
 
 export interface AskThread {
   readonly lines: readonly AskedLine[];
-  /** What the panel's input holds. ⚠ An unsent question is put back here. */
+  readonly responses: readonly AssistantResponseEntry[];
+  readonly attachments: readonly AskAttachment[];
+  /** What the panel's input holds. An unsent question is put back here. */
   readonly draft: string;
-  /** ⚠ A request, consumed once by `takeAskFocus`; see there. */
+  /** Consumed once by `takeAskFocus`. */
   readonly focusWanted: boolean;
+  /** Live multi-round agent progress indicator, or `null` when idle. */
+  readonly progress: AskProgressState | null;
+  /** Diff breakdown of the currently pending Keep/Discard proposal, or `null`. */
+  readonly pendingDiff: PendingProposalDiff | null;
 }
 
-/**
- * ⚠ A cap, for §10.4's reason: a log nobody bounds is a log that eventually
- * costs something. Fifty questions about one drawing is a long afternoon.
- */
 export const ASK_THREAD_KEPT = 50;
+export const MAX_ASK_ATTACHMENTS = 4;
 
-const EMPTY: AskThread = { lines: [], draft: "", focusWanted: false };
+const EMPTY: AskThread = {
+  lines: [],
+  responses: [],
+  attachments: [],
+  draft: "",
+  focusWanted: false,
+  progress: null,
+  pendingDiff: null,
+};
 const threads = new WeakMap<object, AskThread>();
 const listeners = new Set<() => void>();
 
@@ -49,22 +70,74 @@ const put = (owner: object, next: AskThread): void => {
   for (const fn of [...listeners]) fn();
 };
 
-/** The conversation about `owner` (a `Drawing`). Never null: an empty one if nothing was asked. */
+/** The conversation about `owner` (a `Drawing`). Never null. */
 export const askThread = (owner: object): AskThread => threads.get(owner) ?? EMPTY;
 
-/**
- * Put a question into the conversation.
- *
- * ⚠⚠ **An UNSENT question also becomes the draft**, so it is in the input when
- * the panel can take it — the drafter does not have to type it twice. A SENT
- * one clears a draft that was the same words, and leaves any other draft alone:
- * the drafter may have started the next question already.
- */
+/** Put a question into the conversation. */
 export function recordQuestion(owner: object, question: string, sent: boolean): void {
   const was = askThread(owner);
   const lines = [...was.lines, { question, sent }].slice(-ASK_THREAD_KEPT);
   const draft = !sent ? question : was.draft === question ? "" : was.draft;
   put(owner, { ...was, lines, draft });
+}
+
+/** Record an executed assistant response alongside the conversation thread. */
+export function recordResponse(owner: object, entry: AssistantResponseEntry): void {
+  const was = askThread(owner);
+  const responses = [...was.responses, entry].slice(-ASK_THREAD_KEPT);
+  put(owner, { ...was, responses });
+}
+
+/** Queue an image/sketch/viewport attachment (capped at `MAX_ASK_ATTACHMENTS`). */
+export function addAttachment(owner: object, attachment: AskAttachment): boolean {
+  const was = askThread(owner);
+  if (was.attachments.length >= MAX_ASK_ATTACHMENTS) return false;
+  put(owner, { ...was, attachments: [...was.attachments, attachment] });
+  return true;
+}
+
+/** Remove one queued attachment by id. */
+export function removeAttachment(owner: object, id: string): void {
+  const was = askThread(owner);
+  const next = was.attachments.filter((a) => a.id !== id);
+  if (next.length === was.attachments.length) return;
+  put(owner, { ...was, attachments: next });
+}
+
+/** Consume and return all queued attachments for the next prompt. */
+export function takeAttachments(owner: object): readonly AskAttachment[] {
+  const was = askThread(owner);
+  if (was.attachments.length === 0) return [];
+  const taken = was.attachments;
+  put(owner, { ...was, attachments: [] });
+  return taken;
+}
+
+/** Clear all queued attachments for a drawing. */
+export function clearAttachments(owner: object): void {
+  const was = askThread(owner);
+  if (was.attachments.length === 0) return;
+  put(owner, { ...was, attachments: [] });
+}
+
+/** Compact multi-turn conversation summary for prompt context injection. */
+export function recentConversationContext(owner: object, maxTurns = 6): string {
+  const was = askThread(owner);
+  const sentQuestions = was.lines.filter((l) => l.sent).slice(-maxTurns);
+  const recentResponses = was.responses.slice(-maxTurns);
+  if (!sentQuestions.length && !recentResponses.length) return "";
+  const parts: string[] = [];
+  for (let i = 0; i < Math.max(sentQuestions.length, recentResponses.length); i++) {
+    const q = sentQuestions[i];
+    if (q) parts.push(`User: ${q.question.slice(0, 240)}`);
+    const r = recentResponses[i];
+    if (r) {
+      const cmdPart = r.commands.length ? ` [${r.commands.join(", ")}]` : "";
+      const notePart = r.note ? ` ${r.note.slice(0, 200)}` : "";
+      parts.push(`Assistant${cmdPart}:${notePart}`);
+    }
+  }
+  return parts.join("\n");
 }
 
 /** The panel's input, typed into. */
@@ -79,20 +152,26 @@ export function requestAskFocus(owner: object): void {
   put(owner, { ...askThread(owner), focusWanted: true });
 }
 
-/**
- * Consume a focus request: true once per request.
- *
- * ⚠⚠ **CONSUMED whether or not the caret could actually move.** The panel asks
- * this only once it knows whether its input is enabled; a request left pending
- * because the input was disabled would fire minutes later, when a probe
- * finished, and pull the caret out of whatever the drafter was doing then.
- * ⚠ It does not notify: the panel is already rendering when it asks.
- */
+/** Consume a focus request: true once per request. */
 export function takeAskFocus(owner: object): boolean {
   const was = askThread(owner);
   if (!was.focusWanted) return false;
   threads.set(owner, { ...was, focusWanted: false });
   return true;
+}
+
+/** Update live multi-round agent progress pill state. */
+export function setAskProgress(owner: object, progress: AskProgressState | null): void {
+  const was = askThread(owner);
+  if (was.progress === progress) return;
+  put(owner, { ...was, progress });
+}
+
+/** Update diff metadata for the pending Keep/Discard proposal card. */
+export function setPendingDiff(owner: object, pendingDiff: PendingProposalDiff | null): void {
+  const was = askThread(owner);
+  if (was.pendingDiff === pendingDiff) return;
+  put(owner, { ...was, pendingDiff });
 }
 
 /** Called on every change to any conversation. Returns the unsubscribe. */

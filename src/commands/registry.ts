@@ -134,6 +134,7 @@ import { stretchCommand } from "./modify/stretchArrayCommands";
 import { changeLayerCommand, layerCommand } from "./layer/layerCommands";
 import { materialAssignCommand } from "./material/materialAssignCommand";
 import { materialPresetCommand } from "./material/materialPresetCommand";
+import { shaderGraphCommand } from "./material/shaderGraphCommand";
 import {
   linetypeCommand,
   lineweightCommand,
@@ -162,6 +163,9 @@ import {
   nodeMoveCommand,
   nodeDisconnectCommand,
   nodeTextCommand,
+  nodeComponentTextCommand,
+  nodeBakeBimCommand,
+  nodeParameterizeCommand,
   nodeWindowCommand,
   nodeSetCommand,
 } from "./graph/nodeCommands";
@@ -435,6 +439,7 @@ registry.register(layerCommand);
 registry.register(changeLayerCommand);
 registry.register(materialAssignCommand);
 registry.register(materialPresetCommand);
+registry.register(shaderGraphCommand);
 registry.register(linetypeCommand);
 registry.register(lineweightCommand);
 registry.register(ltscaleCommand);
@@ -512,6 +517,9 @@ registry.register(revcloudCommand);
 registry.register(sketchCommand);
 registry.register(sketchMaxCommand);
 registry.register(nodeTextCommand);
+registry.register(nodeComponentTextCommand);
+registry.register(nodeBakeBimCommand);
+registry.register(nodeParameterizeCommand);
 registry.register(nodeWindowCommand);
 registry.register(componentEditCommand);
 registry.register(componentStateCommand);

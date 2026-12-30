@@ -1,6 +1,7 @@
-import { askCloud, type CloudSpec } from "./cloudAsk";
+import { askCloud, normalizeOpenAiChatUrl, type CloudSpec } from "./cloudAsk";
 import type { AskResult } from "./askRefusal";
 import type { FetchLike } from "./localRunner";
+import type { AskAttachment } from "./providers";
 
 export const OPENAI_URL = "https://api.openai.com/v1/chat/completions";
 export const OPENAI_MAX_TOKENS = 8192;
@@ -40,13 +41,25 @@ export const OPENAI_SPEC: CloudSpec = {
     "content-type": "application/json",
     authorization: "Bearer " + key,
   }),
-  body: (system, question) => ({
+  body: (system, question, attachments) => ({
     model: OPENAI_MODEL,
     max_completion_tokens: OPENAI_MAX_TOKENS,
     response_format: { type: "json_object" },
     messages: [
       { role: "system", content: system },
-      { role: "user", content: question },
+      {
+        role: "user",
+        content:
+          attachments && attachments.length > 0
+            ? [
+                { type: "text", text: question },
+                ...attachments.map((a) => ({
+                  type: "image_url",
+                  image_url: { url: `data:${a.mimeType};base64,${a.base64}` },
+                })),
+              ]
+            : question,
+      },
     ],
   }),
   textIn: openaiTextIn,
@@ -59,4 +72,20 @@ export const askOpenAi = (
   question: string,
   key: string | null,
   doFetch: FetchLike,
-): Promise<AskResult> => askCloud(OPENAI_SPEC, key, system, question, doFetch);
+  attachments?: readonly AskAttachment[],
+  modelOverride?: string | null,
+  customBaseUrl?: string | null,
+): Promise<AskResult> => {
+  const model = modelOverride?.trim();
+  const spec: CloudSpec = model
+    ? {
+        ...OPENAI_SPEC,
+        body: (sys, q, att) => ({
+          ...(OPENAI_SPEC.body(sys, q, att) as Record<string, unknown>),
+          model,
+        }),
+      }
+    : OPENAI_SPEC;
+  const urlOverride = customBaseUrl?.trim() ? normalizeOpenAiChatUrl(customBaseUrl) : null;
+  return askCloud(spec, key, system, question, doFetch, undefined, attachments, urlOverride);
+};

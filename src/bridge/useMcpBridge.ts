@@ -10,6 +10,7 @@ import { setLiveDriver } from "./live";
 import { noteConnection } from "./connection";
 import { startBridge, stopBridge } from "./socket";
 import { bridgeAvailable } from "./availability";
+import { captureLargestViewportSnapshot } from "../assistant/viewportCapture";
 
 /**
  * Dial the MCP bridge when the drafter has set an endpoint (§Phase 6).
@@ -99,6 +100,7 @@ export function useMcpBridge(active: { readonly drawing: Drawing; readonly sessi
          * another here, not because it authenticates one.
          */
         connectionId: url,
+        captureViewport: () => captureLargestViewportSnapshot(),
       }));
     }
 

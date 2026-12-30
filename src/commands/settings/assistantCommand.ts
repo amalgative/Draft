@@ -7,7 +7,15 @@ import { bus } from "../../ipc/bus";
 import { assistantStatus, type AssistantStatus } from "../../assistant/panelState";
 import { getChosenProvider } from "../../assistant/providerChoice";
 import { summarizeDrawingContext } from "../../assistant/drawingContext";
-import { recordQuestion } from "../../assistant/askThread";
+import {
+  recentConversationContext,
+  recordQuestion,
+  takeAttachments,
+} from "../../assistant/askThread";
+import { getProjectBrief } from "../../assistant/skills";
+import { getCustomBaseUrl, getModelOverride } from "../../assistant/providerConfig";
+import { captureLargestViewportAttachment } from "../../assistant/viewportCapture";
+import type { AskAttachment } from "../../assistant/providers";
 import type { CommandDef } from "../types";
 
 /**
@@ -124,26 +132,41 @@ export const assistantCommand: CommandDef = {
 
     const chosen = getChosenProvider();
     const chosenDef = providerById(chosen);
+    const localBaseOverride = getCustomBaseUrl("local");
+    const openAiBaseOverride = chosen === "openai" ? getCustomBaseUrl("openai") : null;
+    const modelOverride = getModelOverride(chosen);
     const local = chosenDef && !chosenDef.leavesTheMachine
-      ? await detectLocalRunner(browserFetch)
+      ? await detectLocalRunner(browserFetch, localBaseOverride)
       : null;
     const status = await assistantReport(chosen, ctx.drawing.id, async () => local, consented);
     if (status.kind !== "ready") return;
 
     const asked = await ctx.getString({ prompt: t("assistant.prompt.question"), defaultValue: "" });
     if (asked.kind !== "string" || !asked.value.trim()) return;
-    recordQuestion(ctx.drawing, asked.value.trim(), true);
+    const question = asked.value.trim();
+    recordQuestion(ctx.drawing, question, true);
+    const attachments = takeAttachments(ctx.drawing);
+    const projectBrief = getProjectBrief(ctx.drawing.id);
+    const recentHistory = recentConversationContext(ctx.drawing);
 
     ctx.echo(t("assistant.echo.asking", { provider: chosen }));
     if (!chosenDef?.ask) return;
 
-    const answer = await chosenDef.ask(
-      asked.value.trim(),
+    const askFn = chosenDef.ask;
+    const contextOpts = {
+      ...(projectBrief ? { projectBrief } : {}),
+      ...(recentHistory ? { recentHistory } : {}),
+    };
+    const answer = await askFn(
+      question,
       askIoFor(chosen, {
         runner: local,
-        model: status.model,
+        model: modelOverride || status.model,
         fetch: browserFetch,
-        drawingContext: summarizeDrawingContext(ctx.drawing),
+        drawingContext: summarizeDrawingContext(ctx.drawing, contextOpts),
+        attachments,
+        modelOverride,
+        customBaseUrl: chosenDef.leavesTheMachine ? openAiBaseOverride : localBaseOverride,
       }),
     );
     if (!answer.ok) {
@@ -151,24 +174,35 @@ export const assistantCommand: CommandDef = {
       return;
     }
 
-    /**
-     * ⚠⚠ **THE MODEL'S OWN WORDS, FRAMED AS THE MODEL'S.** This is text Draft
-     * did not write, in whatever language the model chose — **an unframed line
-     * would read as Draft speaking**, and the census's exemption for the system
-     * prompt holds only because nothing the model emits reaches a drafter's eye.
-     * This is the first thing that does, so it says whose it is.
-     */
     if (answer.proposal.note) {
       ctx.echo(t("assistant.echo.note", { provider: chosen, note: answer.proposal.note }));
     }
 
-    /**
-     * ⚠⚠ **HANDED OFF, NOT RUN HERE.** `ASSISTANT` is itself a running command
-     * and holds the session — feeding the proposal's first step now would answer
-     * this command's own prompt with it. `macroReplay.ts` records the same
-     * finding, and `CommandContext` hands out no session precisely so that this
-     * has to be deliberate.
-     */
-    bus.emit("assistant:propose", { provider: chosen, proposal: answer.proposal });
+    const followUp = async (observation: string, snapAttachments?: readonly AskAttachment[]) => {
+      const followUpQuestion = `${question}\n\n[Tool observation]\n${observation}\n\nDecide the next commands or finish with your note.`;
+      const nextHistory = recentConversationContext(ctx.drawing);
+      return await askFn(
+        followUpQuestion,
+        askIoFor(chosen, {
+          runner: local,
+          model: modelOverride || status.model,
+          fetch: browserFetch,
+          drawingContext: summarizeDrawingContext(ctx.drawing, {
+            ...(projectBrief ? { projectBrief } : {}),
+            ...(nextHistory ? { recentHistory: nextHistory } : {}),
+          }),
+          attachments: snapAttachments,
+          modelOverride,
+          customBaseUrl: chosenDef.leavesTheMachine ? openAiBaseOverride : localBaseOverride,
+        }),
+      );
+    };
+
+    bus.emit("assistant:propose", {
+      provider: chosen,
+      proposal: answer.proposal,
+      followUp,
+      captureViewport: captureLargestViewportAttachment,
+    });
   },
 };

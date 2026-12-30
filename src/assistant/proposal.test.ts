@@ -8,7 +8,15 @@ import { describe, expect, it } from "vitest";
  */
 import "../commands/registry";
 import { registry } from "../commands/registryCore";
-import { MAX_PROPOSAL_COMMANDS, PROPOSABLE_PREFIXES, parseProposal } from "./proposal";
+import type { NodeGraph } from "../engine/graph/nodeGraph";
+import {
+  MAX_PROPOSAL_COMMANDS,
+  PROPOSABLE_EFFECTS,
+  graphLockViolation,
+  parseProposal,
+  proposalConfirmCommands,
+  proposalIsPureRead,
+} from "./proposal";
 
 /**
  * ⚠⚠ **A MODEL CHOOSES THESE COMMAND IDS**, so this file's whole job is
@@ -77,8 +85,15 @@ describe("what a proposal may contain", () => {
    * Both are real, registered commands — so the registry check passes and this
    * one has to catch them.
    */
-  it("refuses a REAL command that is not proposable", () => {
-    for (const id of ["settings.aikey", "settings.assistant"]) {
+  it("refuses a REAL command that is restricted", () => {
+    for (const id of [
+      "settings.aikey",
+      "settings.assistant",
+      "settings.aiaccess",
+      "settings.mcpbridge",
+      "settings.plugins",
+      "file.quit",
+    ]) {
       expect(registry.get(id), id).toBeDefined();
       expect(parseProposal({ commands: [{ id, answers: [] }] }), id).toMatchObject({
         ok: false,
@@ -87,11 +102,114 @@ describe("what a proposal may contain", () => {
     }
   });
 
-  it("every proposable prefix names commands that exist", () => {
-    for (const prefix of PROPOSABLE_PREFIXES) {
-      const some = registry.all().filter((c) => c.id.startsWith(prefix));
-      expect(some.length, `${prefix} matches nothing — the restriction is dead`).toBeGreaterThan(0);
+  it("accepts read, view, drawing, and confirm commands across namespaces", () => {
+    for (const id of [
+      "inquiry.list",
+      "graph.nodeList",
+      "bim.clash",
+      "view.pane3d",
+      "panel.layers",
+      "bim.wall",
+      "graph.nodeText",
+      "settings.units",
+      "file.save",
+      "settings.theme",
+      "version.mark",
+    ]) {
+      expect(registry.get(id), id).toBeDefined();
+      expect(parseProposal({ commands: [{ id, answers: [] }] }).ok, id).toBe(true);
     }
+    expect(PROPOSABLE_EFFECTS).toEqual(["read", "view", "drawing", "confirm"]);
+  });
+
+  it("parses optional continue flag and identifies confirm/read helpers", () => {
+    const r = parseProposal({
+      commands: [{ id: "graph.nodeList", answers: [] }],
+      continue: true,
+    });
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    expect(r.proposal.continue).toBe(true);
+    expect(proposalIsPureRead(r.proposal)).toBe(true);
+    expect(proposalConfirmCommands(r.proposal)).toEqual([]);
+
+    const mixed = parseProposal({
+      commands: [
+        { id: "file.save", answers: [] },
+        { id: "file.save", answers: [] },
+        { id: "draw.line", answers: [] },
+      ],
+    });
+    expect(mixed.ok).toBe(true);
+    if (!mixed.ok) return;
+    expect(proposalIsPureRead(mixed.proposal)).toBe(false);
+    expect(proposalConfirmCommands(mixed.proposal)).toEqual(["file.save"]);
+  });
+
+  it("detects graphLockViolation across node commands and nodeText edits", () => {
+    const g: NodeGraph = {
+      nodes: [
+        { id: "n1", type: "number", params: { value: 5 }, locked: true },
+        { id: "n2", type: "number", params: { value: 10 } },
+      ],
+      wires: [],
+    };
+    expect(
+      graphLockViolation(g, {
+        commands: [{ id: "graph.nodeDelete", answers: ["n1"] }],
+        note: null,
+      }),
+    ).toEqual(["n1"]);
+    expect(
+      graphLockViolation(g, {
+        commands: [{ id: "graph.nodeSet", answers: ["n1", "value", "9"] }],
+        note: null,
+      }),
+    ).toEqual(["n1"]);
+    expect(
+      graphLockViolation(g, {
+        commands: [{ id: "graph.nodeMove", answers: ["n1", "0,0"] }],
+        note: null,
+      }),
+    ).toEqual(["n1"]);
+    expect(
+      graphLockViolation(g, {
+        commands: [{ id: "graph.nodeDisconnect", answers: ["n1.value"] }],
+        note: null,
+      }),
+    ).toEqual(["n1"]);
+    // Editing unlocked sibling node via nodeText while preserving locked n1 passes
+    expect(
+      graphLockViolation(g, {
+        commands: [
+          {
+            id: "graph.nodeText",
+            answers: ["n1 = number(value: 5) [locked]\nn2 = number(value: 20)\nn3 = number(value: 3)"],
+          },
+        ],
+        note: null,
+      }),
+    ).toEqual([]);
+    // Dropping [locked] or changing params on n1 fails
+    expect(
+      graphLockViolation(g, {
+        commands: [{ id: "graph.nodeText", answers: ["n1 = number(value: 5)\nn2 = number(value: 20)"] }],
+        note: null,
+      }),
+    ).toEqual(["n1"]);
+    expect(
+      graphLockViolation(g, {
+        commands: [{ id: "graph.nodeText", answers: ["n1 = number(value: 9) [locked]"] }],
+        note: null,
+      }),
+    ).toEqual(["n1"]);
+    // Unlocked node deletion is allowed
+    expect(
+      graphLockViolation(g, {
+        commands: [{ id: "graph.nodeDelete", answers: ["n2"] }],
+        note: null,
+      }),
+    ).toEqual([]);
   });
 
   it("refuses answers that are not strings", () => {

@@ -29,5 +29,23 @@ describe("drawingContext", () => {
     const summary = summarizeDrawingContext(d);
     expect(summary).toContain("entities=0; selected=0");
     expect(summary).toContain("extents=empty");
+    expect(summary).toContain("docKind=amdr");
+  });
+
+  it("includes node graph text, locked node ids, and project brief", () => {
+    const d = new Drawing("d3", "Graph");
+    d.setNodeGraph({
+      nodes: [
+        { id: "n1", type: "number", params: { value: 12 }, locked: true },
+        { id: "n2", type: "number", params: { value: 4 } },
+      ],
+      wires: [],
+    });
+    const summary = summarizeDrawingContext(d, { projectBrief: "Metric mm architectural plan" });
+    expect(summary).toContain("[Node graph]");
+    expect(summary).toContain("lockedNodes=n1");
+    expect(summary).toContain("n1 = number(value: 12) [locked]");
+    expect(summary).toContain("[Project brief]");
+    expect(summary).toContain("Metric mm architectural plan");
   });
 });

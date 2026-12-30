@@ -125,4 +125,19 @@ describe("askOpenAi", () => {
     expect(r).toMatchObject({ ok: true });
     expect(ASSISTANT_PROVIDERS.some((p) => p.id === "openai" && isBuilt(p))).toBe(true);
   });
+
+  it("sends multimodal image_url content when attachments are provided", async () => {
+    let raw = "";
+    const spy: FetchLike = async (_u, init) => {
+      raw = init?.body ?? "";
+      return { ok: true, status: 200, json: async () => ANSWERED };
+    };
+    const att = [{ id: "1", name: "s.png", mimeType: "image/png" as const, base64: "CCCC" }];
+    await askOpenAi("sys", "trace this", PLACEHOLDER, spy, att);
+    const body = JSON.parse(raw);
+    expect(body.messages[1].content).toEqual([
+      { type: "text", text: "trace this" },
+      { type: "image_url", image_url: { url: "data:image/png;base64,CCCC" } },
+    ]);
+  });
 });

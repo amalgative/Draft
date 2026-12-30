@@ -7,6 +7,7 @@
 import type { Point } from "../engine/geometry/vec";
 import type { Drawing } from "../engine/scene/drawing";
 import type { CommandSession } from "../commands/session";
+import type { ParametricBimSpecs } from "../engine/graph/bimBake";
 
 export interface BimInferenceResult {
   readonly point: Point;
@@ -74,6 +75,13 @@ export interface BimContextAction {
   readonly run: () => void;
 }
 
+export interface BimSummarySnapshot {
+  readonly levels: readonly { readonly id: string; readonly name: string; readonly elevationMm: number }[];
+  readonly counts: Readonly<Record<string, number>>;
+  readonly sheetCount: number;
+  readonly specItemCount: number;
+}
+
 export interface BimCanvasHooks {
   infer(
     drawing: Drawing,
@@ -136,6 +144,24 @@ export interface BimCanvasHooks {
   getBimLevels?(
     drawing: Drawing,
   ): readonly { readonly id: string; readonly name: string; readonly elevation: number }[];
+  /** Return a plain-JSON BIM summary for AI context & MCP bridge discovery. */
+  getBimSummary?(drawing: Drawing): BimSummarySnapshot | null;
+  /** Create or reconcile native schedulable BIM elements from parametric `bim*` graph specs. */
+  bakeGraphToBim?(
+    drawing: Drawing,
+    specs: ParametricBimSpecs,
+  ): {
+    walls: number;
+    floors: number;
+    columns: number;
+    beams: number;
+    roofs: number;
+    curtainWalls: number;
+    rooms: number;
+    updated: number;
+    removed: number;
+    refused: number;
+  } | null;
 }
 
 let activeHooks: BimCanvasHooks | null = null;

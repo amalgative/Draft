@@ -714,7 +714,44 @@ export function MaterialsPanel({
                         <td style={td}>
                           <Chip color={m.diffuse} />
                         </td>
-                        <td style={nameTd}>{renaming ? nameEditor(editing) : <span>{m.name}</span>}</td>
+                        <td style={nameTd}>
+                          {renaming ? (
+                            nameEditor(editing)
+                          ) : (
+                            <span style={{ display: "inline-flex", alignItems: "center", gap: 5, minWidth: 0, maxWidth: "100%" }}>
+                              <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                                {m.name}
+                              </span>
+                              {m.shaderGraph && (
+                                <button
+                                  type="button"
+                                  data-testid={`material-ng-badge-${m.id}`}
+                                  title={t("materialsPanel.badge.nodeGraph")}
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    setSelectedId(m.id);
+                                    setOpen(true);
+                                    setShaderGraphOpen(true);
+                                  }}
+                                  style={{
+                                    padding: "0 4px",
+                                    borderRadius: 3,
+                                    border: "1px solid var(--accent)",
+                                    background: "color-mix(in srgb, var(--accent) 16%, transparent)",
+                                    color: "var(--accent)",
+                                    fontSize: 9,
+                                    fontWeight: 700,
+                                    lineHeight: "14px",
+                                    cursor: "pointer",
+                                    flexShrink: 0,
+                                  }}
+                                >
+                                  NG
+                                </button>
+                              )}
+                            </span>
+                          )}
+                        </td>
                         <td style={sourceTd}>{t(materialSourceKey(m.source))}</td>
                         <td style={{ ...td, textAlign: "right", color: "var(--text-dim)" }}>{usage.get(m.id) ?? 0}</td>
                       </tr>
