@@ -1,3 +1,4 @@
+import { normalizeStylizationState, type RenderStylizationState } from "./stylization";
 import {
   applyLightingPreset,
   BACKDROP_MODES,
@@ -44,6 +45,7 @@ export interface RenderPreset {
   readonly aoEnabled?: boolean;
   readonly aoIntensity?: number;
   readonly sceneLights?: readonly SceneLightSpec[];
+  readonly stylization?: RenderStylizationState;
 }
 
 export function buildRenderPreset(
@@ -76,6 +78,7 @@ export function buildRenderPreset(
     aoEnabled: rig.aoEnabled,
     aoIntensity: rig.aoIntensity,
     sceneLights: rig.sceneLights.map((l) => ({ ...l })),
+    stylization: { ...rig.stylization },
   };
 }
 
@@ -192,6 +195,9 @@ export function parseRenderPreset(
               })),
           }
         : {}),
+      ...(obj.stylization && typeof obj.stylization === "object"
+        ? { stylization: normalizeStylizationState(obj.stylization as Partial<RenderStylizationState>) }
+        : {}),
     },
   };
 }
@@ -219,5 +225,6 @@ export function applyRenderPreset(preset: RenderPreset): LightingRigState {
     ...(preset.aoEnabled !== undefined ? { aoEnabled: preset.aoEnabled } : {}),
     ...(preset.aoIntensity !== undefined ? { aoIntensity: preset.aoIntensity } : {}),
     ...(preset.sceneLights !== undefined ? { sceneLights: preset.sceneLights.map((l) => ({ ...l })) } : {}),
+    ...(preset.stylization ? { stylization: preset.stylization } : {}),
   });
 }

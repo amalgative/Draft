@@ -7,9 +7,11 @@
  */
 
 import { hasTauri } from "../../../ipc/commands";
+import { colorGradeIndex, hatchPatternIndex, stylizationModeIndex } from "../stylization";
 import type {
   PathTraceCamera,
   PathTraceEnvironment,
+  PathTraceLight,
   PathTraceSceneSnapshot,
   PathTraceTileRect,
 } from "./sceneSnapshot";
@@ -126,6 +128,10 @@ export class NativeRtPathTracer {
           albedoTexIndex: m.albedoTexIndex,
           roughnessTexIndex: m.roughnessTexIndex,
           bumpTexIndex: m.bumpTexIndex,
+          emissiveTexIndex: m.emissiveTexIndex ?? -1,
+          aoTexIndex: m.aoTexIndex ?? -1,
+          clearcoat: m.clearcoat ?? 0,
+          clearcoatRoughness: m.clearcoatRoughness ?? 0.1,
           uvRepeat: [...m.uvRepeat],
           uvOffset: [...m.uvOffset],
         })),
@@ -151,6 +157,8 @@ export class NativeRtPathTracer {
           aspect: snapshot.camera.aspect,
           orthoHalfW: snapshot.camera.orthoHalfW,
           orthoHalfH: snapshot.camera.orthoHalfH,
+          apertureRadius: snapshot.camera.apertureRadius ?? 0,
+          focusDistance: snapshot.camera.focusDistance ?? 10,
         },
         env: {
           sunDir: [...snapshot.env.sunDir],
@@ -165,6 +173,34 @@ export class NativeRtPathTracer {
           toneMapping: snapshot.env.toneMapping,
           shadowsEnabled: snapshot.env.shadowsEnabled,
           clipPlane: snapshot.env.clipPlane ? [...snapshot.env.clipPlane] : null,
+          bloomIntensity: snapshot.env.bloomIntensity ?? 0,
+          styleMode: stylizationModeIndex(snapshot.env.stylization?.mode),
+          outlineStrength: snapshot.env.stylization?.outlineStrength ?? 0,
+          paperGrain: snapshot.env.stylization?.paperGrain ?? 0,
+          depthMist: snapshot.env.stylization?.depthMist ?? 0,
+          colorGrade: colorGradeIndex(snapshot.env.stylization?.colorGrade),
+          shadowCut: snapshot.env.stylization?.shadowCut ?? 0.46,
+          hatchPattern: hatchPatternIndex(snapshot.env.stylization?.hatchPattern),
+          chromaticAberration: snapshot.env.stylization?.chromaticAberration ?? 0,
+          parallaxStrength: snapshot.env.stylization?.parallaxStrength ?? 0,
+          parallaxOffset: [
+            snapshot.env.stylization?.parallaxOffsetX ?? 0,
+            snapshot.env.stylization?.parallaxOffsetY ?? 0,
+          ],
+          sectionBox: snapshot.env.sectionBox
+            ? {
+                min: [...snapshot.env.sectionBox.min],
+                max: [...snapshot.env.sectionBox.max],
+              }
+            : null,
+          envMap: snapshot.env.envMap
+            ? {
+                width: snapshot.env.envMap.width,
+                height: snapshot.env.envMap.height,
+                rgbaF32B64: typedToBase64(snapshot.env.envMap.data),
+                rotationRad: snapshot.env.envMap.rotationRad ?? 0,
+              }
+            : null,
         },
         maxBounces: Math.max(1, Math.min(8, Math.floor(config.maxBounces))),
         denoise: Boolean(config.denoise),
@@ -234,11 +270,15 @@ export class NativeRtPathTracer {
       .catch(() => {});
   }
 
-  updateCameraAndEnv(camera: PathTraceCamera, env: PathTraceEnvironment): void {
+  updateCameraAndEnv(
+    camera: PathTraceCamera,
+    env: PathTraceEnvironment,
+    lights?: readonly PathTraceLight[],
+  ): void {
     if (this.disposed || !hasTauri()) return;
     this.sampleCountValue = 0;
     const invoke = this.invokeFn;
-    void invoke("rt_update_view", {
+    invoke("rt_update_view", {
       payload: {
         camera: {
           kind: camera.kind,
@@ -250,6 +290,8 @@ export class NativeRtPathTracer {
           aspect: camera.aspect,
           orthoHalfW: camera.orthoHalfW,
           orthoHalfH: camera.orthoHalfH,
+          apertureRadius: camera.apertureRadius ?? 0,
+          focusDistance: camera.focusDistance ?? 10,
         },
         env: {
           sunDir: [...env.sunDir],
@@ -264,7 +306,132 @@ export class NativeRtPathTracer {
           toneMapping: env.toneMapping,
           shadowsEnabled: env.shadowsEnabled,
           clipPlane: env.clipPlane ? [...env.clipPlane] : null,
+          bloomIntensity: env.bloomIntensity ?? 0,
+          styleMode: stylizationModeIndex(env.stylization?.mode),
+          outlineStrength: env.stylization?.outlineStrength ?? 0,
+          paperGrain: env.stylization?.paperGrain ?? 0,
+          depthMist: env.stylization?.depthMist ?? 0,
+          colorGrade: colorGradeIndex(env.stylization?.colorGrade),
+          shadowCut: env.stylization?.shadowCut ?? 0.46,
+          hatchPattern: hatchPatternIndex(env.stylization?.hatchPattern),
+          chromaticAberration: env.stylization?.chromaticAberration ?? 0,
+          parallaxStrength: env.stylization?.parallaxStrength ?? 0,
+          parallaxOffset: [
+            env.stylization?.parallaxOffsetX ?? 0,
+            env.stylization?.parallaxOffsetY ?? 0,
+          ],
+          sectionBox: env.sectionBox
+            ? {
+                min: [...env.sectionBox.min],
+                max: [...env.sectionBox.max],
+              }
+            : null,
         },
+        ...(lights !== undefined
+          ? {
+              lights: lights.map((l) => ({
+                kind: l.kind,
+                position: [...l.position],
+                direction: [...l.direction],
+                color: [...l.color],
+                intensity: l.intensity,
+                radius: l.radius,
+                cosOuter: l.cosOuter,
+                cosInner: l.cosInner,
+                halfU: [...l.halfU],
+                halfV: [...l.halfV],
+              })),
+            }
+          : {}),
+      },
+    }).catch(() => {});
+  }
+
+  updatePostProcess(env: PathTraceEnvironment): void {
+    if (this.disposed || !hasTauri()) return;
+    const invoke = this.invokeFn;
+    invoke("rt_update_view", {
+      payload: {
+        postOnly: true,
+        env: {
+          sunDir: [...env.sunDir],
+          sunColor: [...env.sunColor],
+          sunIntensity: env.sunIntensity,
+          sunAngularRadiusRad: env.sunAngularRadiusRad,
+          skyZenith: [...env.skyZenith],
+          skyHorizon: [...env.skyHorizon],
+          groundColor: [...env.groundColor],
+          iblIntensity: env.iblIntensity,
+          exposure: env.exposure,
+          toneMapping: env.toneMapping,
+          shadowsEnabled: env.shadowsEnabled,
+          clipPlane: env.clipPlane ? [...env.clipPlane] : null,
+          bloomIntensity: env.bloomIntensity ?? 0,
+          styleMode: stylizationModeIndex(env.stylization?.mode),
+          outlineStrength: env.stylization?.outlineStrength ?? 0,
+          paperGrain: env.stylization?.paperGrain ?? 0,
+          depthMist: env.stylization?.depthMist ?? 0,
+          colorGrade: colorGradeIndex(env.stylization?.colorGrade),
+          shadowCut: env.stylization?.shadowCut ?? 0.46,
+          hatchPattern: hatchPatternIndex(env.stylization?.hatchPattern),
+          chromaticAberration: env.stylization?.chromaticAberration ?? 0,
+          parallaxStrength: env.stylization?.parallaxStrength ?? 0,
+          parallaxOffset: [
+            env.stylization?.parallaxOffsetX ?? 0,
+            env.stylization?.parallaxOffsetY ?? 0,
+          ],
+          sectionBox: env.sectionBox
+            ? {
+                min: [...env.sectionBox.min],
+                max: [...env.sectionBox.max],
+              }
+            : null,
+        },
+      },
+    })
+      .then(() => invoke<ArrayBuffer | Uint8Array | number[]>("rt_render_step", { samples: 0 }))
+      .then((raw) => {
+        if (this.disposed) return;
+        const expected = this.width * this.height * 4;
+        const rgba = toRgbaBytes(raw, expected);
+        if (rgba) {
+          this.lastRgba = rgba;
+          if (this.ctx && typeof ImageData !== "undefined") {
+            this.ctx.putImageData(
+              new ImageData(new Uint8ClampedArray(rgba), this.width, this.height),
+              0,
+              0,
+            );
+          }
+        }
+      })
+      .catch(() => {});
+  }
+
+  updateMaterials(materials: readonly PathTraceSceneSnapshot["materials"][number][]): void {
+    if (this.disposed || !hasTauri() || materials.length === 0) return;
+    this.sampleCountValue = 0;
+    const invoke = this.invokeFn;
+    void invoke("rt_update_view", {
+      payload: {
+        materials: materials.map((m) => ({
+          albedo: [...m.albedo],
+          roughness: m.roughness,
+          metalness: m.metalness,
+          emissive: [...m.emissive],
+          transmission: m.transmission,
+          ior: m.ior,
+          opacity: m.opacity,
+          albedoTexIndex: m.albedoTexIndex,
+          roughnessTexIndex: m.roughnessTexIndex,
+          bumpTexIndex: m.bumpTexIndex,
+          emissiveTexIndex: m.emissiveTexIndex ?? -1,
+          aoTexIndex: m.aoTexIndex ?? -1,
+          clearcoat: m.clearcoat ?? 0,
+          clearcoatRoughness: m.clearcoatRoughness ?? 0.1,
+          uvRepeat: [...m.uvRepeat],
+          uvOffset: [...m.uvOffset],
+        })),
       },
     }).catch(() => {});
   }

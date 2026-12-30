@@ -678,6 +678,9 @@ export const ViewportSchema = z.object({
   at: z.object({ x: z.number().finite(), y: z.number().finite() }),
   widthMm: z.number().finite().positive().optional(),
   heightMm: z.number().finite().positive().optional(),
+  renderedImageDataUrl: z.string().optional(),
+  renderedLabel: z.string().optional(),
+  renderedCropMode: z.enum(["fill", "fit"]).optional(),
   showTitle: z.boolean(),
 });
 

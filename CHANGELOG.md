@@ -18,6 +18,28 @@ Versions are `X.Y.Z` with a channel suffix: **B**eta, **RC**, **R**elease.
 
 ---
 
+## 0.9.39 — 2026-12-29
+### Added
+
+- **18-Mode Render Studio Stylization Engine & 8 Stackable Controls:** added a zero-sample-reset G-buffer stylization pipeline across WebGL2 GPU Path Tracing, Native Rust `wgpu` Hardware RT, and CPU fallback with *Photoreal*, *Clay Maquette*, *Ink & Wash*, *Pen & Ink*, *Noir Ink*, *Cel / Toon*, *Graphite*, *Marker*, *Risograph*, *Watercolor*, *Engraving*, *Stipple Ink*, *Charcoal & Chalk*, *Woodblock*, *Silkscreen*, *Oil Impasto*, *Tilt-Shift*, and *Solar Heatmap*, plus stackable *Ink Outlines*, *Paper Grain*, *Depth Mist*, *Color Grade*, *Shadow Cut*, *Hatch Overlay* (*Parallel 45°*, *Cross-Hatch*, *Contour Hatch*, *Stipple*), *Chromatic Aberration*, and interactive mouse-driven *2.5D Parallax*.
+- **Stylization Exports & Look Persistence:** added 1-click *3×3 Style Contact Sheet* PNG export, 16-frame *2.5D Parallax Loop* ZIP export, and full stylization persistence in `.amren` look presets.
+- **Live Style A/B Wipe, Composition Guides & 2-Point Path Tracer Camera:** upgraded Compare A/B with a draggable split divider and 1-click *Live Style A/B* (Photoreal vs. active style), added *Thirds* / *Golden* composition guide overlays in Render Studio, and wired 2-point vertical perspective directly into the Path Tracer camera.
+- **Render Studio Lights, Clearcoat & Adaptive HDRI Path Tracing:** added a Lights outliner (`+ Point`, `+ Spot`, `+ Area`, *Click to Place Light*) with zero-BVH-rebuild updates, clearcoat/emissive/AO material support, adaptive convergence early-out sampling, and HDRI dominant-peak NEE importance sampling.
+- **BIM Sheet, Section Poché & Family Editor Polish:** added rendered viewports on BIM sheets with *Fill / Fit* crop modes, *16:9* aspect snap, and 4-corner resize handles; added 3D section-cut poché fill for clip planes and section boxes; and added a live `mm` / `in` unit toggle in the BIM Family Editor.
+- **Trackpad Navigation, DoF & Shortcuts Cheat-Sheet:** added 2D/3D trackpad orbit/pan/pinch navigation with sticky inertia, click-to-focus Depth of Field, bloom, HDR rotation, bookmark batch ZIP export, `RTBENCH`, compact laptop layout tuning, and a searchable `?` keyboard shortcuts cheat-sheet.
+
+### Changed
+
+- **Noir Ink & Risograph Quality:** hardened *Noir Ink* into a crisp binary black-and-white shadow cut blended with irradiance and staggered *Risograph* halftone dot screens.
+
+### Fixed
+
+- **Section Poché & Shader Math:** resolved a `syncSectionPoche` initialization order error in `View3D` and fixed reversed `smoothstep` ramps in stylized GPU/WGSL/CPU post-processing shaders.
+
+### Removed
+
+---
+
 ## 0.9.38 — 2026-12-29
 ### Added
 

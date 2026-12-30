@@ -24,6 +24,12 @@ struct RtUniforms {
   atlas_info: vec4<u32>,
   scene_info: vec4<f32>,
   tile_info: vec4<u32>,
+  section_box_min: vec4<f32>,
+  section_box_max: vec4<f32>,
+  env_info: vec4<u32>,
+  style_params0: vec4<f32>,
+  style_params1: vec4<f32>,
+  style_params2: vec4<f32>,
 }
 
 @group(0) @binding(0) var<uniform> params: RtUniforms;
@@ -188,11 +194,116 @@ fn tone_map(x_in: vec3<f32>, mode: u32) -> vec3<f32> {
   );
 }
 
+fn hash21(p: vec2<f32>) -> f32 {
+  return fract(sin(dot(p, vec2<f32>(127.1, 311.7))) * 43758.5453123);
+}
+
+fn value_noise_2d(p: vec2<f32>) -> f32 {
+  let i = floor(p);
+  let f = fract(p);
+  let u = f * f * (vec2<f32>(3.0) - 2.0 * f);
+  return mix(
+    mix(hash21(i), hash21(i + vec2<f32>(1.0, 0.0)), u.x),
+    mix(hash21(i + vec2<f32>(0.0, 1.0)), hash21(i + vec2<f32>(1.0, 1.0)), u.x),
+    u.y,
+  );
+}
+
 fn linear_to_srgb(c: vec3<f32>) -> vec3<f32> {
   let clamped = clamp(c, vec3<f32>(0.0), vec3<f32>(1.0));
   let lo = clamped * 12.92;
   let hi = 1.055 * pow(clamped, vec3<f32>(1.0 / 2.4)) - vec3<f32>(0.055);
   return mix(lo, hi, step(vec3<f32>(0.0031308), clamped));
+}
+
+fn sample_hdr_clamped(sx: i32, sy: i32, w_i: i32, h_i: i32) -> vec3<f32> {
+  let cx = clamp(sx, 0, w_i - 1);
+  let cy = clamp(sy, 0, h_i - 1);
+  return max(sanitize_vec3(src_hdr[u32(cy * w_i + cx)].xyz), vec3<f32>(0.0));
+}
+
+fn sample_srgb_hdr(sx: i32, sy: i32, w_i: i32, h_i: i32, exposure: f32, mode: u32) -> vec3<f32> {
+  return linear_to_srgb(tone_map(sample_hdr_clamped(sx, sy, w_i, h_i) * exposure, mode));
+}
+
+fn kuwahara_srgb(px_i: i32, py_i: i32, w_i: i32, h_i: i32, exposure: f32, mode: u32) -> vec3<f32> {
+  var best_var = 1e9;
+  var best_mean = vec3<f32>(0.0);
+  for (var q: i32 = 0; q < 4; q = q + 1) {
+    let x0 = select(-2, 0, q == 1 || q == 3);
+    let y0 = select(-2, 0, q >= 2);
+    var sum = vec3<f32>(0.0);
+    var sum_l = 0.0;
+    var sum_l2 = 0.0;
+    for (var dy: i32 = 0; dy <= 2; dy = dy + 1) {
+      for (var dx: i32 = 0; dx <= 2; dx = dx + 1) {
+        let sc = sample_srgb_hdr(px_i + x0 + dx, py_i + y0 + dy, w_i, h_i, exposure, mode);
+        let l = dot(sc, vec3<f32>(0.2126, 0.7152, 0.0722));
+        sum = sum + sc;
+        sum_l = sum_l + l;
+        sum_l2 = sum_l2 + l * l;
+      }
+    }
+    let mean = sum / 9.0;
+    let mean_l = sum_l / 9.0;
+    let variance = max(0.0, sum_l2 / 9.0 - mean_l * mean_l);
+    if (variance < best_var) {
+      best_var = variance;
+      best_mean = mean;
+    }
+  }
+  return best_mean;
+}
+
+fn solar_ramp(t: f32) -> vec3<f32> {
+  let x = clamp(t, 0.0, 1.0);
+  if (x < 0.2) { return mix(vec3<f32>(0.08, 0.06, 0.28), vec3<f32>(0.14, 0.26, 0.62), x / 0.2); }
+  if (x < 0.42) { return mix(vec3<f32>(0.14, 0.26, 0.62), vec3<f32>(0.12, 0.74, 0.76), (x - 0.2) / 0.22); }
+  if (x < 0.64) { return mix(vec3<f32>(0.12, 0.74, 0.76), vec3<f32>(0.58, 0.86, 0.30), (x - 0.42) / 0.22); }
+  if (x < 0.84) { return mix(vec3<f32>(0.58, 0.86, 0.30), vec3<f32>(0.96, 0.48, 0.12), (x - 0.64) / 0.20); }
+  return mix(vec3<f32>(0.96, 0.48, 0.12), vec3<f32>(1.0, 0.96, 0.74), (x - 0.84) / 0.16);
+}
+
+fn apply_hatch_overlay(
+  srgb: vec3<f32>,
+  px_f: f32,
+  py_f: f32,
+  c_n: vec3<f32>,
+  luma: f32,
+  shadow_cut: f32,
+  pattern: i32,
+  dark_bg: bool,
+) -> vec3<f32> {
+  if (pattern <= 0) { return srgb; }
+  let ink_col = select(vec3<f32>(0.08, 0.08, 0.10), vec3<f32>(0.92, 0.90, 0.86), dark_bg);
+  var mask = 0.0;
+  let dark = clamp(1.0 - luma / max(0.2, shadow_cut + 0.36), 0.0, 1.0);
+  if (pattern == 1) {
+    let s = abs(sin((px_f + py_f) * 0.62));
+    if (luma < shadow_cut + 0.30) { mask = smoothstep(0.68, 0.92, s) * dark * 0.82; }
+  } else if (pattern == 2) {
+    let s1 = abs(sin((px_f + py_f) * 0.60));
+    let s2 = abs(sin((px_f - py_f) * 0.60));
+    if (luma < shadow_cut + 0.32) { mask = max(mask, smoothstep(0.66, 0.90, s1) * dark * 0.78); }
+    if (luma < shadow_cut + 0.06) { mask = max(mask, smoothstep(0.68, 0.92, s2) * clamp(1.0 - luma / max(0.12, shadow_cut + 0.06), 0.0, 1.0) * 0.88); }
+  } else if (pattern == 3) {
+    let ang = atan2(c_n.y, c_n.x) + 0.72;
+    let c1 = px_f * cos(ang) + py_f * sin(ang);
+    let c2 = -px_f * sin(ang) + py_f * cos(ang);
+    let s1 = abs(sin(c1 * 0.72));
+    let s2 = abs(sin(c2 * 0.68));
+    if (luma < shadow_cut + 0.30) { mask = max(mask, smoothstep(0.62, 0.88, s1) * dark * 0.85); }
+    if (luma < shadow_cut + 0.02) { mask = max(mask, smoothstep(0.68, 0.92, s2) * clamp(1.0 - luma / max(0.12, shadow_cut + 0.02), 0.0, 1.0) * 0.88); }
+  } else if (pattern == 4) {
+    let gx = floor(px_f / 4.0);
+    let gy = floor(py_f / 4.0);
+    let fx = fract(px_f / 4.0) - 0.5;
+    let fy = fract(py_f / 4.0) - 0.5;
+    let jx = (hash21(vec2<f32>(gx, gy)) - 0.5) * 0.45;
+    let jy = (hash21(vec2<f32>(gy + 17.3, gx + 9.1)) - 0.5) * 0.45;
+    if (length(vec2<f32>(fx - jx, fy - jy)) < dark * 0.48 && dark > 0.08) { mask = 0.86; }
+  }
+  return mix(srgb, ink_col, mask);
 }
 
 @compute @workgroup_size(8, 8, 1)
@@ -203,9 +314,421 @@ fn cs_tonemap(@builtin(global_invocation_id) gid: vec3<u32>) {
     return;
   }
   let idx = gid.y * width + gid.x;
+  let w_i = i32(width);
+  let h_i = i32(height);
+  let w_m1 = max(1.0, f32(width - 1u));
+  let h_m1 = max(1.0, f32(height - 1u));
   let exposure = max(0.05, params.ground_exposure.w);
   let mode = params.frame1.x;
-  let srgb = linear_to_srgb(tone_map(src_hdr[idx].xyz * exposure, mode));
+
+  let style_mode = i32(round(params.style_params0.x));
+  let outline_strength = clamp(params.style_params0.y, 0.0, 1.0);
+  let paper_grain = clamp(params.style_params0.z, 0.0, 1.0);
+  let depth_mist = clamp(params.style_params0.w, 0.0, 1.0);
+  let color_grade = i32(round(params.style_params1.x));
+  let shadow_cut = clamp(params.style_params1.y, 0.05, 0.95);
+  let hatch_pattern = i32(round(params.style_params1.z));
+  let chromatic_ab = clamp(params.style_params1.w, 0.0, 1.0);
+  let parallax_strength = clamp(params.style_params2.x, 0.0, 1.0);
+
+  let u0 = f32(gid.x) / w_m1;
+  let v0 = f32(gid.y) / h_m1;
+  var su = u0;
+  var sv = v0;
+  if (parallax_strength > 0.001) {
+    var p_off = vec2<f32>(params.style_params2.y, params.style_params2.z);
+    if (length(p_off) < 0.001) { p_off = vec2<f32>(0.72, -0.24); }
+    let max_shift = p_off * parallax_strength * 0.032;
+    var best_near = 0.0;
+    for (var pi: i32 = 1; pi <= 4; pi = pi + 1) {
+      let s = f32(pi) * 0.25;
+      let qu = clamp(u0 - max_shift.x * (s - 0.35), 0.0, 1.0);
+      let qv = clamp(v0 - max_shift.y * (s - 0.35), 0.0, 1.0);
+      let qx = clamp(i32(round(qu * w_m1)), 0, w_i - 1);
+      let qy = clamp(i32(round(qv * h_m1)), 0, h_i - 1);
+      let qi = u32(qy * w_i + qx);
+      let q_hit = g_albedo[qi].w;
+      let q_d = select(1e4, clamp(g_norm_depth[qi].w, 0.0, 1e4), is_finite_f32(g_norm_depth[qi].w));
+      let near_f = select(0.0, 1.0 / (1.0 + q_d * 0.08), q_hit > 0.5);
+      best_near = max(best_near, near_f);
+    }
+    su = clamp(u0 - max_shift.x * (best_near - 0.32), 0.0, 1.0);
+    sv = clamp(v0 - max_shift.y * (best_near - 0.32), 0.0, 1.0);
+  }
+  let s_px_i = clamp(i32(round(su * w_m1)), 0, w_i - 1);
+  let s_py_i = clamp(i32(round(sv * h_m1)), 0, h_i - 1);
+  let s_idx = u32(s_py_i * w_i + s_px_i);
+
+  var col = vec3<f32>(0.0);
+  if (chromatic_ab > 0.001) {
+    let rad = vec2<f32>(su - 0.5, sv - 0.5);
+    let r2 = dot(rad, rad);
+    let ca_shift = rad * (0.010 + 0.036 * r2) * chromatic_ab;
+    let rx = clamp(i32(round(clamp(su + ca_shift.x, 0.0, 1.0) * w_m1)), 0, w_i - 1);
+    let ry = clamp(i32(round(clamp(sv + ca_shift.y, 0.0, 1.0) * h_m1)), 0, h_i - 1);
+    let bx = clamp(i32(round(clamp(su - ca_shift.x, 0.0, 1.0) * w_m1)), 0, w_i - 1);
+    let by = clamp(i32(round(clamp(sv - ca_shift.y, 0.0, 1.0) * h_m1)), 0, h_i - 1);
+    col = vec3<f32>(
+      sample_hdr_clamped(rx, ry, w_i, h_i).x,
+      sample_hdr_clamped(s_px_i, s_py_i, w_i, h_i).y,
+      sample_hdr_clamped(bx, by, w_i, h_i).z,
+    );
+  } else {
+    col = sample_hdr_clamped(s_px_i, s_py_i, w_i, h_i);
+  }
+  if (params.section_box_max.w > 0.001) {
+    let offs = array<vec2<i32>, 8>(
+      vec2<i32>(3, 0), vec2<i32>(-3, 0), vec2<i32>(0, 3), vec2<i32>(0, -3),
+      vec2<i32>(5, 5), vec2<i32>(-5, 5), vec2<i32>(5, -5), vec2<i32>(-5, -5),
+    );
+    var glow = vec3<f32>(0.0);
+    var w_sum = 0.0;
+    for (var i: i32 = 0; i < 8; i = i + 1) {
+      let s = sample_hdr_clamped(s_px_i + offs[i].x, s_py_i + offs[i].y, w_i, h_i);
+      let l = dot(s, vec3<f32>(0.2126, 0.7152, 0.0722));
+      let k = clamp((l - 0.85) / 1.35, 0.0, 1.0);
+      let w = select(0.7, 1.0, i < 4);
+      glow = glow + s * (k * w);
+      w_sum = w_sum + w;
+    }
+    col = col + (glow / max(1.0, w_sum)) * (params.section_box_max.w * 0.55);
+  }
+  var srgb = linear_to_srgb(tone_map(col * exposure, mode));
+
+  if (style_mode != 0 || outline_strength > 0.001 || paper_grain > 0.001 || depth_mist > 0.001 || color_grade != 0 || hatch_pattern != 0 || chromatic_ab > 0.001 || parallax_strength > 0.001 || abs(shadow_cut - 0.46) > 0.005) {
+    let px_i = s_px_i;
+    let py_i = s_py_i;
+    let px_f = f32(s_px_i);
+    let py_f = f32(s_py_i);
+    let u = su;
+    let py_top = sv;
+
+    let alb_full = g_albedo[s_idx];
+    let hit = alb_full.w;
+    let safe_alb = max(clamp(sanitize_vec3(alb_full.xyz), vec3<f32>(0.0), vec3<f32>(1.0)), vec3<f32>(0.05));
+    let nd = g_norm_depth[s_idx];
+    let c_n = sanitize_vec3(nd.xyz);
+    let c_d = select(1e4, clamp(nd.w, 0.0, 1e4), is_finite_f32(nd.w));
+    let irr = (col * exposure) / safe_alb;
+    let irr_luma = dot(irr, vec3<f32>(0.2126, 0.7152, 0.0722));
+    let luma = dot(srgb, vec3<f32>(0.2126, 0.7152, 0.0722));
+
+    var edge = 0.0;
+    if (style_mode >= 2 || outline_strength > 0.001 || chromatic_ab > 0.001) {
+      var max_dn = 0.0;
+      var max_dd = 0.0;
+      var sil = 0.0;
+      let dirs = array<vec2<i32>, 4>(
+        vec2<i32>(1, 0), vec2<i32>(-1, 0), vec2<i32>(0, 1), vec2<i32>(0, -1),
+      );
+      for (var di: i32 = 0; di < 4; di = di + 1) {
+        let sx = clamp(px_i + dirs[di].x, 0, w_i - 1);
+        let sy = clamp(py_i + dirs[di].y, 0, h_i - 1);
+        let ni = u32(sy * w_i + sx);
+        let n_hit = g_albedo[ni].w;
+        if (abs(n_hit - hit) > 0.5) {
+          sil = 1.0;
+          continue;
+        }
+        if (hit < 0.5) {
+          continue;
+        }
+        let nb_nd = g_norm_depth[ni];
+        let dn_v = abs(sanitize_vec3(nb_nd.xyz) - c_n);
+        max_dn = max(max_dn, dn_v.x + dn_v.y + dn_v.z);
+        let nb_d = select(c_d, clamp(nb_nd.w, 0.0, 1e4), is_finite_f32(nb_nd.w));
+        max_dd = max(max_dd, abs(nb_d - c_d) / max(0.05, c_d));
+      }
+      let e_n = smoothstep(0.28, 0.72, max_dn);
+      let e_d = smoothstep(0.06, 0.22, max_dd);
+      edge = clamp(max(sil, max(e_n, e_d)), 0.0, 1.0);
+    }
+
+    if (style_mode == 1) {
+      if (hit > 0.5) {
+        let clay_lin = (irr * vec3<f32>(0.84, 0.81, 0.76)) / (vec3<f32>(1.0) + irr * 0.35);
+        let clay_srgb = linear_to_srgb(clamp(clay_lin, vec3<f32>(0.0), vec3<f32>(1.0)));
+        let cl = dot(clay_srgb, vec3<f32>(0.2126, 0.7152, 0.0722));
+        srgb = mix(clay_srgb, vec3<f32>(cl), 0.2);
+      } else {
+        srgb = mix(vec3<f32>(0.88, 0.90, 0.93), vec3<f32>(0.78, 0.81, 0.85), py_top);
+      }
+    } else if (style_mode == 2) {
+      let gran = value_noise_2d(vec2<f32>(px_f, py_f) * 0.045) * 0.14 - 0.07;
+      let tooth = value_noise_2d(vec2<f32>(px_f, py_f) * 0.28) * 0.08 - 0.04;
+      if (hit > 0.5) {
+        srgb = mix(vec3<f32>(luma), srgb, 0.62) * (vec3<f32>(0.98, 0.96, 0.91) + (gran + tooth)) + vec3<f32>(0.04, 0.03, 0.01);
+        srgb = mix(srgb, vec3<f32>(0.15, 0.12, 0.10), edge * 0.85);
+      } else {
+        srgb = mix(vec3<f32>(0.95, 0.93, 0.88), vec3<f32>(0.87, 0.87, 0.89), py_top) + (gran + tooth) * 0.4;
+      }
+    } else if (style_mode == 3) {
+      let h1 = select(0.0, 0.14, sin((px_f + py_f) * 0.9) > 0.55);
+      var st = 0.0;
+      if (hit > 0.5) {
+        if (luma < 0.35) { st = 0.24 + h1; }
+        else if (luma < 0.62) { st = 0.08; }
+      }
+      srgb = vec3<f32>(0.97, 0.96, 0.92) - vec3<f32>(st, st, st * 0.95);
+      srgb = mix(srgb, vec3<f32>(0.09, 0.10, 0.12), edge * 0.95);
+    } else if (style_mode == 4) {
+      if (hit > 0.5) {
+        let shadow_sig = mix(luma, clamp(irr_luma * 0.52, 0.0, 1.0), 0.45);
+        let cut_lo = clamp(shadow_cut - 0.009, 0.02, 0.96);
+        let cut_hi = clamp(shadow_cut + 0.009, 0.04, 0.98);
+        let lit_mask = smoothstep(cut_lo, cut_hi, shadow_sig);
+        var tone = mix(0.02, 0.98, lit_mask);
+        if (lit_mask > 0.5) {
+          let ink_mask = smoothstep(0.24, 0.34, edge);
+          tone = mix(tone, 0.02, ink_mask);
+        } else {
+          let relief_mask = smoothstep(0.55, 0.66, edge);
+          tone = mix(tone, 0.94, relief_mask);
+        }
+        srgb = vec3<f32>(tone, tone * 0.995, tone * 0.985);
+      } else {
+        let sky_ink = smoothstep(0.24, 0.36, edge);
+        srgb = mix(vec3<f32>(0.98, 0.975, 0.96), vec3<f32>(0.02, 0.02, 0.03), sky_ink);
+      }
+    } else if (style_mode == 5) {
+      if (hit > 0.5) {
+        let band = max(0.22, floor(clamp(irr_luma * 0.55, 0.0, 1.0) * 4.0 + 0.35) / 4.0);
+        let cel_col = linear_to_srgb(clamp(safe_alb * band * 1.18, vec3<f32>(0.0), vec3<f32>(1.0)));
+        let cl = dot(cel_col, vec3<f32>(0.2126, 0.7152, 0.0722));
+        srgb = mix(vec3<f32>(cl), cel_col, 1.18);
+        srgb = mix(srgb, vec3<f32>(0.10, 0.11, 0.14), edge * 0.9);
+      }
+    } else if (style_mode == 6) {
+      let tooth = value_noise_2d(vec2<f32>(px_f, py_f) * 0.4) * 0.09 - 0.045;
+      if (hit > 0.5) {
+        let ink1 = smoothstep(0.42, 0.72, abs(sin((px_f * 0.72 + py_f * 0.72) * 0.75)));
+        let ink2 = smoothstep(0.45, 0.75, abs(sin((px_f * 0.72 - py_f * 0.72) * 0.75)));
+        var shade = 0.94 + tooth - (1.0 - clamp(luma, 0.0, 1.0)) * 0.36;
+        if (luma < 0.65) { shade = shade - (1.0 - luma / 0.65) * ink1 * 0.28; }
+        if (luma < 0.38) { shade = shade - (1.0 - luma / 0.38) * ink2 * 0.32; }
+        shade = mix(shade, 0.14, edge * 0.85);
+        srgb = vec3<f32>(shade, shade * 0.99, shade * 0.96);
+      } else {
+        let sky = mix(0.95, 0.86, py_top) + tooth * 0.5;
+        srgb = vec3<f32>(sky, sky * 0.99, sky * 0.96);
+      }
+    } else if (style_mode == 7) {
+      if (hit > 0.5) {
+        let q = floor(clamp(luma, 0.0, 1.0) * 5.0 + 0.3) / 5.0;
+        let warm = smoothstep(0.55, 0.9, q);
+        let cool = 1.0 - smoothstep(0.15, 0.5, q);
+        let tint = vec3<f32>(1.0 + warm * 0.05 - cool * 0.12, 1.0 - cool * 0.06, 1.0 - warm * 0.06 + cool * 0.08);
+        srgb = mix(vec3<f32>(luma), srgb, 0.78) * (0.94 + q * 0.18) * tint;
+        srgb = mix(srgb, vec3<f32>(0.14, 0.15, 0.19), edge * 0.88);
+      } else {
+        srgb = mix(vec3<f32>(0.96, 0.91, 0.84), vec3<f32>(0.87, 0.89, 0.92), py_top);
+      }
+    } else if (style_mode == 8) {
+      let cx = (f32(u32(px_i) % 6u) + 0.5) / 6.0 - 0.5;
+      let cy = (f32(u32(py_i) % 6u) + 0.5) / 6.0 - 0.5;
+      let dist = length(vec2<f32>(cx, cy));
+      let ccx = (f32((u32(px_i) + 3u) % 6u) + 0.5) / 6.0 - 0.5;
+      let ccy = (f32((u32(py_i) + 2u) % 6u) + 0.5) / 6.0 - 0.5;
+      let cdist = length(vec2<f32>(ccx, ccy));
+      let dark = 1.0 - clamp(luma, 0.0, 1.0);
+      let teal_ink = select(0.0, 0.92, hit > 0.5 && dist < dark * 0.62);
+      let coral_ink = select(0.0, 0.88, hit > 0.5 && cdist < smoothstep(0.10, 0.85, dark) * 0.58);
+      srgb = vec3<f32>(0.96, 0.94, 0.89);
+      srgb = mix(srgb, vec3<f32>(0.89, 0.34, 0.24), coral_ink);
+      srgb = mix(srgb, vec3<f32>(0.07, 0.34, 0.44), clamp(teal_ink + edge * 0.9, 0.0, 1.0));
+    } else if (style_mode == 9) {
+      let bloom = value_noise_2d(vec2<f32>(px_f, py_f) * 0.025) * 0.16 - 0.08;
+      let tooth = value_noise_2d(vec2<f32>(px_f, py_f) * 0.24) * 0.09 - 0.045;
+      if (hit > 0.5) {
+        let k = kuwahara_srgb(px_i, py_i, w_i, h_i, exposure, mode);
+        let kl = dot(k, vec3<f32>(0.2126, 0.7152, 0.0722));
+        let wash_lift = smoothstep(0.76, 0.98, kl);
+        let cool_shadow = 1.0 - smoothstep(0.06, 0.42, kl);
+        var wc = mix(vec3<f32>(kl), k, 1.32) * (1.0 + bloom * 0.7 + tooth);
+        wc = mix(wc, wc * vec3<f32>(0.72, 0.76, 0.96) + vec3<f32>(0.08, 0.10, 0.24), cool_shadow * 0.65);
+        wc = mix(wc, vec3<f32>(0.98, 0.955, 0.90), wash_lift * 0.82);
+        let rim = smoothstep(0.18, 0.72, edge) * 0.48;
+        srgb = wc * (1.0 - rim) + clamp(wc * vec3<f32>(0.42, 0.40, 0.56) + vec3<f32>(0.0, 0.0, 0.06), vec3<f32>(0.0), vec3<f32>(1.0)) * rim;
+      } else {
+        let sky_bloom = value_noise_2d(vec2<f32>(px_f, py_f) * 0.018 + vec2<f32>(7.1, 0.0)) * 0.12;
+        srgb = mix(vec3<f32>(0.97, 0.95, 0.91), vec3<f32>(0.76, 0.84, 0.93), py_top)
+          + vec3<f32>(bloom * 0.45, bloom * 0.40, sky_bloom * 0.55) + vec3<f32>(tooth * 0.35);
+      }
+    } else if (style_mode == 10) {
+      let paper = value_noise_2d(vec2<f32>(px_f, py_f) * 0.32) * 0.04 - 0.02;
+      if (hit > 0.5) {
+        let ang = atan2(c_n.y, c_n.x) + 0.55;
+        let u1 = px_f * cos(ang) + py_f * sin(ang);
+        let u2 = -px_f * sin(ang) + py_f * cos(ang);
+        let l1 = smoothstep(0.55, 0.86, abs(sin(u1 * 0.78)));
+        let l2 = smoothstep(0.58, 0.88, abs(sin(u2 * 0.74)));
+        let l3 = smoothstep(0.62, 0.90, abs(sin((px_f * 0.7 + py_f * 0.7) * 0.85)));
+        var ink = 0.0;
+        if (luma < shadow_cut + 0.34) { ink = max(ink, l1 * clamp(1.0 - luma / (shadow_cut + 0.34), 0.0, 1.0) * 0.82); }
+        if (luma < shadow_cut + 0.06) { ink = max(ink, l2 * clamp(1.0 - luma / max(0.12, shadow_cut + 0.06), 0.0, 1.0) * 0.88); }
+        if (luma < max(0.14, shadow_cut - 0.20)) { ink = max(ink, l3 * 0.95); }
+        ink = max(ink, edge * 0.96);
+        srgb = mix(vec3<f32>(0.96, 0.94, 0.89) + vec3<f32>(paper), vec3<f32>(0.09, 0.08, 0.07), ink);
+      } else {
+        let sky_rule = smoothstep(0.72, 0.92, abs(sin(py_f * 0.72))) * (1.0 - py_top) * 0.22;
+        srgb = mix(vec3<f32>(0.97, 0.95, 0.90) + vec3<f32>(paper), vec3<f32>(0.22, 0.21, 0.19), sky_rule);
+      }
+    } else if (style_mode == 11) {
+      srgb = vec3<f32>(0.975, 0.962, 0.935);
+      if (hit > 0.5) {
+        let cx = floor(px_f / 3.0);
+        let cy = floor(py_f / 3.0);
+        let fx = fract(px_f / 3.0) - 0.5;
+        let fy = fract(py_f / 3.0) - 0.5;
+        let jx = (hash21(vec2<f32>(cx * 1.7, cy * 2.3)) - 0.5) * 0.55;
+        let jy = (hash21(vec2<f32>(cy * 3.1 + 11.7, cx * 1.3 + 5.9)) - 0.5) * 0.55;
+        let d_dot = length(vec2<f32>(fx - jx, fy - jy));
+        let dark = clamp(1.0 - mix(luma, clamp(irr_luma * 0.55, 0.0, 1.0), 0.35), 0.0, 1.0);
+        let dot_on = select(0.0, smoothstep(0.06, 0.22, dark), d_dot < dark * 0.56);
+        let ink = min(1.0, max(dot_on * 0.94, smoothstep(0.28, 0.56, edge) * 0.96));
+        srgb = mix(srgb, vec3<f32>(0.06, 0.06, 0.08), ink);
+      } else {
+        srgb = mix(srgb, vec3<f32>(0.06, 0.06, 0.08), smoothstep(0.28, 0.52, edge) * 0.9);
+      }
+    } else if (style_mode == 12) {
+      let grain = (value_noise_2d(vec2<f32>(px_f, py_f) * 0.35) - 0.5) * 0.14 + (hash21(vec2<f32>(px_f, py_f) * 0.8) - 0.5) * 0.07;
+      let base_col = vec3<f32>(0.58, 0.54, 0.49) + vec3<f32>(grain, grain * 0.96, grain * 0.90);
+      if (hit > 0.5) {
+        let sig = mix(luma, clamp(irr_luma * 0.55, 0.0, 1.0), 0.35);
+        let char_mask = 1.0 - smoothstep(max(0.06, shadow_cut - 0.22), shadow_cut + 0.08, sig);
+        let chalk_mask = smoothstep(shadow_cut + 0.16, min(0.98, shadow_cut + 0.42), sig);
+        let edge_chalk = smoothstep(0.24, 0.58, edge) * smoothstep(shadow_cut - 0.04, shadow_cut + 0.28, sig);
+        let edge_char = smoothstep(0.24, 0.58, edge) * (1.0 - edge_chalk);
+        srgb = mix(base_col, vec3<f32>(0.06, 0.055, 0.055), char_mask * 0.94);
+        srgb = mix(srgb, vec3<f32>(0.97, 0.96, 0.92), min(1.0, chalk_mask * 0.92 + edge_chalk * 0.72));
+        srgb = mix(srgb, vec3<f32>(0.05, 0.045, 0.045), edge_char * 0.82);
+      } else {
+        srgb = mix(base_col + vec3<f32>(0.04, 0.04, 0.05), base_col - vec3<f32>(0.08, 0.08, 0.06), py_top);
+      }
+    } else if (style_mode == 13) {
+      let wood = (value_noise_2d(vec2<f32>(px_f * 0.025, py_f * 0.24)) - 0.5) * 0.08;
+      if (hit > 0.5) {
+        let sig = clamp(mix(luma, clamp(irr_luma * 0.52, 0.0, 1.0), 0.35), 0.0, 1.0);
+        var pig = vec3<f32>(0.95, 0.91, 0.82);
+        if (sig < 0.22) { pig = vec3<f32>(0.09, 0.16, 0.29); }
+        else if (sig < 0.42) { pig = vec3<f32>(0.16, 0.29, 0.46); }
+        else if (sig < 0.62) { pig = vec3<f32>(0.80, 0.30, 0.21); }
+        else if (sig < 0.80) { pig = vec3<f32>(0.86, 0.67, 0.34); }
+        srgb = mix(pig, safe_alb * 0.55 + pig * 0.45, 0.26) + vec3<f32>(wood);
+        srgb = mix(srgb, vec3<f32>(0.05, 0.05, 0.07), smoothstep(0.20, 0.45, edge) * 0.96);
+      } else {
+        let sky_band = smoothstep(0.18, 0.55, 1.0 - py_top);
+        srgb = mix(vec3<f32>(0.95, 0.91, 0.81), vec3<f32>(0.17, 0.30, 0.48), sky_band) + vec3<f32>(wood * 0.6);
+      }
+    } else if (style_mode == 14) {
+      if (hit > 0.5) {
+        let sig = clamp(mix(luma, clamp(irr_luma * 0.52, 0.0, 1.0), 0.42), 0.0, 1.0);
+        let c0 = max(0.06, shadow_cut - 0.18);
+        let c1 = shadow_cut;
+        let c2 = min(0.94, shadow_cut + 0.22);
+        if (sig < c0) { srgb = vec3<f32>(0.05, 0.09, 0.17); }
+        else if (sig < c1) { srgb = vec3<f32>(0.82, 0.24, 0.17); }
+        else if (sig < c2) { srgb = vec3<f32>(0.93, 0.69, 0.24); }
+        else { srgb = vec3<f32>(0.97, 0.94, 0.86); }
+        srgb = mix(srgb, vec3<f32>(0.05, 0.09, 0.17), smoothstep(0.24, 0.36, edge));
+      } else {
+        srgb = mix(vec3<f32>(0.96, 0.93, 0.85), vec3<f32>(0.05, 0.09, 0.17), smoothstep(0.24, 0.36, edge));
+      }
+    } else if (style_mode == 15) {
+      let k = kuwahara_srgb(px_i, py_i, w_i, h_i, exposure, mode);
+      let kl = dot(k, vec3<f32>(0.2126, 0.7152, 0.0722));
+      let b1 = value_noise_2d(vec2<f32>(px_f * 0.09 + py_f * 0.04, -px_f * 0.04 + py_f * 0.22));
+      let b2 = value_noise_2d(vec2<f32>((px_f + 2.5) * 0.09 + (py_f - 2.5) * 0.04, -(px_f + 2.5) * 0.04 + (py_f - 2.5) * 0.22));
+      let knife_bump = (b1 - b2) * select(0.07, 0.28, hit > 0.5);
+      let edge_thick = clamp((luma - kl) * 0.65, -0.09, 0.11) * select(0.2, 1.0, hit > 0.5);
+      let weave = (value_noise_2d(vec2<f32>(px_f, py_f) * 0.65) - 0.5) * 0.028;
+      let impasto = knife_bump + edge_thick + weave;
+      let sat = select(1.16, 1.38, hit > 0.5);
+      srgb = clamp(mix(vec3<f32>(kl), k, sat) * vec3<f32>(1.04, 1.01, 0.96) + vec3<f32>(impasto * 1.05, impasto * 0.98, impasto * 0.85), vec3<f32>(0.0), vec3<f32>(1.0));
+    } else if (style_mode == 16) {
+      let blur_factor = smoothstep(0.07, 0.36, abs(py_top - 0.55));
+      let rad_f = blur_factor * 7.5;
+      let rad = i32(round(rad_f));
+      if (rad >= 1) {
+        let half_r = i32(round(rad_f * 0.5));
+        let diag = i32(round(rad_f * 0.7));
+        var acc = sample_srgb_hdr(px_i, py_i, w_i, h_i, exposure, mode);
+        acc = acc + sample_srgb_hdr(px_i + half_r, py_i, w_i, h_i, exposure, mode);
+        acc = acc + sample_srgb_hdr(px_i - half_r, py_i, w_i, h_i, exposure, mode);
+        acc = acc + sample_srgb_hdr(px_i, py_i + half_r, w_i, h_i, exposure, mode);
+        acc = acc + sample_srgb_hdr(px_i, py_i - half_r, w_i, h_i, exposure, mode);
+        acc = acc + sample_srgb_hdr(px_i + rad, py_i, w_i, h_i, exposure, mode);
+        acc = acc + sample_srgb_hdr(px_i - rad, py_i, w_i, h_i, exposure, mode);
+        acc = acc + sample_srgb_hdr(px_i, py_i + rad, w_i, h_i, exposure, mode);
+        acc = acc + sample_srgb_hdr(px_i, py_i - rad, w_i, h_i, exposure, mode);
+        acc = acc + sample_srgb_hdr(px_i + diag, py_i + diag, w_i, h_i, exposure, mode);
+        acc = acc + sample_srgb_hdr(px_i - diag, py_i + diag, w_i, h_i, exposure, mode);
+        acc = acc + sample_srgb_hdr(px_i + diag, py_i - diag, w_i, h_i, exposure, mode);
+        acc = acc + sample_srgb_hdr(px_i - diag, py_i - diag, w_i, h_i, exposure, mode);
+        srgb = acc / 13.0;
+      }
+      let tl = dot(srgb, vec3<f32>(0.2126, 0.7152, 0.0722));
+      srgb = clamp((mix(vec3<f32>(tl), srgb, 1.38) - vec3<f32>(0.5)) * 1.12 + vec3<f32>(0.5), vec3<f32>(0.0), vec3<f32>(1.0));
+    } else if (style_mode == 17) {
+      if (hit > 0.5) {
+        let val = clamp(log2(1.0 + irr_luma * 2.2) / 2.2, 0.0, 1.0);
+        srgb = solar_ramp(val);
+        let frac_b = fract(val * 10.0);
+        let iso = 1.0 - smoothstep(0.015, 0.06, min(frac_b, 1.0 - frac_b));
+        srgb = mix(srgb, vec3<f32>(0.06, 0.07, 0.14), iso * 0.65);
+        srgb = mix(srgb, vec3<f32>(0.04, 0.05, 0.10), edge * 0.72);
+      } else {
+        srgb = mix(vec3<f32>(0.11, 0.12, 0.24), vec3<f32>(0.05, 0.05, 0.13), py_top);
+      }
+    }
+
+    if (hatch_pattern > 0 && hit > 0.5) {
+      let dark_bg = style_mode == 4 && dot(srgb, vec3<f32>(0.3333)) < 0.2;
+      srgb = apply_hatch_overlay(srgb, px_f, py_f, c_n, luma, shadow_cut, hatch_pattern, dark_bg);
+    }
+
+    if (chromatic_ab > 0.001 && style_mode != 0 && edge > 0.12) {
+      let side = select(-1.0, 1.0, u >= 0.5);
+      let fringe = edge * chromatic_ab * 0.55;
+      srgb.x = clamp(srgb.x + select(-fringe * 0.25, fringe * 0.65, side > 0.0), 0.0, 1.0);
+      srgb.z = clamp(srgb.z + select(-fringe * 0.25, fringe * 0.75, side < 0.0), 0.0, 1.0);
+    }
+
+    if (depth_mist > 0.001 && hit > 0.5) {
+      let mist = clamp(1.0 - exp(-c_d * depth_mist * 1.4), 0.0, 1.0);
+      let hor = linear_to_srgb(clamp(params.sky_horizon_ibl.xyz * exposure, vec3<f32>(0.0), vec3<f32>(1.0)));
+      srgb = mix(srgb, hor, mist);
+    }
+
+    if (outline_strength > 0.001) {
+      let use_light = style_mode == 4 && dot(srgb, vec3<f32>(0.3333)) < 0.15;
+      let o_col = select(vec3<f32>(0.05, 0.05, 0.06), vec3<f32>(0.88, 0.87, 0.85), use_light);
+      srgb = mix(srgb, o_col, edge * outline_strength);
+    }
+
+    if (color_grade == 1) {
+      let l = dot(srgb, vec3<f32>(0.2126, 0.7152, 0.0722));
+      srgb = clamp(mix(vec3<f32>(l), srgb, 0.84) * vec3<f32>(0.96, 0.99, 1.05) + vec3<f32>(0.0, 0.0, 0.02), vec3<f32>(0.0), vec3<f32>(1.0));
+    } else if (color_grade == 2) {
+      srgb = clamp(pow(clamp(srgb, vec3<f32>(0.0), vec3<f32>(1.0)), vec3<f32>(0.95, 0.98, 1.05)) * vec3<f32>(1.06, 1.01, 0.91) + vec3<f32>(0.015, 0.005, 0.0), vec3<f32>(0.0), vec3<f32>(1.0));
+    } else if (color_grade == 3) {
+      let l = dot(srgb, vec3<f32>(0.2126, 0.7152, 0.0722));
+      srgb = vec3<f32>(clamp((l - 0.5) * 1.32 + 0.5, 0.0, 1.0));
+    } else if (color_grade == 4) {
+      let l = dot(srgb, vec3<f32>(0.2126, 0.7152, 0.0722));
+      srgb = clamp(mix(vec3<f32>(l), srgb, 0.65) * vec3<f32>(0.88, 0.87, 0.88) + vec3<f32>(0.11, 0.11, 0.12), vec3<f32>(0.0), vec3<f32>(1.0));
+    }
+
+    if (paper_grain > 0.001) {
+      let g1 = hash21(vec2<f32>(px_f, py_f) * 0.91 + vec2<f32>(17.3, 31.7)) - 0.5;
+      let g2 = value_noise_2d(vec2<f32>(px_f, py_f) * 0.22) - 0.5;
+      let grain = (g1 * 0.65 + g2 * 0.55) * 0.16 * paper_grain;
+      let vig = 1.0 - paper_grain * 0.22 * smoothstep(0.32, 0.92, length(vec2<f32>(u - 0.5, py_top - 0.5)) * 1.4);
+      srgb = srgb * vig + grain;
+    }
+  }
+
+  srgb = clamp(srgb, vec3<f32>(0.0), vec3<f32>(1.0));
   let r = u32(clamp(round(srgb.x * 255.0), 0.0, 255.0));
   let g = u32(clamp(round(srgb.y * 255.0), 0.0, 255.0));
   let b = u32(clamp(round(srgb.z * 255.0), 0.0, 255.0));
@@ -234,6 +757,12 @@ struct RtUniforms {
     atlas_info: [u32; 4],
     scene_info: [f32; 4],
     tile_info: [u32; 4],
+    section_box_min: [f32; 4],
+    section_box_max: [f32; 4],
+    env_info: [u32; 4],
+    style_params0: [f32; 4],
+    style_params1: [f32; 4],
+    style_params2: [f32; 4],
 }
 
 #[repr(C)]
@@ -251,6 +780,7 @@ struct GpuMaterial {
     trans_ior_opacity_pad: [f32; 4],
     tex_info: [f32; 4],
     uv_xform: [f32; 4],
+    coat_info: [f32; 4],
 }
 
 #[repr(C)]
@@ -272,6 +802,10 @@ pub struct RtCapabilities {
     pub hardware_rt: bool,
     pub vendor: String,
     pub denoiser: String,
+    #[serde(default)]
+    pub backend_api: String,
+    #[serde(default)]
+    pub driver_info: String,
 }
 
 fn default_neg_one() -> i32 {
@@ -280,6 +814,14 @@ fn default_neg_one() -> i32 {
 
 fn default_uv_repeat() -> [f32; 2] {
     [1.0, 1.0]
+}
+
+fn default_shadow_cut() -> f32 {
+    0.46
+}
+
+fn default_clearcoat_roughness() -> f32 {
+    0.1
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -314,6 +856,14 @@ pub struct RtMaterialPayload {
     pub uv_repeat: [f32; 2],
     #[serde(default)]
     pub uv_offset: [f32; 2],
+    #[serde(default = "default_neg_one")]
+    pub emissive_tex_index: i32,
+    #[serde(default = "default_neg_one")]
+    pub ao_tex_index: i32,
+    #[serde(default)]
+    pub clearcoat: f32,
+    #[serde(default = "default_clearcoat_roughness")]
+    pub clearcoat_roughness: f32,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -335,6 +885,23 @@ pub struct RtLightPayload {
 
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct RtEnvMapPayload {
+    pub width: u32,
+    pub height: u32,
+    pub rgba_f32_b64: String,
+    #[serde(default)]
+    pub rotation_rad: f32,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RtSectionBoxPayload {
+    pub min: [f32; 3],
+    pub max: [f32; 3],
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct RtCameraPayload {
     pub kind: String,
     pub position: [f32; 3],
@@ -345,6 +912,10 @@ pub struct RtCameraPayload {
     pub aspect: f32,
     pub ortho_half_w: f32,
     pub ortho_half_h: f32,
+    #[serde(default)]
+    pub aperture_radius: f32,
+    #[serde(default)]
+    pub focus_distance: f32,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -362,6 +933,32 @@ pub struct RtEnvironmentPayload {
     pub tone_mapping: String,
     pub shadows_enabled: bool,
     pub clip_plane: Option<[f32; 4]>,
+    #[serde(default)]
+    pub section_box: Option<RtSectionBoxPayload>,
+    #[serde(default)]
+    pub env_map: Option<RtEnvMapPayload>,
+    #[serde(default)]
+    pub bloom_intensity: f32,
+    #[serde(default)]
+    pub style_mode: u32,
+    #[serde(default)]
+    pub outline_strength: f32,
+    #[serde(default)]
+    pub paper_grain: f32,
+    #[serde(default)]
+    pub depth_mist: f32,
+    #[serde(default)]
+    pub color_grade: u32,
+    #[serde(default = "default_shadow_cut")]
+    pub shadow_cut: f32,
+    #[serde(default)]
+    pub hatch_pattern: u32,
+    #[serde(default)]
+    pub chromatic_aberration: f32,
+    #[serde(default)]
+    pub parallax_strength: f32,
+    #[serde(default)]
+    pub parallax_offset: [f32; 2],
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -408,6 +1005,10 @@ pub struct RtLoadSceneResult {
 pub struct RtUpdateViewPayload {
     pub camera: Option<RtCameraPayload>,
     pub env: Option<RtEnvironmentPayload>,
+    #[serde(default)]
+    pub materials: Option<Vec<RtMaterialPayload>>,
+    #[serde(default)]
+    pub lights: Option<Vec<RtLightPayload>>,
     pub max_bounces: Option<u32>,
     pub denoise: Option<bool>,
     #[serde(default)]
@@ -418,6 +1019,8 @@ pub struct RtUpdateViewPayload {
     pub full_width: Option<u32>,
     #[serde(default)]
     pub full_height: Option<u32>,
+    #[serde(default)]
+    pub post_only: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -447,6 +1050,8 @@ struct RtSession {
     mat_count: u32,
     light_count: u32,
     atlas_info: [u32; 4],
+    env_info: [u32; 4],
+    env_rotation_rad: f32,
     scene_scale: f32,
     tile_info: [u32; 4],
     sample_count: u32,
@@ -461,10 +1066,11 @@ struct RtSession {
     _index_buf: wgpu::Buffer,
     _vattr_buf: wgpu::Buffer,
     _tri_mat_buf: wgpu::Buffer,
-    _material_buf: wgpu::Buffer,
-    _light_buf: wgpu::Buffer,
+    material_buf: wgpu::Buffer,
+    light_buf: wgpu::Buffer,
     _tex_atlas: wgpu::Texture,
     _tex_atlas_view: wgpu::TextureView,
+    _env_map_buf: wgpu::Buffer,
     uniform_buf: wgpu::Buffer,
     accum_buf: wgpu::Buffer,
     g_albedo_buf: wgpu::Buffer,
@@ -568,7 +1174,7 @@ fn clamp_limits_for_rt(adapter_limits: &wgpu::Limits) -> wgpu::Limits {
     limits.max_buffers_and_acceleration_structures_per_shader_stage = min_as
         .max_buffers_and_acceleration_structures_per_shader_stage
         .min(adapter_limits.max_buffers_and_acceleration_structures_per_shader_stage);
-    limits.max_storage_buffers_per_shader_stage = 8u32
+    limits.max_storage_buffers_per_shader_stage = 10u32
         .max(limits.max_storage_buffers_per_shader_stage)
         .min(adapter_limits.max_storage_buffers_per_shader_stage);
     limits.max_storage_buffer_binding_size = (256u64 * 1024 * 1024)
@@ -587,6 +1193,8 @@ fn init_gpu_context() -> Result<Arc<RtGpuContext>, RtCapabilities> {
         hardware_rt: false,
         vendor: vendor.to_string(),
         denoiser: "wgsl-atrous".to_string(),
+        backend_api: String::new(),
+        driver_info: String::new(),
     };
 
     let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
@@ -693,6 +1301,7 @@ fn init_gpu_context() -> Result<Arc<RtGpuContext>, RtCapabilities> {
                 },
                 count: None,
             },
+            storage_entry(11, true),
         ],
     });
 
@@ -774,6 +1383,8 @@ fn init_gpu_context() -> Result<Arc<RtGpuContext>, RtCapabilities> {
             hardware_rt: true,
             vendor,
             denoiser: denoiser_kind.to_string(),
+            backend_api: format!("{:?}", info.backend),
+            driver_info: info.driver_info,
         },
         device: Arc::new(device),
         queue: Arc::new(queue),
@@ -877,8 +1488,40 @@ fn build_uniforms(
             session.tri_count,
         ],
         atlas_info: session.atlas_info,
-        scene_info: [session.scene_scale.max(1.0), 0.0, 0.0, 0.0],
+        scene_info: [
+            session.scene_scale.max(1.0),
+            cam.aperture_radius.max(0.0),
+            if cam.focus_distance > 0.0 { cam.focus_distance } else { 10.0 },
+            session.env_rotation_rad,
+        ],
         tile_info: session.tile_info,
+        section_box_min: match &env.section_box {
+            Some(sb) => [sb.min[0], sb.min[1], sb.min[2], 1.0],
+            None => [0.0, 0.0, 0.0, 0.0],
+        },
+        section_box_max: match &env.section_box {
+            Some(sb) => [sb.max[0], sb.max[1], sb.max[2], env.bloom_intensity.clamp(0.0, 1.0)],
+            None => [0.0, 0.0, 0.0, env.bloom_intensity.clamp(0.0, 1.0)],
+        },
+        env_info: session.env_info,
+        style_params0: [
+            env.style_mode as f32,
+            env.outline_strength.clamp(0.0, 1.0),
+            env.paper_grain.clamp(0.0, 1.0),
+            env.depth_mist.clamp(0.0, 1.0),
+        ],
+        style_params1: [
+            env.color_grade as f32,
+            env.shadow_cut.clamp(0.05, 0.95),
+            env.hatch_pattern as f32,
+            env.chromatic_aberration.clamp(0.0, 1.0),
+        ],
+        style_params2: [
+            env.parallax_strength.clamp(0.0, 1.0),
+            env.parallax_offset[0].clamp(-1.0, 1.0),
+            env.parallax_offset[1].clamp(-1.0, 1.0),
+            0.0,
+        ],
     }
 }
 
@@ -1030,6 +1673,12 @@ pub fn rt_load_scene(payload: RtLoadScenePayload) -> Result<RtLoadSceneResult, S
                 0.0,
             ],
             uv_xform: [m.uv_repeat[0], m.uv_repeat[1], m.uv_offset[0], m.uv_offset[1]],
+            coat_info: [
+                m.clearcoat.clamp(0.0, 1.0),
+                m.clearcoat_roughness.clamp(0.04, 1.0),
+                m.emissive_tex_index as f32,
+                m.ao_tex_index as f32,
+            ],
         })
         .collect();
     if mats.is_empty() {
@@ -1039,6 +1688,7 @@ pub fn rt_load_scene(payload: RtLoadScenePayload) -> Result<RtLoadSceneResult, S
             trans_ior_opacity_pad: [0.0, 1.5, 1.0, 0.0],
             tex_info: [-1.0, -1.0, -1.0, 0.0],
             uv_xform: [1.0, 1.0, 0.0, 0.0],
+            coat_info: [0.0, 0.1, -1.0, -1.0],
         });
     }
 
@@ -1092,12 +1742,12 @@ pub fn rt_load_scene(payload: RtLoadScenePayload) -> Result<RtLoadSceneResult, S
     let material_buf = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
         label: Some("amdr-rt-materials"),
         contents: bytemuck::cast_slice(&mats),
-        usage: wgpu::BufferUsages::STORAGE,
+        usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
     });
     let light_buf = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
         label: Some("amdr-rt-lights"),
         contents: bytemuck::cast_slice(&lights),
-        usage: wgpu::BufferUsages::STORAGE,
+        usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
     });
 
     let (atlas_w, atlas_h, atlas_info, atlas_bytes) = if let Some(ref ta) = payload.tex_atlas {
@@ -1152,6 +1802,29 @@ pub fn rt_load_scene(payload: RtLoadScenePayload) -> Result<RtLoadSceneResult, S
         },
     );
     let tex_atlas_view = tex_atlas.create_view(&wgpu::TextureViewDescriptor::default());
+
+    let (env_info, env_rotation_rad, env_map_data): ([u32; 4], f32, Vec<f32>) =
+        if let Some(ref em) = payload.env.env_map {
+            let ew = em.width.max(1);
+            let eh = em.height.max(1);
+            let expected = (ew as usize) * (eh as usize) * 4;
+            if let Ok(decoded) = decode_b64_f32(&em.rgba_f32_b64) {
+                if decoded.len() == expected && em.width > 0 && em.height > 0 {
+                    ([ew, eh, 1, 0], em.rotation_rad, decoded)
+                } else {
+                    ([1, 1, 0, 0], 0.0, vec![0.0, 0.0, 0.0, 1.0])
+                }
+            } else {
+                ([1, 1, 0, 0], 0.0, vec![0.0, 0.0, 0.0, 1.0])
+            }
+        } else {
+            ([1, 1, 0, 0], 0.0, vec![0.0, 0.0, 0.0, 1.0])
+        };
+    let env_map_buf = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+        label: Some("amdr-rt-env-map"),
+        contents: bytemuck::cast_slice(&env_map_data),
+        usage: wgpu::BufferUsages::STORAGE,
+    });
 
     let size_desc = wgpu::BlasTriangleGeometrySizeDescriptor {
         vertex_format: wgpu::VertexFormat::Float32x3,
@@ -1331,6 +2004,10 @@ pub fn rt_load_scene(payload: RtLoadScenePayload) -> Result<RtLoadSceneResult, S
                 binding: 10,
                 resource: wgpu::BindingResource::TextureView(&tex_atlas_view),
             },
+            wgpu::BindGroupEntry {
+                binding: 11,
+                resource: env_map_buf.as_entire_binding(),
+            },
         ],
     });
 
@@ -1410,6 +2087,8 @@ pub fn rt_load_scene(payload: RtLoadScenePayload) -> Result<RtLoadSceneResult, S
         mat_count: mats.len() as u32,
         light_count: light_count as u32,
         atlas_info,
+        env_info,
+        env_rotation_rad,
         scene_scale,
         tile_info,
         sample_count: 0,
@@ -1423,10 +2102,11 @@ pub fn rt_load_scene(payload: RtLoadScenePayload) -> Result<RtLoadSceneResult, S
         _index_buf: index_buf,
         _vattr_buf: vattr_buf,
         _tri_mat_buf: tri_mat_buf,
-        _material_buf: material_buf,
-        _light_buf: light_buf,
+        material_buf,
+        light_buf,
         _tex_atlas: tex_atlas,
         _tex_atlas_view: tex_atlas_view,
+        _env_map_buf: env_map_buf,
         uniform_buf,
         accum_buf,
         g_albedo_buf,
@@ -1480,7 +2160,10 @@ pub fn rt_render_step(samples: Option<u32>) -> Result<tauri::ipc::Response, Stri
         .as_mut()
         .ok_or_else(|| "no active ray tracing scene".to_string())?;
 
-    let batch = samples.unwrap_or(1).clamp(1, 8);
+    let batch = match samples {
+        Some(0) if session.sample_count > 0 => 0,
+        _ => samples.unwrap_or(1).clamp(1, 8),
+    };
     let device = &ctx.device;
     let queue = &ctx.queue;
     let width = session.width;
@@ -1649,7 +2332,86 @@ pub fn rt_update_view(payload: RtUpdateViewPayload) -> Result<RtSessionStatus, S
     }
     if let Some(env) = payload.env {
         session.env = env;
-        reset = true;
+        if !payload.post_only {
+            reset = true;
+        }
+    }
+    if let Some(mats) = payload.materials {
+        if !mats.is_empty() && mats.len() == session.mat_count as usize {
+            if let Ok(ctx) = get_gpu_context() {
+                let mut gpu_mats = Vec::with_capacity(mats.len());
+                for m in &mats {
+                    gpu_mats.push(GpuMaterial {
+                        albedo_roughness: [
+                            m.albedo[0],
+                            m.albedo[1],
+                            m.albedo[2],
+                            m.roughness.clamp(0.02, 1.0),
+                        ],
+                        emissive_metalness: [
+                            m.emissive[0],
+                            m.emissive[1],
+                            m.emissive[2],
+                            m.metalness.clamp(0.0, 1.0),
+                        ],
+                        trans_ior_opacity_pad: [
+                            m.transmission.clamp(0.0, 1.0),
+                            m.ior.clamp(1.0, 2.5),
+                            m.opacity.clamp(0.02, 1.0),
+                            0.0,
+                        ],
+                        tex_info: [
+                            m.albedo_tex_index as f32,
+                            m.roughness_tex_index as f32,
+                            m.bump_tex_index as f32,
+                            0.0,
+                        ],
+                        uv_xform: [
+                            m.uv_repeat[0],
+                            m.uv_repeat[1],
+                            m.uv_offset[0],
+                            m.uv_offset[1],
+                        ],
+                        coat_info: [
+                            m.clearcoat.clamp(0.0, 1.0),
+                            m.clearcoat_roughness.clamp(0.04, 1.0),
+                            m.emissive_tex_index as f32,
+                            m.ao_tex_index as f32,
+                        ],
+                    });
+                }
+                ctx.queue.write_buffer(&session.material_buf, 0, bytemuck::cast_slice(&gpu_mats));
+                reset = true;
+            }
+        }
+    }
+    if let Some(light_list) = payload.lights {
+        if let Ok(ctx) = get_gpu_context() {
+            let mut gpu_lights = vec![GpuLight::zeroed(); MAX_LIGHTS];
+            let count = light_list.len().min(MAX_LIGHTS);
+            for (i, l) in light_list.iter().take(count).enumerate() {
+                gpu_lights[i] = GpuLight {
+                    pos_kind: [
+                        l.position[0],
+                        l.position[1],
+                        l.position[2],
+                        match l.kind.as_str() {
+                            "spot" => 1.0,
+                            "area" => 2.0,
+                            _ => 0.0,
+                        },
+                    ],
+                    dir_radius: [l.direction[0], l.direction[1], l.direction[2], l.radius],
+                    color_intensity: [l.color[0], l.color[1], l.color[2], l.intensity],
+                    cone_pad: [l.cos_outer, l.cos_inner, 0.0, 0.0],
+                    half_u_pad: [l.half_u[0], l.half_u[1], l.half_u[2], 0.0],
+                    half_v_pad: [l.half_v[0], l.half_v[1], l.half_v[2], 0.0],
+                };
+            }
+            ctx.queue.write_buffer(&session.light_buf, 0, bytemuck::cast_slice(&gpu_lights));
+            session.light_count = count as u32;
+            reset = true;
+        }
     }
     if let Some(mb) = payload.max_bounces {
         let clamped = mb.clamp(1, 8);
@@ -1803,6 +2565,10 @@ mod tests {
                 bump_tex_index: -1,
                 uv_repeat: [1.0, 1.0],
                 uv_offset: [0.0, 0.0],
+                emissive_tex_index: -1,
+                ao_tex_index: -1,
+                clearcoat: 0.0,
+                clearcoat_roughness: 0.1,
             }],
             lights: vec![],
             camera: RtCameraPayload {
@@ -1815,6 +2581,8 @@ mod tests {
                 aspect: 1.0,
                 ortho_half_w: 1.0,
                 ortho_half_h: 1.0,
+                aperture_radius: 0.0,
+                focus_distance: 10.0,
             },
             env: RtEnvironmentPayload {
                 sun_dir: [0.3, 0.85, 0.43],
@@ -1829,6 +2597,19 @@ mod tests {
                 tone_mapping: "aces".to_string(),
                 shadows_enabled: true,
                 clip_plane: None,
+                section_box: None,
+                env_map: None,
+                bloom_intensity: 0.0,
+                style_mode: 0,
+                outline_strength: 0.0,
+                paper_grain: 0.0,
+                depth_mist: 0.0,
+                color_grade: 0,
+                    shadow_cut: 0.46,
+                    hatch_pattern: 0,
+                    chromatic_aberration: 0.0,
+                    parallax_strength: 0.0,
+                    parallax_offset: [0.0, 0.0],
             },
             max_bounces: 3,
             denoise: true,
@@ -1870,12 +2651,15 @@ mod tests {
         let status = rt_update_view(RtUpdateViewPayload {
             camera: None,
             env: None,
+            materials: None,
+            lights: None,
             max_bounces: None,
             denoise: Some(false),
             tile_offset_x: None,
             tile_offset_y: None,
             full_width: None,
             full_height: None,
+            post_only: false,
         })
         .expect("rt_update_view");
         assert_eq!(status.sample_count, 4);
@@ -1938,6 +2722,10 @@ mod tests {
                     bump_tex_index: -1,
                     uv_repeat: [1.0, 1.0],
                     uv_offset: [0.0, 0.0],
+                    emissive_tex_index: -1,
+                    ao_tex_index: -1,
+                    clearcoat: 0.0,
+                    clearcoat_roughness: 0.1,
                 }],
                 lights: vec![RtLightPayload {
                     kind: "area".to_string(),
@@ -1961,6 +2749,8 @@ mod tests {
                     aspect: 1.0,
                     ortho_half_w: 1.0,
                     ortho_half_h: 1.0,
+                    aperture_radius: 0.0,
+                    focus_distance: 10.0,
                 },
                 env: RtEnvironmentPayload {
                     sun_dir: [0.0, 1.0, 0.0],
@@ -1975,6 +2765,19 @@ mod tests {
                     tone_mapping: "aces".to_string(),
                     shadows_enabled: true,
                     clip_plane: None,
+                    section_box: None,
+                    env_map: None,
+                    bloom_intensity: 0.0,
+                    style_mode: 0,
+                    outline_strength: 0.0,
+                    paper_grain: 0.0,
+                    depth_mist: 0.0,
+                    color_grade: 0,
+                    shadow_cut: 0.46,
+                    hatch_pattern: 0,
+                    chromatic_aberration: 0.0,
+                    parallax_strength: 0.0,
+                    parallax_offset: [0.0, 0.0],
                 },
                 max_bounces: 2,
                 denoise: false,
@@ -1982,7 +2785,7 @@ mod tests {
                 tile_offset_y: None,
                 full_width: None,
                 full_height: None,
-            })
+                })
             .expect("rt_load_scene area light");
 
             use tauri::ipc::IpcResponse as _;
@@ -2078,6 +2881,10 @@ mod tests {
                 bump_tex_index: -1,
                 uv_repeat: [1.0, 1.0],
                 uv_offset: [0.0, 0.0],
+                emissive_tex_index: -1,
+                ao_tex_index: -1,
+                clearcoat: 0.0,
+                clearcoat_roughness: 0.1,
             }],
             lights: vec![],
             camera: RtCameraPayload {
@@ -2090,6 +2897,8 @@ mod tests {
                 aspect: 1.0,
                 ortho_half_w: 1.0,
                 ortho_half_h: 1.0,
+                aperture_radius: 0.0,
+                focus_distance: 10.0,
             },
             env: RtEnvironmentPayload {
                 sun_dir: [0.0, 1.0, 0.0],
@@ -2104,6 +2913,19 @@ mod tests {
                 tone_mapping: "aces".to_string(),
                 shadows_enabled: false,
                 clip_plane: None,
+                section_box: None,
+                env_map: None,
+                bloom_intensity: 0.0,
+                style_mode: 0,
+                outline_strength: 0.0,
+                paper_grain: 0.0,
+                depth_mist: 0.0,
+                color_grade: 0,
+                    shadow_cut: 0.46,
+                    hatch_pattern: 0,
+                    chromatic_aberration: 0.0,
+                    parallax_strength: 0.0,
+                    parallax_offset: [0.0, 0.0],
             },
             max_bounces: 1,
             denoise: false,
@@ -2190,6 +3012,10 @@ mod tests {
                         bump_tex_index: -1,
                         uv_repeat: [1.0, 1.0],
                         uv_offset: [0.0, 0.0],
+                        emissive_tex_index: -1,
+                        ao_tex_index: -1,
+                        clearcoat: 0.0,
+                        clearcoat_roughness: 0.1,
                     },
                     RtMaterialPayload {
                         albedo: [0.95, 0.98, 1.0],
@@ -2204,6 +3030,10 @@ mod tests {
                         bump_tex_index: -1,
                         uv_repeat: [1.0, 1.0],
                         uv_offset: [0.0, 0.0],
+                        emissive_tex_index: -1,
+                        ao_tex_index: -1,
+                        clearcoat: 0.0,
+                        clearcoat_roughness: 0.1,
                     },
                 ],
                 lights: vec![],
@@ -2217,6 +3047,8 @@ mod tests {
                     aspect: 1.0,
                     ortho_half_w: 1.0,
                     ortho_half_h: 1.0,
+                    aperture_radius: 0.0,
+                    focus_distance: 10.0,
                 },
                 env: RtEnvironmentPayload {
                     sun_dir: [0.0, 1.0, 0.0],
@@ -2231,6 +3063,19 @@ mod tests {
                     tone_mapping: "aces".to_string(),
                     shadows_enabled: true,
                     clip_plane: None,
+                    section_box: None,
+                    env_map: None,
+                    bloom_intensity: 0.0,
+                    style_mode: 0,
+                    outline_strength: 0.0,
+                    paper_grain: 0.0,
+                    depth_mist: 0.0,
+                    color_grade: 0,
+                    shadow_cut: 0.46,
+                    hatch_pattern: 0,
+                    chromatic_aberration: 0.0,
+                    parallax_strength: 0.0,
+                    parallax_offset: [0.0, 0.0],
                 },
                 max_bounces: 3,
                 denoise: true,
@@ -2238,7 +3083,7 @@ mod tests {
                 tile_offset_y: None,
                 full_width: None,
                 full_height: None,
-            })
+                })
             .expect("rt_load_scene glass/mm");
 
             use tauri::ipc::IpcResponse as _;
@@ -2301,6 +3146,10 @@ mod tests {
                 bump_tex_index: -1,
                 uv_repeat: [1.0, 1.0],
                 uv_offset: [0.0, 0.0],
+                emissive_tex_index: -1,
+                ao_tex_index: -1,
+                clearcoat: 0.0,
+                clearcoat_roughness: 0.1,
             }],
             lights: vec![],
             camera: RtCameraPayload {
@@ -2313,6 +3162,8 @@ mod tests {
                 aspect: 1.0,
                 ortho_half_w: 1.0,
                 ortho_half_h: 1.0,
+                aperture_radius: 0.0,
+                focus_distance: 10.0,
             },
             env: RtEnvironmentPayload {
                 sun_dir: [0.3, 0.9, 0.3],
@@ -2327,6 +3178,19 @@ mod tests {
                 tone_mapping: "aces".to_string(),
                 shadows_enabled: true,
                 clip_plane: None,
+                section_box: None,
+                env_map: None,
+                bloom_intensity: 0.0,
+                style_mode: 0,
+                outline_strength: 0.0,
+                paper_grain: 0.0,
+                depth_mist: 0.0,
+                color_grade: 0,
+                    shadow_cut: 0.46,
+                    hatch_pattern: 0,
+                    chromatic_aberration: 0.0,
+                    parallax_strength: 0.0,
+                    parallax_offset: [0.0, 0.0],
             },
             max_bounces: 2,
             denoise,
@@ -2409,6 +3273,656 @@ mod tests {
         assert!(
             max_dn_diff <= tol,
             "interior denoised tile pixels should match full frame closely (max_dn_diff={max_dn_diff}, tol={tol})"
+        );
+    }
+
+    #[test]
+    fn hardware_rt_section_box_and_hdr_env_map() {
+        let caps = rt_capabilities();
+        if !caps.hardware_rt {
+            eprintln!("skipping HW RT section-box/HDR test: {} ({})", caps.adapter_name, caps.backend);
+            return;
+        }
+        assert!(!caps.backend_api.is_empty(), "backend_api should be reported for HW RT");
+
+        // Box right in front of the camera — section box excludes it so rays hit pure green HDR env map.
+        let positions: Vec<f32> = vec![
+            -2.0, 0.0, -2.0,
+             2.0, 0.0, -2.0,
+             2.0, 0.0,  2.0,
+            -2.0, 0.0,  2.0,
+        ];
+        let normals: Vec<f32> = vec![0.0, 1.0, 0.0].repeat(4);
+        let colors: Vec<f32> = vec![1.0; 12];
+        let indices: Vec<u32> = vec![0, 1, 2, 0, 2, 3];
+        let tri_mats: Vec<u32> = vec![0, 0];
+        let env_hdr: Vec<f32> = [0.0f32, 2.5, 0.0, 1.0].repeat(4);
+
+        rt_load_scene(RtLoadScenePayload {
+            width: 32,
+            height: 32,
+            positions_b64: encode_f32(&positions),
+            normals_b64: encode_f32(&normals),
+            colors_b64: encode_f32(&colors),
+            uvs_b64: None,
+            indices_b64: encode_u32(&indices),
+            tri_mat_indices_b64: encode_u32(&tri_mats),
+            tex_atlas: None,
+            materials: vec![RtMaterialPayload {
+                albedo: [1.0, 0.0, 0.0],
+                roughness: 0.9,
+                metalness: 0.0,
+                emissive: [0.0, 0.0, 0.0],
+                transmission: 0.0,
+                ior: 1.5,
+                opacity: 1.0,
+                albedo_tex_index: -1,
+                roughness_tex_index: -1,
+                bump_tex_index: -1,
+                uv_repeat: [1.0, 1.0],
+                uv_offset: [0.0, 0.0],
+                emissive_tex_index: -1,
+                ao_tex_index: -1,
+                clearcoat: 0.0,
+                clearcoat_roughness: 0.1,
+            }],
+            lights: vec![],
+            camera: RtCameraPayload {
+                kind: "perspective".to_string(),
+                position: [0.0, 6.0, 0.0],
+                right: [-1.0, 0.0, 0.0],
+                up: [0.0, 0.0, 1.0],
+                forward: [0.0, -1.0, 0.0],
+                fov_rad: 0.9,
+                aspect: 1.0,
+                ortho_half_w: 1.0,
+                ortho_half_h: 1.0,
+                aperture_radius: 0.1,
+                focus_distance: 6.0,
+            },
+            env: RtEnvironmentPayload {
+                sun_dir: [0.0, 0.0, 1.0],
+                sun_color: [1.0, 1.0, 1.0],
+                sun_intensity: 0.0,
+                sun_angular_radius_rad: 0.03,
+                sky_zenith: [0.0, 0.0, 0.0],
+                sky_horizon: [0.0, 0.0, 0.0],
+                ground_color: [0.0, 0.0, 0.0],
+                ibl_intensity: 1.0,
+                exposure: 1.0,
+                tone_mapping: "aces".to_string(),
+                shadows_enabled: false,
+                clip_plane: None,
+                section_box: Some(RtSectionBoxPayload {
+                    min: [50.0, 50.0, 50.0],
+                    max: [60.0, 60.0, 60.0],
+                }),
+                env_map: Some(RtEnvMapPayload {
+                    width: 2,
+                    height: 2,
+                    rgba_f32_b64: encode_f32(&env_hdr),
+                    rotation_rad: 0.0,
+                }),
+                bloom_intensity: 0.0,
+                style_mode: 0,
+                outline_strength: 0.0,
+                paper_grain: 0.0,
+                depth_mist: 0.0,
+                color_grade: 0,
+                    shadow_cut: 0.46,
+                    hatch_pattern: 0,
+                    chromatic_aberration: 0.0,
+                    parallax_strength: 0.0,
+                    parallax_offset: [0.0, 0.0],
+            },
+            max_bounces: 1,
+            denoise: false,
+            tile_offset_x: None,
+            tile_offset_y: None,
+            full_width: None,
+            full_height: None,
+        })
+        .expect("rt_load_scene section box + hdr");
+
+        use tauri::ipc::IpcResponse as _;
+        let resp = rt_render_step(Some(2)).expect("rt_render_step section box + hdr");
+        let bytes = match resp.body().expect("body") {
+            tauri::ipc::InvokeResponseBody::Raw(v) => v.clone(),
+            _ => panic!("expected raw binary"),
+        };
+        rt_dispose().expect("dispose section box + hdr");
+
+        let idx = (16 * 32 + 16) * 4;
+        assert!(bytes[idx + 1] > 180, "expected green HDR env map pixel, got {:?}", &bytes[idx..idx + 4]);
+        assert!(bytes[idx] < 20, "section box should clip red quad, got {:?}", &bytes[idx..idx + 4]);
+    }
+
+    #[test]
+    fn hardware_rt_updates_materials_without_bvh_rebuild() {
+        let caps = rt_capabilities();
+        if !caps.hardware_rt {
+            eprintln!("skipping HW RT material update test: {} ({})", caps.adapter_name, caps.backend);
+            return;
+        }
+        let positions: Vec<f32> = vec![
+            -2.0, 0.0, -2.0,
+             2.0, 0.0, -2.0,
+             2.0, 0.0,  2.0,
+            -2.0, 0.0,  2.0,
+        ];
+        let normals: Vec<f32> = vec![0.0, 1.0, 0.0].repeat(4);
+        let colors: Vec<f32> = vec![1.0; 12];
+        let indices: Vec<u32> = vec![0, 1, 2, 0, 2, 3];
+        let tri_mats: Vec<u32> = vec![0, 0];
+
+        rt_load_scene(RtLoadScenePayload {
+            width: 32,
+            height: 32,
+            positions_b64: encode_f32(&positions),
+            normals_b64: encode_f32(&normals),
+            colors_b64: encode_f32(&colors),
+            uvs_b64: None,
+            indices_b64: encode_u32(&indices),
+            tri_mat_indices_b64: encode_u32(&tri_mats),
+            tex_atlas: None,
+            materials: vec![RtMaterialPayload {
+                albedo: [1.0, 0.0, 0.0],
+                roughness: 0.8,
+                metalness: 0.0,
+                emissive: [0.0, 0.0, 0.0],
+                transmission: 0.0,
+                ior: 1.5,
+                opacity: 1.0,
+                albedo_tex_index: -1,
+                roughness_tex_index: -1,
+                bump_tex_index: -1,
+                uv_repeat: [1.0, 1.0],
+                uv_offset: [0.0, 0.0],
+                emissive_tex_index: -1,
+                ao_tex_index: -1,
+                clearcoat: 0.0,
+                clearcoat_roughness: 0.1,
+            }],
+            lights: vec![],
+            camera: RtCameraPayload {
+                kind: "perspective".to_string(),
+                position: [0.0, 5.0, 0.0],
+                right: [-1.0, 0.0, 0.0],
+                up: [0.0, 0.0, 1.0],
+                forward: [0.0, -1.0, 0.0],
+                fov_rad: 0.9,
+                aspect: 1.0,
+                ortho_half_w: 1.0,
+                ortho_half_h: 1.0,
+                aperture_radius: 0.0,
+                focus_distance: 5.0,
+            },
+            env: RtEnvironmentPayload {
+                sun_dir: [0.0, 1.0, 0.2],
+                sun_color: [1.0, 1.0, 1.0],
+                sun_intensity: 3.0,
+                sun_angular_radius_rad: 0.03,
+                sky_zenith: [0.2, 0.2, 0.2],
+                sky_horizon: [0.2, 0.2, 0.2],
+                ground_color: [0.1, 0.1, 0.1],
+                ibl_intensity: 1.0,
+                exposure: 1.0,
+                tone_mapping: "aces".to_string(),
+                shadows_enabled: false,
+                clip_plane: None,
+                section_box: None,
+                env_map: None,
+                bloom_intensity: 0.4,
+                style_mode: 0,
+                outline_strength: 0.0,
+                paper_grain: 0.0,
+                depth_mist: 0.0,
+                color_grade: 0,
+                    shadow_cut: 0.46,
+                    hatch_pattern: 0,
+                    chromatic_aberration: 0.0,
+                    parallax_strength: 0.0,
+                    parallax_offset: [0.0, 0.0],
+            },
+            max_bounces: 1,
+            denoise: false,
+            tile_offset_x: None,
+            tile_offset_y: None,
+            full_width: None,
+            full_height: None,
+        })
+        .expect("rt_load_scene mat update");
+
+        use tauri::ipc::IpcResponse as _;
+        let r1 = rt_render_step(Some(2)).expect("step 1");
+        let b1 = match r1.body().expect("b1") {
+            tauri::ipc::InvokeResponseBody::Raw(v) => v.clone(),
+            _ => panic!("raw"),
+        };
+
+        rt_update_view(RtUpdateViewPayload {
+            camera: None,
+            env: None,
+            materials: Some(vec![RtMaterialPayload {
+                albedo: [0.0, 0.0, 1.0],
+                roughness: 0.8,
+                metalness: 0.0,
+                emissive: [0.0, 0.0, 0.0],
+                transmission: 0.0,
+                ior: 1.5,
+                opacity: 1.0,
+                albedo_tex_index: -1,
+                roughness_tex_index: -1,
+                bump_tex_index: -1,
+                uv_repeat: [1.0, 1.0],
+                uv_offset: [0.0, 0.0],
+                emissive_tex_index: -1,
+                ao_tex_index: -1,
+                clearcoat: 0.0,
+                clearcoat_roughness: 0.1,
+            }]),
+            lights: None,
+            max_bounces: None,
+            denoise: None,
+            tile_offset_x: None,
+            tile_offset_y: None,
+            full_width: None,
+            full_height: None,
+            post_only: false,
+        })
+        .expect("rt_update_view materials");
+
+        let r2 = rt_render_step(Some(2)).expect("step 2");
+        let b2 = match r2.body().expect("b2") {
+            tauri::ipc::InvokeResponseBody::Raw(v) => v.clone(),
+            _ => panic!("raw"),
+        };
+        rt_dispose().expect("dispose mat update");
+
+        let idx = (16 * 32 + 16) * 4;
+        assert!(b1[idx] > b1[idx + 2] + 30, "initial quad should be red, got {:?}", &b1[idx..idx + 4]);
+        assert!(b2[idx + 2] > b2[idx] + 30, "updated quad should be blue without BVH rebuild, got {:?}", &b2[idx..idx + 4]);
+    }
+
+    #[test]
+    #[ignore = "requires a real hardware-RT GPU adapter"]
+    fn hardware_rt_clearcoat_and_light_update() {
+        let caps = rt_capabilities();
+        assert!(caps.hardware_rt, "expected hardware RT GPU");
+        let positions: [f32; 12] = [
+            -2.0, 0.0, -2.0, 2.0, 0.0, -2.0, 2.0, 0.0, 2.0, -2.0, 0.0, 2.0,
+        ];
+        let normals: [f32; 12] = [0.0, 1.0, 0.0, 0.0, 1.0, 0.0, 0.0, 1.0, 0.0, 0.0, 1.0, 0.0];
+        let colors: [f32; 12] = [1.0; 12];
+        let uvs: [f32; 8] = [0.0, 0.0, 1.0, 0.0, 1.0, 1.0, 0.0, 1.0];
+        let indices: [u32; 6] = [0, 1, 2, 0, 2, 3];
+        let tri_mats: [u32; 2] = [0, 0];
+        let b64_f = |s: &[f32]| {
+            let bytes: Vec<u8> = s.iter().flat_map(|v| v.to_le_bytes()).collect();
+            base64::engine::general_purpose::STANDARD.encode(bytes)
+        };
+        let b64_u = |s: &[u32]| {
+            let bytes: Vec<u8> = s.iter().flat_map(|v| v.to_le_bytes()).collect();
+            base64::engine::general_purpose::STANDARD.encode(bytes)
+        };
+
+        rt_load_scene(RtLoadScenePayload {
+            width: 32,
+            height: 32,
+            positions_b64: b64_f(&positions),
+            normals_b64: b64_f(&normals),
+            colors_b64: b64_f(&colors),
+            uvs_b64: Some(b64_f(&uvs)),
+            indices_b64: b64_u(&indices),
+            tri_mat_indices_b64: b64_u(&tri_mats),
+            tex_atlas: None,
+            materials: vec![RtMaterialPayload {
+                albedo: [0.3, 0.3, 0.3],
+                roughness: 0.7,
+                metalness: 0.0,
+                emissive: [0.0, 0.0, 0.0],
+                transmission: 0.0,
+                ior: 1.5,
+                opacity: 1.0,
+                albedo_tex_index: -1,
+                roughness_tex_index: -1,
+                bump_tex_index: -1,
+                uv_repeat: [1.0, 1.0],
+                uv_offset: [0.0, 0.0],
+                emissive_tex_index: -1,
+                ao_tex_index: -1,
+                clearcoat: 1.0,
+                clearcoat_roughness: 0.08,
+            }],
+            lights: vec![],
+            camera: RtCameraPayload {
+                kind: "perspective".to_string(),
+                position: [0.0, 4.0, 0.0],
+                right: [-1.0, 0.0, 0.0],
+                up: [0.0, 0.0, 1.0],
+                forward: [0.0, -1.0, 0.0],
+                fov_rad: 0.9,
+                aspect: 1.0,
+                ortho_half_w: 1.0,
+                ortho_half_h: 1.0,
+                aperture_radius: 0.0,
+                focus_distance: 4.0,
+            },
+            env: RtEnvironmentPayload {
+                sun_dir: [0.0, 1.0, 0.2],
+                sun_color: [1.0, 1.0, 1.0],
+                sun_intensity: 0.0,
+                sun_angular_radius_rad: 0.03,
+                sky_zenith: [0.02, 0.02, 0.02],
+                sky_horizon: [0.02, 0.02, 0.02],
+                ground_color: [0.01, 0.01, 0.01],
+                ibl_intensity: 0.2,
+                exposure: 1.0,
+                tone_mapping: "aces".to_string(),
+                shadows_enabled: false,
+                clip_plane: None,
+                section_box: None,
+                env_map: None,
+                bloom_intensity: 0.0,
+                style_mode: 0,
+                outline_strength: 0.0,
+                paper_grain: 0.0,
+                depth_mist: 0.0,
+                color_grade: 0,
+                    shadow_cut: 0.46,
+                    hatch_pattern: 0,
+                    chromatic_aberration: 0.0,
+                    parallax_strength: 0.0,
+                    parallax_offset: [0.0, 0.0],
+            },
+            max_bounces: 2,
+            denoise: false,
+            tile_offset_x: None,
+            tile_offset_y: None,
+            full_width: None,
+            full_height: None,
+        })
+        .expect("rt_load_scene clearcoat");
+
+        use tauri::ipc::IpcResponse as _;
+        let r1 = rt_render_step(Some(2)).expect("dark step");
+        let b1 = match r1.body().expect("b1") {
+            tauri::ipc::InvokeResponseBody::Raw(v) => v.clone(),
+            _ => panic!("raw"),
+        };
+
+        // Add bright green area light without rebuilding BLAS/TLAS
+        rt_update_view(RtUpdateViewPayload {
+            camera: None,
+            env: None,
+            materials: None,
+            lights: Some(vec![RtLightPayload {
+                kind: "area".to_string(),
+                position: [0.0, 2.0, 0.0],
+                direction: [0.0, -1.0, 0.0],
+                color: [0.1, 1.0, 0.2],
+                intensity: 18.0,
+                radius: 0.5,
+                cos_outer: 0.5,
+                cos_inner: 0.7,
+                half_u: [0.8, 0.0, 0.0],
+                half_v: [0.0, 0.0, 0.8],
+            }]),
+            max_bounces: None,
+            denoise: None,
+            tile_offset_x: None,
+            tile_offset_y: None,
+            full_width: None,
+            full_height: None,
+            post_only: false,
+        })
+        .expect("rt_update_view lights");
+
+        let r2 = rt_render_step(Some(2)).expect("lit step");
+        let b2 = match r2.body().expect("b2") {
+            tauri::ipc::InvokeResponseBody::Raw(v) => v.clone(),
+            _ => panic!("raw"),
+        };
+        rt_dispose().expect("dispose clearcoat");
+
+        let idx = (16 * 32 + 16) * 4;
+        assert!(b2[idx + 1] > b1[idx + 1] + 25, "area light should brighten green channel without BVH rebuild: dark={:?} lit={:?}", &b1[idx..idx + 4], &b2[idx..idx + 4]);
+    }
+
+    #[test]
+    #[ignore = "requires a real hardware-RT GPU adapter"]
+    fn hardware_rt_stylization_modes_without_sample_reset() {
+        let caps = rt_capabilities();
+        assert!(caps.hardware_rt, "expected hardware RT GPU");
+        let positions: [f32; 12] = [
+            -2.0, 0.0, -2.0, 2.0, 0.0, -2.0, 2.0, 0.0, 2.0, -2.0, 0.0, 2.0,
+        ];
+        let normals: [f32; 12] = [0.0, 1.0, 0.0, 0.0, 1.0, 0.0, 0.0, 1.0, 0.0, 0.0, 1.0, 0.0];
+        let colors: [f32; 12] = [1.0; 12];
+        let uvs: [f32; 8] = [0.0, 0.0, 1.0, 0.0, 1.0, 1.0, 0.0, 1.0];
+        let indices: [u32; 6] = [0, 1, 2, 0, 2, 3];
+        let tri_mats: [u32; 2] = [0, 0];
+        let b64_f = |s: &[f32]| {
+            let bytes: Vec<u8> = s.iter().flat_map(|v| v.to_le_bytes()).collect();
+            base64::engine::general_purpose::STANDARD.encode(bytes)
+        };
+        let b64_u = |s: &[u32]| {
+            let bytes: Vec<u8> = s.iter().flat_map(|v| v.to_le_bytes()).collect();
+            base64::engine::general_purpose::STANDARD.encode(bytes)
+        };
+        let base_env = RtEnvironmentPayload {
+            sun_dir: [0.0, 1.0, 0.3],
+            sun_color: [1.0, 1.0, 1.0],
+            sun_intensity: 2.5,
+            sun_angular_radius_rad: 0.03,
+            sky_zenith: [0.3, 0.5, 0.8],
+            sky_horizon: [0.7, 0.8, 0.9],
+            ground_color: [0.1, 0.1, 0.1],
+            ibl_intensity: 1.0,
+            exposure: 1.0,
+            tone_mapping: "aces".to_string(),
+            shadows_enabled: false,
+            clip_plane: None,
+            section_box: None,
+            env_map: None,
+            bloom_intensity: 0.0,
+            style_mode: 0,
+            outline_strength: 0.0,
+            paper_grain: 0.0,
+            depth_mist: 0.0,
+            color_grade: 0,
+                    shadow_cut: 0.46,
+                    hatch_pattern: 0,
+                    chromatic_aberration: 0.0,
+                    parallax_strength: 0.0,
+                    parallax_offset: [0.0, 0.0],
+        };
+
+        rt_load_scene(RtLoadScenePayload {
+            width: 32,
+            height: 32,
+            positions_b64: b64_f(&positions),
+            normals_b64: b64_f(&normals),
+            colors_b64: b64_f(&colors),
+            uvs_b64: Some(b64_f(&uvs)),
+            indices_b64: b64_u(&indices),
+            tri_mat_indices_b64: b64_u(&tri_mats),
+            tex_atlas: None,
+            materials: vec![RtMaterialPayload {
+                albedo: [0.9, 0.15, 0.15],
+                roughness: 0.7,
+                metalness: 0.0,
+                emissive: [0.0, 0.0, 0.0],
+                transmission: 0.0,
+                ior: 1.5,
+                opacity: 1.0,
+                albedo_tex_index: -1,
+                roughness_tex_index: -1,
+                bump_tex_index: -1,
+                uv_repeat: [1.0, 1.0],
+                uv_offset: [0.0, 0.0],
+                emissive_tex_index: -1,
+                ao_tex_index: -1,
+                clearcoat: 0.0,
+                clearcoat_roughness: 0.1,
+            }],
+            lights: vec![],
+            camera: RtCameraPayload {
+                kind: "perspective".to_string(),
+                position: [0.0, 4.0, 0.0],
+                right: [-1.0, 0.0, 0.0],
+                up: [0.0, 0.0, 1.0],
+                forward: [0.0, -1.0, 0.0],
+                fov_rad: 0.9,
+                aspect: 1.0,
+                ortho_half_w: 1.0,
+                ortho_half_h: 1.0,
+                aperture_radius: 0.0,
+                focus_distance: 4.0,
+            },
+            env: base_env.clone(),
+            max_bounces: 1,
+            denoise: false,
+            tile_offset_x: None,
+            tile_offset_y: None,
+            full_width: None,
+            full_height: None,
+        })
+        .expect("rt_load_scene stylization");
+
+        use tauri::ipc::IpcResponse as _;
+        let _ = rt_render_step(Some(2)).expect("initial render");
+
+        let mut noir_env = base_env.clone();
+        noir_env.style_mode = 4; // Noir Ink
+        let status = rt_update_view(RtUpdateViewPayload {
+            camera: None,
+            env: Some(noir_env),
+            materials: None,
+            lights: None,
+            max_bounces: None,
+            denoise: None,
+            tile_offset_x: None,
+            tile_offset_y: None,
+            full_width: None,
+            full_height: None,
+            post_only: true,
+        })
+        .expect("post_only noir ink");
+        assert_eq!(status.sample_count, 2, "post_only stylization must preserve sample_count");
+
+        let noir_res = rt_render_step(Some(0)).expect("instant noir ink re-tonemap");
+        let noir_bytes = match noir_res.body().expect("noir") {
+            tauri::ipc::InvokeResponseBody::Raw(v) => v.clone(),
+            _ => panic!("raw"),
+        };
+
+        let mut dark_noir_env = base_env.clone();
+        dark_noir_env.style_mode = 4; // Noir Ink in deep shadow
+        dark_noir_env.exposure = 0.05;
+        rt_update_view(RtUpdateViewPayload {
+            camera: None,
+            env: Some(dark_noir_env),
+            materials: None,
+            lights: None,
+            max_bounces: None,
+            denoise: None,
+            tile_offset_x: None,
+            tile_offset_y: None,
+            full_width: None,
+            full_height: None,
+            post_only: true,
+        })
+        .expect("post_only dark noir ink");
+        let dark_res = rt_render_step(Some(0)).expect("instant dark noir ink re-tonemap");
+        let dark_bytes = match dark_res.body().expect("dark noir") {
+            tauri::ipc::InvokeResponseBody::Raw(v) => v.clone(),
+            _ => panic!("raw"),
+        };
+
+        let mut clay_env = base_env.clone();
+        clay_env.style_mode = 1; // Clay
+        clay_env.paper_grain = 0.25;
+        clay_env.depth_mist = 0.2;
+        rt_update_view(RtUpdateViewPayload {
+            camera: None,
+            env: Some(clay_env),
+            materials: None,
+            lights: None,
+            max_bounces: None,
+            denoise: None,
+            tile_offset_x: None,
+            tile_offset_y: None,
+            full_width: None,
+            full_height: None,
+            post_only: true,
+        })
+        .expect("post_only clay");
+        let clay_res = rt_render_step(Some(0)).expect("instant clay re-tonemap");
+        let clay_bytes = match clay_res.body().expect("clay") {
+            tauri::ipc::InvokeResponseBody::Raw(v) => v.clone(),
+            _ => panic!("raw"),
+        };
+
+        // Test new modes: watercolor (9), silkscreen (14), solarHeatmap (17), chromatic_aberration, parallax_strength
+        let mut extra_status_samples = 0u32;
+        for (mode_id, ca, px_s, label) in [
+            (9u32, 0.0f32, 0.0f32, "watercolor"),
+            (14u32, 0.0f32, 0.0f32, "silkscreen"),
+            (17u32, 0.0f32, 0.0f32, "solarHeatmap"),
+            (0u32, 0.7f32, 0.8f32, "ca_parallax"),
+        ] {
+            let mut env_x = base_env.clone();
+            env_x.style_mode = mode_id;
+            env_x.chromatic_aberration = ca;
+            env_x.parallax_strength = px_s;
+            env_x.parallax_offset = [0.6, -0.2];
+            let st_x = rt_update_view(RtUpdateViewPayload {
+                camera: None,
+                env: Some(env_x),
+                materials: None,
+                lights: None,
+                max_bounces: None,
+                denoise: None,
+                tile_offset_x: None,
+                tile_offset_y: None,
+                full_width: None,
+                full_height: None,
+                post_only: true,
+            })
+            .unwrap_or_else(|e| panic!("post_only {label}: {e}"));
+            extra_status_samples = st_x.sample_count;
+            assert_eq!(st_x.sample_count, 2, "{label} must preserve sample_count");
+            let res_x = rt_render_step(Some(0)).unwrap_or_else(|e| panic!("render {label}: {e}"));
+            let bytes_x = match res_x.body().expect("bytes") {
+                tauri::ipc::InvokeResponseBody::Raw(v) => v.clone(),
+                _ => panic!("raw"),
+            };
+            assert_eq!(bytes_x.len(), 32 * 32 * 4, "{label} byte length");
+        }
+        assert_eq!(extra_status_samples, 2);
+        rt_dispose().expect("dispose stylization");
+
+        let idx = (16 * 32 + 16) * 4;
+        assert!(
+            noir_bytes[idx] > 200 || noir_bytes[idx] < 30,
+            "noir ink should be high-contrast black or white, got {:?}",
+            &noir_bytes[idx..idx + 4]
+        );
+        assert!(
+            (noir_bytes[idx] as i32 - noir_bytes[idx + 2] as i32).abs() < 15,
+            "noir ink should be monochrome, got {:?}",
+            &noir_bytes[idx..idx + 4]
+        );
+        assert!(
+            dark_bytes[idx] < 25 && dark_bytes[idx + 1] < 25 && dark_bytes[idx + 2] < 25,
+            "dark noir ink shadow should crush to solid black, got {:?}",
+            &dark_bytes[idx..idx + 4]
+        );
+        assert!(
+            (clay_bytes[idx] as i32 - clay_bytes[idx + 2] as i32).abs() < 80,
+            "clay should neutralize strong red albedo, got {:?}",
+            &clay_bytes[idx..idx + 4]
         );
     }
 }

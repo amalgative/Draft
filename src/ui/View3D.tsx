@@ -5,6 +5,7 @@ import type { StringKey } from "../i18n/catalog";
 import { useEffect, useRef, useState } from "react";
 import { Select } from "./common/Select";
 import {
+  BackSide,
   BufferAttribute,
   BufferGeometry,
   type Camera,
@@ -24,6 +25,7 @@ import {
   Mesh,
   MeshBasicMaterial,
   MeshLambertMaterial,
+  MeshPhysicalMaterial,
   MeshStandardMaterial,
   NoColorSpace,
   OrthographicCamera,
@@ -78,6 +80,12 @@ import {
   type WalkPlaybackMode,
   type WalkSettings,
 } from "../engine/render3d/fpWalkthrough";
+import {
+  pinchZoomFactor,
+  shouldIgnoreCtrlWheelForSafariGesture,
+  trackpadOrbitDeltas,
+  TrackpadStickyDetector,
+} from "../engine/render3d/trackpadNav";
 import { listCameraBookmarks, saveCameraBookmark, type CameraBookmark } from "../engine/render3d/cameraBookmarks";
 import { solidPlanBounds } from "../engine/scene/solid";
 /**
@@ -1282,10 +1290,12 @@ export function View3D({
     });
 
     let lastAppliedLighting = getLightingState();
+    let syncSectionPoche: () => void = () => {};
     const applyLightingRig = () => {
       const rig = getLightingState();
       lastAppliedLighting = rig;
       lighting.apply(rig);
+      syncSectionPoche();
     };
 
     let solidMesh: Mesh | null = null;
@@ -1550,6 +1560,46 @@ export function View3D({
     const refPlaneGroup = new Group();
     refPlaneGroup.renderOrder = -1;
     scene.add(refPlaneGroup);
+    const sectionPocheGroup = new Group();
+    sectionPocheGroup.userData.noPathTrace = true;
+    scene.add(sectionPocheGroup);
+    let pocheMat: MeshBasicMaterial | null = null;
+    const clearSectionPoche = () => {
+      while (sectionPocheGroup.children.length > 0) {
+        const child = sectionPocheGroup.children.pop()!;
+        sectionPocheGroup.remove(child);
+      }
+      if (pocheMat) {
+        pocheMat.dispose();
+        pocheMat = null;
+      }
+    };
+    syncSectionPoche = () => {
+      clearSectionPoche();
+      const clips = lighting.getActiveClipPlanes();
+      if (!clips || clips.length === 0) return;
+      pocheMat = new MeshBasicMaterial({
+        color: 0x262b33,
+        side: BackSide,
+        clippingPlanes: clips,
+        depthWrite: true,
+      });
+      const sources: Mesh[] = [];
+      if (solidMesh && solidMesh.visible) sources.push(solidMesh);
+      for (const entry of customPbrMeshes) {
+        if (entry.mesh.visible) sources.push(entry.mesh);
+      }
+      for (const src of sources) {
+        const clone = new Mesh(src.geometry, pocheMat);
+        clone.position.copy(src.position);
+        clone.rotation.copy(src.rotation);
+        clone.scale.copy(src.scale);
+        clone.castShadow = false;
+        clone.receiveShadow = false;
+        clone.userData.noPathTrace = true;
+        sectionPocheGroup.add(clone);
+      }
+    };
     let refPlaneVisuals: RefPlaneVisual[] = [];
     let refPlaneKey = "";
     const clearRefPlanes = () => {
@@ -2029,6 +2079,7 @@ export function View3D({
       if (getLightingState().sectionBox.enabled) {
         lighting.apply(getLightingState());
       }
+      syncSectionPoche();
 
       if (shadePerMat && byMat.size > 0) {
         const defaults = { roughness: rig.defaultRoughness, metalness: rig.defaultMetalness };
@@ -2096,8 +2147,8 @@ export function View3D({
               ? new Color(1, 1, 1)
               : new Color(props.emissive.r, props.emissive.g, props.emissive.b);
 
-          const makeStdMat = (side: typeof FrontSide | typeof DoubleSide) =>
-            new MeshStandardMaterial({
+          const makeStdMat = (side: typeof FrontSide | typeof DoubleSide) => {
+            const common = {
               color: baseColor,
               emissive: emissiveColor,
               roughness: props.roughness,
@@ -2115,7 +2166,15 @@ export function View3D({
               envMapIntensity: rig.iblEnabled ? rig.iblIntensity : 0,
               clippingPlanes: lighting.getActiveClipPlanes(),
               side,
-            });
+            };
+            return props.clearcoat > 0.001
+              ? new MeshPhysicalMaterial({
+                  ...common,
+                  clearcoat: props.clearcoat,
+                  clearcoatRoughness: props.clearcoatRoughness,
+                })
+              : new MeshStandardMaterial(common);
+          };
 
           if (isLowPower && matFaces.solids.triangleCount > 0 && matFaces.surfaces.triangleCount > 0) {
             const merged = mergeFaceMeshes([matFaces.solids, matFaces.surfaces]);
@@ -2147,7 +2206,7 @@ export function View3D({
             scene,
             camera: fpState?.active ? perspCamera : activeCamera(),
             rig: getLightingState(),
-            excludeObjects: new Set([refPlaneGroup]),
+            excludeObjects: new Set([refPlaneGroup, sectionPocheGroup]),
           },
     );
     const offCapture = registerRender3DCapture(paneId, (capW, capH, options) =>
@@ -2327,6 +2386,17 @@ export function View3D({
     // --- navigation (spec.md §16.5) ----------------------------------------
     let pan: { x: number; y: number } | null = null;
     let turn: { x: number; y: number; free: boolean } | null = null;
+    let rightOrbitPending: {
+      x: number;
+      y: number;
+      startX: number;
+      startY: number;
+      shift: boolean;
+      free: boolean;
+    } | null = null;
+    let gesturePrevScale = 1;
+    let lastGestureChangeMs = 0;
+    const trackpadDetector = new TrackpadStickyDetector();
     /** An in-progress §16.13 gizmo drag. */
     let drag: {
       handle: GizmoHandle;
@@ -3248,6 +3318,36 @@ export function View3D({
        * §10.1's capture either way.
        */
       if (session.isBusy) e.preventDefault();
+      // Option/Alt + Left-drag orbits anywhere (even mid-command) for trackpad & laptop users.
+      if (e.button === 0 && e.altKey) {
+        e.preventDefault();
+        if (e.shiftKey) {
+          pan = { x: e.clientX, y: e.clientY };
+        } else {
+          const free =
+            e.ctrlKey || e.metaKey || useSettingsStore.getState().drafting.orbitFree;
+          turn = { x: e.clientX, y: e.clientY, free };
+        }
+        host.setPointerCapture(e.pointerId);
+        return;
+      }
+      // Right-drag (>= 4 px) orbits; plain right-click (< 4 px) still opens the viewport menu.
+      if (e.button === 2) {
+        rightOrbitPending = {
+          x: e.clientX,
+          y: e.clientY,
+          startX: e.clientX,
+          startY: e.clientY,
+          shift: e.shiftKey,
+          free: e.ctrlKey || e.metaKey || useSettingsStore.getState().drafting.orbitFree,
+        };
+        try {
+          host.setPointerCapture(e.pointerId);
+        } catch {
+          // Ignore synthetic pointer events
+        }
+        return;
+      }
       if (e.button === 0) {
         const at = paneXY(e);
         // Mid-prompt, a click in this pane is a COORDINATE and nothing else — no
@@ -3542,6 +3642,20 @@ export function View3D({
           fpPendingLookPitch -= dy * sens * 1.3 * inv;
         }
         return;
+      }
+      if (rightOrbitPending) {
+        if (Math.hypot(e.clientX - rightOrbitPending.startX, e.clientY - rightOrbitPending.startY) >= 4) {
+          if (rightOrbitPending.shift) {
+            pan = { x: rightOrbitPending.x, y: rightOrbitPending.y };
+          } else {
+            turn = {
+              x: rightOrbitPending.x,
+              y: rightOrbitPending.y,
+              free: rightOrbitPending.free,
+            };
+          }
+          rightOrbitPending = null;
+        }
       }
       if (pan || turn) markInteracting();
       if (drag) {
@@ -4050,10 +4164,40 @@ export function View3D({
 
     const endDrag = (e: PointerEvent) => {
       fpRightDrag = null;
+      const pendingRight = rightOrbitPending;
+      rightOrbitPending = null;
+      if (pendingRight && e.button === 2 && !fpState?.active) {
+        if (pendingRight.shift) {
+          setSnapMenu({ x: e.clientX, y: e.clientY });
+        } else {
+          setVpMenu({ x: e.clientX, y: e.clientY });
+        }
+      }
       if (marquee) endSelect(e);
       pan = null;
       turn = null;
       if (host.hasPointerCapture(e.pointerId)) host.releasePointerCapture(e.pointerId);
+    };
+
+    const applyCursorZoom = (factor: number, clientX: number, clientY: number) => {
+      markInteracting();
+      const before = orbit.halfHeight;
+      orbit.halfHeight = clamp(before * factor, MIN_HALF_HEIGHT, MAX_HALF_HEIGHT);
+      const { w, h } = size();
+      const r = host.getBoundingClientRect();
+      const dx = clientX - r.left - w / 2;
+      const dy = clientY - r.top - h / 2;
+      // `perPixel` before minus after — zero when the clamp refused the notch,
+      // which is exactly when nothing should move.
+      const shift = ((before - orbit.halfHeight) * 2) / Math.max(1, h);
+      const right = new Vector3();
+      const up = new Vector3();
+      // ⚠ The camera's OWN basis, as the pan handler uses: the anchor has to
+      // hold whatever angle the model is being orbited from, and world axes
+      // would only be right in plan.
+      camera.matrixWorld.extractBasis(right, up, new Vector3());
+      orbit.target.addScaledVector(right, dx * shift).addScaledVector(up, -dy * shift);
+      draw();
     };
 
     /**
@@ -4079,7 +4223,15 @@ export function View3D({
      */
     const onWheel = (e: WheelEvent) => {
       e.preventDefault();
+      const navMode = useSettingsStore.getState().drafting.trackpadNav3d;
+      const gesture = trackpadDetector.classify(e, navMode);
       if (fpState?.active) {
+        if (gesture.kind === "orbit") {
+          const inv = fpState.invertY ? -1 : 1;
+          fpPendingLookYaw -= gesture.dx * 0.0045;
+          fpPendingLookPitch += gesture.dy * 0.0045 * inv;
+          return;
+        }
         const factor = e.deltaY < 0 ? 1.18 : 1 / 1.18;
         const scale = unitsPerMeter(unitsOf(drawing).baseUnit);
         const nextSpeed = clamp(fpState.speed * factor, 0.3 * scale, 40 * scale);
@@ -4087,7 +4239,53 @@ export function View3D({
         setWalkHud((h) => ({ ...h, speedMps: Math.round((nextSpeed / scale) * 10) / 10 }));
         return;
       }
-      markInteracting();
+      if (gesture.kind === "orbit") {
+        markInteracting();
+        if (snapMarker || track) {
+          snapMarker = null;
+          track = null;
+        }
+        const { dAzimuth, dElevation } = trackpadOrbitDeltas(gesture.dx, gesture.dy);
+        if (useSettingsStore.getState().drafting.orbitFree) {
+          orbit.roll += dAzimuth;
+          orbit.elevation += dElevation;
+        } else {
+          orbit.azimuth += dAzimuth;
+          orbit.elevation = clamp(orbit.elevation + dElevation, -Math.PI / 2, Math.PI / 2);
+        }
+        draw();
+        drawOverlay();
+        return;
+      }
+      if (gesture.kind === "pan") {
+        markInteracting();
+        if (snapMarker || track) {
+          snapMarker = null;
+          track = null;
+        }
+        const { h } = size();
+        const perPixel = (orbit.halfHeight * 2) / Math.max(1, h);
+        const right = new Vector3();
+        const up = new Vector3();
+        camera.matrixWorld.extractBasis(right, up, new Vector3());
+        orbit.target
+          .addScaledVector(right, gesture.dx * perPixel)
+          .addScaledVector(up, -gesture.dy * perPixel);
+        draw();
+        drawOverlay();
+        return;
+      }
+      if (gesture.kind === "pinchZoom") {
+        if (shouldIgnoreCtrlWheelForSafariGesture(performance.now(), lastGestureChangeMs)) {
+          return;
+        }
+        applyCursorZoom(
+          pinchZoomFactor(e.deltaY, useSettingsStore.getState().drafting.zoomSpeed),
+          e.clientX,
+          e.clientY,
+        );
+        return;
+      }
       /**
        * ⚠ **INVERTED against the 2D pane, and that is not a mistake.** There the
        * factor multiplies a SCALE, here it multiplies `halfHeight` — how much
@@ -4097,24 +4295,31 @@ export function View3D({
        */
       const factor =
         1 / wheelZoomFactor(e.deltaY, e.deltaMode, useSettingsStore.getState().drafting.zoomSpeed);
-      const before = orbit.halfHeight;
-      orbit.halfHeight = clamp(before * factor, MIN_HALF_HEIGHT, MAX_HALF_HEIGHT);
+      applyCursorZoom(factor, e.clientX, e.clientY);
+    };
 
-      const { w, h } = size();
+    type WebKitGestureEvent = Event & { scale?: number; clientX?: number; clientY?: number };
+    const onGestureStart = (e: WebKitGestureEvent) => {
+      e.preventDefault();
+      gesturePrevScale = typeof e.scale === "number" && e.scale > 0 ? e.scale : 1;
+    };
+    const onGestureChange = (e: WebKitGestureEvent) => {
+      e.preventDefault();
+      lastGestureChangeMs = performance.now();
+      if (fpState?.active) return;
+      const nextScale = typeof e.scale === "number" && e.scale > 0 ? e.scale : gesturePrevScale;
+      const factor = clamp(gesturePrevScale / nextScale, 0.5, 2.0);
+      gesturePrevScale = nextScale;
       const r = host.getBoundingClientRect();
-      const dx = e.clientX - r.left - w / 2;
-      const dy = e.clientY - r.top - h / 2;
-      // `perPixel` before minus after — zero when the clamp refused the notch,
-      // which is exactly when nothing should move.
-      const shift = ((before - orbit.halfHeight) * 2) / h;
-      const right = new Vector3();
-      const up = new Vector3();
-      // ⚠ The camera's OWN basis, as the pan handler uses: the anchor has to
-      // hold whatever angle the model is being orbited from, and world axes
-      // would only be right in plan.
-      camera.matrixWorld.extractBasis(right, up, new Vector3());
-      orbit.target.addScaledVector(right, dx * shift).addScaledVector(up, -dy * shift);
-      draw();
+      applyCursorZoom(
+        factor,
+        typeof e.clientX === "number" ? e.clientX : r.left + r.width / 2,
+        typeof e.clientY === "number" ? e.clientY : r.top + r.height / 2,
+      );
+    };
+    const onGestureEnd = (e: WebKitGestureEvent) => {
+      e.preventDefault();
+      gesturePrevScale = 1;
     };
 
     /**
@@ -4224,8 +4429,8 @@ export function View3D({
         azimuth: g.azimuth,
         elevation: g.elevation,
         roll: g.roll ?? 0,
-        halfHeight: orbit.halfHeight,
-        target: { x: orbit.target.x, y: orbit.target.y, z: orbit.target.z },
+        halfHeight: g.halfHeight ?? orbit.halfHeight,
+        target: g.target ? { ...g.target } : { x: orbit.target.x, y: orbit.target.y, z: orbit.target.z },
         visualStyle: initPaneStyle(paneId, useSettingsStore.getState().drafting.visualStyle),
         ucs: drawing.ucs.current,
         space: drawing.activeSpace,
@@ -4913,23 +5118,21 @@ export function View3D({
     host.tabIndex = 0;
 
     host.addEventListener("wheel", onWheel, { passive: false });
+    host.addEventListener("gesturestart", onGestureStart as EventListener, { passive: false });
+    host.addEventListener("gesturechange", onGestureChange as EventListener, { passive: false });
+    host.addEventListener("gestureend", onGestureEnd as EventListener, { passive: false });
     /**
-     * Shift+right-click is §2.5's override menu, here as in the 2D pane, and it is
-     * checked before anything else the right button does — the menu "is independent
-     * of §4.6's right-button setting", which this pane does not implement anyway.
+     * Suppress the native context menu on right-button press because `contextmenu`
+     * fires on `mousedown` on Linux/macOS before we know whether the user is
+     * clicking or right-drag orbiting (`>= 4 px`). Plain right-clicks (`< 4 px`)
+     * open `snapMenu` / `vpMenu` cleanly on `pointerup` in `endDrag`.
      */
     const onContextMenu = (e: MouseEvent) => {
       if (!suppressesNativeMenu(e.target as unknown as { closest(s: string): unknown } | null)) {
         return;
       }
-      if (e.shiftKey) {
-        e.preventDefault();
-        setSnapMenu({ x: e.clientX, y: e.clientY });
-        return;
-      }
       e.preventDefault();
       e.stopPropagation();
-      setVpMenu({ x: e.clientX, y: e.clientY });
     };
     host.addEventListener("contextmenu", onContextMenu);
     host.addEventListener("dblclick", onDblClick);
@@ -5026,6 +5229,9 @@ export function View3D({
       host.removeEventListener("pointerup", onPointerUp);
       host.removeEventListener("keydown", onKey);
       host.removeEventListener("wheel", onWheel);
+      host.removeEventListener("gesturestart", onGestureStart as EventListener);
+      host.removeEventListener("gesturechange", onGestureChange as EventListener);
+      host.removeEventListener("gestureend", onGestureEnd as EventListener);
       host.removeEventListener("contextmenu", onContextMenu);
       host.removeEventListener("dblclick", onDblClick);
       offStyle();
@@ -5047,6 +5253,7 @@ export function View3D({
       clearSilhouettes();
       offBusy();
       clearEdges();
+      clearSectionPoche();
       clearCustomPbrMeshes();
       disposed = true;
       for (const tex of textureCache.values()) tex.dispose();

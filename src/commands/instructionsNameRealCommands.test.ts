@@ -491,6 +491,7 @@ describe("⚠⚠ an instruction a drafter reads names a command that EXISTS", ()
       // ⚠ 2026-12-22: 500 -> 506 (6 BIM modify commands: BIMTRIM, BIMSPLIT, BIMALIGN, BIMMATCH, BIMOFFSET, BIMMIRROR).
       // ⚠ 2026-12-25: 506 -> 508 (PERFMODE, WALKTHROUGH).
       // ⚠ 2026-12-29: 508 -> 509 (USDOUT).
-    ).toBe(509);
+      // ⚠ 2026-12-29: 509 -> 511 (RTBENCH, SHORTCUTS).
+    ).toBe(511);
   });
 });

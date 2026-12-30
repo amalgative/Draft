@@ -31,9 +31,12 @@ import {
   clipPlaneVector,
   iblPaletteForPreset,
   sunDirectionFromAngles,
+  type BoxBounds3D,
   type LightingRigState,
 } from "../lightingRig";
+import { getCustomPathTraceHdr } from "./hdrDecode";
 import { solarPosition } from "../solarCalc";
+import { DEFAULT_STYLIZATION_STATE, type RenderStylizationState } from "../stylization";
 
 const ATLAS_TILE_SIZE = 256;
 const ATLAS_MAX_TILES = 32;
@@ -67,8 +70,24 @@ export interface PathTraceMaterial {
   readonly albedoTexIndex: number;
   readonly roughnessTexIndex: number;
   readonly bumpTexIndex: number;
+  readonly emissiveTexIndex?: number;
+  readonly aoTexIndex?: number;
+  readonly clearcoat?: number;
+  readonly clearcoatRoughness?: number;
   readonly uvRepeat: readonly [number, number];
   readonly uvOffset: readonly [number, number];
+}
+
+export interface PathTraceEnvMap {
+  readonly width: number;
+  readonly height: number;
+  readonly data: Float32Array;
+  readonly rotationRad?: number;
+}
+
+export interface PathTraceSectionBox {
+  readonly min: readonly [number, number, number];
+  readonly max: readonly [number, number, number];
 }
 
 export interface PathTraceCamera {
@@ -81,6 +100,8 @@ export interface PathTraceCamera {
   readonly aspect: number;
   readonly orthoHalfW: number;
   readonly orthoHalfH: number;
+  readonly apertureRadius?: number;
+  readonly focusDistance?: number;
 }
 
 export interface PathTraceLight {
@@ -109,6 +130,10 @@ export interface PathTraceEnvironment {
   readonly toneMapping: "none" | "aces" | "neutral";
   readonly shadowsEnabled: boolean;
   readonly clipPlane: readonly [number, number, number, number] | null;
+  readonly sectionBox?: PathTraceSectionBox | null;
+  readonly envMap?: PathTraceEnvMap | null;
+  readonly bloomIntensity?: number;
+  readonly stylization?: RenderStylizationState;
 }
 
 export interface PathTraceSceneSnapshot {
@@ -306,6 +331,10 @@ function materialKey(m: PathTraceMaterial): string {
     m.albedoTexIndex,
     m.roughnessTexIndex,
     m.bumpTexIndex,
+    m.emissiveTexIndex ?? -1,
+    m.aoTexIndex ?? -1,
+    (m.clearcoat ?? 0).toFixed(3),
+    (m.clearcoatRoughness ?? 0.1).toFixed(3),
     m.uvRepeat[0].toFixed(3),
     m.uvRepeat[1].toFixed(3),
     m.uvOffset[0].toFixed(3),
@@ -341,6 +370,10 @@ function convertMaterial(
       albedoTexIndex: -1,
       roughnessTexIndex: -1,
       bumpTexIndex: -1,
+      emissiveTexIndex: -1,
+      aoTexIndex: -1,
+      clearcoat: 0,
+      clearcoatRoughness: 0.1,
       uvRepeat: [1, 1],
       uvOffset: [0, 0],
     };
@@ -367,6 +400,10 @@ function convertMaterial(
       albedoTexIndex: registerTex(mat.map),
       roughnessTexIndex: registerTex(mat.roughnessMap),
       bumpTexIndex: registerTex(mat.bumpMap ?? mat.normalMap),
+      emissiveTexIndex: registerTex(mat.emissiveMap),
+      aoTexIndex: registerTex(mat.aoMap),
+      clearcoat: Math.max(0, Math.min(1, mat.clearcoat ?? 0)),
+      clearcoatRoughness: Math.max(0.04, Math.min(1, mat.clearcoatRoughness ?? 0.1)),
       ...textureUvTransform(primaryTex),
     };
   }
@@ -384,6 +421,10 @@ function convertMaterial(
       albedoTexIndex: registerTex(mat.map),
       roughnessTexIndex: registerTex(mat.roughnessMap),
       bumpTexIndex: registerTex(mat.bumpMap ?? mat.normalMap),
+      emissiveTexIndex: registerTex(mat.emissiveMap),
+      aoTexIndex: registerTex(mat.aoMap),
+      clearcoat: 0,
+      clearcoatRoughness: 0.1,
       ...textureUvTransform(primaryTex),
     };
   }
@@ -399,6 +440,10 @@ function convertMaterial(
       albedoTexIndex: registerTex(mat.map),
       roughnessTexIndex: -1,
       bumpTexIndex: -1,
+      emissiveTexIndex: -1,
+      aoTexIndex: -1,
+      clearcoat: 0,
+      clearcoatRoughness: 0.1,
       ...textureUvTransform(mat.map),
     };
   }
@@ -413,6 +458,10 @@ function convertMaterial(
     albedoTexIndex: -1,
     roughnessTexIndex: -1,
     bumpTexIndex: -1,
+    emissiveTexIndex: -1,
+    aoTexIndex: -1,
+    clearcoat: 0,
+    clearcoatRoughness: 0.1,
     uvRepeat: [1, 1],
     uvOffset: [0, 0],
   };
@@ -421,6 +470,12 @@ function convertMaterial(
 export function extractPathTraceCamera(
   camera: Camera,
   aspectOverride?: number,
+  dofOpts?: {
+    readonly focusDistance?: number;
+    readonly dofAperture?: number;
+    readonly dofFocusScale?: number;
+    readonly twoPointPerspective?: boolean;
+  },
 ): PathTraceCamera {
   camera.updateMatrixWorld();
   const right = new Vector3();
@@ -432,6 +487,21 @@ export function extractPathTraceCamera(
   const forward = back.clone().negate().normalize();
   const pos = new Vector3();
   pos.setFromMatrixPosition(camera.matrixWorld);
+
+  if (dofOpts?.twoPointPerspective && !(camera instanceof OrthographicCamera)) {
+    const hLen = Math.hypot(forward.x, forward.y);
+    if (hLen > 1e-4) {
+      forward.set(forward.x / hLen, forward.y / hLen, 0);
+      up.set(0, 0, 1);
+      right.crossVectors(forward, up).normalize();
+    }
+  }
+
+  const dofAmt = Math.max(0, Math.min(1, dofOpts?.dofAperture ?? 0));
+  const focusScale = Math.max(0.25, Math.min(2.5, dofOpts?.dofFocusScale ?? 1));
+  const baseFocus = Math.max(1e-2, dofOpts?.focusDistance ?? 10);
+  const focusDistance = baseFocus * focusScale;
+  const apertureRadius = dofAmt > 1e-4 ? focusDistance * 0.025 * dofAmt : 0;
 
   if (camera instanceof OrthographicCamera) {
     const halfH = Math.max(1e-3, (camera.top - camera.bottom) * 0.5 / Math.max(1e-4, camera.zoom));
@@ -449,6 +519,8 @@ export function extractPathTraceCamera(
       aspect: halfW / Math.max(1e-4, halfH),
       orthoHalfW: halfW,
       orthoHalfH: halfH,
+      apertureRadius: 0,
+      focusDistance,
     };
   }
 
@@ -465,10 +537,79 @@ export function extractPathTraceCamera(
     aspect,
     orthoHalfW: 1,
     orthoHalfH: 1,
+    apertureRadius,
+    focusDistance,
   };
 }
 
-export function extractPathTraceEnvironment(rig: LightingRigState): PathTraceEnvironment {
+export function extractHdriDominantLight(
+  envMap: PathTraceEnvMap,
+): { readonly dir: readonly [number, number, number]; readonly color: readonly [number, number, number]; readonly intensity: number } | null {
+  const { width, height, data } = envMap;
+  if (width < 2 || height < 2 || data.length < width * height * 4) return null;
+  const rot = envMap.rotationRad ?? 0;
+  const stepX = Math.max(1, Math.floor(width / 128));
+  const stepY = Math.max(1, Math.floor(height / 64));
+
+  let weightedSum = 0;
+  let weightTotal = 0;
+  let peakLuma = 0;
+  let peakX = 0;
+  let peakY = 0;
+  let peakR = 1;
+  let peakG = 1;
+  let peakB = 1;
+
+  for (let y = 0; y < height; y += stepY) {
+    const v = y / Math.max(1, height - 1);
+    const theta = v * Math.PI;
+    const sinT = Math.max(0.01, Math.sin(theta));
+    const cosT = Math.cos(theta);
+    for (let x = 0; x < width; x += stepX) {
+      const idx = (y * width + x) * 4;
+      const r = data[idx] ?? 0;
+      const g = data[idx + 1] ?? 0;
+      const b = data[idx + 2] ?? 0;
+      if (!Number.isFinite(r) || !Number.isFinite(g) || !Number.isFinite(b)) continue;
+      const luma = Math.max(0, r * 0.2126 + g * 0.7152 + b * 0.0722);
+      weightedSum += luma * sinT;
+      weightTotal += sinT;
+      if (cosT >= -0.05 && luma > peakLuma) {
+        peakLuma = luma;
+        peakX = x;
+        peakY = y;
+        peakR = Math.max(0.01, r);
+        peakG = Math.max(0.01, g);
+        peakB = Math.max(0.01, b);
+      }
+    }
+  }
+
+  const meanLuma = weightTotal > 0 ? weightedSum / weightTotal : 0;
+  if (peakLuma <= 0.2 || peakLuma <= meanLuma * 3.0) return null;
+
+  const u = (peakX + 0.5) / width;
+  const v = peakY / Math.max(1, height - 1);
+  const phi = (0.5 - u) * Math.PI * 2 - rot;
+  const theta = v * Math.PI;
+  const sinT = Math.sin(theta);
+  const dx = sinT * Math.cos(phi);
+  const dy = sinT * Math.sin(phi);
+  const dz = Math.cos(theta);
+  const dl = Math.hypot(dx, dy, dz) || 1;
+  const maxC = Math.max(peakR, peakG, peakB, 1e-4);
+  const intensity = Math.max(0.8, Math.min(6.0, (peakLuma / Math.max(0.5, meanLuma)) * 0.25));
+  return {
+    dir: [dx / dl, dy / dl, dz / dl],
+    color: [peakR / maxC, peakG / maxC, peakB / maxC],
+    intensity,
+  };
+}
+
+export function extractPathTraceEnvironment(
+  rig: LightingRigState,
+  sceneBounds?: BoxBounds3D | null,
+): PathTraceEnvironment {
   let az = rig.sunAzimuth;
   let el = rig.sunElevation;
   let sunColor = hexToLinear(rig.keyColor);
@@ -500,10 +641,45 @@ export function extractPathTraceEnvironment(rig: LightingRigState): PathTraceEnv
     ? [clip.normal[0], clip.normal[1], clip.normal[2], clip.constant]
     : null;
 
+  let sectionBox: PathTraceSectionBox | null = null;
+  if (rig.sectionBox?.enabled && sceneBounds) {
+    const sx = Math.max(1e-3, sceneBounds.maxX - sceneBounds.minX);
+    const sy = Math.max(1e-3, sceneBounds.maxY - sceneBounds.minY);
+    const sz = Math.max(1e-3, sceneBounds.maxZ - sceneBounds.minZ);
+    const loX = Math.max(0, Math.min(0.98, rig.sectionBox.minX));
+    const hiX = Math.max(loX + 0.02, Math.min(1, rig.sectionBox.maxX));
+    const loY = Math.max(0, Math.min(0.98, rig.sectionBox.minY));
+    const hiY = Math.max(loY + 0.02, Math.min(1, rig.sectionBox.maxY));
+    const loZ = Math.max(0, Math.min(0.98, rig.sectionBox.minZ));
+    const hiZ = Math.max(loZ + 0.02, Math.min(1, rig.sectionBox.maxZ));
+    sectionBox = {
+      min: [
+        sceneBounds.minX + loX * sx,
+        sceneBounds.minY + loY * sy,
+        sceneBounds.minZ + loZ * sz,
+      ],
+      max: [
+        sceneBounds.minX + hiX * sx,
+        sceneBounds.minY + hiY * sy,
+        sceneBounds.minZ + hiZ * sz,
+      ],
+    };
+  }
+
+  const cachedHdr = getCustomPathTraceHdr(rig.customEnvUrl);
+  const envMap: PathTraceEnvMap | null = cachedHdr
+    ? {
+        ...cachedHdr,
+        rotationRad: ((rig.envRotationDeg ?? 0) * Math.PI) / 180,
+      }
+    : null;
+
+  const hdriPeak = envMap ? extractHdriDominantLight(envMap) : null;
+
   return {
-    sunDir,
-    sunColor,
-    sunIntensity: rig.keyIntensity,
+    sunDir: hdriPeak ? hdriPeak.dir : sunDir,
+    sunColor: hdriPeak ? hdriPeak.color : sunColor,
+    sunIntensity: hdriPeak ? hdriPeak.intensity : rig.keyIntensity,
     sunAngularRadiusRad: (Math.max(0.5, Math.min(8, rig.shadowRadius || 2)) * Math.PI) / 180,
     skyZenith,
     skyHorizon,
@@ -513,6 +689,10 @@ export function extractPathTraceEnvironment(rig: LightingRigState): PathTraceEnv
     toneMapping: rig.toneMapping === "none" ? "none" : rig.toneMapping === "neutral" ? "neutral" : "aces",
     shadowsEnabled: rig.shadowsEnabled,
     clipPlane,
+    sectionBox,
+    envMap,
+    bloomIntensity: Math.max(0, Math.min(1, rig.bloomIntensity ?? 0)),
+    stylization: rig.stylization ? { ...rig.stylization } : DEFAULT_STYLIZATION_STATE,
   };
 }
 
@@ -712,6 +892,53 @@ export function extractPathTraceScene(
     }
   });
 
+  const lights = extractPathTraceLights(rig);
+
+  const bounds =
+    minX <= maxX
+      ? { min: [minX, minY, minZ] as readonly [number, number, number], max: [maxX, maxY, maxZ] as readonly [number, number, number] }
+      : { min: [0, 0, 0] as readonly [number, number, number], max: [0, 0, 0] as readonly [number, number, number] };
+  const boxBounds: BoxBounds3D | null =
+    minX <= maxX
+      ? { minX, minY, minZ, maxX, maxY, maxZ }
+      : null;
+  const cx = (bounds.min[0] + bounds.max[0]) * 0.5;
+  const cy = (bounds.min[1] + bounds.max[1]) * 0.5;
+  const cz = (bounds.min[2] + bounds.max[2]) * 0.5;
+  const camWorld = new Vector3();
+  camera.updateMatrixWorld();
+  camWorld.setFromMatrixPosition(camera.matrixWorld);
+  const autoFocusDist =
+    rig.dofFocusDistanceWorld !== null && rig.dofFocusDistanceWorld > 0
+      ? rig.dofFocusDistanceWorld
+      : boxBounds
+        ? Math.max(0.5, Math.hypot(camWorld.x - cx, camWorld.y - cy, camWorld.z - cz))
+        : 10;
+
+  return {
+    positions: new Float32Array(posOut),
+    normals: new Float32Array(normOut),
+    colors: new Float32Array(colOut),
+    uvs: new Float32Array(uvOut),
+    indices: new Uint32Array(idxOut),
+    triMatIndices: new Uint32Array(matIdxOut),
+    triangleCount: Math.floor(idxOut.length / 3),
+    vertexCount: Math.floor(posOut.length / 3),
+    materials,
+    texAtlas: packTextureAtlas(texTiles, ATLAS_TILE_SIZE),
+    lights,
+    camera: extractPathTraceCamera(camera, options?.aspect, {
+      focusDistance: autoFocusDist,
+      dofAperture: rig.dofAperture ?? 0,
+      dofFocusScale: rig.dofFocusScale ?? 1,
+      twoPointPerspective: rig.twoPointPerspective,
+    }),
+    env: extractPathTraceEnvironment(rig, boxBounds),
+    bounds,
+  };
+}
+
+export function extractPathTraceLights(rig: LightingRigState): PathTraceLight[] {
   const lights: PathTraceLight[] = [];
   for (const l of rig.sceneLights ?? []) {
     if (!l.enabled) continue;
@@ -761,24 +988,56 @@ export function extractPathTraceScene(
       halfV,
     });
   }
+  return lights;
+}
 
-  return {
-    positions: new Float32Array(posOut),
-    normals: new Float32Array(normOut),
-    colors: new Float32Array(colOut),
-    uvs: new Float32Array(uvOut),
-    indices: new Uint32Array(idxOut),
-    triMatIndices: new Uint32Array(matIdxOut),
-    triangleCount: Math.floor(idxOut.length / 3),
-    vertexCount: Math.floor(posOut.length / 3),
-    materials,
-    texAtlas: packTextureAtlas(texTiles, ATLAS_TILE_SIZE),
-    lights,
-    camera: extractPathTraceCamera(camera, options?.aspect),
-    env: extractPathTraceEnvironment(rig),
-    bounds:
-      minX <= maxX
-        ? { min: [minX, minY, minZ], max: [maxX, maxY, maxZ] }
-        : { min: [0, 0, 0], max: [0, 0, 0] },
+/**
+ * Re-extract `PathTraceMaterial[]` in the exact same deterministic traversal order
+ * as `extractPathTraceScene`, enabling zero-BVH-rebuild material updates.
+ */
+export function extractPathTraceMaterials(
+  scene: Scene,
+  rig: LightingRigState,
+  options?: {
+    readonly excludeObjects?: ReadonlySet<Object3D>;
+    readonly prevMaterials?: readonly PathTraceMaterial[];
+  },
+): PathTraceMaterial[] {
+  const mats: PathTraceMaterial[] = [];
+  const lookup = new Map<string, number>();
+  const noopTex = () => -1;
+  const register = (mat: Material | undefined) => {
+    const converted = convertMaterial(mat, rig, noopTex);
+    const prev = options?.prevMaterials?.[mats.length];
+    const merged: PathTraceMaterial =
+      prev &&
+      prev.albedoTexIndex >= 0
+        ? {
+            ...converted,
+            albedoTexIndex: prev.albedoTexIndex,
+            roughnessTexIndex: prev.roughnessTexIndex,
+            bumpTexIndex: prev.bumpTexIndex,
+            ...(prev.emissiveTexIndex !== undefined ? { emissiveTexIndex: prev.emissiveTexIndex } : {}),
+            ...(prev.aoTexIndex !== undefined ? { aoTexIndex: prev.aoTexIndex } : {}),
+          }
+        : converted;
+    const k = materialKey(merged);
+    if (!lookup.has(k)) {
+      lookup.set(k, mats.length);
+      mats.push(merged);
+    }
   };
+
+  scene.traverse((obj) => {
+    if (isExcluded(obj, options?.excludeObjects)) return;
+    if (obj instanceof InstancedMesh || obj instanceof Mesh) {
+      const m = obj.material;
+      if (Array.isArray(m)) {
+        for (const item of m) register(item);
+      } else {
+        register(m);
+      }
+    }
+  });
+  return mats;
 }

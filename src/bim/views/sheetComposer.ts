@@ -11,6 +11,7 @@ import type { ElementModel } from "../element/model";
 import { columnAt } from "../element/column";
 import type { DetailOverlayAnnotation } from "./annotation";
 import { resolveBackReference } from "./cdMarkers";
+import { resolveSchedule } from "./schedule";
 import { revisionsOnSheet, revisionSchedule, type Revision } from "./revision";
 import {
   SHEET_SIZES,
@@ -70,6 +71,9 @@ export interface SheetPreviewViewport {
   readonly backRefText: string | null;
   readonly scaleText: string;
   readonly isSchedule: boolean;
+  readonly scheduleRowCount?: number;
+  readonly renderedImageDataUrl?: string;
+  readonly renderedLabel?: string;
   readonly miniLines: readonly PreviewLine[];
 }
 
@@ -394,6 +398,9 @@ export function buildSheetPreview(model: ElementModel, sheet: Sheet): SheetPrevi
         })
       : null;
     const miniLines = view ? buildViewportMiniLines(model, view, box) : [];
+    const schedResolved = isSchedule && view ? resolveSchedule(model, view) : null;
+    const scheduleRowCount =
+      schedResolved && "result" in schedResolved ? schedResolved.result.rowCount : undefined;
     return {
       vp,
       view,
@@ -403,6 +410,9 @@ export function buildSheetPreview(model: ElementModel, sheet: Sheet): SheetPrevi
       backRefText,
       scaleText,
       isSchedule,
+      ...(scheduleRowCount !== undefined ? { scheduleRowCount } : {}),
+      ...(vp.renderedImageDataUrl ? { renderedImageDataUrl: vp.renderedImageDataUrl } : {}),
+      ...(vp.renderedLabel ? { renderedLabel: vp.renderedLabel } : {}),
       miniLines,
     };
   });

@@ -380,6 +380,8 @@ export type AppEvents = {
   "settings:open": { group?: string };
   /** Help ▸ EULA / About / Acknowledgements — the shell owns the dialog. */
   "help:open": { kind: "eula" | "about" | "acknowledgements" };
+  /** Open or toggle the interactive keyboard & trackpad shortcuts cheat-sheet overlay (`?`). */
+  "ui:shortcuts": { open?: boolean } | undefined;
   /**
    * Open `updates.md` §5's update panel — version, notes, Install and restart.
    *
@@ -449,7 +451,14 @@ export type AppEvents = {
    * regions are not §16.4 presets and naming them would put sixteen entries in
    * that table no drafter would ever type.
    */
-  "view3d:glide": { azimuth: number; elevation: number; roll?: number; paneId?: string };
+  "view3d:glide": {
+    azimuth: number;
+    elevation: number;
+    roll?: number;
+    halfHeight?: number;
+    target?: { x: number; y: number; z: number };
+    paneId?: string;
+  };
   /** Orbit this pane by a delta — the ViewCube's drag. */
   "view3d:orbit": { dAzimuth: number; dElevation: number; paneId?: string };
   /** Which pane just became active (spec.md §16.18) — the others drop their border. */

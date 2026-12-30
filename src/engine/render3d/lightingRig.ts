@@ -2,6 +2,11 @@ import { t } from "../../i18n/t";
 import { bus } from "../../ipc/bus";
 import type { Material as DrawingMaterial } from "../scene/material";
 import { solarPosition } from "./solarCalc";
+import {
+  DEFAULT_STYLIZATION_STATE,
+  normalizeStylizationState,
+  type RenderStylizationState,
+} from "./stylization";
 
 export type LightingPresetId = "draft" | "studio" | "daylight" | "warm" | "night" | "overcast" | "showroom";
 export type ProjectionMode = "orthographic" | "perspective";
@@ -219,6 +224,11 @@ export interface LightingRigState {
   readonly backdropTopColor: number;
   readonly aoEnabled: boolean;
   readonly aoIntensity: number;
+  readonly dofAperture: number;
+  readonly dofFocusScale: number;
+  readonly dofFocusDistanceWorld: number | null;
+  readonly bloomIntensity: number;
+  readonly stylization: RenderStylizationState;
   readonly sceneLights: readonly SceneLightSpec[];
   readonly showGizmos: boolean;
   readonly uvScale: number;
@@ -239,6 +249,11 @@ const STUDIO_PHASE2_DEFAULTS = {
   backdropTopColor: 0x0f172a,
   aoEnabled: false,
   aoIntensity: 0.85,
+  dofAperture: 0,
+  dofFocusScale: 1.0,
+  dofFocusDistanceWorld: null as number | null,
+  bloomIntensity: 0,
+  stylization: DEFAULT_STYLIZATION_STATE,
   shadowMapSize: 1024 as ShadowMapSize,
   sceneLights: [] as readonly SceneLightSpec[],
   showGizmos: true,
@@ -528,6 +543,8 @@ export const ENVIRONMENT_LOOK_IDS = [
   "studioWhite",
   "galleryShowroom",
   "moonlitNight",
+  "archInteriorDay",
+  "archInteriorEvening",
 ] as const;
 
 export type EnvironmentLookId = (typeof ENVIRONMENT_LOOK_IDS)[number];
@@ -623,6 +640,27 @@ export const ENVIRONMENT_LOOK_PRESETS: readonly EnvironmentLookPreset[] = [
     solarEnabled: true,
     solarHour: 22.0,
     swatch: ["#020617", "#1e3a8a", "#0f172a"],
+  },
+  {
+    id: "archInteriorDay",
+    preset: "daylight",
+    skyMode: "studioIbl",
+    backdropMode: "solid",
+    exposure: 1.15,
+    solarEnabled: true,
+    solarHour: 13.5,
+    swatch: ["#f8fafc", "#e2e8f0", "#cbd5e1"],
+  },
+  {
+    id: "archInteriorEvening",
+    preset: "warm",
+    skyMode: "studioIbl",
+    backdropMode: "gradient",
+    exposure: 1.12,
+    solarEnabled: false,
+    sunAzimuth: 220,
+    sunElevation: 18,
+    swatch: ["#1e293b", "#f59e0b", "#451a03"],
   },
 ];
 
@@ -782,6 +820,11 @@ export function applyLightingPreset(preset: LightingPresetId): LightingRigState 
     backdropTopColor: currentState.backdropTopColor,
     aoEnabled: currentState.aoEnabled,
     aoIntensity: currentState.aoIntensity,
+    dofAperture: currentState.dofAperture,
+    dofFocusScale: currentState.dofFocusScale,
+    dofFocusDistanceWorld: currentState.dofFocusDistanceWorld,
+    bloomIntensity: currentState.bloomIntensity,
+    stylization: { ...currentState.stylization },
     shadowMapSize: currentState.shadowMapSize ?? 1024,
     sceneLights: currentState.sceneLights,
     showGizmos: currentState.showGizmos,
@@ -794,10 +837,11 @@ export function applyLightingPreset(preset: LightingPresetId): LightingRigState 
 }
 
 export function updateLightingState(
-  patch: Partial<Omit<LightingRigState, "clipPlane" | "solar" | "sectionBox">> & {
+  patch: Partial<Omit<LightingRigState, "clipPlane" | "solar" | "sectionBox" | "stylization">> & {
     clipPlane?: Partial<ClipPlaneState>;
     solar?: Partial<SolarStudyState>;
     sectionBox?: Partial<SectionBoxState>;
+    stylization?: Partial<RenderStylizationState>;
   },
 ): LightingRigState {
   const nextSolar: SolarStudyState = patch.solar
@@ -847,6 +891,18 @@ export function updateLightingState(
     fogDensity: Math.max(0, Math.min(0.002, patch.fogDensity ?? currentState.fogDensity)),
     envRotationDeg: ((patch.envRotationDeg ?? currentState.envRotationDeg) % 360 + 360) % 360,
     aoIntensity: Math.max(0.1, Math.min(2.5, patch.aoIntensity ?? currentState.aoIntensity)),
+    dofAperture: Math.max(0, Math.min(1, patch.dofAperture ?? currentState.dofAperture)),
+    dofFocusScale: Math.max(0.25, Math.min(2.5, patch.dofFocusScale ?? currentState.dofFocusScale)),
+    dofFocusDistanceWorld:
+      patch.dofFocusDistanceWorld !== undefined
+        ? patch.dofFocusDistanceWorld === null
+          ? null
+          : Math.max(0.1, patch.dofFocusDistanceWorld)
+        : currentState.dofFocusDistanceWorld,
+    bloomIntensity: Math.max(0, Math.min(1, patch.bloomIntensity ?? currentState.bloomIntensity)),
+    stylization: patch.stylization
+      ? normalizeStylizationState(patch.stylization, currentState.stylization)
+      : { ...currentState.stylization },
     clipPlane: patch.clipPlane
       ? { ...currentState.clipPlane, ...patch.clipPlane }
       : { ...currentState.clipPlane },

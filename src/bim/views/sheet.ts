@@ -119,6 +119,12 @@ export interface Viewport {
   widthMm?: number;
   /** Optional custom viewport height on paper, in mm (defaults to 70% of sheet height). */
   heightMm?: number;
+  /** Optional PNG/JPEG data URL snapshot for presentation/rendered viewports on a sheet. */
+  renderedImageDataUrl?: string;
+  /** Optional short label for rendered viewports (e.g. "Path Trace" or "Perspective"). */
+  renderedLabel?: string;
+  /** Optional crop fit mode for rendered viewports ("fill" crops to fill, "fit" preserves full frame). */
+  renderedCropMode?: "fill" | "fit";
   /**
    * §12.1's view title — *"the view name, its number on the sheet, and its scale"*.
    *

@@ -18,6 +18,7 @@ import { NativeRtPathTracer } from "./nativeRt";
 import type {
   PathTraceCamera,
   PathTraceEnvironment,
+  PathTraceLight,
   PathTraceSceneSnapshot,
   PathTraceTileRect,
 } from "./sceneSnapshot";
@@ -30,7 +31,15 @@ export interface PathTraceCapabilities {
   readonly adapterName: string;
   readonly hardwareRt: boolean;
   readonly vendor: PathTraceVendor;
-  readonly denoiser?: "optix-ai" | "wgsl-atrous";
+  readonly denoiser?: "optix-ai" | "wgsl-atrous" | "webgl2-atrous";
+  readonly backendApi?: string;
+  readonly driverInfo?: string;
+}
+
+export interface PathTraceMetrics {
+  readonly lastSampleMs: number;
+  readonly avgSampleMs: number;
+  readonly raysPerSec: number;
 }
 
 export interface PathTraceSessionConfig {
@@ -48,12 +57,19 @@ export interface PathTraceSession {
   readonly paused: boolean;
   setPaused(paused: boolean): void;
   setConfig(patch: Partial<PathTraceSessionConfig>): void;
-  updateCameraAndEnv(camera: PathTraceCamera, env: PathTraceEnvironment): void;
+  updateCameraAndEnv(
+    camera: PathTraceCamera,
+    env: PathTraceEnvironment,
+    lights?: readonly PathTraceLight[],
+  ): void;
+  updatePostProcess?(env: PathTraceEnvironment): void;
+  updateMaterials?(materials: readonly PathTraceSceneSnapshot["materials"][number][]): void;
   setTileRect?(tile: PathTraceTileRect | null): void | Promise<void>;
   readPixelsRgba?(): Uint8ClampedArray | Uint8Array | null;
   reset(): void;
   step(): boolean;
   stepAsync?(): Promise<boolean>;
+  getMetrics(): PathTraceMetrics;
   captureDataUrl(): string | null;
   capturePng(): Promise<Uint8Array | null>;
   dispose(): void;
@@ -91,6 +107,8 @@ export async function probeNativeRtCapabilities(): Promise<PathTraceCapabilities
             : res.denoiser === "wgsl-atrous"
               ? "wgsl-atrous"
               : undefined,
+        ...(res.backendApi ? { backendApi: res.backendApi } : {}),
+        ...(res.driverInfo ? { driverInfo: res.driverInfo } : {}),
       };
     }
     return null;
@@ -130,6 +148,7 @@ function probeWebgl2Capabilities(
       adapterName,
       hardwareRt: false,
       vendor: classifyVendor(adapterName),
+      denoiser: "webgl2-atrous",
     };
   } catch {
     return null;
@@ -192,6 +211,7 @@ export function createPathTraceSession(
         adapterName: "WebGL2 GPU",
         hardwareRt: false,
         vendor: "unknown",
+        denoiser: "webgl2-atrous",
       }
     : {
         backend: "cpu-fallback",
@@ -200,10 +220,39 @@ export function createPathTraceSession(
         vendor: "unknown",
       };
 
+  const safeW = Math.max(1, Math.floor(width));
+  const safeH = Math.max(1, Math.floor(height));
+  let lastSampleMs = 0;
+  let totalSampleMs = 0;
+  let timedSamples = 0;
+  let prevStepEndMs = 0;
+  const nowMs = () => (typeof performance !== "undefined" ? performance.now() : Date.now());
+  const recordTiming = (ms: number, count = 1) => {
+    if (count <= 0 || !Number.isFinite(ms) || ms < 0) return;
+    lastSampleMs = ms / count;
+    totalSampleMs += ms;
+    timedSamples += count;
+  };
+  const resetTiming = () => {
+    lastSampleMs = 0;
+    totalSampleMs = 0;
+    timedSamples = 0;
+    prevStepEndMs = 0;
+  };
+  const readMetrics = (): PathTraceMetrics => {
+    const avg = timedSamples > 0 ? totalSampleMs / timedSamples : 0;
+    const raysPerSample = safeW * safeH * (maxBounces + 1);
+    return {
+      lastSampleMs,
+      avgSampleMs: avg,
+      raysPerSec: avg > 0.001 ? raysPerSample / (avg / 1000) : 0,
+    };
+  };
+
   const session: PathTraceSession = {
     capabilities,
-    width: Math.max(1, Math.floor(width)),
-    height: Math.max(1, Math.floor(height)),
+    width: safeW,
+    height: safeH,
     get sampleCount() {
       return gpu ? gpu.sampleCount : cpu!.sampleCount;
     },
@@ -215,6 +264,7 @@ export function createPathTraceSession(
     },
     setPaused(next: boolean) {
       paused = next;
+      prevStepEndMs = 0;
     },
     setConfig(patch: Partial<PathTraceSessionConfig>) {
       if (patch.targetSamples !== undefined) {
@@ -229,11 +279,26 @@ export function createPathTraceSession(
       if (gpu) gpu.setConfig({ maxBounces, denoise });
       else cpu!.setConfig({ maxBounces, denoise });
     },
-    updateCameraAndEnv(camera: PathTraceCamera, env: PathTraceEnvironment) {
-      if (gpu) gpu.updateCameraAndEnv(camera, env);
-      else cpu!.updateCameraAndEnv(camera, env);
+    updateCameraAndEnv(
+      camera: PathTraceCamera,
+      env: PathTraceEnvironment,
+      lights?: readonly PathTraceLight[],
+    ) {
+      resetTiming();
+      if (gpu) gpu.updateCameraAndEnv(camera, env, lights);
+      else cpu!.updateCameraAndEnv(camera, env, lights);
+    },
+    updatePostProcess(env: PathTraceEnvironment) {
+      if (gpu) gpu.updatePostProcess(env);
+      else cpu!.updatePostProcess(env);
+    },
+    updateMaterials(materials: readonly PathTraceSceneSnapshot["materials"][number][]) {
+      resetTiming();
+      if (gpu) gpu.updateMaterials(materials);
+      else cpu!.updateMaterials(materials);
     },
     setTileRect(tile: PathTraceTileRect | null) {
+      resetTiming();
       if (gpu) gpu.setTileRect(tile);
       else cpu!.setTileRect(tile);
     },
@@ -241,6 +306,7 @@ export function createPathTraceSession(
       return gpu ? gpu.readPixelsRgba() : cpu!.readPixelsRgba();
     },
     reset() {
+      resetTiming();
       if (gpu) gpu.reset();
       else cpu!.reset();
     },
@@ -248,9 +314,19 @@ export function createPathTraceSession(
       if (paused) return false;
       const cur = gpu ? gpu.sampleCount : cpu!.sampleCount;
       if (cur >= targetSamples) return false;
+      const t0 = nowMs();
       if (gpu) gpu.stepSample();
       else cpu!.stepSample();
+      const t1 = nowMs();
+      const syncDt = t1 - t0;
+      const gapDt = prevStepEndMs > 0 ? t1 - prevStepEndMs : syncDt;
+      const effectiveDt = gapDt < 2000 ? Math.max(syncDt, gapDt) : syncDt;
+      prevStepEndMs = t1;
+      recordTiming(effectiveDt, 1);
       return true;
+    },
+    getMetrics(): PathTraceMetrics {
+      return readMetrics();
     },
     captureDataUrl(): string | null {
       return gpu ? gpu.captureDataUrl() : cpu!.captureDataUrl();
@@ -297,6 +373,10 @@ export async function createBestPathTraceSession(
         denoise,
       });
       if (native) {
+        let nLastMs = 0;
+        let nTotalMs = 0;
+        let nTimed = 0;
+        const nNow = () => (typeof performance !== "undefined" ? performance.now() : Date.now());
         return {
           capabilities: nativeCaps,
           width: native.width,
@@ -325,16 +405,38 @@ export async function createBestPathTraceSession(
             }
             native.setConfig({ maxBounces, denoise });
           },
-          updateCameraAndEnv(camera: PathTraceCamera, env: PathTraceEnvironment) {
-            native.updateCameraAndEnv(camera, env);
+          updateCameraAndEnv(
+            camera: PathTraceCamera,
+            env: PathTraceEnvironment,
+            lights?: readonly PathTraceLight[],
+          ) {
+            nLastMs = 0;
+            nTotalMs = 0;
+            nTimed = 0;
+            native.updateCameraAndEnv(camera, env, lights);
+          },
+          updatePostProcess(env: PathTraceEnvironment) {
+            native.updatePostProcess(env);
+          },
+          updateMaterials(materials: readonly PathTraceSceneSnapshot["materials"][number][]) {
+            nLastMs = 0;
+            nTotalMs = 0;
+            nTimed = 0;
+            native.updateMaterials(materials);
           },
           setTileRect(tile: PathTraceTileRect | null) {
+            nLastMs = 0;
+            nTotalMs = 0;
+            nTimed = 0;
             return native.setTileRect(tile);
           },
           readPixelsRgba() {
             return native.readPixelsRgba();
           },
           reset() {
+            nLastMs = 0;
+            nTotalMs = 0;
+            nTimed = 0;
             native.reset();
           },
           step(): boolean {
@@ -345,7 +447,24 @@ export async function createBestPathTraceSession(
             const remaining = targetSamples - native.sampleCount;
             if (remaining <= 0) return false;
             const batch = Math.min(4, remaining);
-            return native.stepSample(batch);
+            const t0 = nNow();
+            const ok = await native.stepSample(batch);
+            const dt = nNow() - t0;
+            if (ok && Number.isFinite(dt) && dt >= 0) {
+              nLastMs = dt / batch;
+              nTotalMs += dt;
+              nTimed += batch;
+            }
+            return ok;
+          },
+          getMetrics(): PathTraceMetrics {
+            const avg = nTimed > 0 ? nTotalMs / nTimed : 0;
+            const raysPerSample = native.width * native.height * (maxBounces + 1);
+            return {
+              lastSampleMs: nLastMs,
+              avgSampleMs: avg,
+              raysPerSec: avg > 0.001 ? raysPerSample / (avg / 1000) : 0,
+            };
           },
           captureDataUrl(): string | null {
             return native.captureDataUrl();

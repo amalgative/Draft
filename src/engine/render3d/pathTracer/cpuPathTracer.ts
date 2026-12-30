@@ -11,9 +11,11 @@
  */
 
 import { buildFlatBvh, traceBvhRay, type FlatBvh } from "./bvh";
+import { applyCpuStylizationFrame, isStylizationActive } from "../stylization";
 import type {
   PathTraceCamera,
   PathTraceEnvironment,
+  PathTraceLight,
   PathTraceMaterial,
   PathTraceSceneSnapshot,
   PathTraceTextureAtlas,
@@ -120,6 +122,44 @@ function len3(x: number, y: number, z: number): number {
 
 const INV_PI = 1 / Math.PI;
 
+function sampleEnvMapCpu(
+  dx: number,
+  dy: number,
+  dz: number,
+  env: PathTraceEnvironment,
+): [number, number, number] | null {
+  const em = env.envMap;
+  if (!em || em.width <= 0 || em.height <= 0 || em.data.length < em.width * em.height * 4) {
+    return null;
+  }
+  const w = em.width;
+  const h = em.height;
+  const phi = Math.atan2(dy, dx) + (em.rotationRad ?? 0);
+  const uRaw = 0.5 - phi / (2 * Math.PI);
+  const u = uRaw - Math.floor(uRaw);
+  const v = clamp01(Math.acos(Math.max(-1, Math.min(1, dz))) / Math.PI);
+  const fx = u * w - 0.5;
+  const fy = v * (h - 1);
+  const x0 = ((Math.floor(fx) % w) + w) % w;
+  const x1 = (x0 + 1) % w;
+  const y0 = Math.max(0, Math.min(h - 1, Math.floor(fy)));
+  const y1 = Math.min(h - 1, y0 + 1);
+  const ax = fx - Math.floor(fx);
+  const ay = fy - Math.floor(fy);
+  const d = em.data;
+  const i00 = (y0 * w + x0) * 4;
+  const i10 = (y0 * w + x1) * 4;
+  const i01 = (y1 * w + x0) * 4;
+  const i11 = (y1 * w + x1) * 4;
+  const s = Math.max(0, env.iblIntensity);
+  const ch = (c: number) => {
+    const top = d[i00 + c]! * (1 - ax) + d[i10 + c]! * ax;
+    const bot = d[i01 + c]! * (1 - ax) + d[i11 + c]! * ax;
+    return (top * (1 - ay) + bot * ay) * s;
+  };
+  return [ch(0), ch(1), ch(2)];
+}
+
 function skyRadiance(
   dx: number,
   dy: number,
@@ -127,6 +167,8 @@ function skyRadiance(
   env: PathTraceEnvironment,
   allowSunDisk: boolean,
 ): [number, number, number] {
+  const custom = sampleEnvMapCpu(dx, dy, dz, env);
+  if (custom) return custom;
   const up = dz;
   const sunElev = clamp01(env.sunDir[2]);
   const lowSun = Math.pow(1 - sunElev, 2.2);
@@ -200,6 +242,8 @@ function evalDirectBrdf(
   albR: number, albG: number, albB: number,
   roughness: number,
   metalness: number,
+  clearcoat = 0,
+  clearcoatRoughness = 0.1,
 ): [number, number, number] {
   const ndotl = dot3(nx, ny, nz, lx, ly, lz);
   if (ndotl <= 0) return [0, 0, 0];
@@ -220,11 +264,19 @@ function evalDirectBrdf(
   const kdR = (1 - fr) * (1 - metalness) * INV_PI;
   const kdG = (1 - fg) * (1 - metalness) * INV_PI;
   const kdB = (1 - fb) * (1 - metalness) * INV_PI;
-  return [
-    (kdR * albR + fr * dVis) * ndotl,
-    (kdG * albG + fg * dVis) * ndotl,
-    (kdB * albB + fb * dVis) * ndotl,
-  ];
+  let r = kdR * albR + fr * dVis;
+  let g = kdG * albG + fg * dVis;
+  let b = kdB * albB + fb * dVis;
+  if (clearcoat > 0.001) {
+    const ccAlpha = Math.max(0.002, clearcoatRoughness * clearcoatRoughness);
+    const fc = clearcoat * (0.04 + 0.96 * Math.pow(clamp01(1 - vdoth), 5));
+    const ccSpec = fc * distributionGgx(ndoth, ccAlpha) * visibilitySmithGgx(ndotv, ndotl, ccAlpha);
+    const att = 1 - fc;
+    r = r * att + ccSpec;
+    g = g * att + ccSpec;
+    b = b * att + ccSpec;
+  }
+  return [r * ndotl, g * ndotl, b * ndotl];
 }
 
 function pcgHash(v: number): number {
@@ -368,9 +420,18 @@ function clipRejected(
   py: number,
   pz: number,
   clip: readonly [number, number, number, number] | null,
+  sectionBox?: PathTraceEnvironment["sectionBox"],
 ): boolean {
-  if (!clip) return false;
-  return px * clip[0] + py * clip[1] + pz * clip[2] + clip[3] < 0;
+  if (clip && px * clip[0] + py * clip[1] + pz * clip[2] + clip[3] < 0) return true;
+  if (sectionBox) {
+    if (
+      px < sectionBox.min[0] || py < sectionBox.min[1] || pz < sectionBox.min[2] ||
+      px > sectionBox.max[0] || py > sectionBox.max[1] || pz > sectionBox.max[2]
+    ) {
+      return true;
+    }
+  }
+  return false;
 }
 
 export class CpuPathTracer {
@@ -381,6 +442,8 @@ export class CpuPathTracer {
   private bvh: FlatBvh;
   private accum: Float32Array;
   private denoised: Float32Array;
+  private gAlbedo: Float32Array;
+  private gNormDepth: Float32Array;
   private pixels: Uint8ClampedArray;
   private _sampleCount = 0;
   private config: CpuPathTraceConfig;
@@ -408,6 +471,8 @@ export class CpuPathTracer {
     };
     this.accum = new Float32Array(this.width * this.height * 3);
     this.denoised = new Float32Array(this.width * this.height * 3);
+    this.gAlbedo = new Float32Array(this.width * this.height * 4);
+    this.gNormDepth = new Float32Array(this.width * this.height * 4);
     this.pixels = new Uint8ClampedArray(this.width * this.height * 4);
     this.canvas = options?.canvas ?? null;
     if (this.canvas) {
@@ -427,6 +492,8 @@ export class CpuPathTracer {
 
   reset(): void {
     this.accum.fill(0);
+    this.gAlbedo.fill(0);
+    this.gNormDepth.fill(0);
     this._sampleCount = 0;
   }
 
@@ -440,8 +507,28 @@ export class CpuPathTracer {
     }
   }
 
-  updateCameraAndEnv(camera: PathTraceCamera, env: PathTraceEnvironment): void {
-    this.snapshot = { ...this.snapshot, camera, env };
+  updateCameraAndEnv(
+    camera: PathTraceCamera,
+    env: PathTraceEnvironment,
+    lights?: readonly PathTraceLight[],
+  ): void {
+    this.snapshot = {
+      ...this.snapshot,
+      camera,
+      env,
+      ...(lights !== undefined ? { lights } : {}),
+    };
+    this.reset();
+  }
+
+  updatePostProcess(env: PathTraceEnvironment): void {
+    this.snapshot = { ...this.snapshot, env };
+    this.renderDisplay();
+  }
+
+  updateMaterials(materials: readonly PathTraceSceneSnapshot["materials"][number][]): void {
+    if (materials.length === 0) return;
+    this.snapshot = { ...this.snapshot, materials };
     this.reset();
   }
 
@@ -456,6 +543,7 @@ export class CpuPathTracer {
     anyHit = false,
   ) {
     const clip = this.snapshot.env.clipPlane;
+    const sectionBox = this.snapshot.env.sectionBox;
     let ox = origin[0];
     let oy = origin[1];
     let oz = origin[2];
@@ -469,13 +557,13 @@ export class CpuPathTracer {
         dir,
         1e-4,
         1e30,
-        anyHit && !clip,
+        anyHit && !clip && !sectionBox,
       );
       if (!hit) return null;
       const hx = ox + dir[0] * hit.t;
       const hy = oy + dir[1] * hit.t;
       const hz = oz + dir[2] * hit.t;
-      if (!clipRejected(hx, hy, hz, clip)) {
+      if (!clipRejected(hx, hy, hz, clip, sectionBox)) {
         return { ...hit, t: travelled + hit.t };
       }
       ox = hx + dir[0] * 1e-3;
@@ -546,6 +634,29 @@ export class CpuPathTracer {
           dx = rx / rl;
           dy = ry / rl;
           dz = rz / rl;
+          const ap = camera.apertureRadius ?? 0;
+          const fd = camera.focusDistance ?? 10;
+          if (ap > 1e-6 && fd > 1e-4) {
+            const fwdDot = Math.max(1e-4, dot3(dx, dy, dz, camera.forward[0], camera.forward[1], camera.forward[2]));
+            const tFocus = fd / fwdDot;
+            const fx = ox + dx * tFocus;
+            const fy = oy + dy * tFocus;
+            const fz = oz + dz * tFocus;
+            const lr = Math.sqrt(rng()) * ap;
+            const lphi = 2 * Math.PI * rng();
+            const lx = lr * Math.cos(lphi);
+            const ly = lr * Math.sin(lphi);
+            ox += camera.right[0] * lx + camera.up[0] * ly;
+            oy += camera.right[1] * lx + camera.up[1] * ly;
+            oz += camera.right[2] * lx + camera.up[2] * ly;
+            const ndx = fx - ox;
+            const ndy = fy - oy;
+            const ndz = fz - oz;
+            const ndl = len3(ndx, ndy, ndz);
+            dx = ndx / ndl;
+            dy = ndy / ndl;
+            dz = ndz / ndl;
+          }
         }
 
         const camOx = ox;
@@ -645,6 +756,31 @@ export class CpuPathTracer {
             albG *= srgbToLinear(s[1]);
             albB *= srgbToLinear(s[2]);
           }
+          const aoIdx = mat.aoTexIndex ?? -1;
+          if (aoIdx >= 0) {
+            const aoS = sampleAtlasBilinear(texAtlas, aoIdx, hitU, hitV, mat.uvRepeat, mat.uvOffset)[0];
+            const aoMix = 1 - 0.85 + 0.85 * aoS;
+            albR *= aoMix;
+            albG *= aoMix;
+            albB *= aoMix;
+          }
+          const clearcoat = clamp01(mat.clearcoat ?? 0);
+          const ccRough = Math.max(0.04, clamp01(mat.clearcoatRoughness ?? 0.1));
+          let emR = mat.emissive[0];
+          let emG = mat.emissive[1];
+          let emB = mat.emissive[2];
+          const emIdx = mat.emissiveTexIndex ?? -1;
+          if (emIdx >= 0) {
+            const es = sampleAtlasBilinear(texAtlas, emIdx, hitU, hitV, mat.uvRepeat, mat.uvOffset);
+            const elR = srgbToLinear(es[0]);
+            const elG = srgbToLinear(es[1]);
+            const elB = srgbToLinear(es[2]);
+            if (emR + emG + emB < 1e-4) {
+              emR = elR; emG = elG; emB = elB;
+            } else {
+              emR *= elR; emG *= elG; emB *= elB;
+            }
+          }
 
           let effRoughness = clamp01(mat.roughness);
           if (mat.roughnessTexIndex >= 0) {
@@ -682,14 +818,25 @@ export class CpuPathTracer {
           }
 
           // Emissive contribution
+          if (branch === 0 && bounce === 0) {
+            const gi = (py * width + px) * 4;
+            this.gAlbedo[gi] = clamp01(albR);
+            this.gAlbedo[gi + 1] = clamp01(albG);
+            this.gAlbedo[gi + 2] = clamp01(albB);
+            this.gAlbedo[gi + 3] = 1;
+            this.gNormDepth[gi] = nx;
+            this.gNormDepth[gi + 1] = ny;
+            this.gNormDepth[gi + 2] = nz;
+            this.gNormDepth[gi + 3] = Math.min(1e4, hit.t);
+          }
           if (isFirstOpaque) {
-            directR += thrR * mat.emissive[0];
-            directG += thrG * mat.emissive[1];
-            directB += thrB * mat.emissive[2];
+            directR += thrR * emR;
+            directG += thrG * emG;
+            directB += thrB * emB;
           } else {
-            indirectR += thrR * mat.emissive[0];
-            indirectG += thrG * mat.emissive[1];
-            indirectB += thrB * mat.emissive[2];
+            indirectR += thrR * emR;
+            indirectG += thrG * emG;
+            indirectB += thrB * emB;
           }
 
           const hx = ox + dx * hit.t;
@@ -838,7 +985,7 @@ export class CpuPathTracer {
               const [bR, bG, bB] = evalDirectBrdf(
                 nx, ny, nz, vx, vy, vz,
                 sunJx, sunJy, sunJz,
-                albR, albG, albB, effRoughness, mat.metalness,
+                albR, albG, albB, effRoughness, mat.metalness, clearcoat, ccRough,
               );
               const sunScale = env.sunIntensity * Math.PI;
               const cr = thrR * bR * env.sunColor[0] * shR * sunScale;
@@ -859,8 +1006,8 @@ export class CpuPathTracer {
             let targetY = lt.position[1];
             let targetZ = lt.position[2];
             if (lt.kind === "area") {
-              const su = ((useStratified && li === 0) ? r2AreaX : rng()) * 2 - 1;
-              const sv = ((useStratified && li === 0) ? r2AreaY : rng()) * 2 - 1;
+              const su = (useStratified ? frac(r2AreaX + li * 0.381966) : rng()) * 2 - 1;
+              const sv = (useStratified ? frac(r2AreaY + li * 0.618034) : rng()) * 2 - 1;
               targetX += lt.halfU[0] * su + lt.halfV[0] * sv;
               targetY += lt.halfU[1] * su + lt.halfV[1] * sv;
               targetZ += lt.halfU[2] * su + lt.halfV[2] * sv;
@@ -892,7 +1039,7 @@ export class CpuPathTracer {
             if (Math.max(shLR, shLG, shLB) > 0.001) {
               const [bR, bG, bB] = evalDirectBrdf(
                 nx, ny, nz, vx, vy, vz, ldx, ldy, ldz,
-                albR, albG, albB, effRoughness, mat.metalness,
+                albR, albG, albB, effRoughness, mat.metalness, clearcoat, ccRough,
               );
               const att = (lt.intensity * spotAtt * Math.PI) / (1 + distSq * 0.01);
               const cr = thrR * bR * lt.color[0] * shLR * att;
@@ -906,8 +1053,43 @@ export class CpuPathTracer {
             }
           }
 
-          // Importance-sampled GGX VNDF specular vs Fresnel-weighted Lambertian diffuse bounce
+          // Importance-sampled Clearcoat / GGX VNDF specular vs Fresnel-weighted Lambertian diffuse bounce
           const ndotv = Math.max(1e-4, dot3(nx, ny, nz, vx, vy, vz));
+          const fcView = clearcoat > 0.001
+            ? clearcoat * (0.04 + 0.96 * Math.pow(clamp01(1 - ndotv), 5))
+            : 0;
+          const pCoat = fcView * 0.5;
+          if (pCoat > 0.001 && rng() < pCoat) {
+            const ccAlpha = Math.max(0.002, ccRough * ccRough);
+            const vu1 = useStratified ? r2BrdfX : rng();
+            const vu2 = useStratified ? r2BrdfY : rng();
+            const [rhx, rhy, rhz] = sampleGgxVndf(nx, ny, nz, vx, vy, vz, ccAlpha, vu1, vu2);
+            const vDotH = Math.max(1e-4, dot3(vx, vy, vz, rhx, rhy, rhz));
+            const wx = 2 * vDotH * rhx - vx;
+            const wy = 2 * vDotH * rhy - vy;
+            const wz = 2 * vDotH * rhz - vz;
+            const ndotl = dot3(nx, ny, nz, wx, wy, wz);
+            if (ndotl <= 0) break;
+            const fcH = clearcoat * (0.04 + 0.96 * Math.pow(clamp01(1 - vDotH), 5));
+            const a2c = ccAlpha * ccAlpha;
+            const svc = Math.sqrt(ndotv * ndotv * (1 - a2c) + a2c);
+            const slc = Math.sqrt(ndotl * ndotl * (1 - a2c) + a2c);
+            const g2c = (ndotl * (ndotv + svc)) / Math.max(1e-5, ndotl * svc + ndotv * slc);
+            const wCoat = Math.min(4, (fcH * g2c) / Math.max(0.05, pCoat));
+            thrR *= wCoat;
+            thrG *= wCoat;
+            thrB *= wCoat;
+            const dl = len3(wx, wy, wz);
+            dx = wx / dl; dy = wy / dl; dz = wz / dl;
+            lastBounceSpec = true;
+            pathMaxRough = Math.max(pathMaxRough, ccRough);
+          } else {
+            if (pCoat > 0.001) {
+              const baseScale = (1 - fcView) / Math.max(0.05, 1 - pCoat);
+              thrR *= baseScale;
+              thrG *= baseScale;
+              thrB *= baseScale;
+            }
           const f0R = 0.04 * (1 - mat.metalness) + albR * mat.metalness;
           const f0G = 0.04 * (1 - mat.metalness) + albG * mat.metalness;
           const f0B = 0.04 * (1 - mat.metalness) + albB * mat.metalness;
@@ -951,6 +1133,7 @@ export class CpuPathTracer {
             thrB *= (1 - fvB) * (1 - mat.metalness) * albB * invP;
             lastBounceSpec = false;
             pathMaxRough = Math.max(pathMaxRough, 0.65);
+          }
           }
 
           ox = hx + nx * eps;
@@ -1029,11 +1212,58 @@ export class CpuPathTracer {
 
     const exp = snapshot.env.exposure;
     const tm = snapshot.env.toneMapping;
-    for (let i = 0, p = 0; i < width * height * 3; i += 3, p += 4) {
-      pixels[p] = linearToSrgbByte(toneMapChannel(src[i]! * exp, tm));
-      pixels[p + 1] = linearToSrgbByte(toneMapChannel(src[i + 1]! * exp, tm));
-      pixels[p + 2] = linearToSrgbByte(toneMapChannel(src[i + 2]! * exp, tm));
-      pixels[p + 3] = 255;
+    const bloom = snapshot.env.bloomIntensity ?? 0;
+    for (let py = 0; py < height; py++) {
+      for (let px = 0; px < width; px++) {
+        const i = (py * width + px) * 3;
+        const p = (py * width + px) * 4;
+        let rr = src[i]!;
+        let gg = src[i + 1]!;
+        let bb = src[i + 2]!;
+        if (bloom > 0.001) {
+          let gr = 0;
+          let ggSum = 0;
+          let gb = 0;
+          let wSum = 0;
+          const offs = [[2, 0], [-2, 0], [0, 2], [0, -2]] as const;
+          for (const [ox, oy] of offs) {
+            const sx = Math.max(0, Math.min(width - 1, px + ox));
+            const sy = Math.max(0, Math.min(height - 1, py + oy));
+            const ni = (sy * width + sx) * 3;
+            const nr = src[ni]!;
+            const ng = src[ni + 1]!;
+            const nb = src[ni + 2]!;
+            const l = 0.2126 * nr + 0.7152 * ng + 0.0722 * nb;
+            const k = Math.max(0, Math.min(1, (l - 0.85) / 1.35));
+            gr += nr * k;
+            ggSum += ng * k;
+            gb += nb * k;
+            wSum += 1;
+          }
+          const scale = (bloom * 0.55) / Math.max(1, wSum);
+          rr += gr * scale;
+          gg += ggSum * scale;
+          bb += gb * scale;
+        }
+        pixels[p] = linearToSrgbByte(toneMapChannel(rr * exp, tm));
+        pixels[p + 1] = linearToSrgbByte(toneMapChannel(gg * exp, tm));
+        pixels[p + 2] = linearToSrgbByte(toneMapChannel(bb * exp, tm));
+        pixels[p + 3] = 255;
+      }
+    }
+
+    if (isStylizationActive(snapshot.env.stylization)) {
+      applyCpuStylizationFrame({
+        width,
+        height,
+        pixels,
+        hdrRgb: src,
+        gAlbedo: this.gAlbedo,
+        gNormDepth: this.gNormDepth,
+        exposure: exp,
+        skyHorizon: snapshot.env.skyHorizon,
+        stylization: snapshot.env.stylization!,
+      });
     }
 
     if (this.ctx2d && typeof ImageData !== "undefined") {

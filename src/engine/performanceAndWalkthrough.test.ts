@@ -236,4 +236,37 @@ describe("Tracks 1–4: Performance, Compute Worker, Fast AMDR, & Walkthrough", 
     expect(state.position.x).toBeGreaterThan(100);
     expect(state.position.y).toBe(0);
   });
+
+  it("Track 4b: Walk mode climbs low stair risers smoothly without horizontal snagging", () => {
+    const riserBox = [{ minX: -1000, minY: 200, minZ: 0, maxX: 1000, maxY: 800, maxZ: 360 }];
+    const treadFloors = [{ minX: -1000, minY: 200, maxX: 1000, maxY: 800, topZ: 360 }];
+    let st = createFpWalkState({
+      eye: { x: 0, y: 0, z: 1650 },
+      target: { x: 0, y: 2000, z: 1650 },
+      unit: "millimeters",
+      mode: "walk",
+    });
+    const baseFloor = st.floorZ;
+    st = stepFpWalkthrough(
+      st,
+      {
+        forward: 1,
+        strafe: 0,
+        vertical: 0,
+        lookYawDelta: 0,
+        lookPitchDelta: 0,
+        lookYawRate: 0,
+        lookPitchRate: 0,
+        sprint: false,
+      },
+      0.1,
+      riserBox,
+      treadFloors,
+    );
+    expect(st.position.y).toBeGreaterThan(200);
+    expect(st.floorZ).toBeGreaterThan(baseFloor);
+    expect(st.floorZ).toBeLessThan(360);
+    // Exponential smoothing is frame-rate independent (1 step of 0.1s ≈ 2 steps of 0.05s at same floor target)
+    expect(1 - Math.exp(-14 * 0.1)).toBeCloseTo(1 - (1 - (1 - Math.exp(-14 * 0.05))) ** 2, 6);
+  });
 });

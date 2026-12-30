@@ -82,6 +82,7 @@ const RESIDUAL_NAMESPACE_GROUP: Record<string, string> = {
   file: "menu:File",
   version: "menu:File",
   view: "menu:View",
+  help: "menu:Help",
 };
 
 /**

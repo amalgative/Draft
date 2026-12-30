@@ -253,11 +253,21 @@ export const supportCommand: CommandDef = {
   },
 };
 
+export const shortcutsCommand: CommandDef = {
+  id: "help.shortcuts",
+  title: "Keyboard & Trackpad Shortcuts",
+  aliases: ["shortcuts", "keys", "cheatsheet"],
+  async run() {
+    bus.emit("ui:shortcuts", { open: true });
+  },
+};
+
 export const helpCommands = [
   documentationCommand,
   eulaCommand,
   aboutCommand,
   acknowledgementsCommand,
+  shortcutsCommand,
   reportIssueCommand,
   requestFeatureCommand,
   openIssueOnGitHubCommand,

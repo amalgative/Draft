@@ -44,6 +44,7 @@ import {
 } from "../state/familyEditSession";
 import { BimFamilyEditBanner } from "../ui/BimFamilyEditBanner";
 import { BimFamiliesPanel } from "../ui/BimFamiliesPanel";
+import { BimFamilyEditorModal } from "../ui/BimFamilyEditorModal";
 
 function setupHost() {
   let n = 0;
@@ -260,5 +261,34 @@ describe("Track A — BIM Family Canvas Editor (.amfam)", () => {
     act(() => saveBtn.click());
     expect(familyEditFor(openTab!.id)).toBeUndefined();
     expect(activeDocument()?.drawing.id).toBe(d.id);
+  });
+
+  it("toggles live between mm and in in BimFamilyEditorModal without changing host units", () => {
+    const { d } = setupHost();
+    const host = document.createElement("div");
+    document.body.appendChild(host);
+    const root: Root = createRoot(host);
+    cleanups.push(() => act(() => root.unmount()));
+
+    act(() => root.render(<BimFamilyEditorModal open drawing={d} onClose={() => {}} />));
+    const widthInput = document.body.querySelector<HTMLInputElement>('[data-testid="bim-family-editor-width"]');
+    const mmBtn = document.body.querySelector<HTMLButtonElement>('[data-testid="bim-family-editor-unit-mm"]')!;
+    const inBtn = document.body.querySelector<HTMLButtonElement>('[data-testid="bim-family-editor-unit-in"]')!;
+    expect(mmBtn).not.toBeNull();
+    expect(inBtn).not.toBeNull();
+    if (widthInput) {
+      const mmVal = Number(widthInput.value);
+      expect(mmVal).toBeCloseTo(1000, 1);
+      act(() => inBtn.click());
+      const inVal = Number(widthInput.value);
+      expect(inVal).toBeCloseTo(1000 / 25.4, 1);
+      act(() => mmBtn.click());
+      expect(Number(widthInput.value)).toBeCloseTo(1000, 1);
+    } else {
+      act(() => inBtn.click());
+      expect(inBtn.getAttribute("aria-pressed")).toBe("true");
+      act(() => mmBtn.click());
+      expect(mmBtn.getAttribute("aria-pressed")).toBe("true");
+    }
   });
 });

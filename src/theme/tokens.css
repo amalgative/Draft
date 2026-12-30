@@ -7965,3 +7965,25 @@ legend > .menu-chord {
 .graph-quick-add {
   z-index: 25;
 }
+
+/* Compact density for 14"-16" MacBook and laptop viewports */
+@media (max-width: 1440px), (max-height: 900px) {
+  .workspace-mode-trigger {
+    height: calc(20px * var(--ui-scale));
+    padding: 0 7px;
+    font-size: 11px;
+  }
+
+  .ribbon-tabs {
+    padding-block: 0;
+  }
+
+  .ribbon-tab {
+    padding-inline: 8px;
+    padding-block: 3px;
+  }
+
+  .status-bar {
+    gap: 4px;
+  }
+}

@@ -121,6 +121,7 @@ const NOT_A_SETTING: Record<string, string> = {
   visualStyleBackgrounds: "Edited via Settings → Appearance → Viewport Colors editor (computed-key setDrafting writes)",
   externalCodeEditor: "Edited via Settings → Interface → External Editor schema row (computed-key setDrafting writes)",
   externalCodeEditorCustom: "Edited via Settings → Interface → External Editor schema row (computed-key setDrafting writes)",
+  trackpadNav3d: "Edited via Settings schema row (computed-key setDrafting writes)",
 };
 
 /**

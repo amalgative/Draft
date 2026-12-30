@@ -19,6 +19,11 @@ import {
   type VisualStyle,
 } from "../engine/render3d/visualStyle";
 import {
+  TRACKPAD_NAV_MODES,
+  type TrackpadNavMode,
+} from "../engine/render3d/trackpadNav";
+export { TRACKPAD_NAV_MODES, type TrackpadNavMode };
+import {
   DEFAULT_PERFORMANCE_MODE,
   type PerformanceMode,
 } from "../engine/performanceMode";
@@ -775,6 +780,11 @@ export interface DraftingSettings {
    */
   orbitFree: boolean;
   /**
+   * 3D trackpad wheel navigation mode: `"auto"` detects pixel-mode two-finger
+   * swipes for orbit/pan while keeping notched mouse wheels as zoom.
+   */
+  trackpadNav3d: TrackpadNavMode;
+  /**
    * §11.7's workspaces. `lastLayout` is AUTOMATIC — rearrange anything and it
    * comes back next launch, which is what makes the panels stable. Named
    * workspaces are EXPLICIT saves, switched by command. Conflating them means a
@@ -1204,6 +1214,7 @@ export const useSettingsStore = create<SettingsStore>((set) => ({
     corner3dWidth: CORNER3D_DEFAULT.width,
     corner3dHeight: CORNER3D_DEFAULT.height,
     orbitFree: false,
+    trackpadNav3d: "auto",
     lastLayout: null,
     panelWidths: {},
     // The Sheet panel opens by itself on a sheet until a drafter closes it there.

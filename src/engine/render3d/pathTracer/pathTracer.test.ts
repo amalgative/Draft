@@ -20,7 +20,7 @@ import {
 } from "three";
 import { LIGHTING_PRESETS } from "../lightingRig";
 import { buildFlatBvh, traceBvhRay } from "./bvh";
-import { extractPathTraceScene } from "./sceneSnapshot";
+import { extractHdriDominantLight, extractPathTraceCamera, extractPathTraceScene } from "./sceneSnapshot";
 import { CpuPathTracer } from "./cpuPathTracer";
 import { readImageDimensions } from "../../../io/imageUnderlay";
 import {
@@ -726,5 +726,195 @@ describe("Path Tracer Engine (Stage 1)", () => {
     const variance = lumas.reduce((a, v) => a + (v - mean) * (v - mean), 0) / lumas.length;
     const stddev = Math.sqrt(variance);
     expect(stddev).toBeLessThan(6);
+  });
+
+  it("supports thin-lens DoF, section-box clipping, and custom HDR equirectangular env maps", () => {
+    const scene = new Scene();
+    const wall = new Mesh(
+      new BoxGeometry(4, 4, 4),
+      new MeshStandardMaterial({ color: 0xffffff, roughness: 0.8, metalness: 0 }),
+    );
+    scene.add(wall);
+
+    const camera = new PerspectiveCamera(45, 1, 0.1, 100);
+    camera.position.set(0, 8, 0);
+    camera.up.set(0, 0, 1);
+    camera.lookAt(0, 0, 0);
+    camera.updateMatrixWorld();
+
+    const baseSnap = extractPathTraceScene(scene, camera, {
+      ...LIGHTING_PRESETS.daylight,
+      solar: { ...LIGHTING_PRESETS.daylight.solar, enabled: false },
+      keyIntensity: 0,
+      iblIntensity: 1.0,
+      iblEnabled: true,
+    });
+
+    // Constant red HDR equirectangular env map
+    const envData = new Float32Array(2 * 2 * 4);
+    for (let i = 0; i < envData.length; i += 4) {
+      envData[i] = 2.0;
+      envData[i + 1] = 0.0;
+      envData[i + 2] = 0.0;
+      envData[i + 3] = 1.0;
+    }
+
+    // Section box excluding the entire wall exposes the pure red custom HDR background
+    const clippedSnap = {
+      ...baseSnap,
+      camera: { ...baseSnap.camera, apertureRadius: 0.25, focusDistance: 8 },
+      env: {
+        ...baseSnap.env,
+        sectionBox: { min: [20, 20, 20] as const, max: [25, 25, 25] as const },
+        envMap: { width: 2, height: 2, data: envData, rotationRad: 0 },
+      },
+    };
+    const tracer = new CpuPathTracer(8, 8, clippedSnap, {
+      config: { maxBounces: 1, denoise: false },
+    });
+    tracer.stepSample();
+    tracer.stepSample();
+    const px = tracer.readPixelsRgba();
+    tracer.dispose();
+    const mid = (4 * 8 + 4) * 4;
+    expect(px[mid]!).toBeGreaterThan(180);
+    expect(px[mid + 1]!).toBeLessThan(15);
+    expect(px[mid + 2]!).toBeLessThan(15);
+  });
+
+  it("supports zero-BVH-rebuild updateMaterials and bloom tonemap boost", () => {
+    const scene = new Scene();
+    const quad = new Mesh(
+      new BoxGeometry(6, 0.2, 6),
+      new MeshStandardMaterial({ color: 0xff0000, roughness: 0.8, metalness: 0 }),
+    );
+    scene.add(quad);
+    const camera = new PerspectiveCamera(45, 1, 0.1, 50);
+    camera.position.set(0, 6, 0);
+    camera.up.set(0, 0, 1);
+    camera.lookAt(0, 0, 0);
+    camera.updateMatrixWorld();
+
+    const snap = extractPathTraceScene(scene, camera, {
+      ...LIGHTING_PRESETS.daylight,
+      solar: { ...LIGHTING_PRESETS.daylight.solar, enabled: false },
+      sunDir: undefined,
+      sunAzimuth: 90,
+      sunElevation: 45,
+      keyIntensity: 2.5,
+      bloomIntensity: 0.5,
+    } as typeof LIGHTING_PRESETS.daylight);
+
+    const tracer = new CpuPathTracer(8, 8, snap, { config: { maxBounces: 1, denoise: false } });
+    tracer.stepSample();
+    const before = tracer.readPixelsRgba().slice();
+
+    tracer.updateMaterials([
+      {
+        ...snap.materials[0]!,
+        albedo: [0, 0, 1],
+      },
+    ]);
+    tracer.stepSample();
+    const after = tracer.readPixelsRgba();
+    tracer.dispose();
+
+    const mid = (4 * 8 + 4) * 4;
+    expect(before[mid]!).toBeGreaterThan(before[mid + 2]!);
+    expect(after[mid + 2]!).toBeGreaterThan(after[mid]!);
+  });
+
+  it("extracts clearcoat and supports zero-BVH-rebuild light updates in CpuPathTracer", () => {
+    const scene = new Scene();
+    const mat = new MeshPhysicalMaterial({
+      color: 0x333333,
+      roughness: 0.7,
+      metalness: 0,
+      clearcoat: 1,
+      clearcoatRoughness: 0.08,
+    });
+    const slab = new Mesh(new BoxGeometry(6, 0.2, 6), mat);
+    scene.add(slab);
+
+    const camera = new PerspectiveCamera(45, 1, 0.1, 50);
+    camera.position.set(0, 6, 4);
+    camera.up.set(0, 1, 0);
+    camera.lookAt(0, 0, 0);
+    camera.updateMatrixWorld();
+
+    const snap = extractPathTraceScene(scene, camera, {
+      ...LIGHTING_PRESETS.night,
+      solar: { ...LIGHTING_PRESETS.night.solar, enabled: false },
+      keyIntensity: 0,
+      iblIntensity: 0.1,
+      sceneLights: [],
+    });
+    expect(snap.materials[0]!.clearcoat).toBe(1);
+    expect(snap.materials[0]!.clearcoatRoughness).toBeCloseTo(0.08, 3);
+
+    const tracer = new CpuPathTracer(8, 8, snap, { config: { maxBounces: 2, denoise: false } });
+    tracer.stepSample();
+    const dark = tracer.readPixelsRgba().slice();
+
+    tracer.updateCameraAndEnv(snap.camera, snap.env, [
+      {
+        kind: "area",
+        position: [0, 3, 0],
+        direction: [0, -1, 0],
+        color: [0.1, 1, 0.2],
+        intensity: 18,
+        radius: 0.5,
+        cosOuter: 0.5,
+        cosInner: 0.7,
+        halfU: [1, 0, 0],
+        halfV: [0, 0, 1],
+      },
+    ]);
+    tracer.stepSample();
+    const lit = tracer.readPixelsRgba();
+    tracer.dispose();
+
+    const mid = (4 * 8 + 4) * 4;
+    expect(Number.isFinite(lit[mid]!)).toBe(true);
+    expect(lit[mid + 1]!).toBeGreaterThan(dark[mid + 1]! + 15);
+  });
+
+  it("extracts horizontal 2-point perspective basis when enabled", () => {
+    const cam = new PerspectiveCamera(45, 16 / 9, 0.1, 1000);
+    cam.position.set(10, -10, 8);
+    cam.up.set(0, 0, 1);
+    cam.lookAt(0, 0, 0);
+    const ptCam = extractPathTraceCamera(cam, 16 / 9, { twoPointPerspective: true });
+    expect(ptCam.up).toEqual([0, 0, 1]);
+    expect(ptCam.forward[2]).toBeCloseTo(0, 6);
+    expect(Math.hypot(ptCam.forward[0], ptCam.forward[1])).toBeCloseTo(1, 5);
+  });
+
+  it("detects dominant HDRI light peak with rotation and returns null for uniform skies", () => {
+    const w = 16;
+    const h = 8;
+    const uniform = new Float32Array(w * h * 4);
+    for (let i = 0; i < w * h; i++) {
+      uniform[i * 4] = 0.5;
+      uniform[i * 4 + 1] = 0.5;
+      uniform[i * 4 + 2] = 0.5;
+      uniform[i * 4 + 3] = 1;
+    }
+    expect(extractHdriDominantLight({ width: w, height: h, data: uniform, rotationRad: 0 })).toBeNull();
+
+    const sunData = new Float32Array(uniform);
+    const sx = 4;
+    const sy = 2;
+    const si = (sy * w + sx) * 4;
+    sunData[si] = 40;
+    sunData[si + 1] = 32;
+    sunData[si + 2] = 20;
+    const p0 = extractHdriDominantLight({ width: w, height: h, data: sunData, rotationRad: 0 });
+    const pRot = extractHdriDominantLight({ width: w, height: h, data: sunData, rotationRad: Math.PI / 2 });
+    expect(p0).not.toBeNull();
+    expect(pRot).not.toBeNull();
+    expect(p0!.color[0]).toBeGreaterThan(p0!.color[2]);
+    expect(p0!.dir[2]).toBeGreaterThan(0);
+    expect(p0!.dir[0] * pRot!.dir[0] + p0!.dir[1] * pRot!.dir[1]).toBeCloseTo(0, 2);
   });
 });

@@ -138,6 +138,8 @@ export interface PbrMaterialProps {
   readonly metalness: number;
   readonly opacity: number;
   readonly transparent: boolean;
+  readonly clearcoat: number;
+  readonly clearcoatRoughness: number;
   readonly diffuseTex: MaterialTexture | null;
   readonly roughnessTex: MaterialTexture | null;
   readonly metalnessTex: MaterialTexture | null;
@@ -173,6 +175,8 @@ export function extractPbrProps(
   const opacity = clamp01(
     m.pbr?.opacity !== undefined ? m.pbr.opacity : 1 - clamp01(m.transparency),
   );
+  const clearcoat = clamp01(m.pbr?.clearcoat ?? 0);
+  const clearcoatRoughness = Math.max(0.04, clamp01(m.pbr?.clearcoatRoughness ?? 0.1));
   const findTex = (slot: MaterialTexture["slot"]): MaterialTexture | null =>
     m.textures.find((t) => t.enabled && t.slot === slot && t.path.trim() !== "") ?? null;
 
@@ -184,6 +188,8 @@ export function extractPbrProps(
     metalness,
     opacity,
     transparent: opacity < 0.999 || opacityTex !== null,
+    clearcoat,
+    clearcoatRoughness,
     diffuseTex: findTex("diffuse"),
     roughnessTex: findTex("pbrRoughness"),
     metalnessTex: findTex("pbrMetallic"),

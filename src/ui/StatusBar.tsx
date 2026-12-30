@@ -1055,6 +1055,29 @@ export function StatusBar({
       )}
       <button
         type="button"
+        data-testid="status-bar-shortcuts-btn"
+        aria-label={t("shortcuts.triggerTitle")}
+        title={t("shortcuts.triggerTitle")}
+        onClick={() => bus.emit("ui:shortcuts", { open: true })}
+        style={{
+          font: "inherit",
+          fontWeight: 600,
+          fontSize: 11,
+          display: "inline-flex",
+          alignItems: "center",
+          justifyContent: "center",
+          lineHeight: 1,
+          padding: "2px 6px",
+          border: "1px solid transparent",
+          background: "transparent",
+          color: "var(--text-dim)",
+          cursor: "pointer",
+        }}
+      >
+        ?
+      </button>
+      <button
+        type="button"
         aria-label={t("shell.aria.settings")}
         title={t("shell.aria.settings")}
         // Anchored to the BUTTON's rect, not the cursor: activating it from the

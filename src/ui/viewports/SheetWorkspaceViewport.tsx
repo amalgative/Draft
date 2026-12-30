@@ -35,6 +35,7 @@ import { sheetMargins } from "../../engine/scene/plotPresets";
 import { printableArea } from "../../engine/scene/viewportArrangement";
 import { viewportViewOf } from "../../engine/render/viewportProjection";
 import { PRESET_VIEWS } from "../../engine/render3d/views";
+import { captureActive3DRender } from "../../engine/render3d/renderCapture";
 import { AddEntitiesCommand, ModifyEntitiesCommand } from "../../engine/commands/entityCommands";
 import { DuplicateLayoutCommand, ReorderLayoutCommand } from "../../engine/commands/layoutCommands";
 import { historyFor } from "../../engine/commands/historyFor";
@@ -93,6 +94,7 @@ type BimDragState =
   | {
       readonly kind: "resize";
       readonly vpId: string;
+      readonly corner: "nw" | "ne" | "sw" | "se";
       readonly startClientX: number;
       readonly startClientY: number;
       readonly startLeft: number;
@@ -126,6 +128,15 @@ type CadDragState =
       readonly curW: number;
       readonly curH: number;
     };
+
+function pngBytesToDataUrl(bytes: Uint8Array): string {
+  let binary = "";
+  const chunk = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunk) {
+    binary += String.fromCharCode(...bytes.subarray(i, Math.min(bytes.length, i + chunk)));
+  }
+  return "data:image/png;base64," + btoa(binary);
+}
 
 function downloadPdfBytes(bytes: Uint8Array, fileName: string): void {
   if (typeof URL === "undefined" || typeof URL.createObjectURL !== "function") return;
@@ -161,7 +172,7 @@ function BimSheetSvg({
   snapGuides?: { readonly x?: number; readonly y?: number } | null;
   onSelectVp?: (vpId: string | null) => void;
   onStartMove?: (vpId: string, cx: number, cy: number, e: React.PointerEvent) => void;
-  onStartResize?: (vpId: string, left: number, top: number, w: number, h: number, e: React.PointerEvent) => void;
+  onStartResize?: (vpId: string, corner: "nw" | "ne" | "sw" | "se", left: number, top: number, w: number, h: number, e: React.PointerEvent) => void;
 }) {
   const { width, height } = preview.size;
   const toSvgY = (yMm: number) => height - yMm;
@@ -219,10 +230,15 @@ function BimSheetSvg({
         </g>
       )}
       {preview.viewports.map((vpItem) => {
-        const { vp, box, miniLines, titleText, scaleText } = vpItem;
+        const { vp, box, miniLines, titleText, scaleText, isSchedule, scheduleRowCount, renderedImageDataUrl, renderedLabel } = vpItem;
         const svgX = box.x;
         const svgY = toSvgY(box.y + box.height);
         const isSel = selectedVpId === vp.id;
+        const displayTitle = isSchedule && scheduleRowCount !== undefined
+          ? titleText + " (" + scheduleRowCount + ")"
+          : renderedLabel
+            ? titleText + " · " + renderedLabel
+            : titleText;
         return (
           <g
             key={vp.id}
@@ -234,27 +250,51 @@ function BimSheetSvg({
               onStartMove?.(vp.id, box.cx, box.cy, e);
             }}
           >
+            {renderedImageDataUrl && (
+              <image
+                href={renderedImageDataUrl}
+                x={svgX}
+                y={svgY}
+                width={box.width}
+                height={box.height}
+                preserveAspectRatio={vp.renderedCropMode === "fit" ? "xMidYMid meet" : "xMidYMid slice"}
+              />
+            )}
             <rect
               x={svgX}
               y={svgY}
               width={box.width}
               height={box.height}
-              fill={isSel ? "rgba(59,130,246,0.06)" : "rgba(241,245,249,0.5)"}
+              fill={renderedImageDataUrl ? "none" : isSel ? "rgba(59,130,246,0.06)" : "rgba(241,245,249,0.5)"}
               stroke={isSel ? "#2563eb" : "#64748b"}
               strokeWidth={isSel ? (interactive ? 2.2 : 3) : interactive ? 1 : 1.6}
-              strokeDasharray={isSel ? undefined : "6 3"}
+              strokeDasharray={renderedImageDataUrl || isSel ? undefined : "6 3"}
             />
-            {miniLines.map((ln, i) => (
-              <line
-                key={i}
-                x1={ln.x1}
-                y1={toSvgY(ln.y1)}
-                x2={ln.x2}
-                y2={toSvgY(ln.y2)}
-                stroke={ln.accent ? "#0284c7" : "#1e293b"}
-                strokeWidth={ln.accent ? 1.2 : 0.8}
-              />
-            ))}
+            {!renderedImageDataUrl &&
+              miniLines.map((ln, i) => (
+                <line
+                  key={i}
+                  x1={ln.x1}
+                  y1={toSvgY(ln.y1)}
+                  x2={ln.x2}
+                  y2={toSvgY(ln.y2)}
+                  stroke={ln.accent ? "#0284c7" : "#1e293b"}
+                  strokeWidth={ln.accent ? 1.2 : 0.8}
+                />
+              ))}
+            {isSchedule && scheduleRowCount !== undefined && (
+              <text
+                x={svgX + box.width - 8}
+                y={svgY + 12}
+                fontSize={interactive ? 8.5 : 10}
+                fill="#0284c7"
+                fontWeight={600}
+                textAnchor="end"
+                fontFamily="system-ui, sans-serif"
+              >
+                {t("sheetStudio.scheduleRowsBadge", { count: String(scheduleRowCount) })}
+              </text>
+            )}
             {interactive && (
               <text
                 x={svgX + 6}
@@ -264,23 +304,31 @@ function BimSheetSvg({
                 fontWeight={600}
                 fontFamily="system-ui, sans-serif"
               >
-                {titleText + "  " + scaleText}
+                {displayTitle + "  " + scaleText}
               </text>
             )}
-            {interactive && isSel && (
-              <rect
-                x={svgX + box.width - 10}
-                y={svgY + box.height - 10}
-                width={10}
-                height={10}
-                fill="#2563eb"
-                style={{ cursor: "nwse-resize" }}
-                onPointerDown={(e) => {
-                  e.stopPropagation();
-                  onStartResize?.(vp.id, svgX, svgY, box.width, box.height, e);
-                }}
-              />
-            )}
+            {interactive && isSel &&
+              ([
+                ["nw", svgX, svgY, "nwse-resize"],
+                ["ne", svgX + box.width - 10, svgY, "nesw-resize"],
+                ["sw", svgX, svgY + box.height - 10, "nesw-resize"],
+                ["se", svgX + box.width - 10, svgY + box.height - 10, "nwse-resize"],
+              ] as const).map(([corner, hx, hy, cursor]) => (
+                <rect
+                  key={corner}
+                  data-testid={"sheets-studio-resize-" + corner}
+                  x={hx}
+                  y={hy}
+                  width={10}
+                  height={10}
+                  fill="#2563eb"
+                  style={{ cursor }}
+                  onPointerDown={(e) => {
+                    e.stopPropagation();
+                    onStartResize?.(vp.id, corner, svgX, svgY, box.width, box.height, e);
+                  }}
+                />
+              ))}
           </g>
         );
       })}
@@ -578,22 +626,47 @@ export function SheetWorkspaceViewport({
         }
         vp.at = { x: cx, y: cy };
       } else {
-        let w = Math.max(60, snapPaperMm(bimDrag.startW + dxMm, SHEET_GRID_SNAP_MM));
-        let h = Math.max(45, snapPaperMm(bimDrag.startH - dyMm, SHEET_GRID_SNAP_MM));
-        if (snapToMargins) {
-          if (Math.abs(bimDrag.startLeft + w - (size.width - marginMm)) <= snapTolMm) {
-            w = Math.max(60, size.width - marginMm - bimDrag.startLeft);
+        const rightEdge = bimDrag.startLeft + bimDrag.startW;
+        const bottomEdge = bimDrag.startTop + bimDrag.startH;
+        const dyTop = -dyMm;
+        let left = bimDrag.startLeft;
+        let top = bimDrag.startTop;
+        let w = bimDrag.startW;
+        let h = bimDrag.startH;
+        if (bimDrag.corner === "se" || bimDrag.corner === "ne") {
+          w = Math.max(60, snapPaperMm(bimDrag.startW + dxMm, SHEET_GRID_SNAP_MM));
+          if (snapToMargins && Math.abs(left + w - (size.width - marginMm)) <= snapTolMm) {
+            w = Math.max(60, size.width - marginMm - left);
             gx = size.width - marginMm;
           }
-          if (Math.abs(bimDrag.startTop + h - (size.height - marginMm)) <= snapTolMm) {
-            h = Math.max(45, size.height - marginMm - bimDrag.startTop);
-            gy = size.height - marginMm;
+        } else {
+          w = Math.max(60, snapPaperMm(bimDrag.startW - dxMm, SHEET_GRID_SNAP_MM));
+          left = rightEdge - w;
+          if (snapToMargins && Math.abs(left - marginMm) <= snapTolMm) {
+            left = marginMm;
+            w = Math.max(60, rightEdge - left);
+            gx = marginMm;
           }
         }
-        const bottomMm = size.height - (bimDrag.startTop + h);
+        if (bimDrag.corner === "se" || bimDrag.corner === "sw") {
+          h = Math.max(45, snapPaperMm(bimDrag.startH + dyTop, SHEET_GRID_SNAP_MM));
+          if (snapToMargins && Math.abs(top + h - (size.height - marginMm)) <= snapTolMm) {
+            h = Math.max(45, size.height - marginMm - top);
+            gy = size.height - marginMm;
+          }
+        } else {
+          h = Math.max(45, snapPaperMm(bimDrag.startH - dyTop, SHEET_GRID_SNAP_MM));
+          top = bottomEdge - h;
+          if (snapToMargins && Math.abs(top - marginMm) <= snapTolMm) {
+            top = marginMm;
+            h = Math.max(45, bottomEdge - top);
+            gy = marginMm;
+          }
+        }
+        const bottomMm = size.height - (top + h);
         vp.widthMm = w;
         vp.heightMm = h;
-        vp.at = { x: bimDrag.startLeft + w / 2, y: bottomMm + h / 2 };
+        vp.at = { x: left + w / 2, y: bottomMm + h / 2 };
       }
       clampViewportToSheet(vp, size, tb);
       setSnapGuides(gx !== undefined || gy !== undefined ? { x: gx, y: gy } : null);
@@ -907,7 +980,7 @@ export function SheetWorkspaceViewport({
     const fieldsByCat: Record<typeof scheduleCat, string[]> = {
       door: ["mark", "type", "level", "width", "height"],
       window: ["mark", "type", "level", "width", "height", "sillHeight"],
-      room: ["number", "name", "level"],
+      room: ["number", "name", "level", "area"],
       wall: ["type", "level", "thickness", "height", "structural"],
       column: ["type", "level", "width", "depth", "structural"],
     };
@@ -934,6 +1007,37 @@ export function SheetWorkspaceViewport({
       setSelectedVpId(res.viewport.id);
       notifyBimState(drawing);
     }
+  };
+
+  const createAndPlaceRenderedView = async () => {
+    if (!bimState || !activeBimSheet) return;
+    const model = bimState.model;
+    const png = await captureActive3DRender(1280, 720).catch(() => null);
+    const dataUrl = png && png.length > 0 ? pngBytesToDataUrl(png) : undefined;
+    const count = model.views().filter((v) => v.type === "threeD").length + 1;
+    const viewName = t("sheetStudio.renderedViewDefaultName") + " " + count;
+    const v = makeView(model.mint(), viewName, "threeD");
+    model.addView(v);
+    const slot = nextViewportPlacement(model, activeBimSheet);
+    const vp = {
+      id: model.mint(),
+      viewId: v.id,
+      at: slot.at,
+      widthMm: slot.widthMm,
+      heightMm: slot.heightMm,
+      showTitle: true,
+      ...(dataUrl ? { renderedImageDataUrl: dataUrl, renderedLabel: t("sheetStudio.renderedLabel") } : {}),
+    };
+    activeBimSheet.viewports.push(vp);
+    autoArrangeSheetViewports(model, activeBimSheet);
+    setSelectedVpId(vp.id);
+    notifyBimState(drawing);
+    bus.emit("cli:output", {
+      text: dataUrl
+        ? t("sheetStudio.renderedViewPlaced", { sheet: activeBimSheet.number })
+        : t("sheetStudio.renderedViewPlaceholder", { sheet: activeBimSheet.number }),
+      kind: "info",
+    });
   };
 
   const addDetailStamp = (kind: DetailStampKind) => {
@@ -1973,8 +2077,8 @@ export function SheetWorkspaceViewport({
                           onStartMove={(vpId, cx, cy, e) => {
                             setBimDrag({ kind: "move", vpId, startClientX: e.clientX, startClientY: e.clientY, startCx: cx, startCy: cy });
                           }}
-                          onStartResize={(vpId, left, top, w, h, e) => {
-                            setBimDrag({ kind: "resize", vpId, startClientX: e.clientX, startClientY: e.clientY, startLeft: left, startTop: top, startW: w, startH: h });
+                          onStartResize={(vpId, corner, left, top, w, h, e) => {
+                            setBimDrag({ kind: "resize", vpId, corner, startClientX: e.clientX, startClientY: e.clientY, startLeft: left, startTop: top, startW: w, startH: h });
                           }}
                         />
                         {dragHud && (
@@ -2198,6 +2302,14 @@ export function SheetWorkspaceViewport({
                   >
                     {t("sheetStudio.addDetailCallout")}
                   </button>
+                  <button
+                    type="button"
+                    data-testid="sheet-studio-add-rendered-view"
+                    style={toolBtn(false)}
+                    onClick={() => void createAndPlaceRenderedView().catch(() => {})}
+                  >
+                    {t("sheetStudio.addRenderedView")}
+                  </button>
                   <div style={{ display: "flex", gap: 4, flexWrap: "wrap", marginTop: 2 }}>
                     <button
                       type="button"
@@ -2284,6 +2396,33 @@ export function SheetWorkspaceViewport({
                       {t("sheetStudio.selectedVpHeading")}
                     </div>
                     <div style={{ fontSize: 11.5, fontWeight: 600 }}>{selectedBimView.name}</div>
+                    {selectedBimVp.renderedImageDataUrl && (
+                      <div style={{ display: "flex", gap: 4 }}>
+                        <button
+                          type="button"
+                          data-testid="sheet-studio-rendered-crop-mode"
+                          style={{ ...toolBtn(selectedBimVp.renderedCropMode !== "fit"), flex: 1, fontSize: 10, padding: "2px 6px" }}
+                          onClick={() => {
+                            selectedBimVp.renderedCropMode = selectedBimVp.renderedCropMode === "fit" ? "fill" : "fit";
+                            notifyBimState(drawing);
+                          }}
+                        >
+                          {selectedBimVp.renderedCropMode === "fit" ? t("sheetStudio.renderedCropFit") : t("sheetStudio.renderedCropFill")}
+                        </button>
+                        <button
+                          type="button"
+                          data-testid="sheet-studio-rendered-aspect-16-9"
+                          style={{ ...toolBtn(false), flex: 1, fontSize: 10, padding: "2px 6px" }}
+                          onClick={() => {
+                            const w = selectedBimVp.widthMm ?? 240;
+                            selectedBimVp.heightMm = Math.max(45, Math.round((w * 9) / 16));
+                            notifyBimState(drawing);
+                          }}
+                        >
+                          {t("sheetStudio.renderedAspect169")}
+                        </button>
+                      </div>
+                    )}
                     <Select
                       ariaLabel={t("sheetStudio.vpScale")}
                       value={String(selectedBimView.scale)}

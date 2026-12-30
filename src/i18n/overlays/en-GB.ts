@@ -176,4 +176,5 @@ export const OVERLAY: LanguageOverlay = {
   "dimStyle.textHorizontal.centered": "Centred",
   "arrayDialog.centerX": "Centre X",
   "arrayDialog.centerY": "Centre Y",
+  "renderStudio.style.colorGrade": "Colour Grade",
 };

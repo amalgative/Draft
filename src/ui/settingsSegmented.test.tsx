@@ -90,6 +90,8 @@ describe("⛔ the ribbon's Settings rows are segmented", () => {
       "toolbarEdgeLines.left",
       "toolbarEdgeLines.right",
       "toolbarEdgeLines.top",
+      // 3D trackpad nav mode toggle (Auto / Trackpad / Mouse).
+      "trackpadNav3d",
       // ⛔ fix/125: the theme — Dark / Light / OLED / System (sorted last).
       "uiTheme",
       "view3dNavMode",

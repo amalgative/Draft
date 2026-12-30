@@ -150,8 +150,8 @@ export function shapeStickAxis(raw: number, deadzone = DEFAULT_DEADZONE): number
   const abs = Math.abs(raw);
   if (abs <= deadzone) return 0;
   const norm = Math.min(1, (abs - deadzone) / (1 - deadzone));
-  // Blend linear (0.35) + quadratic (0.65) for fine aiming and crisp max speed.
-  const curved = norm * (0.35 + 0.65 * norm);
+  // Blend linear (0.25) + quadratic (0.75) for fine aiming and crisp max speed.
+  const curved = norm * (0.25 + 0.75 * norm);
   return raw < 0 ? -curved : curved;
 }
 
@@ -311,6 +311,7 @@ function collidesAt(
   radius: number,
   eyeHeight: number,
   obstacles: readonly BoxBounds3D[],
+  allowStepUpMax = 0,
 ): boolean {
   const feetZ = z - eyeHeight * 0.85;
   const headZ = z + eyeHeight * 0.12;
@@ -319,6 +320,14 @@ function collidesAt(
     if (headZ <= b.minZ || feetZ >= b.maxZ) continue;
     // Ignore thin floor slabs under our feet
     if (b.maxZ - b.minZ < eyeHeight * 0.35 && b.maxZ <= feetZ + eyeHeight * 0.35) continue;
+    // Allow climbing low stair risers / ramps when a walkable tread supports the target position.
+    if (
+      allowStepUpMax > 0 &&
+      b.maxZ <= feetZ + allowStepUpMax &&
+      b.maxZ - b.minZ <= allowStepUpMax * 1.11
+    ) {
+      continue;
+    }
     const cx = Math.max(b.minX, Math.min(x, b.maxX));
     const cy = Math.max(b.minY, Math.min(y, b.maxY));
     const dx = x - cx;
@@ -484,9 +493,9 @@ export function stepFpWalkthrough(
     floorZ += vz * dt;
     // Automatic floor/stair/ramp elevation tracking when no manual vertical input is held.
     if (Math.abs(input.vertical) < 1e-4 && floors.length > 0) {
-      const support = resolveFloorSupportZ(nextX, nextY, floorZ, floors, state.eyeHeight * 0.32);
+      const support = resolveFloorSupportZ(nextX, nextY, floorZ, floors, state.eyeHeight * 0.38);
       if (support !== null) {
-        const blend = Math.min(1, dt * 12);
+        const blend = 1 - Math.exp(-14 * dt);
         floorZ = floorZ + (support - floorZ) * blend;
       }
     }
@@ -494,11 +503,34 @@ export function stepFpWalkthrough(
   }
 
   if (state.mode === "walk" && state.collisionEnabled && obstacles.length > 0) {
+    const stepUpMax = state.eyeHeight * 0.38;
+    const hasSupportAt = (x: number, y: number) =>
+      floors.length > 0 && resolveFloorSupportZ(x, y, state.floorZ, floors, stepUpMax) !== null;
     // Independent X/Y axis sliding so the viewer glides along walls smoothly.
-    if (collidesAt(nextX, state.position.y, nextZ, state.collisionRadius, state.eyeHeight, obstacles)) {
+    if (
+      collidesAt(
+        nextX,
+        state.position.y,
+        nextZ,
+        state.collisionRadius,
+        state.eyeHeight,
+        obstacles,
+        hasSupportAt(nextX, state.position.y) ? stepUpMax : 0,
+      )
+    ) {
       nextX = state.position.x;
     }
-    if (collidesAt(nextX, nextY, nextZ, state.collisionRadius, state.eyeHeight, obstacles)) {
+    if (
+      collidesAt(
+        nextX,
+        nextY,
+        nextZ,
+        state.collisionRadius,
+        state.eyeHeight,
+        obstacles,
+        hasSupportAt(nextX, nextY) ? stepUpMax : 0,
+      )
+    ) {
       nextY = state.position.y;
     }
   }

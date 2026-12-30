@@ -615,10 +615,10 @@ function populatePavilion3d(drawing: Drawing): void {
     name: "Hero",
     orbit: {
       azimuth: -2.22,
-      elevation: 0.2,
+      elevation: 0.17,
       roll: 0,
-      halfHeight: 14800,
-      target: { x: 18200, y: 12600, z: 3200 },
+      halfHeight: 11800,
+      target: { x: 18400, y: 12200, z: 3400 },
     },
     projection: "perspective",
     fov: 36,

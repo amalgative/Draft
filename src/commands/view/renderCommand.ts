@@ -212,3 +212,29 @@ export const renderCommand: CommandDef = {
     );
   },
 };
+
+export const rtBenchCommand: CommandDef = {
+  id: "view.rtbench",
+  title: "RT Benchmark",
+  aliases: ["rtbench", "pathtracebench"],
+  transparent: true,
+
+  async run(ctx) {
+    const { runPathTraceBenchmark } = await import("../../engine/render3d/pathTracer/benchmark");
+    const res = await runPathTraceBenchmark({ width: 320, height: 180, samples: 8 });
+    const msStr = res.avgSampleMs < 10 ? res.avgSampleMs.toFixed(1) : String(Math.round(res.avgSampleMs));
+    const mrays = (res.raysPerSec / 1e6).toFixed(1);
+    ctx.echo(
+      t("renderStudio.pt.msPerSpp", { ms: msStr }) +
+        " · " +
+        t("renderStudio.pt.mraysPerSec", { mrays }) +
+        " · " +
+        res.capabilities.backend +
+        " · " +
+        res.capabilities.adapterName +
+        " · " +
+        (res.capabilities.denoiser ?? "-"),
+      "info",
+    );
+  },
+};

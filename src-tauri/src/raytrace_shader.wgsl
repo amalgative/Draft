@@ -15,8 +15,14 @@ struct RtUniforms {
   frame1: vec4<u32>,             // x=tone_mapping, y=shadows_enabled, z=clip_enabled, w=light_count
   frame2: vec4<u32>,             // x=mat_count, y=step_size, z=sample_count_denoise, w=tri_count
   atlas_info: vec4<u32>,         // x=tile_size, y=cols, z=rows, w=tile_count
-  scene_info: vec4<f32>,         // x=scene_scale, yzw=0
+  scene_info: vec4<f32>,         // x=scene_scale, y=dof_aperture, z=dof_focus_dist, w=env_rotation_rad
   tile_info: vec4<u32>,          // x=offset_x, y=offset_y, z=full_width, w=full_height
+  section_box_min: vec4<f32>,    // xyz=min, w=enabled (1.0/0.0)
+  section_box_max: vec4<f32>,    // xyz=max, w=bloom_intensity
+  env_info: vec4<u32>,           // x=width, y=height, z=enabled, w=0
+  style_params0: vec4<f32>,      // x=style_mode, y=outline_strength, z=paper_grain, w=depth_mist
+  style_params1: vec4<f32>,      // x=color_grade, y=shadow_cut, z=hatch_pattern, w=chromatic_aberration
+  style_params2: vec4<f32>,      // x=parallax_strength, y=parallax_offset_x, z=parallax_offset_y, w=0
 }
 
 struct GpuVertexAttr {
@@ -30,6 +36,7 @@ struct GpuMaterial {
   trans_ior_opacity_pad: vec4<f32>,
   tex_info: vec4<f32>,           // x=albedo_idx, y=roughness_idx, z=bump_idx, w=0
   uv_xform: vec4<f32>,           // xy=repeat, zw=offset
+  coat_info: vec4<f32>,          // x=clearcoat, y=clearcoat_roughness, z=emissive_idx, w=ao_idx
 }
 
 struct GpuLight {
@@ -55,6 +62,7 @@ const INV_PI: f32 = 0.31830988618;
 @group(0) @binding(8) var<storage, read_write> g_albedo: array<vec4<f32>>;
 @group(0) @binding(9) var<storage, read_write> g_norm_depth: array<vec4<f32>>;
 @group(0) @binding(10) var tex_atlas: texture_2d<f32>;
+@group(0) @binding(11) var<storage, read> env_map: array<vec4<f32>>;
 
 fn sample_atlas_bilinear(tile_idx: i32, uv: vec2<f32>, uv_xform: vec4<f32>) -> vec3<f32> {
   let tile_count = i32(params.atlas_info.w);
@@ -113,10 +121,18 @@ fn sanitize_vec3(v: vec3<f32>) -> vec3<f32> {
 }
 
 fn clip_rejected(p: vec3<f32>) -> bool {
-  if (params.frame1.z == 0u) {
-    return false;
+  if (params.frame1.z != 0u && dot(p, params.clip_plane.xyz) + params.clip_plane.w < 0.0) {
+    return true;
   }
-  return dot(p, params.clip_plane.xyz) + params.clip_plane.w < 0.0;
+  if (params.section_box_min.w > 0.5) {
+    let bmin = params.section_box_min.xyz;
+    let bmax = params.section_box_max.xyz;
+    if (p.x < bmin.x || p.y < bmin.y || p.z < bmin.z ||
+        p.x > bmax.x || p.y > bmax.y || p.z > bmax.z) {
+      return true;
+    }
+  }
+  return false;
 }
 
 struct HitResult {
@@ -205,7 +221,34 @@ fn trace_shadow_transmittance(ro_init: vec3<f32>, rd: vec3<f32>, t_min: f32, t_m
   return trans;
 }
 
+fn sample_env_map_bilinear(rd: vec3<f32>) -> vec3<f32> {
+  let w = max(1i, i32(params.env_info.x));
+  let h = max(1i, i32(params.env_info.y));
+  let rot = params.scene_info.w;
+  let phi = atan2(rd.y, rd.x) + rot;
+  let u = fract(0.5 - phi / (2.0 * PI));
+  let v = clamp(acos(clamp(rd.z, -1.0, 1.0)) / PI, 0.0, 1.0);
+  let fx = u * f32(w) - 0.5;
+  let fy = v * f32(h - 1i);
+  var x0 = i32(floor(fx));
+  let y0 = clamp(i32(floor(fy)), 0i, h - 1i);
+  var x1 = x0 + 1i;
+  let y1 = min(h - 1i, y0 + 1i);
+  let ax = fx - floor(fx);
+  let ay = fy - floor(fy);
+  x0 = ((x0 % w) + w) % w;
+  x1 = ((x1 % w) + w) % w;
+  let c00 = env_map[u32(y0 * w + x0)].xyz;
+  let c10 = env_map[u32(y0 * w + x1)].xyz;
+  let c01 = env_map[u32(y1 * w + x0)].xyz;
+  let c11 = env_map[u32(y1 * w + x1)].xyz;
+  return mix(mix(c00, c10, ax), mix(c01, c11, ax), ay);
+}
+
 fn sample_sky(rd: vec3<f32>, allow_sun_disk: bool) -> vec3<f32> {
+  if (params.env_info.z != 0u) {
+    return sanitize_vec3(sample_env_map_bilinear(rd)) * max(0.0, params.sky_horizon_ibl.w);
+  }
   let up = rd.z;
   let sky_horizon = params.sky_horizon_ibl.xyz;
   let sky_zenith = params.sky_zenith_sun_rad.xyz;
@@ -268,6 +311,8 @@ fn eval_direct_brdf(
   albedo: vec3<f32>,
   roughness: f32,
   metalness: f32,
+  clearcoat: f32,
+  clearcoat_roughness: f32,
 ) -> vec3<f32> {
   let ndotl = max(dot(n, l), 0.0);
   let ndotv = max(dot(n, v), 1e-4);
@@ -285,7 +330,15 @@ fn eval_direct_brdf(
   let spec = f * (d * vis);
   let kd = (vec3<f32>(1.0) - f) * (1.0 - metalness);
   let diff = kd * albedo * INV_PI;
-  return (diff + spec) * ndotl;
+  var base = diff + spec;
+  if (clearcoat > 0.001) {
+    let cc_alpha = max(0.002, clearcoat_roughness * clearcoat_roughness);
+    let fc = clearcoat * fresnel_schlick(vdoth, vec3<f32>(0.04)).x;
+    let d_cc = distribution_ggx(ndoth, cc_alpha);
+    let vis_cc = visibility_smith_ggx(ndotv, ndotl, cc_alpha);
+    base = base * (1.0 - fc) + vec3<f32>(fc * d_cc * vis_cc);
+  }
+  return base * ndotl;
 }
 
 fn sample_onb(n: vec3<f32>, local: vec3<f32>) -> vec3<f32> {
@@ -347,6 +400,18 @@ fn cs_pathtrace(@builtin(global_invocation_id) gid: vec3<u32>) {
   let base_hash = pcg_hash(full_x * 1973u + full_y * 9277u + 911u);
   var rng = pcg_hash(base_hash ^ ((sample_index + 1u) * 26699u));
 
+  // Adaptive convergence early-out: skip tracing converged pixels on 3 of 4 frames
+  if (sample_index >= 16u && ((sample_index + base_hash) & 3u) != 0u) {
+    let prev_a = accum[idx];
+    let prev_l = dot(sanitize_vec3(prev_a.xyz), vec3<f32>(0.2126, 0.7152, 0.0722));
+    let prev_m2 = select(prev_l * prev_l, clamp(prev_a.w, 0.0, 1024.0), is_finite_f32(prev_a.w));
+    let prev_var = max(0.0, prev_m2 - prev_l * prev_l);
+    let rel_se = sqrt(prev_var / max(1.0, f32(sample_index))) / max(0.08, prev_l);
+    if (rel_se < 0.012) {
+      return;
+    }
+  }
+
   // Independent per-pixel Cranley-Patterson shifts for stratified R2 sequences (bounce 0)
   let h1 = pcg_hash(base_hash ^ 0x9e3779b9u);
   let h2 = pcg_hash(base_hash ^ 0x85ebca6bu);
@@ -377,6 +442,16 @@ fn cs_pathtrace(@builtin(global_invocation_id) gid: vec3<u32>) {
     let fov_tan = params.cam_right_fov_tan.w;
     let aspect = params.cam_up_aspect.w;
     rd = normalize(cam_fwd + cam_right * (ndc_x * fov_tan * aspect) + cam_up * (ndc_y * fov_tan));
+    let aperture = params.scene_info.y;
+    let focus_dist = params.scene_info.z;
+    if (aperture > 1e-6 && focus_dist > 1e-4) {
+      let fwd_dot = max(1e-4, dot(rd, cam_fwd));
+      let focus_pt = ro + rd * (focus_dist / fwd_dot);
+      let lr = sqrt(rand01(&rng)) * aperture;
+      let lphi = 6.2831853 * rand01(&rng);
+      ro = ro + cam_right * (lr * cos(lphi)) + cam_up * (lr * sin(lphi));
+      rd = normalize(focus_pt - ro);
+    }
   }
 
   let sun_dir = params.sun_dir_ortho_hh.xyz;
@@ -462,11 +537,19 @@ fn cs_pathtrace(@builtin(global_invocation_id) gid: vec3<u32>) {
     let albedo_tex_idx = i32(select(-1.0, mat.tex_info.x + 0.5, mat.tex_info.x > -0.5));
     let rough_tex_idx = i32(select(-1.0, mat.tex_info.y + 0.5, mat.tex_info.y > -0.5));
     let bump_tex_idx = i32(select(-1.0, mat.tex_info.z + 0.5, mat.tex_info.z > -0.5));
+    let clearcoat = clamp(mat.coat_info.x, 0.0, 1.0);
+    let cc_rough = clamp(mat.coat_info.y, 0.04, 1.0);
+    let emissive_tex_idx = i32(select(-1.0, mat.coat_info.z + 0.5, mat.coat_info.z > -0.5));
+    let ao_tex_idx = i32(select(-1.0, mat.coat_info.w + 0.5, mat.coat_info.w > -0.5));
 
     var albedo = max(vec3<f32>(0.0), mat.albedo_roughness.xyz * vcol);
     if (albedo_tex_idx >= 0) {
       let tex_col = sample_atlas_bilinear(albedo_tex_idx, hit_uv, mat.uv_xform);
       albedo = albedo * pow(max(tex_col, vec3<f32>(0.0)), vec3<f32>(2.2));
+    }
+    if (ao_tex_idx >= 0) {
+      let ao_val = sample_atlas_bilinear(ao_tex_idx, hit_uv, mat.uv_xform).x;
+      albedo = albedo * mix(1.0, ao_val, 0.85);
     }
     var roughness = clamp(mat.albedo_roughness.w, 0.04, 1.0);
     if (rough_tex_idx >= 0) {
@@ -483,7 +566,15 @@ fn cs_pathtrace(@builtin(global_invocation_id) gid: vec3<u32>) {
       let bitangent = cross(n, tangent);
       n = normalize(n + tangent * ((h0 - hu) * 0.7) + bitangent * ((h0 - hv) * 0.7));
     }
-    let emissive = max(vec3<f32>(0.0), mat.emissive_metalness.xyz);
+    var emissive = max(vec3<f32>(0.0), mat.emissive_metalness.xyz);
+    if (emissive_tex_idx >= 0) {
+      let em_tex = pow(max(sample_atlas_bilinear(emissive_tex_idx, hit_uv, mat.uv_xform), vec3<f32>(0.0)), vec3<f32>(2.2));
+      if (emissive.x + emissive.y + emissive.z < 1e-4) {
+        emissive = em_tex;
+      } else {
+        emissive = emissive * em_tex;
+      }
+    }
     let metalness = clamp(mat.emissive_metalness.w, 0.0, 1.0);
     let transmission = clamp(mat.trans_ior_opacity_pad.x, 0.0, 1.0);
     let ior = max(1.01, mat.trans_ior_opacity_pad.y);
@@ -585,7 +676,7 @@ fn cs_pathtrace(@builtin(global_invocation_id) gid: vec3<u32>) {
     if (dot(n, sun_jit) > 0.0 && sun_int > 0.0) {
       let sh_trans = trace_shadow_transmittance(hp + n * eps, sun_jit, eps, 1e20);
       if (max(sh_trans.x, max(sh_trans.y, sh_trans.z)) > 0.001) {
-        let brdf = eval_direct_brdf(n, view_dir, sun_jit, albedo, eff_roughness, metalness);
+        let brdf = eval_direct_brdf(n, view_dir, sun_jit, albedo, eff_roughness, metalness, clearcoat, cc_rough);
         let contrib = throughput * brdf * sun_col * sh_trans * (sun_int * PI);
         if (use_stratified) {
           direct_rad = direct_rad + contrib;
@@ -600,8 +691,8 @@ fn cs_pathtrace(@builtin(global_invocation_id) gid: vec3<u32>) {
       let lt = lights[li];
       var light_pos = lt.pos_kind.xyz;
       if (lt.pos_kind.w > 1.5) {
-        let au1 = select(rand01(&rng), r2_area.x, use_stratified && li == 0u);
-        let au2 = select(rand01(&rng), r2_area.y, use_stratified && li == 0u);
+        let au1 = select(rand01(&rng), fract(r2_area.x + f32(li) * 0.381966), use_stratified);
+        let au2 = select(rand01(&rng), fract(r2_area.y + f32(li) * 0.618034), use_stratified);
         let su = au1 * 2.0 - 1.0;
         let sv = au2 * 2.0 - 1.0;
         light_pos = light_pos + lt.half_u_pad.xyz * su + lt.half_v_pad.xyz * sv;
@@ -630,7 +721,7 @@ fn cs_pathtrace(@builtin(global_invocation_id) gid: vec3<u32>) {
       }
       let sh_trans_l = trace_shadow_transmittance(hp + n * eps, l_dir, eps, max(eps, d - eps));
       if (max(sh_trans_l.x, max(sh_trans_l.y, sh_trans_l.z)) > 0.001) {
-        let brdf_l = eval_direct_brdf(n, view_dir, l_dir, albedo, eff_roughness, metalness);
+        let brdf_l = eval_direct_brdf(n, view_dir, l_dir, albedo, eff_roughness, metalness, clearcoat, cc_rough);
         let att = (lt.color_intensity.w * spot_att * PI) / (1.0 + d2 * 0.01);
         let contrib_l = throughput * brdf_l * lt.color_intensity.xyz * sh_trans_l * att;
         if (use_stratified) {
@@ -641,43 +732,70 @@ fn cs_pathtrace(@builtin(global_invocation_id) gid: vec3<u32>) {
       }
     }
 
-    // Importance-sampled GGX VNDF specular vs Fresnel-weighted Lambertian diffuse bounce
+    // Importance-sampled Clearcoat / GGX VNDF specular vs Fresnel-weighted Lambertian diffuse bounce
     let ndotv = max(dot(n, view_dir), 1e-4);
-    let f0 = mix(vec3<f32>(0.04), albedo, metalness);
-    let f_view = fresnel_schlick(ndotv, f0);
-    let f_luma = dot(f_view, vec3<f32>(0.2126, 0.7152, 0.0722));
-    let p_spec = clamp(mix(f_luma, 1.0, metalness), 0.08, 0.95);
-
-    if (rand01(&rng) < p_spec) {
+    let fc_view = select(0.0, clearcoat * fresnel_schlick(ndotv, vec3<f32>(0.04)).x, clearcoat > 0.001);
+    let p_coat = fc_view * 0.5;
+    if (p_coat > 0.001 && rand01(&rng) < p_coat) {
+      let cc_alpha = max(0.002, cc_rough * cc_rough);
       let vu1 = select(rand01(&rng), r2_brdf.x, use_stratified);
       let vu2 = select(rand01(&rng), r2_brdf.y, use_stratified);
-      let h = sample_ggx_vndf(n, view_dir, alpha, vu1, vu2);
-      let wi = reflect(-view_dir, h);
-      let ndotl = dot(n, wi);
-      if (ndotl <= 0.0) {
+      let h_c = sample_ggx_vndf(n, view_dir, cc_alpha, vu1, vu2);
+      let wi_c = reflect(-view_dir, h_c);
+      let ndotl_c = dot(n, wi_c);
+      if (ndotl_c <= 0.0) {
         break;
       }
-      let vdoth = max(dot(view_dir, h), 1e-4);
-      let f = fresnel_schlick(vdoth, f0);
-      let a2 = alpha * alpha;
-      let sv = sqrt(ndotv * ndotv * (1.0 - a2) + a2);
-      let sl = sqrt(ndotl * ndotl * (1.0 - a2) + a2);
-      let g2_over_g1 = (ndotl * (ndotv + sv)) / max(1e-5, ndotl * sv + ndotv * sl);
-      let weight = f * (g2_over_g1 / max(0.05, p_spec));
-      throughput = throughput * min(weight, vec3<f32>(4.0));
-      rd = normalize(wi);
+      let vdoth_c = max(dot(view_dir, h_c), 1e-4);
+      let fc_h = clearcoat * fresnel_schlick(vdoth_c, vec3<f32>(0.04)).x;
+      let a2c = cc_alpha * cc_alpha;
+      let svc = sqrt(ndotv * ndotv * (1.0 - a2c) + a2c);
+      let slc = sqrt(ndotl_c * ndotl_c * (1.0 - a2c) + a2c);
+      let g2c = (ndotl_c * (ndotv + svc)) / max(1e-5, ndotl_c * svc + ndotv * slc);
+      throughput = throughput * vec3<f32>(min((fc_h * g2c) / max(0.05, p_coat), 4.0));
+      rd = normalize(wi_c);
       last_bounce_spec = true;
-      path_max_rough = max(path_max_rough, eff_roughness);
+      path_max_rough = max(path_max_rough, cc_rough);
     } else {
-      let du1 = select(rand01(&rng), r2_brdf.x, use_stratified);
-      let du2 = select(rand01(&rng), r2_brdf.y, use_stratified);
-      let dr = sqrt(du1);
-      let dphi = 6.2831853 * du2;
-      rd = sample_onb(n, vec3<f32>(dr * cos(dphi), dr * sin(dphi), sqrt(max(0.0, 1.0 - du1))));
-      let kd = (vec3<f32>(1.0) - f_view) * (1.0 - metalness);
-      throughput = throughput * (kd * albedo) / max(0.05, 1.0 - p_spec);
-      last_bounce_spec = false;
-      path_max_rough = max(path_max_rough, 0.65);
+      if (p_coat > 0.001) {
+        throughput = throughput * ((1.0 - fc_view) / max(0.05, 1.0 - p_coat));
+      }
+      let f0 = mix(vec3<f32>(0.04), albedo, metalness);
+      let f_view = fresnel_schlick(ndotv, f0);
+      let f_luma = dot(f_view, vec3<f32>(0.2126, 0.7152, 0.0722));
+      let p_spec = clamp(mix(f_luma, 1.0, metalness), 0.08, 0.95);
+
+      if (rand01(&rng) < p_spec) {
+        let vu1 = select(rand01(&rng), r2_brdf.x, use_stratified);
+        let vu2 = select(rand01(&rng), r2_brdf.y, use_stratified);
+        let h = sample_ggx_vndf(n, view_dir, alpha, vu1, vu2);
+        let wi = reflect(-view_dir, h);
+        let ndotl = dot(n, wi);
+        if (ndotl <= 0.0) {
+          break;
+        }
+        let vdoth = max(dot(view_dir, h), 1e-4);
+        let f = fresnel_schlick(vdoth, f0);
+        let a2 = alpha * alpha;
+        let sv = sqrt(ndotv * ndotv * (1.0 - a2) + a2);
+        let sl = sqrt(ndotl * ndotl * (1.0 - a2) + a2);
+        let g2_over_g1 = (ndotl * (ndotv + sv)) / max(1e-5, ndotl * sv + ndotv * sl);
+        let weight = f * (g2_over_g1 / max(0.05, p_spec));
+        throughput = throughput * min(weight, vec3<f32>(4.0));
+        rd = normalize(wi);
+        last_bounce_spec = true;
+        path_max_rough = max(path_max_rough, eff_roughness);
+      } else {
+        let du1 = select(rand01(&rng), r2_brdf.x, use_stratified);
+        let du2 = select(rand01(&rng), r2_brdf.y, use_stratified);
+        let dr = sqrt(du1);
+        let dphi = 6.2831853 * du2;
+        rd = sample_onb(n, vec3<f32>(dr * cos(dphi), dr * sin(dphi), sqrt(max(0.0, 1.0 - du1))));
+        let kd = (vec3<f32>(1.0) - f_view) * (1.0 - metalness);
+        throughput = throughput * (kd * albedo) / max(0.05, 1.0 - p_spec);
+        last_bounce_spec = false;
+        path_max_rough = max(path_max_rough, 0.65);
+      }
     }
     ro = hp + n * eps;
 

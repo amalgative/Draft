@@ -11,7 +11,7 @@ import { ZOOM_SPEED_MAX, ZOOM_SPEED_MIN } from "../../engine/viewport/zoomSpeed"
 import { INCH_FRACTIONS } from "../../engine/units/units";
 import { PRESET_VIEWS } from "../../engine/render3d/views";
 import { MAX_COMMAND_LINES, MAX_SUGGESTION_ROWS } from "../CommandLine";
-import { COMMAND_LINE_DOCKS, VIEW3D_NAV_MODES } from "../../state/settingsStore";
+import { COMMAND_LINE_DOCKS, TRACKPAD_NAV_MODES, VIEW3D_NAV_MODES } from "../../state/settingsStore";
 import {
   MAX_COMMAND_FONT_PX,
   MAX_COMMAND_LINE_HEIGHT,
@@ -1142,6 +1142,14 @@ export const SETTINGS_TREE: readonly SettingGroup[] = [
             "view.preset.nw",
           ]) },
           { key: "orbitFree", label: "Free orbit", hint: "Off keeps world +Z up, which is the default.", labelKey: "3d.orbitFree.label", hintKey: "3d.orbitFree.hint", command: "ORBIT", control: toggle },
+          { key: "trackpadNav3d", label: "Trackpad 3D navigation", hint: "Auto maps two-finger trackpad swipes to orbit (Shift pans, pinch zooms) while keeping mouse wheel zoom.", labelKey: "3d.trackpadNav.label", hintKey: "3d.trackpadNav.hint", command: "ORBIT", control: segmentedKeyed(TRACKPAD_NAV_MODES, [
+            "3d.trackpadNav.auto",
+            "3d.trackpadNav.trackpad",
+            "3d.trackpadNav.mouse",
+          ]) },
+        ],
+        actions: [
+          { label: "Run RT Benchmark", hint: "Measure path-tracing backend capability and throughput (ms/spp, M rays/s).", command: "RTBENCH", labelKey: "settings.action.rtbench.label", hintKey: "settings.action.rtbench.hint" },
         ],
       },
       {

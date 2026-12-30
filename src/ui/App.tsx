@@ -73,6 +73,7 @@ import { isActivityPanelId, panelTitleById } from "./shellText";
 
 const SettingsPanel = lazy(() => import("./SettingsPanel").then((m) => ({ default: m.SettingsPanel })));
 const SunVisualDialog = lazy(() => import("./SunVisualDialog").then((m) => ({ default: m.SunVisualDialog })));
+const ShortcutsCheatSheetModal = lazy(() => import("./ShortcutsCheatSheetModal").then((m) => ({ default: m.ShortcutsCheatSheetModal })));
 const DimStyleDialog = lazy(() => import("./DimStyleDialog").then((m) => ({ default: m.DimStyleDialog })));
 const TextStyleDialog = lazy(() => import("./TextStyleDialog").then((m) => ({ default: m.TextStyleDialog })));
 const HatchDialog = lazy(() => import("./HatchDialog").then((m) => ({ default: m.HatchDialog })));
@@ -778,6 +779,11 @@ function Workspace({
        * changes is that a focused field is now treated as somewhere the keys
        * already belong — which is what "typing ANYWHERE" always meant.
        */
+      if (!mod && !e.altKey && e.key === "?" && !editingElsewhere()) {
+        e.preventDefault();
+        setShortcutsOpen((v) => !v);
+        return;
+      }
       if (!mod && !e.altKey && e.key.length === 1 && !editingElsewhere()) {
         inputRef.current?.focus();
       }
@@ -1179,6 +1185,7 @@ function Workspace({
      * panel becomes a way to make panels disappear.
      */
     const offHelp = bus.on("help:open", (e) => setHelpDialog(e.kind));
+    const offShortcuts = bus.on("ui:shortcuts", (e) => setShortcutsOpen(e?.open ?? true));
     const offUpdate = bus.on("updater:open", () => setUpdateOpen(true));
     const offSunVisual = bus.on("dialog:sunVisual", () => setSunVisualOpen(true));
     const offDimStyle = bus.on("dialog:dimStyle", () => setDimStyleOpen(true));
@@ -1306,6 +1313,7 @@ function Workspace({
       offPanelShow();
       offPanelClose();
       offHelp();
+      offShortcuts();
       offUpdate();
       offSunVisual();
       offDimStyle();
@@ -2009,6 +2017,7 @@ function Workspace({
   useEffect(() => bus.on("publish:open", () => setPublishOpen(true)), []);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [sunVisualOpen, setSunVisualOpen] = useState(false);
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [dimStyleOpen, setDimStyleOpen] = useState(false);
   const [textStyleOpen, setTextStyleOpen] = useState(false);
   const [hatchDialogOpen, setHatchDialogOpen] = useState(false);
@@ -2974,6 +2983,11 @@ function Workspace({
       {sunVisualOpen && (
         <Suspense fallback={null}>
           <SunVisualDialog open={sunVisualOpen} session={session} onClose={() => setSunVisualOpen(false)} />
+        </Suspense>
+      )}
+      {shortcutsOpen && (
+        <Suspense fallback={null}>
+          <ShortcutsCheatSheetModal open={shortcutsOpen} onClose={() => setShortcutsOpen(false)} />
         </Suspense>
       )}
       {dimStyleOpen && (

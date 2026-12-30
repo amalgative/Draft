@@ -12,7 +12,8 @@ import {
 import { executeRedlinePublish } from "../../commands/layout/publishRedlineCommand";
 import { bus } from "../../ipc/bus";
 import { useSettingsStore } from "../../state/settingsStore";
-import { unitsOf } from "../../state/documents";
+import { setDocumentMode, unitsOf } from "../../state/documents";
+import { syncBimModelToRenderStudio } from "../render/bimRenderPrep";
 import {
   bimScaleOptions,
   displayNumberToMm,
@@ -624,6 +625,22 @@ export function BimViewsPanel({ drawing, session }: { drawing: Drawing; session?
             }}
           >
             {t("bim.views.levelCutClear")}
+          </button>
+          <button
+            type="button"
+            data-testid="bim-send-to-render-studio"
+            style={{ ...smallBtn, flexShrink: 0 }}
+            onClick={() => {
+              syncBimModelToRenderStudio(drawing, state.model, {
+                activeView: active,
+                applySectionBox: Boolean(active),
+                applyInteriorRig: true,
+              });
+              setDocumentMode(drawing, "render");
+              bus.emit("pane:mode", { documentId: drawing.id, mode: "render" });
+            }}
+          >
+            {t("bim.views.sendToRenderStudio")}
           </button>
         </div>
       </div>

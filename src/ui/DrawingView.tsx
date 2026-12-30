@@ -88,6 +88,11 @@ import {
 } from "../engine/viewport/camera";
 import { wheelZoomFactor, zoomFactorFor } from "../engine/viewport/zoomSpeed";
 import {
+  pinchZoomScaleFactor,
+  shouldIgnoreCtrlWheelForSafariGesture,
+  TrackpadStickyDetector,
+} from "../engine/render3d/trackpadNav";
+import {
   traceViewport,
   viewportCamera,
   viewportFromCamera,
@@ -1932,14 +1937,34 @@ export function DrawingView({
       scheduleAll();
     };
 
+    const trackpadDetector2d = new TrackpadStickyDetector();
+    let gesturePrevScale = 1;
+    let lastGestureChangeMs = 0;
     const onWheel = (e: WheelEvent) => {
       e.preventDefault();
       opening.moved = true;
       const r = host.getBoundingClientRect();
+      const gesture = trackpadDetector2d.classify2d(e, draftingRef.current.trackpadNav3d);
+      if (gesture.kind === "pan") {
+        applyView(
+          (cam) => pan(cam, -gesture.dx, -gesture.dy),
+          { id: "wheelPan", idleMs: WHEEL_SETTLE_MS },
+        );
+        return;
+      }
+      if (
+        gesture.kind === "pinchZoom" &&
+        shouldIgnoreCtrlWheelForSafariGesture(performance.now(), lastGestureChangeMs)
+      ) {
+        return;
+      }
       // ⚠ The event's SIZE is used, not just its sign: a trackpad nudge and a
       // full detent used to zoom identically. `deltaMode` is read too, because a
       // line-mode wheel reports ±3 where a pixel-mode one reports ±120.
-      const factor = wheelZoomFactor(e.deltaY, e.deltaMode, draftingRef.current.zoomSpeed);
+      const factor =
+        gesture.kind === "pinchZoom"
+          ? pinchZoomScaleFactor(e.deltaY, draftingRef.current.zoomSpeed)
+          : wheelZoomFactor(e.deltaY, e.deltaMode, draftingRef.current.zoomSpeed);
       if (factor === 1) return;
       // ⚠ A RUN: a spin is twenty notches and ONE change to ZOOM Previous.
       applyView(
@@ -1947,6 +1972,32 @@ export function DrawingView({
           zoomAt(cam, e.clientX - r.left - region.x, e.clientY - r.top - region.y, factor),
         { id: "wheel", idleMs: WHEEL_SETTLE_MS },
       );
+    };
+
+    type WebKitGestureEvent = Event & { scale?: number; clientX?: number; clientY?: number };
+    const onGestureStart = (e: WebKitGestureEvent) => {
+      e.preventDefault();
+      gesturePrevScale = typeof e.scale === "number" && e.scale > 0 ? e.scale : 1;
+    };
+    const onGestureChange = (e: WebKitGestureEvent) => {
+      e.preventDefault();
+      lastGestureChangeMs = performance.now();
+      opening.moved = true;
+      const nextScale = typeof e.scale === "number" && e.scale > 0 ? e.scale : gesturePrevScale;
+      const factor = Math.max(0.5, Math.min(2.0, nextScale / gesturePrevScale));
+      gesturePrevScale = nextScale;
+      if (factor === 1) return;
+      const r = host.getBoundingClientRect();
+      const cx = typeof e.clientX === "number" ? e.clientX : r.left + r.width / 2;
+      const cy = typeof e.clientY === "number" ? e.clientY : r.top + r.height / 2;
+      applyView(
+        (cam, region) => zoomAt(cam, cx - r.left - region.x, cy - r.top - region.y, factor),
+        { id: "wheel", idleMs: WHEEL_SETTLE_MS },
+      );
+    };
+    const onGestureEnd = (e: WebKitGestureEvent) => {
+      e.preventDefault();
+      gesturePrevScale = 1;
     };
 
     /**
@@ -2903,6 +2954,9 @@ export function DrawingView({
     };
 
     host.addEventListener("wheel", onWheel, { passive: false });
+    host.addEventListener("gesturestart", onGestureStart as EventListener, { passive: false });
+    host.addEventListener("gesturechange", onGestureChange as EventListener, { passive: false });
+    host.addEventListener("gestureend", onGestureEnd as EventListener, { passive: false });
     host.addEventListener("pointerdown", onPointerDown);
     host.addEventListener("pointermove", onPointerMove);
     host.addEventListener("pointerup", endPan);
@@ -3229,6 +3283,9 @@ export function DrawingView({
       if (staticFrame) cancelAnimationFrame(staticFrame);
       if (overlayFrame) cancelAnimationFrame(overlayFrame);
       host.removeEventListener("wheel", onWheel);
+      host.removeEventListener("gesturestart", onGestureStart as EventListener);
+      host.removeEventListener("gesturechange", onGestureChange as EventListener);
+      host.removeEventListener("gestureend", onGestureEnd as EventListener);
       host.removeEventListener("pointerdown", onPointerDown);
       host.removeEventListener("pointermove", onPointerMove);
       host.removeEventListener("pointerup", endPan);

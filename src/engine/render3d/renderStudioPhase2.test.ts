@@ -85,4 +85,37 @@ describe("Render Studio Phase 2", () => {
     expect(applied.aoEnabled).toBe(true);
     expect(applied.aoIntensity).toBeCloseTo(1.25);
   });
+
+  it("round-trips stylization mode and stackable controls in .amren presets", () => {
+    const rig = updateLightingState({
+      stylization: {
+        mode: "silkscreen",
+        outlineStrength: 0.4,
+        paperGrain: 0.25,
+        depthMist: 0.3,
+        colorGrade: "kodakWarm",
+        shadowCut: 0.52,
+        hatchPattern: "contour",
+        chromaticAberration: 0.35,
+        parallaxStrength: 0.6,
+        parallaxOffsetX: 0,
+        parallaxOffsetY: 0,
+      },
+    });
+    const preset = buildRenderPreset("poster-look", "Poster Look", rig);
+    const parsed = parseRenderPreset(serializeRenderPreset(preset));
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) return;
+    resetLightingStateForTests();
+    const applied = applyRenderPreset(parsed.preset);
+    expect(applied.stylization.mode).toBe("silkscreen");
+    expect(applied.stylization.shadowCut).toBeCloseTo(0.52);
+    expect(applied.stylization.hatchPattern).toBe("contour");
+    expect(applied.stylization.chromaticAberration).toBeCloseTo(0.35);
+    expect(applied.stylization.parallaxStrength).toBeCloseTo(0.6);
+    expect(applied.stylization.outlineStrength).toBeCloseTo(0.4);
+    expect(applied.stylization.paperGrain).toBeCloseTo(0.25);
+    expect(applied.stylization.depthMist).toBeCloseTo(0.3);
+    expect(applied.stylization.colorGrade).toBe("kodakWarm");
+  });
 });

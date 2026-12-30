@@ -12,7 +12,7 @@ import { PANEL_PATHS } from "./icons";
  * data-driven surface has — the ribbon reads `categories.ts` and `groups.ts` and
  * has nothing else to look an icon up by.
  *
- * **A missing icon is not an error.** 509 commands and no drawing tool needs a
+ * **A missing icon is not an error.** 511 commands and no drawing tool needs a
  * glyph for VIEWTRANS; a command with no icon shows its label alone, and the
  * ribbon lays out fine either way. *(⚠ This said **128** until 2026-08-30 —
  * `registry.all().length`, and it had doubled underneath the sentence.)* That is deliberate: the alternative is a
@@ -2120,6 +2120,13 @@ export const COMMAND_ICONS: Record<string, ReactNode> = {
     <>
       <circle cx="12" cy="5.5" r="2.2" {...S} />
       <path d="M9 12.5 11.5 9.5l2 2.5 3 .5M11.5 9.5l-1 5.5-2.5 4M13.5 12l1.5 7" {...S} />
+    </>
+  ),
+  "view.rtbench": (
+    <>
+      <path d="M4 16a8 8 0 1 1 16 0" {...S} />
+      <path d="M12 16l4-5" {...S} />
+      <circle cx="12" cy="16" r="1.4" {...S} />
     </>
   ),
 

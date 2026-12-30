@@ -119,7 +119,7 @@ export function BimFamilyEditorModal({
   const state = getBimState(drawing);
   const model = state?.model;
   const imperial = isImperialUnit(unitsOf(drawing).baseUnit);
-  const unit: BimDisplayUnit = imperial ? "in" : "mm";
+  const [unit, setUnit] = useState<BimDisplayUnit>(() => (imperial ? "in" : "mm"));
 
   const [familyId, setFamilyId] = useState("custom-family-1");
   const [name, setName] = useState(() => t("bim.familyEditor.name"));
@@ -133,6 +133,7 @@ export function BimFamilyEditorModal({
 
   useEffect(() => {
     if (!open || !model) return;
+    setUnit(isImperialUnit(unitsOf(drawing).baseUnit) ? "in" : "mm");
     const existing = initialFamilyId
       ? model.customFamilies().find((f) => f.id === initialFamilyId)
       : undefined;
@@ -261,11 +262,47 @@ export function BimFamilyEditorModal({
           fontSize: 12,
         }}
       >
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
           <strong style={{ fontSize: 14 }}>{t("bim.familyEditor.modalTitle")}</strong>
-          <button type="button" onClick={onClose} style={{ padding: "4px 10px" }}>
-            {t("bim.assembly.close")}
-          </button>
+          <div style={{ display: "flex", alignItems: "center", gap: 4 }}>
+            <button
+              type="button"
+              data-testid="bim-family-editor-unit-mm"
+              aria-pressed={unit === "mm"}
+              onClick={() => setUnit("mm")}
+              style={{
+                padding: "2px 8px",
+                fontSize: 11,
+                borderRadius: 4,
+                border: unit === "mm" ? "1px solid var(--accent)" : "1px solid var(--border)",
+                background: unit === "mm" ? "var(--accent-bg, rgba(139,92,246,0.16))" : "var(--bg)",
+                color: "var(--text)",
+                cursor: "pointer",
+              }}
+            >
+              mm
+            </button>
+            <button
+              type="button"
+              data-testid="bim-family-editor-unit-in"
+              aria-pressed={unit === "in"}
+              onClick={() => setUnit("in")}
+              style={{
+                padding: "2px 8px",
+                fontSize: 11,
+                borderRadius: 4,
+                border: unit === "in" ? "1px solid var(--accent)" : "1px solid var(--border)",
+                background: unit === "in" ? "var(--accent-bg, rgba(139,92,246,0.16))" : "var(--bg)",
+                color: "var(--text)",
+                cursor: "pointer",
+              }}
+            >
+              in
+            </button>
+            <button type="button" onClick={onClose} style={{ padding: "4px 10px", marginLeft: 4 }}>
+              {t("bim.assembly.close")}
+            </button>
+          </div>
         </div>
 
         {/* Side-by-side 2D Plan & 3D Isometric Preview */}
