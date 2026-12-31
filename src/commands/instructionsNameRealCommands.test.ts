@@ -502,6 +502,7 @@ describe("⚠⚠ an instruction a drafter reads names a command that EXISTS", ()
       // ⚠ 2026-12-30: 534 -> 540 (BIMREBAR, SPRINKLER, SIGHTLINE, ACOUSTICRAY, STEELCONN, DIGITALTWIN).
       // ⚠ 2026-12-30: 540 -> 543 (AURALIZE, CRANEREACH, CLASHSOLVE).
       // ⚠ 2026-12-31: 543 -> 549 (GROUNDSTYLE, PROBE3D, SCENEAUDIT, ROOFGEN, TOPOSITE, AUTOSECTION).
-    ).toBe(549);
+      // ⚠ 2026-12-31: 552 -> 556 (SKYLIGHT, ROOMFITOUT, BALCONY, AUTODETAIL).
+    ).toBe(556);
   });
 });

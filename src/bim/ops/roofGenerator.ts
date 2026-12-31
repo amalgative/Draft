@@ -13,6 +13,10 @@ import {
   applyRoofPreset,
   attachWallsToRoof,
 } from "../element/roofPresets";
+import {
+  WALL_PROFILE_PRESETS,
+  WALL_PROFILES_PARAMETER,
+} from "../element/wallProfile";
 import { ensureDefaultElementTypeFromModel } from "../commands/bimTypeUtil";
 
 /**
@@ -25,6 +29,8 @@ import { ensureDefaultElementTypeFromModel } from "../commands/bimTypeUtil";
 
 export type SmartRoofPreset = "hip" | "gable" | "shed" | "butterfly" | "flatParapet";
 
+export type RoofEaveAssembly = "boxedEave" | "fasciaOnly" | "none";
+
 export interface SmartRoofOptions {
   readonly preset: SmartRoofPreset;
   readonly pitchDeg?: number;
@@ -32,6 +38,7 @@ export interface SmartRoofOptions {
   readonly parapetHeightMm?: number;
   readonly attachWalls?: boolean;
   readonly addFascia?: boolean;
+  readonly eaveAssembly?: RoofEaveAssembly;
 }
 
 export interface SmartRoofResult {
@@ -54,7 +61,7 @@ export function generateSmartRoof(
   let targetLevelId = levelId;
   let targetElev = model.level(levelId)?.elevation ?? 0;
   for (const el of model.elements()) {
-    if (el.category !== "wall") continue;
+    if (el.category !== "wall" || el.parameters.elevatorCoreTag || el.parameters.dormerTag) continue;
     const elev = model.level(el.level)?.elevation ?? 0;
     if (elev > targetElev) {
       targetElev = elev;
@@ -70,7 +77,7 @@ export function generateSmartRoof(
   const levelWalls: Element[] = [];
 
   for (const el of model.elements()) {
-    if (el.level !== targetLevelId || el.category !== "wall") continue;
+    if (el.level !== targetLevelId || el.category !== "wall" || el.parameters.elevatorCoreTag || el.parameters.dormerTag) continue;
     levelWalls.push(el);
     const h = Number(el.parameters.height ?? model.type(el.typeId)?.values.height ?? 3000);
     if (Number.isFinite(h) && h > maxWallH) maxWallH = h;
@@ -189,9 +196,17 @@ export function generateSmartRoof(
       attachedWallCount += attachWallsToRoof(model, northWalls, secondRoofId);
     }
 
-    if (opts.addFascia !== false) {
+    const eaveMode: RoofEaveAssembly =
+      opts.eaveAssembly ?? (opts.addFascia === false ? "none" : "boxedEave");
+    if (eaveMode !== "none") {
       fasciaCount += addRoofTrimAllEdges(model, southWing, "fascia");
       fasciaCount += addRoofTrimAllEdges(model, northWing, "fascia");
+      if (eaveMode === "boxedEave") {
+        fasciaCount += addRoofTrimAllEdges(model, southWing, "soffit");
+        fasciaCount += addRoofTrimAllEdges(model, northWing, "soffit");
+        fasciaCount += addRoofTrimAllEdges(model, southWing, "gutter");
+        fasciaCount += addRoofTrimAllEdges(model, northWing, "gutter");
+      }
     }
   } else {
     roofId = model.mint();
@@ -233,12 +248,15 @@ export function generateSmartRoof(
           id: pid,
           category: "wall",
           typeId: parapetTypeId,
-          host: { kind: "level", id: levelId },
-          level: levelId,
+          host: { kind: "level", id: targetLevelId },
+          level: targetLevelId,
           location: { kind: "line", start, end },
           parameters: {
             baseOffset: maxWallH,
             height: parapetH,
+            [WALL_PROFILES_PARAMETER]: JSON.stringify([
+              { id: `${pid}:cap`, ...WALL_PROFILE_PRESETS.parapetCap },
+            ]),
           },
         };
         if (!model.addElement(pel)) parapetWallIds.push(pid);
@@ -251,8 +269,14 @@ export function generateSmartRoof(
           roofId,
         );
       }
-      if (opts.addFascia !== false) {
-        fasciaCount = addRoofTrimAllEdges(model, roofEl, "fascia");
+      const eaveMode: RoofEaveAssembly =
+        opts.eaveAssembly ?? (opts.addFascia === false ? "none" : "boxedEave");
+      if (eaveMode !== "none") {
+        fasciaCount += addRoofTrimAllEdges(model, roofEl, "fascia");
+        if (eaveMode === "boxedEave") {
+          fasciaCount += addRoofTrimAllEdges(model, roofEl, "soffit");
+          fasciaCount += addRoofTrimAllEdges(model, roofEl, "gutter");
+        }
       }
     }
   }

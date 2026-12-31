@@ -8,7 +8,7 @@ import type { Element } from "./element";
 import { signedArea } from "./floor";
 import type { ElementModel } from "./model";
 
-export const FOUNDATION_KINDS = ["pad", "strip", "slab"] as const;
+export const FOUNDATION_KINDS = ["pad", "strip", "slab", "pileCap"] as const;
 export type FoundationKind = (typeof FOUNDATION_KINDS)[number];
 
 export const FOUNDATION_KIND_PARAMETER = "foundationKind";
@@ -16,8 +16,19 @@ export const FOUNDATION_WIDTH_PARAMETER = "width";
 export const FOUNDATION_DEPTH_PARAMETER = "depth";
 export const FOUNDATION_THICKNESS_PARAMETER = "thickness";
 export const FOUNDATION_COLUMN_PARAMETER = "columnId";
+export const PILE_COUNT_PARAMETER = "pileCount";
+export const PILE_DIAMETER_PARAMETER = "pileDiameterMm";
+export const PILE_LENGTH_PARAMETER = "pileLengthMm";
 
 export const DEFAULT_PAD = { width: 1500, depth: 1500, thickness: 500 } as const;
+export const DEFAULT_PILE_CAP = {
+  width: 1800,
+  depth: 1800,
+  thickness: 650,
+  pileCount: 4,
+  pileDiameterMm: 400,
+  pileLengthMm: 4500,
+} as const;
 export const DEFAULT_STRIP = { width: 600, thickness: 300 } as const;
 export const DEFAULT_SLAB_THICKNESS = 400;
 
@@ -31,8 +42,31 @@ export function foundationKindOf(model: ElementModel, element: Element): Foundat
   const raw =
     element.parameters[FOUNDATION_KIND_PARAMETER] ??
     model.type(element.typeId)?.values[FOUNDATION_KIND_PARAMETER];
-  if (raw === "strip" || raw === "slab") return raw;
+  if (raw === "strip" || raw === "slab" || raw === "pileCap") return raw;
   return "pad";
+}
+
+export function foundationPileConfig(
+  model: ElementModel,
+  element: Element,
+): { pileCount: 2 | 4; pileDiameterMm: number; pileLengthMm: number } {
+  const rawCount =
+    element.parameters[PILE_COUNT_PARAMETER] ??
+    model.type(element.typeId)?.values[PILE_COUNT_PARAMETER];
+  const pileCount: 2 | 4 = Number(rawCount) === 2 ? 2 : 4;
+  const pileDiameterMm = readPositiveNum(
+    model,
+    element,
+    PILE_DIAMETER_PARAMETER,
+    DEFAULT_PILE_CAP.pileDiameterMm,
+  );
+  const pileLengthMm = readPositiveNum(
+    model,
+    element,
+    PILE_LENGTH_PARAMETER,
+    DEFAULT_PILE_CAP.pileLengthMm,
+  );
+  return { pileCount, pileDiameterMm, pileLengthMm };
 }
 
 function rectLoop(center: Point, width: number, depth: number): Point[] {
@@ -50,19 +84,21 @@ function rectLoop(center: Point, width: number, depth: number): Point[] {
 export function resolveFoundation(
   model: ElementModel,
   element: Element,
-): { loop: Point[]; base: number; top: number } | { refusal: string } {
-  const levelZ = model.level(element.level)?.elevation ?? 0;
+): { loop: Point[]; base: number; top: number; center?: Point } | { refusal: string } {
+  const baseOffset =
+    typeof element.parameters.baseOffset === "number" && Number.isFinite(element.parameters.baseOffset)
+      ? element.parameters.baseOffset
+      : 0;
+  const levelZ = (model.level(element.level)?.elevation ?? 0) + baseOffset;
   const kind = foundationKindOf(model, element);
 
-  if (kind === "pad") {
-    const width = readPositiveNum(model, element, FOUNDATION_WIDTH_PARAMETER, DEFAULT_PAD.width);
-    const depth = readPositiveNum(model, element, FOUNDATION_DEPTH_PARAMETER, DEFAULT_PAD.depth);
-    const thickness = readPositiveNum(
-      model,
-      element,
-      FOUNDATION_THICKNESS_PARAMETER,
-      DEFAULT_PAD.thickness,
-    );
+  if (kind === "pad" || kind === "pileCap") {
+    const defW = kind === "pileCap" ? DEFAULT_PILE_CAP.width : DEFAULT_PAD.width;
+    const defD = kind === "pileCap" ? DEFAULT_PILE_CAP.depth : DEFAULT_PAD.depth;
+    const defT = kind === "pileCap" ? DEFAULT_PILE_CAP.thickness : DEFAULT_PAD.thickness;
+    const width = readPositiveNum(model, element, FOUNDATION_WIDTH_PARAMETER, defW);
+    const depth = readPositiveNum(model, element, FOUNDATION_DEPTH_PARAMETER, defD);
+    const thickness = readPositiveNum(model, element, FOUNDATION_THICKNESS_PARAMETER, defT);
 
     const colId =
       typeof element.parameters[FOUNDATION_COLUMN_PARAMETER] === "string"
@@ -91,6 +127,7 @@ export function resolveFoundation(
       loop: rectLoop(center, width, depth),
       base: levelZ - thickness,
       top: levelZ,
+      center,
     };
   }
 

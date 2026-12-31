@@ -116,11 +116,26 @@ function buildBimMaterial(id: string): Material | null {
     }
     case BIM_MATERIAL_IDS.wood:
       return makePresetMaterial("OakWood", id);
-    case BIM_MATERIAL_IDS.glass:
+    case BIM_MATERIAL_IDS.glass: {
+      const m = makePresetMaterial("Glass", id);
+      const tint = c(0.24, 0.46, 0.64);
       return {
-        ...makePresetMaterial("Glass", id),
-        transparency: 0.68,
+        ...m,
+        diffuse: tint,
+        specular: c(0.85, 0.92, 0.98),
+        transparency: 0.56,
+        pbr: m.pbr
+          ? {
+              ...m.pbr,
+              baseColor: tint,
+              metallic: 0.15,
+              roughness: 0.06,
+              clearcoat: 1.0,
+              opacity: 0.44,
+            }
+          : undefined,
       };
+    }
     case BIM_MATERIAL_IDS.roof:
       return customBimMaterial(id, t("bim.material.roofSlate"), c(0.29, 0.33, 0.36), 0.05, 0.78);
     case BIM_MATERIAL_IDS.mass:

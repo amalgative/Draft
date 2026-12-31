@@ -18,6 +18,26 @@ Versions are `X.Y.Z` with a channel suffix: **B**eta, **RC**, **R**elease.
 
 ---
 
+## 0.9.47 — 2026-12-31
+### Added
+
+- **Architectural Build-Out & Custom Assembly Studio (Wave v15):** upgraded `WALLTYPE` (`BimAssemblyModal`) into a 10-category Build-Out Studio with STC acoustic ratings, live 2D/elevation SVG previews, and reusable `.ambuildout` Build-Out Packs (`Passive House Mass Timber`, `Commercial Steel & Curtain Wall`, `Traditional Brick & Colonial Millwork` + JSON export/import); added parametric Door operations (7 styles) and leaf glazings (5 styles), Window muntin grids, transoms, and sidelites, multi-layer/tray/coffered ceilings, stair construction styles (`closedStringer`, `openSteelMonoStringer`, `monolithicConcrete`) with automatic stairwell shaft cuts, full boxed eaves (`fascia` + `soffit` + `gutter`), and parapet coping in `ROOFGEN`.
+- **Multi-Story `ELEVATOR`, `AUTOFOOTING` & `PENETRATIONS`:** added `ELEVATOR` (`PassengerADA`, `HospitalStretcher`, `Freight`, `Residential`) generating fire-rated hoistway cores, pit slabs, sliding landing doors, floor shaft cuts, and 3D cab/guide rails; `AUTOFOOTING` (`StripAndPad`, `SteppedTerrain`, `PileFoundation` 4-pile caps with driven piles, `MatSlab`); and `PENETRATIONS` (`FIRESTOP`) inserting sleeved openings with 3D UL firestop collars, damper tags, and Penetration Schedule.
+- **Skylights/Dormers, Automated Room Fit-Out, Balconies & 1:10 Details (Wave v16):** added `SKYLIGHT`/`DORMER` (`FlatCurb`, `RidgeLight`, `PyramidDome`, `SunTunnel`, `GableDormer`, `ShedDormer`, `EyebrowDormer`); `ROOMFITOUT` (`FullFitout`, `CeilingsAndLights`, `WetCoreAndMillwork`) generating per-room suspended/tray ceilings, 3D recessed LED luminaires, and program-matched fixtures respecting 1100 mm door clearances; `BALCONY`/`CANOPY` (`GlassBalcony`, `PicketBalcony`, `EntryCanopy`); `AUTODETAIL` generating 4 native `1:10` construction detail views (Wall-to-Foundation, Boxed Eave, Window Sill, Parapet Coping) reading real model assemblies onto sheet `A501`; and inline per-instance build-out override `<Select>` controls in `BimElementInspector`.
+
+### Changed
+
+- **Low-E Architectural Glass & 21-Locale Parity:** upgraded `BIM_MATERIAL_IDS.glass` to reflective sky-slate Low-E glazing, added 7 new BIM commands with custom SVG icons in the Ribbon (`556` commands, `434` glyphs), and shipped full 21-locale translations (`10,763` keys).
+
+### Fixed
+
+- **Wall Veneer & Gable-Peak Cladding Continuity:** fixed `emitVeneer` and added 4 mm profiled exterior/interior finish skins for roof-attached walls so exterior masonry/cladding continues seamlessly up triangular gable peaks with zero diagonal extrusion artifacts.
+- **Multi-Story `FLOORPLAN` & `ROOFGEN` Coordination:** fixed exterior perimeter wall winding in `FLOORPLAN` so exterior finish faces outward and ensured `ROOFGEN` skips elevator overrun and dormer walls when computing the main roof footprint.
+
+### Removed
+
+---
+
 ## 0.9.46 — 2026-12-31
 ### Added
 

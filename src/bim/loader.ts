@@ -167,6 +167,13 @@ import {
   bimRoofGenCommand,
   bimTopoSiteCommand,
   bimAutoSectionCommand,
+  bimElevatorCommand,
+  bimAutoFootingCommand,
+  bimPenetrationAuditCommand,
+  bimSkylightCommand,
+  bimRoomFitoutCommand,
+  bimBalconyCommand,
+  bimAutoDetailCommand,
 } from "./commands/archDepthCommands";
 
 const BIM_COMMANDS = [
@@ -237,6 +244,13 @@ const BIM_COMMANDS = [
   bimRoofGenCommand,
   bimTopoSiteCommand,
   bimAutoSectionCommand,
+  bimElevatorCommand,
+  bimAutoFootingCommand,
+  bimPenetrationAuditCommand,
+  bimSkylightCommand,
+  bimRoomFitoutCommand,
+  bimBalconyCommand,
+  bimAutoDetailCommand,
   bimSectionCommand,
   bimElevationCommand,
   bimCalloutCommand,

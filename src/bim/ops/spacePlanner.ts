@@ -7,6 +7,7 @@ import {
   SILL_PARAMETER,
   WIDTH_PARAMETER,
 } from "../element/opening";
+import { ensureStairwellShaftOpening } from "../element/stair";
 
 /**
  * Generative Space-Planning Solver (`FLOORPLAN`) & Live IBC/ADA Code & Egress
@@ -248,10 +249,15 @@ export function generateFloorPlanLayout(
   const extThick = options.exteriorWallThicknessMm ?? 220;
   const intThick = options.interiorWallThicknessMm ?? 120;
 
-  const extWallType = ensureWallType(model, extThick, `Exterior ${extThick}mm`, "brick");
-  const intWallType = ensureWallType(model, intThick, `Interior ${intThick}mm`, "gypsum");
-  const doorType = ensureOpeningType(model, "door", "ADA Flush 915x2135", 915, 2135, 0);
-  const winType = ensureOpeningType(model, "window", "Fixed 1500x1400", 1500, 1400, 900);
+  const customExtWall = model.types().find((t) => t.category === "wall" && t.values.buildoutRole === "exteriorWall");
+  const customIntWall = model.types().find((t) => t.category === "wall" && t.values.buildoutRole === "interiorWall");
+  const customDoor = model.types().find((t) => t.category === "door" && t.values.buildoutRole === "entryDoor");
+  const customWin = model.types().find((t) => t.category === "window" && t.values.buildoutRole === "exteriorWindow");
+
+  const extWallType = customExtWall?.id ?? ensureWallType(model, extThick, `Exterior ${extThick}mm`, "brick");
+  const intWallType = customIntWall?.id ?? ensureWallType(model, intThick, `Interior ${intThick}mm`, "gypsum");
+  const doorType = customDoor?.id ?? ensureOpeningType(model, "door", "ADA Flush 915x2135", 915, 2135, 0);
+  const winType = customWin?.id ?? ensureOpeningType(model, "window", "Fixed 1500x1400", 1500, 1400, 900);
   const roomType = ensureRoomType(model);
   const floorTypeId = options.includeFloorSlab || stories > 1 ? ensureFloorSlabType(model, 200) : null;
   const stairTypeId = stories > 1 ? ensureStairType(model) : null;
@@ -364,10 +370,11 @@ export function generateFloorPlanLayout(
       }
     };
 
-    const southWallId = addWall({ x: minX, y: minY }, { x: maxX, y: minY }, extWallType);
-    const eastWallId = addWall({ x: maxX, y: minY }, { x: maxX, y: maxY }, extWallType);
-    const northWallId = addWall({ x: maxX, y: maxY }, { x: minX, y: maxY }, extWallType);
-    const westWallId = addWall({ x: minX, y: maxY }, { x: minX, y: minY }, extWallType);
+    // Clockwise perimeter so +perp (EXTERIOR_IS_POSITIVE_PERP) faces outward
+    const southWallId = addWall({ x: maxX, y: minY }, { x: minX, y: minY }, extWallType);
+    const eastWallId = addWall({ x: maxX, y: maxY }, { x: maxX, y: minY }, extWallType);
+    const northWallId = addWall({ x: minX, y: maxY }, { x: maxX, y: maxY }, extWallType);
+    const westWallId = addWall({ x: minX, y: minY }, { x: minX, y: maxY }, extWallType);
     const corrSouthWallId = addWall({ x: minX, y: corrY0 }, { x: maxX, y: corrY0 }, intWallType);
     const corrNorthWallId = addWall({ x: minX, y: corrY1 }, { x: maxX, y: corrY1 }, intWallType);
 
@@ -428,8 +435,8 @@ export function generateFloorPlanLayout(
       }
     };
 
-    packBand(southRooms, minY, corrY0, corrSouthWallId, southWallId, false);
-    packBand(northRooms, corrY1, maxY, corrNorthWallId, northWallId, true);
+    packBand(southRooms, minY, corrY0, corrSouthWallId, southWallId, true);
+    packBand(northRooms, corrY1, maxY, corrNorthWallId, northWallId, false);
 
     const corrEl: Element = {
       id: model.mint(),
@@ -463,7 +470,10 @@ export function generateFloorPlanLayout(
           riserCount: Math.max(12, Math.round(wallH / 175)),
         },
       };
-      if (!model.addElement(stairEl)) stairsAdded++;
+      if (!model.addElement(stairEl)) {
+        stairsAdded++;
+        ensureStairwellShaftOpening(model, stairEl);
+      }
     }
   }
 

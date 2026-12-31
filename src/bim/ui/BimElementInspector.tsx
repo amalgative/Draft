@@ -29,6 +29,27 @@ import {
   type Wrapping,
 } from "../element/opening";
 import {
+  DOOR_GLAZING_PARAMETER,
+  DOOR_LEAF_GLAZINGS,
+  DOOR_OPERATIONS,
+  DOOR_OPERATION_PARAMETER,
+  MUNTIN_ROWS_PARAMETER,
+  MUNTIN_COLS_PARAMETER,
+  WINDOW_OPERATIONS,
+  WINDOW_OPERATION_PARAMETER,
+  readDoorBuildout,
+  readWindowBuildout,
+} from "../element/openingBuildout";
+import {
+  CEILING_STYLES,
+  CEILING_STYLE_PARAMETER,
+  readCeilingStyle,
+} from "../element/ceiling";
+import {
+  STAIR_CONSTRUCTIONS,
+  STAIR_CONSTRUCTION_PARAMETER,
+} from "../element/stair";
+import {
   DEFAULT_STACKED_WAINSCOT,
   STACKED_SUBWALLS_PARAMETER,
   WALL_PROFILE_PRESETS,
@@ -1596,6 +1617,137 @@ export function BimElementInspector({
           </button>
         </div>
       )}
+      {first.category === "door" && (() => {
+        const db = readDoorBuildout(state.model, first);
+        return (
+          <div style={{ marginTop: 8, display: "grid", gridTemplateColumns: "82px 1fr", gap: "4px 8px", alignItems: "center" }}>
+            <span style={{ color: "var(--text-dim)" }}>{t("bim.assembly.doorOperation")}</span>
+            <Select
+              value={db.operation}
+              ariaLabel={t("bim.assembly.doorOperation")}
+              options={DOOR_OPERATIONS.map((op) => ({ value: op, label: op }))}
+              onChange={(val) => {
+                for (const el of selectedList) {
+                  if (el.category === "door") {
+                    el.parameters = { ...el.parameters, [DOOR_OPERATION_PARAMETER]: val };
+                  }
+                }
+                notifyBimState(drawing);
+                syncEmitted(drawing, state.model, t("bim.assembly.doorOperation"));
+              }}
+            />
+            <span style={{ color: "var(--text-dim)" }}>{t("bim.assembly.doorGlazing")}</span>
+            <Select
+              value={db.glazing}
+              ariaLabel={t("bim.assembly.doorGlazing")}
+              options={DOOR_LEAF_GLAZINGS.map((g) => ({ value: g, label: g }))}
+              onChange={(val) => {
+                for (const el of selectedList) {
+                  if (el.category === "door") {
+                    el.parameters = { ...el.parameters, [DOOR_GLAZING_PARAMETER]: val };
+                  }
+                }
+                notifyBimState(drawing);
+                syncEmitted(drawing, state.model, t("bim.assembly.doorGlazing"));
+              }}
+            />
+          </div>
+        );
+      })()}
+      {first.category === "window" && (() => {
+        const wb = readWindowBuildout(state.model, first);
+        const gridKey = `${wb.muntinRows}x${wb.muntinCols}`;
+        const gridPresets = ["1x1", "2x2", "3x2", "4x2", "3x3"] as const;
+        return (
+          <div style={{ marginTop: 8, display: "grid", gridTemplateColumns: "82px 1fr", gap: "4px 8px", alignItems: "center" }}>
+            <span style={{ color: "var(--text-dim)" }}>{t("bim.assembly.windowOperation")}</span>
+            <Select
+              value={wb.operation}
+              ariaLabel={t("bim.assembly.windowOperation")}
+              options={WINDOW_OPERATIONS.map((op) => ({ value: op, label: op }))}
+              onChange={(val) => {
+                for (const el of selectedList) {
+                  if (el.category === "window") {
+                    el.parameters = { ...el.parameters, [WINDOW_OPERATION_PARAMETER]: val };
+                  }
+                }
+                notifyBimState(drawing);
+                syncEmitted(drawing, state.model, t("bim.assembly.windowOperation"));
+              }}
+            />
+            <span style={{ color: "var(--text-dim)" }}>{t("bim.inspector.muntinGrid")}</span>
+            <Select
+              value={(gridPresets as readonly string[]).includes(gridKey) ? gridKey : "1x1"}
+              ariaLabel={t("bim.inspector.muntinGrid")}
+              options={gridPresets.map((g) => ({ value: g, label: g }))}
+              onChange={(val) => {
+                const [hStr, vStr] = val.split("x");
+                const mh = Math.max(1, Number(hStr) || 1);
+                const mv = Math.max(1, Number(vStr) || 1);
+                for (const el of selectedList) {
+                  if (el.category === "window") {
+                    el.parameters = {
+                      ...el.parameters,
+                      [MUNTIN_ROWS_PARAMETER]: mh,
+                      [MUNTIN_COLS_PARAMETER]: mv,
+                    };
+                  }
+                }
+                notifyBimState(drawing);
+                syncEmitted(drawing, state.model, t("bim.inspector.muntinGrid"));
+              }}
+            />
+          </div>
+        );
+      })()}
+      {first.category === "stair" && (() => {
+        const curConst = String(
+          first.parameters[STAIR_CONSTRUCTION_PARAMETER] ??
+            state.model.type(first.typeId)?.values[STAIR_CONSTRUCTION_PARAMETER] ??
+            "closedStringer",
+        );
+        return (
+          <div style={{ marginTop: 8, display: "grid", gridTemplateColumns: "82px 1fr", gap: "4px 8px", alignItems: "center" }}>
+            <span style={{ color: "var(--text-dim)" }}>{t("bim.assembly.stairConstruction")}</span>
+            <Select
+              value={curConst}
+              ariaLabel={t("bim.assembly.stairConstruction")}
+              options={STAIR_CONSTRUCTIONS.map((c) => ({ value: c, label: c }))}
+              onChange={(val) => {
+                for (const el of selectedList) {
+                  if (el.category === "stair") {
+                    el.parameters = { ...el.parameters, [STAIR_CONSTRUCTION_PARAMETER]: val };
+                  }
+                }
+                notifyBimState(drawing);
+                syncEmitted(drawing, state.model, t("bim.assembly.stairConstruction"));
+              }}
+            />
+          </div>
+        );
+      })()}
+      {first.category === "ceiling" && (() => {
+        const curStyle = readCeilingStyle(state.model, first);
+        return (
+          <div style={{ marginTop: 8, display: "grid", gridTemplateColumns: "82px 1fr", gap: "4px 8px", alignItems: "center" }}>
+            <span style={{ color: "var(--text-dim)" }}>{t("bim.assembly.ceilingStyle")}</span>
+            <Select
+              value={curStyle}
+              ariaLabel={t("bim.assembly.ceilingStyle")}
+              options={CEILING_STYLES.map((s) => ({ value: s, label: s }))}
+              onChange={(val) => {
+                for (const el of selectedList) {
+                  if (el.category === "ceiling") {
+                    el.parameters = { ...el.parameters, [CEILING_STYLE_PARAMETER]: val };
+                  }
+                }
+                notifyBimState(drawing);
+                syncEmitted(drawing, state.model, t("bim.assembly.ceilingStyle"));
+              }}
+            />
+          </div>
+        );
+      })()}
       {first.category === "wall" && allRoofs.length > 0 && (
         <div style={{ marginTop: 8, display: "grid", gridTemplateColumns: "82px 1fr", gap: "4px 8px", alignItems: "center" }}>
           <span style={{ color: "var(--text-dim)" }}>{t("bim.inspector.attachRoof")}</span>

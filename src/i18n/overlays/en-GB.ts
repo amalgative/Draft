@@ -181,4 +181,5 @@ export const OVERLAY: LanguageOverlay = {
   "sheetStudio.align.centerX": "Centre",
   "bim.acoustic.heading": "Octave-Band RT60 & Auraliser",
   "bim.acoustic.playing": "Playing auralised {stimulus} preview.",
+  "bim.elevator.echo": "Generated {preset} elevator core ({stories} storeys, {doors} sliding hoistway doors).",
 };

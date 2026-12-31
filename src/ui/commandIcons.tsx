@@ -12,7 +12,7 @@ import { PANEL_PATHS } from "./icons";
  * data-driven surface has — the ribbon reads `categories.ts` and `groups.ts` and
  * has nothing else to look an icon up by.
  *
- * **A missing icon is not an error.** 549 commands and no drawing tool needs a
+ * **A missing icon is not an error.** 556 commands and no drawing tool needs a
  * glyph for VIEWTRANS; a command with no icon shows its label alone, and the
  * ribbon lays out fine either way. *(⚠ This said **128** until 2026-08-30 —
  * `registry.all().length`, and it had doubled underneath the sentence.)* That is deliberate: the alternative is a
@@ -3361,6 +3361,64 @@ export const COMMAND_ICONS: Record<string, ReactNode> = {
       <rect x="6" y="7" width="3" height="10" {...S} />
       <rect x="15" y="7" width="3" height="10" {...S} />
       <line x1="9" y1="7" x2="15" y2="7" {...S} />
+    </>
+  ),
+  "bim.elevator": (
+    <>
+      <rect x="5" y="3" width="14" height="18" {...S} />
+      <line x1="5" y1="3" x2="19" y2="21" {...REF} />
+      <line x1="19" y1="3" x2="5" y2="21" {...REF} />
+      <polyline points="10,11 12,8 14,11" {...S} />
+      <polyline points="10,14 12,17 14,14" {...S} />
+    </>
+  ),
+  "bim.autoFooting": (
+    <>
+      <rect x="8" y="4" width="8" height="8" {...REF} />
+      <rect x="4" y="12" width="16" height="4" {...S} />
+      <line x1="7" y1="16" x2="7" y2="21" {...S} />
+      <line x1="12" y1="16" x2="12" y2="21" {...S} />
+      <line x1="17" y1="16" x2="17" y2="21" {...S} />
+    </>
+  ),
+  "bim.penetrationAudit": (
+    <>
+      <rect x="7" y="4" width="10" height="16" {...REF} />
+      <circle cx="12" cy="12" r="4" {...S} />
+      <line x1="3" y1="12" x2="8" y2="12" {...S} />
+      <line x1="16" y1="12" x2="21" y2="12" {...S} />
+    </>
+  ),
+  "bim.skylight": (
+    <>
+      <polyline points="3,13 12,5 21,13" {...REF} />
+      <polygon points="8,11 16,11 14,17 10,17" {...S} />
+      <line x1="12" y1="11" x2="12" y2="17" {...S} />
+    </>
+  ),
+  "bim.roomFitout": (
+    <>
+      <rect x="3" y="4" width="18" height="16" {...REF} />
+      <rect x="7" y="9" width="10" height="6" {...S} />
+      <line x1="9" y1="7" x2="11" y2="7" {...S} />
+      <line x1="13" y1="7" x2="15" y2="7" {...S} />
+    </>
+  ),
+  "bim.balcony": (
+    <>
+      <line x1="4" y1="4" x2="4" y2="20" {...REF} />
+      <rect x="4" y="15" width="16" height="3" {...S} />
+      <rect x="4" y="9" width="15" height="6" {...S} />
+      <line x1="9" y1="9" x2="9" y2="15" {...REF} />
+      <line x1="14" y1="9" x2="14" y2="15" {...REF} />
+    </>
+  ),
+  "bim.autoDetail": (
+    <>
+      <rect x="3" y="3" width="18" height="18" {...REF} />
+      <circle cx="10" cy="10" r="4" {...S} />
+      <line x1="13" y1="13" x2="19" y2="19" {...S} />
+      <line x1="6" y1="18" x2="12" y2="18" {...S} />
     </>
   ),
 };

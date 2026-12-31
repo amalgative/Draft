@@ -24,6 +24,11 @@ import type { Point } from "../../engine/viewport/camera";
 import type { Element } from "./element";
 import type { ElementModel } from "./model";
 import type { ParameterValue } from "./parameter";
+import { LAYERS_PARAMETER, readLayers, totalThickness } from "./wallType";
+
+export const CEILING_STYLES = ["flat", "tray", "coffered", "exteriorSoffit"] as const;
+export type CeilingStyle = (typeof CEILING_STYLES)[number];
+export const CEILING_STYLE_PARAMETER = "ceilingStyle";
 import { normalisedBoundary, signedArea } from "./floor";
 import { pointInPolygon } from "./enclosure";
 
@@ -61,10 +66,25 @@ export function ceilingOffset(element: Element): number {
 }
 
 export function ceilingThickness(model: ElementModel, element: Element): number {
+  const ty = model.type(element.typeId);
+  const rawLayers = element.parameters[LAYERS_PARAMETER] ?? ty?.values[LAYERS_PARAMETER];
+  if (rawLayers !== undefined) {
+    const parsed = readLayers(rawLayers);
+    if (parsed.layers.length > 0) return totalThickness(parsed.layers);
+  }
   return numberOr(
-    model.type(element.typeId)?.values[CEILING_THICKNESS_PARAMETER] ?? null,
+    ty?.values[CEILING_THICKNESS_PARAMETER] ?? null,
     DEFAULT_CEILING_THICKNESS,
   );
+}
+
+export function readCeilingStyle(model: ElementModel, element: Element): CeilingStyle {
+  const raw =
+    element.parameters[CEILING_STYLE_PARAMETER] ??
+    model.type(element.typeId)?.values[CEILING_STYLE_PARAMETER];
+  return typeof raw === "string" && (CEILING_STYLES as readonly string[]).includes(raw)
+    ? (raw as CeilingStyle)
+    : "flat";
 }
 
 /** The tile size, and the grid's placement within this ceiling. */

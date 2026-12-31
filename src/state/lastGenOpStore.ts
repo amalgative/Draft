@@ -8,7 +8,15 @@
  * the same lightweight HUD bar cleanly.
  */
 
-export type GenOpKind = "scatter3d" | "roofGen" | "topoSite";
+export type GenOpKind =
+  | "scatter3d"
+  | "roofGen"
+  | "topoSite"
+  | "elevator"
+  | "autoFooting"
+  | "skylight"
+  | "roomFitout"
+  | "balcony";
 
 export interface GenOpOption {
   readonly value: string;

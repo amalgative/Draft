@@ -16,7 +16,7 @@ describe("Smart Roof Generator (ROOFGEN)", () => {
     const gable = generateSmartRoof(model, lvId, { preset: "gable", pitchDeg: 30, attachWalls: true });
     expect(gable.roofId).toBeTruthy();
     expect(gable.attachedWallCount).toBeGreaterThan(0);
-    expect(gable.fasciaCount).toBe(4);
+    expect(gable.fasciaCount).toBe(12);
     expect(gable.areaM2).toBeGreaterThan(96);
 
     // Verify roof solids emit at Z = 3000 mm (top of walls), NOT Z = 0 in the ground!

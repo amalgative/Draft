@@ -1,3 +1,4 @@
+import { ensureStairwellShaftOpening } from "../element/stair";
 import { t } from "../../i18n/t";
 import type { Point } from "../../engine/geometry/vec";
 import type { CommandDef } from "../../commands/types";
@@ -235,6 +236,9 @@ function makeLinearElementCommand(
       if (refusal) {
         echoBimRefusal(ctx, refusal);
         return;
+      }
+      if (category === "stair") {
+        ensureStairwellShaftOpening(state.model, element);
       }
       finishBimSync(ctx, state, title);
       ctx.echo(t("bim.echo.elementPlaced", { name: title }));

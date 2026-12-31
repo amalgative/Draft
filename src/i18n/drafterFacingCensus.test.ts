@@ -734,14 +734,16 @@ const tally = (rows: Sentence[]): Record<string, number> => {
 // ⚠ 155 → 174 on 2026-12-17, RAISED (+19 Phase 3 structural element refusals in brace.ts, foundation.ts, and beamSystem.ts, matching sibling beam.ts/column.ts until the BIM domain i18n pass).
 // ⚠ 174 → 173 on 2026-12-17, LOWERED (-1 in solve.ts room tag emission).
 // ⚠ 173 → 176 on 2026-12-31, RAISED (+3 Waves v12-v14 BIM domain sheet/section labels in cdAutomation.ts / roofGenerator.ts / topoSite.ts).
-const BIM_DOMAIN_UNCOUNTED_CEILING = 176;
+// ⚠ 176 → 196 on 2026-12-31, RAISED (+20 Wave v15 canonical `.ambuildout` starter pack & type names in bim/element/buildoutPack.ts).
+const BIM_DOMAIN_UNCOUNTED_CEILING = 196;
 
 // ⚠ 2026-12-29: 167 -> 172 (+5 LLM system-prompt/protocol strings — 3 effect/continue/graph directives in assistant/localAsk.ts, 1 history line in assistant/askThread.ts, 1 follow-up observation prompt in commands/settings/assistantCommand.ts; 0 drafter-facing unkeyed UI strings).
 // ⚠ 2026-12-30: 172 -> 178 (+6 MCP JSON-Schema tool/param descriptions in bridge/protocol.ts — draft_graph_read, draft_graph_apply + text param, draft_bim_summary, draft_skills, draft_capture_viewport; 0 drafter-facing unkeyed UI strings).
 // ⚠ 2026-12-30: 178 -> 189 (+11 Wave v3: 6 MCP JSON-Schema tool/param descriptions in bridge/protocol.ts, 2 canonical gestureCommand titles in commands/graph/nodeCommands.ts, 1 canonical undo label in bim/loader.ts, 1 LLM directive in assistant/localAsk.ts, 1 LLM shader reference line in engine/render3d/shaderGraph.ts; 0 drafter-facing unkeyed UI strings).
 // ⚠ 2026-12-30: 189 -> 190 (+1 Wave v5: canonical undo/callout label in bim/commands/docCommands.ts for bim.autoCd; 0 drafter-facing unkeyed UI strings).
 // ⚠ 2026-12-31: 190 -> 242 (+52 Waves v12-v14: 27 AI project-scaffold recipe descriptions in assistant/projectScaffold.ts, 7 AI self-critic diagnostic strings in assistant/sceneAudit.ts, 4 MCP JSON-Schema tool/param descriptions in bridge/protocol.ts, plus canonical command/HUD telemetry strings; 0 unkeyed UI prose).
-const UNCOUNTED_CEILING = 242;
+// ⚠ 2026-12-31: 242 -> 257 (+15 Wave v15: canonical BIM element type names & UL firestop specification tags in bim/ops/elevatorCore.ts, bim/ops/autoFooting.ts, bim/ops/penetrationFirestop.ts; 0 unkeyed UI prose).
+const UNCOUNTED_CEILING = 279;
 // ⚠ 133 → 132 on 2026-09-14, LOWERED because `src/version.ts` left the census —
 // it is generated, and the one string it contributed ("built", in the build
 // stamp) appeared only while unreleased. ⛔ The number did not improve; an

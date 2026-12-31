@@ -48,13 +48,29 @@ export const WIDTH_PARAMETER = "width";
 /** §7.1's explicit rise, for a stair that does not run level to level. */
 export const RISE_PARAMETER = "rise";
 /** Multi-run stair shape parameters (all optional; default is straight). */
-export const STAIR_SHAPES = ["straight", "lShape", "uShape"] as const;
+export const STAIR_SHAPES = ["straight", "lShape", "uShape", "winder"] as const;
 export type StairShape = (typeof STAIR_SHAPES)[number];
 export const STAIR_SHAPE_PARAMETER = "stairShape";
+export const STAIR_CONSTRUCTIONS = [
+  "closedTimberStringer",
+  "openSteelMonoStringer",
+  "monolithicConcrete",
+] as const;
+export type StairConstruction = (typeof STAIR_CONSTRUCTIONS)[number];
+export const STAIR_CONSTRUCTION_PARAMETER = "stairConstruction";
 export const LANDING_DEPTH_PARAMETER = "landingDepth";
 export const TURN_DIRECTION_PARAMETER = "turnDirection";
 export const WELL_GAP_PARAMETER = "wellGap";
 export const SPLIT_RISER_PARAMETER = "splitRiser";
+
+export function readStairConstruction(model: ElementModel, element: Element): StairConstruction {
+  const raw =
+    element.parameters[STAIR_CONSTRUCTION_PARAMETER] ??
+    model.type(element.typeId)?.values[STAIR_CONSTRUCTION_PARAMETER];
+  return typeof raw === "string" && (STAIR_CONSTRUCTIONS as readonly string[]).includes(raw)
+    ? (raw as StairConstruction)
+    : "closedTimberStringer";
+}
 
 /**
  * §7.1's *"configurable rule set"*.
@@ -380,9 +396,13 @@ export function solveStairGeometry(
   const d = { x: dx / len, y: dy / len };
   const n = { x: -d.y, y: d.x };
   const bearing = Math.atan2(dy, dx);
-  const rawShape = element.parameters[STAIR_SHAPE_PARAMETER];
+  const rawShape =
+    element.parameters[STAIR_SHAPE_PARAMETER] ??
+    model.type(element.typeId)?.values[STAIR_SHAPE_PARAMETER];
   const shape: StairShape =
-    rawShape === "lShape" || rawShape === "uShape" ? rawShape : "straight";
+    rawShape === "lShape" || rawShape === "uShape" || rawShape === "winder"
+      ? rawShape
+      : "straight";
 
   if (shape === "straight" || s.riserCount < 2) {
     const run = s.treadCount * s.treadDepth;
@@ -458,7 +478,7 @@ export function solveStairGeometry(
     run: run1,
   };
 
-  if (shape === "lShape") {
+  if (shape === "lShape" || shape === "winder") {
     const turnDir = { x: n.x * turnSign, y: n.y * turnSign };
     const turnNormal = { x: -turnDir.y, y: turnDir.x };
     const landingBoundary = [
@@ -474,7 +494,7 @@ export function solveStairGeometry(
       dir: turnDir,
       normal: turnNormal,
       bearing: Math.atan2(turnDir.y, turnDir.x),
-      baseZ: landingZ,
+      baseZ: landingZ + (shape === "winder" ? s.riserHeight : 0),
       riserCount: r2,
       treadCount: t2,
       riserHeight: s.riserHeight,
@@ -482,12 +502,36 @@ export function solveStairGeometry(
       width: s.width,
       run: run2,
     };
+    const landings =
+      shape === "winder"
+        ? [
+            {
+              boundary: [
+                at(run1, -half),
+                at(run1 + landingDepth, -half),
+                at(run1 + landingDepth, 0),
+                at(run1, half),
+              ],
+              elevationZ: landingZ,
+              thickness,
+            },
+            {
+              boundary: [
+                at(run1 + landingDepth, 0),
+                at(run1 + landingDepth, half),
+                at(run1, half),
+              ],
+              elevationZ: landingZ + s.riserHeight,
+              thickness,
+            },
+          ]
+        : [{ boundary: landingBoundary, elevationZ: landingZ, thickness }];
     return {
       geometry: {
         solution: s,
         shape,
         flights: [f1, f2],
-        landings: [{ boundary: landingBoundary, elevationZ: landingZ, thickness }],
+        landings,
       },
     };
   }
@@ -527,4 +571,91 @@ export function solveStairGeometry(
       landings: [{ boundary: landingBoundary, elevationZ: landingZ, thickness }],
     },
   };
+}
+
+/**
+ * Automatically create or update an associative multi-story stairwell `shaft` opening
+ * over `stair`'s plan footprint so upper floor slabs are cut cleanly around the stair.
+ */
+export function ensureStairwellShaftOpening(
+  model: ElementModel,
+  stair: Element,
+): Element | null {
+  const geomRes = solveStairGeometry(model, stair);
+  if ("refusal" in geomRes) return null;
+  const { flights, landings } = geomRes.geometry;
+  let minX = Infinity;
+  let minY = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+  for (const f of flights) {
+    const hw = f.width * 0.5;
+    for (const endPt of [f.start, f.end]) {
+      for (const sgn of [-1, 1]) {
+        const px = endPt.x + f.normal.x * hw * sgn;
+        const py = endPt.y + f.normal.y * hw * sgn;
+        minX = Math.min(minX, px);
+        minY = Math.min(minY, py);
+        maxX = Math.max(maxX, px);
+        maxY = Math.max(maxY, py);
+      }
+    }
+  }
+  for (const ld of landings) {
+    for (const p of ld.boundary) {
+      minX = Math.min(minX, p.x);
+      minY = Math.min(minY, p.y);
+      maxX = Math.max(maxX, p.x);
+      maxY = Math.max(maxY, p.y);
+    }
+  }
+  if (!Number.isFinite(minX) || maxX - minX < 200 || maxY - minY < 200) return null;
+
+  const existing = model
+    .elementsOfCategory("opening")
+    .find((o) => o.parameters.stairwellFor === stair.id);
+  if (existing) model.deleteElement(existing.id);
+
+  let shaftTypeId = model
+    .types()
+    .find((t) => t.category === "opening" && t.name === "Stairwell Shaft Cut")?.id;
+  if (!shaftTypeId) {
+    shaftTypeId = model.mint();
+    model.addType({
+      id: shaftTypeId,
+      category: "opening",
+      name: "Stairwell Shaft Cut",
+      parameters: [],
+      values: { shaft: true },
+    });
+  }
+
+  const baseZ = model.level(stair.level)?.elevation ?? 0;
+  const upper = levelAbove(model.levels(), baseZ);
+  const spanH = Math.max(3200, (upper ? upper.elevation - baseZ : 3200) + 600);
+  const el: Element = {
+    id: model.mint(),
+    category: "opening",
+    typeId: shaftTypeId,
+    host: { kind: "level", id: stair.level },
+    level: stair.level,
+    location: {
+      kind: "boundary",
+      points: [
+        { x: minX, y: minY },
+        { x: maxX, y: minY },
+        { x: maxX, y: maxY },
+        { x: minX, y: maxY },
+      ],
+    },
+    parameters: {
+      shaft: true,
+      stairwellFor: stair.id,
+      sillHeight: 200,
+      height: spanH,
+      width: Math.round(maxX - minX),
+    },
+  };
+  if (model.addElement(el)) return null;
+  return el;
 }

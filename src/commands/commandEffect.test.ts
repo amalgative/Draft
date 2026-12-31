@@ -37,7 +37,7 @@ describe("CommandEffect classification", () => {
     expect(counts.restricted).toBe(6);
     expect(counts.read).toBe(27);
     expect(counts.view).toBe(60);
-    expect(counts.drawing).toBe(312);
+    expect(counts.drawing).toBe(319);
     expect(counts.confirm).toBe(144);
     expect(counts.read + counts.view + counts.drawing + counts.confirm).toBe(all.length - 6);
   });

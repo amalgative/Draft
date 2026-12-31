@@ -46,7 +46,11 @@ import { beamRun, beamSection, beamSoffit } from "./beam";
 import { emitFamilyEntities } from "./family";
 import { beamSystemRuns, isBeamSystem } from "./beamSystem";
 import { braceRun, braceSection } from "./brace";
-import { resolveFoundation } from "./foundation";
+import {
+  foundationKindOf,
+  foundationPileConfig,
+  resolveFoundation,
+} from "./foundation";
 import { levelAbove } from "./datum/level";
 import type { Point } from "../../engine/viewport/camera";
 import { graphKey } from "./ids";
@@ -72,6 +76,7 @@ import {
   ceilingOffset,
   ceilingRefusal,
   ceilingThickness,
+  readCeilingStyle,
 } from "./ceiling";
 import {
   DEFAULT_TRIM_DEPTH,
@@ -90,7 +95,7 @@ import {
   normalisedBoundary,
 } from "./floor";
 import { resolveRoom, resolveRooms, roomLabel, roomPoint, type RoomGeometry } from "./room";
-import { resolveStairs, solveStairGeometry } from "./stair";
+import { readStairConstruction, resolveStairs, solveStairGeometry } from "./stair";
 import { RAMP_RULES, resolveRamps, solveRamp } from "./ramp";
 import { curtainType, resolveCurtainWallOpenings, solveCurtainWall } from "./curtainWall";
 import {
@@ -112,6 +117,7 @@ import {
   WRAPPING_PARAMETER,
   FLIP_FACING_PARAMETER,
   FLIP_HAND_PARAMETER,
+  SHAFT_PARAMETER,
   endWrapLines,
   openingsIn,
   readWrapping,
@@ -122,6 +128,7 @@ import {
   wrapsAtEnds,
   type OpeningSpan,
 } from "./opening";
+import { readDoorBuildout, readWindowBuildout } from "./openingBuildout";
 import {
   ATTACHED_ROOF_PARAMETER,
   ALIGNMENT_PARAMETER,
@@ -154,6 +161,11 @@ import {
   WALL_ELEVATION_PROFILE_PARAMETER,
 } from "./wallElevationProfile";
 import { emitBimMepRunEntities, isBimMepRun } from "./mepBim";
+import { emitBimBalconyAccessory, isBimBalconyAccessory } from "../ops/balconyGenerator";
+import { emitBimElevatorCab, isBimElevatorCab } from "../ops/elevatorCore";
+import { emitBimFitoutElement, isBimFitoutElement } from "../ops/roomFitout";
+import { emitBimSkylight, isBimSkylight } from "../ops/roofOpenings";
+import { FIRESTOP_SYSTEM_PARAMETER } from "../ops/penetrationFirestop";
 import type { Grid } from "./datum/grid";
 import type { Element } from "./element";
 import type { ElementModel } from "./model";
@@ -527,6 +539,7 @@ function wallPoint(loc: { start: Point; end: Point }, u: number, v: number): Poi
  * file's header already records for wall layers. Recorded in `ROADMAP.md`.
  */
 function openingSymbol(
+  model: ElementModel,
   loc: { start: Point; end: Point },
   span: OpeningSpan,
   offsets: readonly number[],
@@ -537,37 +550,152 @@ function openingSymbol(
   const inner = offsets[offsets.length - 1] ?? 0;
   const width = span.to - span.from;
   if (width <= 1e-6) return [];
+  const vMid = (outer + inner) / 2;
 
   if (element.category === "window") {
-    // The glazing, on the location line — one line across the opening.
-    const v = (outer + inner) / 2;
-    return [
+    const wb = readWindowBuildout(model, element);
+    if (!wb.isCustom) {
+      return [
+        {
+          ...makeLine(
+            `${element.id}:glazing`,
+            wallPoint(loc, span.from, vMid),
+            wallPoint(loc, span.to, vMid),
+            EMIT_LAYER,
+          ),
+          generatedBy: key,
+        },
+      ];
+    }
+    const out: Entity[] = [
       {
         ...makeLine(
           `${element.id}:glazing`,
-          wallPoint(loc, span.from, v),
-          wallPoint(loc, span.to, v),
+          wallPoint(loc, span.from, vMid - 10),
+          wallPoint(loc, span.to, vMid - 10),
+          EMIT_LAYER,
+        ),
+        generatedBy: key,
+      },
+      {
+        ...makeLine(
+          `${element.id}:glazing2`,
+          wallPoint(loc, span.from, vMid + 10),
+          wallPoint(loc, span.to, vMid + 10),
+          EMIT_LAYER,
+        ),
+        generatedBy: key,
+      },
+    ];
+    if (wb.sideliteWidthMm >= 120 && width > wb.sideliteWidthMm * 2 + 400) {
+      for (const [tag, u] of [
+        ["slL", span.from + wb.sideliteWidthMm],
+        ["slR", span.to - wb.sideliteWidthMm],
+      ] as const) {
+        out.push({
+          ...makeLine(`${element.id}:${tag}`, wallPoint(loc, u, inner), wallPoint(loc, u, outer), EMIT_LAYER),
+          generatedBy: key,
+        });
+      }
+    }
+    return out;
+  }
+  if (element.category !== "door") return [];
+
+  const db = readDoorBuildout(model, element);
+  const flipHand = element.parameters[FLIP_HAND_PARAMETER] === true;
+  const flipFacing = element.parameters[FLIP_FACING_PARAMETER] === true;
+  const faceV = flipFacing ? inner : outer;
+  const dirV = flipFacing ? -1 : 1;
+  const wallAngle = Math.atan2(loc.end.y - loc.start.y, loc.end.x - loc.start.x);
+  const leafAngle = wallAngle + (flipFacing ? -Math.PI / 2 : Math.PI / 2);
+
+  if (db.operation === "doubleSwing" || db.operation === "unequalDouble") {
+    const ratio = db.operation === "unequalDouble" ? 0.68 : 0.5;
+    const wL = width * (flipHand ? 1 - ratio : ratio);
+    const wR = width - wL;
+    const hL = wallPoint(loc, span.from, faceV);
+    const hR = wallPoint(loc, span.to, faceV);
+    const shutL = wallAngle;
+    const shutR = wallAngle + Math.PI;
+    const [sL, eL] = flipFacing ? [leafAngle, shutL] : [shutL, leafAngle];
+    const [sR, eR] = flipFacing ? [shutR, leafAngle] : [leafAngle, shutR];
+    return [
+      { ...makeLine(`${element.id}:leafL`, hL, wallPoint(loc, span.from, faceV + dirV * wL), EMIT_LAYER), generatedBy: key },
+      { ...makeArc(`${element.id}:swingL`, { center: hL, radius: wL, startAngle: sL, endAngle: eL }, EMIT_LAYER), generatedBy: key },
+      { ...makeLine(`${element.id}:leafR`, hR, wallPoint(loc, span.to, faceV + dirV * wR), EMIT_LAYER), generatedBy: key },
+      { ...makeArc(`${element.id}:swingR`, { center: hR, radius: wR, startAngle: sR, endAngle: eR }, EMIT_LAYER), generatedBy: key },
+    ];
+  }
+
+  if (db.operation === "sliding") {
+    return [
+      {
+        ...makeLine(
+          `${element.id}:slideA`,
+          wallPoint(loc, span.from, vMid + 16),
+          wallPoint(loc, span.from + width * 0.55, vMid + 16),
+          EMIT_LAYER,
+        ),
+        generatedBy: key,
+      },
+      {
+        ...makeLine(
+          `${element.id}:slideB`,
+          wallPoint(loc, span.from + width * 0.45, vMid - 16),
+          wallPoint(loc, span.to, vMid - 16),
           EMIT_LAYER,
         ),
         generatedBy: key,
       },
     ];
   }
-  if (element.category !== "door") return [];
 
-  const flipHand = element.parameters[FLIP_HAND_PARAMETER] === true;
-  const flipFacing = element.parameters[FLIP_FACING_PARAMETER] === true;
-  // The hinge jamb, and which way the leaf swings across the wall.
+  if (db.operation === "pocket") {
+    const pStart = flipHand ? span.to : Math.max(0, span.from - width * 0.85);
+    const pEnd = flipHand ? span.to + width * 0.85 : span.from;
+    return [
+      {
+        ...makeLine(
+          `${element.id}:pocketLeaf`,
+          wallPoint(loc, span.from + width * 0.15, vMid),
+          wallPoint(loc, span.to - width * 0.15, vMid),
+          EMIT_LAYER,
+        ),
+        generatedBy: key,
+      },
+      {
+        ...makeLine(`${element.id}:pocketSlotA`, wallPoint(loc, pStart, vMid - 18), wallPoint(loc, pEnd, vMid - 18), EMIT_LAYER),
+        generatedBy: key,
+      },
+      {
+        ...makeLine(`${element.id}:pocketSlotB`, wallPoint(loc, pStart, vMid + 18), wallPoint(loc, pEnd, vMid + 18), EMIT_LAYER),
+        generatedBy: key,
+      },
+    ];
+  }
+
+  if (db.operation === "bifold") {
+    const midU = (span.from + span.to) / 2;
+    const apexV = faceV + dirV * (width * 0.35);
+    return [
+      { ...makeLine(`${element.id}:bfA`, wallPoint(loc, span.from, faceV), wallPoint(loc, midU, apexV), EMIT_LAYER), generatedBy: key },
+      { ...makeLine(`${element.id}:bfB`, wallPoint(loc, midU, apexV), wallPoint(loc, span.to, faceV), EMIT_LAYER), generatedBy: key },
+    ];
+  }
+
+  if (db.operation === "overheadRollup") {
+    return [
+      { ...makeLine(`${element.id}:ohA`, wallPoint(loc, span.from, outer), wallPoint(loc, span.to, outer), EMIT_LAYER), generatedBy: key },
+      { ...makeLine(`${element.id}:ohB`, wallPoint(loc, span.from, inner), wallPoint(loc, span.to, inner), EMIT_LAYER), generatedBy: key },
+    ];
+  }
+
+  // Default singleSwing: exact 90° leaf + arc
   const hingeU = flipHand ? span.to : span.from;
   const swing = flipHand ? -1 : 1;
-  const faceV = flipFacing ? inner : outer;
   const hinge = wallPoint(loc, hingeU, faceV);
-  // The leaf, standing open at 90° — the convention every architectural plan uses.
   const leafEnd = wallPoint(loc, hingeU, faceV + (flipFacing ? -width : width));
-
-  // Angle of the wall, then of the open leaf and of the closed one — the arc runs between.
-  const wallAngle = Math.atan2(loc.end.y - loc.start.y, loc.end.x - loc.start.x);
-  const leafAngle = wallAngle + (flipFacing ? -Math.PI / 2 : Math.PI / 2);
   const shutAngle = wallAngle + (swing > 0 ? 0 : Math.PI);
   const [startAngle, endAngle] = flipFacing ? [leafAngle, shutAngle] : [shutAngle, leafAngle];
 
@@ -666,20 +794,11 @@ function openingSolids(
     const pushIf = (s: SolidEntity | null) => {
       if (s) out.push(s);
     };
-    // Recessed translucent glazing pane
-    pushIf(
-      prism(
-        "glazing3d",
-        uStart + pad,
-        uEnd - pad,
-        10,
-        span.sill + frameH,
-        innerH,
-        BIM_MATERIAL_IDS.glass,
-      ),
-    );
-    // 4-sided perimeter frame + protruding exterior sill lip
+    const wb = readWindowBuildout(model, opening);
+    const fMat = wb.frameMaterial;
     const sillOverhang = outer >= inner ? 28 : -28;
+
+    // 4-sided perimeter frame + protruding exterior sill lip
     pushIf(
       prismOffset(
         "frameSill",
@@ -689,31 +808,97 @@ function openingSolids(
         frameHalf + 18,
         span.sill,
         frameH,
-        BIM_MATERIAL_IDS.steel,
+        fMat,
       ),
     );
-    pushIf(
-      prism("frameHead", uStart, uEnd, frameHalf, span.sill + openH - frameH, frameH, BIM_MATERIAL_IDS.steel),
-    );
-    pushIf(
-      prism("frameLeft", uStart, uStart + pad, frameHalf, span.sill + frameH, innerH, BIM_MATERIAL_IDS.steel),
-    );
-    pushIf(
-      prism("frameRight", uEnd - pad, uEnd, frameHalf, span.sill + frameH, innerH, BIM_MATERIAL_IDS.steel),
-    );
-    // Center vertical mullion for wide windows (>= 1000 mm)
-    if (width >= 1000) {
-      const uMid = (uStart + uEnd) / 2;
+    pushIf(prism("frameHead", uStart, uEnd, frameHalf, span.sill + openH - frameH, frameH, fMat));
+    pushIf(prism("frameLeft", uStart, uStart + pad, frameHalf, span.sill + frameH, innerH, fMat));
+    pushIf(prism("frameRight", uEnd - pad, uEnd, frameHalf, span.sill + frameH, innerH, fMat));
+
+    if (!wb.isCustom) {
+      // Exact legacy window emission when no custom build-out parameters are set
       pushIf(
-        prism("mullionCenter", uMid - 18, uMid + 18, frameHalf * 0.72, span.sill + frameH, innerH, BIM_MATERIAL_IDS.steel),
+        prism(
+          "glazing3d",
+          uStart + pad,
+          uEnd - pad,
+          10,
+          span.sill + frameH,
+          innerH,
+          BIM_MATERIAL_IDS.glass,
+        ),
       );
+      if (width >= 1000) {
+        const uMid = (uStart + uEnd) / 2;
+        pushIf(
+          prism("mullionCenter", uMid - 18, uMid + 18, frameHalf * 0.72, span.sill + frameH, innerH, fMat),
+        );
+      }
+      if (openH >= 1400) {
+        const zTransom = span.sill + openH * 0.68;
+        pushIf(
+          prism("transomMid", uStart + pad, uEnd - pad, frameHalf * 0.72, zTransom - 18, 36, fMat),
+        );
+      }
+      return out;
     }
-    // Horizontal transom bar for tall windows (>= 1400 mm)
-    if (openH >= 1400) {
-      const zTransom = span.sill + openH * 0.68;
-      pushIf(
-        prism("transomMid", uStart + pad, uEnd - pad, frameHalf * 0.72, zTransom - 18, 36, BIM_MATERIAL_IDS.steel),
-      );
+
+    // Custom parametric window build-out (sidelites, transom, operation sash, muntin grid)
+    let uMain0 = uStart + pad;
+    let uMain1 = uEnd - pad;
+    const zBot = span.sill + frameH;
+    let zMainTop = zBot + innerH;
+
+    if (wb.sideliteWidthMm >= 120 && uMain1 - uMain0 > wb.sideliteWidthMm * 2 + 300) {
+      const slW = wb.sideliteWidthMm;
+      pushIf(prism("sideliteGlassL", uMain0, uMain0 + slW - 18, 10, zBot, innerH, BIM_MATERIAL_IDS.glass));
+      pushIf(prism("sideliteMullL", uMain0 + slW - 18, uMain0 + slW + 18, frameHalf * 0.78, zBot, innerH, fMat));
+      pushIf(prism("sideliteGlassR", uMain1 - slW + 18, uMain1, 10, zBot, innerH, BIM_MATERIAL_IDS.glass));
+      pushIf(prism("sideliteMullR", uMain1 - slW - 18, uMain1 - slW + 18, frameHalf * 0.78, zBot, innerH, fMat));
+      uMain0 += slW + 18;
+      uMain1 -= slW + 18;
+    }
+
+    if (wb.transomHeightMm >= 150 && innerH > wb.transomHeightMm + 250) {
+      const zTr = zMainTop - wb.transomHeightMm;
+      pushIf(prism("transomBar", uMain0, uMain1, frameHalf * 0.78, zTr - 18, 36, fMat));
+      pushIf(prism("transomGlass", uMain0, uMain1, 10, zTr + 18, wb.transomHeightMm - 18, BIM_MATERIAL_IDS.glass));
+      zMainTop = zTr - 18;
+    }
+
+    const mainH = Math.max(80, zMainTop - zBot);
+    const mainW = Math.max(80, uMain1 - uMain0);
+
+    if (wb.operation === "doubleHung") {
+      const zMid = zBot + mainH * 0.5;
+      pushIf(prismOffset("sashGlassLow", uMain0, uMain1, vMid - 10, 9, zBot, mainH * 0.5, BIM_MATERIAL_IDS.glass));
+      pushIf(prismOffset("sashGlassUp", uMain0, uMain1, vMid + 10, 9, zMid, mainH * 0.5, BIM_MATERIAL_IDS.glass));
+      pushIf(prism("meetingRail", uMain0, uMain1, frameHalf * 0.74, zMid - 18, 36, fMat));
+    } else if (wb.operation === "sliding") {
+      const uMid = (uMain0 + uMain1) / 2;
+      pushIf(prismOffset("sashGlassL", uMain0, uMid + 15, vMid - 10, 9, zBot, mainH, BIM_MATERIAL_IDS.glass));
+      pushIf(prismOffset("sashGlassR", uMid - 15, uMain1, vMid + 10, 9, zBot, mainH, BIM_MATERIAL_IDS.glass));
+      pushIf(prism("meetingStile", uMid - 18, uMid + 18, frameHalf * 0.74, zBot, mainH, fMat));
+    } else {
+      pushIf(prism("glazing3d", uMain0, uMain1, 10, zBot, mainH, BIM_MATERIAL_IDS.glass));
+      if (wb.operation === "casement" || wb.operation === "awning") {
+        // Inner operable sash perimeter
+        const st = 24;
+        pushIf(prism("sashB", uMain0, uMain1, frameHalf * 0.65, zBot, st, fMat));
+        pushIf(prism("sashT", uMain0, uMain1, frameHalf * 0.65, zMainTop - st, st, fMat));
+        pushIf(prism("sashL", uMain0, uMain0 + st, frameHalf * 0.65, zBot, mainH, fMat));
+        pushIf(prism("sashR", uMain1 - st, uMain1, frameHalf * 0.65, zBot, mainH, fMat));
+      }
+    }
+
+    // Parametric muntin grille grid (muntinCols x muntinRows)
+    for (let c = 1; c < wb.muntinCols; c++) {
+      const um = uMain0 + (mainW * c) / wb.muntinCols;
+      pushIf(prism(`muntinV${c}`, um - 11, um + 11, 16, zBot, mainH, fMat));
+    }
+    for (let r = 1; r < wb.muntinRows; r++) {
+      const zm = zBot + (mainH * r) / wb.muntinRows;
+      pushIf(prism(`muntinH${r}`, uMain0, uMain1, 16, zm - 11, 22, fMat));
     }
     return out;
   }
@@ -727,54 +912,188 @@ function openingSolids(
     const flipFacing = Boolean(opening.parameters[FLIP_FACING_PARAMETER]);
     const leafShift = (flipFacing ? -1 : 1) * Math.min(20, wallThick * 0.12);
     const doorMat = resolveBimMaterialId(model, opening);
+    const db = readDoorBuildout(model, opening);
+    const frameMat = db.frameMaterial ?? doorMat;
     const pushIf = (s: SolidEntity | null) => {
       if (s) out.push(s);
     };
     // 3-sided casing frame + low metal threshold
-    pushIf(prism("frameLeft", uStart, uStart + pad, frameHalf, span.sill, openH, doorMat));
-    pushIf(prism("frameRight", uEnd - pad, uEnd, frameHalf, span.sill, openH, doorMat));
-    pushIf(prism("frameHead", uStart, uEnd, frameHalf, span.sill + openH - headH, headH, doorMat));
+    pushIf(prism("frameLeft", uStart, uStart + pad, frameHalf, span.sill, openH, frameMat));
+    pushIf(prism("frameRight", uEnd - pad, uEnd, frameHalf, span.sill, openH, frameMat));
+    pushIf(prism("frameHead", uStart, uEnd, frameHalf, span.sill + openH - headH, headH, frameMat));
     pushIf(prism("threshold", uStart + pad, uEnd - pad, frameHalf * 0.85, span.sill, 14, BIM_MATERIAL_IDS.steel));
-    // Solid door leaf slightly inset toward swing face
-    pushIf(
-      prismOffset(
-        "leaf3d",
-        uStart + pad,
-        uEnd - pad,
-        vMid + leafShift,
-        22,
-        span.sill + 14,
-        Math.max(50, leafH - 14),
-        doorMat,
-      ),
-    );
-    // Exterior and interior lever handle hardware on latch side (~1000 mm height)
-    const latchU = flipHand ? uStart + pad + 70 : uEnd - pad - 70;
-    const handleZ = span.sill + Math.min(1000, leafH * 0.48);
-    pushIf(
-      prismOffset(
-        "handleExt",
-        latchU - 45,
-        latchU + 45,
-        vMid + leafShift + 38,
-        14,
-        handleZ,
-        26,
-        BIM_MATERIAL_IDS.steel,
-      ),
-    );
-    pushIf(
-      prismOffset(
-        "handleInt",
-        latchU - 45,
-        latchU + 45,
-        vMid + leafShift - 38,
-        14,
-        handleZ,
-        26,
-        BIM_MATERIAL_IDS.steel,
-      ),
-    );
+
+    const emitLeafPanel = (
+      tag: string,
+      lu0: number,
+      lu1: number,
+      vOff: number,
+      latchSide: "left" | "right" | "none",
+    ) => {
+      const lw = lu1 - lu0;
+      const z0 = span.sill + 14;
+      const lh = Math.max(50, leafH - 14);
+      if (lw < 40) return;
+
+      if (db.glazing === "flush") {
+        pushIf(prismOffset(tag, lu0, lu1, vOff, 22, z0, lh, doorMat));
+      } else if (db.glazing === "fullStorefront") {
+        const stile = Math.min(75, lw * 0.18);
+        const rail = Math.min(110, lh * 0.12);
+        pushIf(prismOffset(`${tag}StL`, lu0, lu0 + stile, vOff, 22, z0, lh, doorMat));
+        pushIf(prismOffset(`${tag}StR`, lu1 - stile, lu1, vOff, 22, z0, lh, doorMat));
+        pushIf(prismOffset(`${tag}RailB`, lu0 + stile, lu1 - stile, vOff, 22, z0, rail, doorMat));
+        pushIf(prismOffset(`${tag}RailT`, lu0 + stile, lu1 - stile, vOff, 22, z0 + lh - rail, rail, doorMat));
+        pushIf(
+          prismOffset(
+            `${tag}Glass`,
+            lu0 + stile,
+            lu1 - stile,
+            vOff,
+            10,
+            z0 + rail,
+            Math.max(40, lh - rail * 2),
+            BIM_MATERIAL_IDS.glass,
+          ),
+        );
+      } else if (db.glazing === "halfGlass") {
+        const stile = Math.min(85, lw * 0.2);
+        const botH = lh * 0.45;
+        const topRail = Math.min(95, lh * 0.1);
+        pushIf(prismOffset(`${tag}Bot`, lu0, lu1, vOff, 22, z0, botH, doorMat));
+        pushIf(prismOffset(`${tag}StL`, lu0, lu0 + stile, vOff, 22, z0 + botH, lh - botH, doorMat));
+        pushIf(prismOffset(`${tag}StR`, lu1 - stile, lu1, vOff, 22, z0 + botH, lh - botH, doorMat));
+        pushIf(prismOffset(`${tag}RailT`, lu0 + stile, lu1 - stile, vOff, 22, z0 + lh - topRail, topRail, doorMat));
+        pushIf(
+          prismOffset(
+            `${tag}Glass`,
+            lu0 + stile,
+            lu1 - stile,
+            vOff,
+            10,
+            z0 + botH,
+            Math.max(40, lh - botH - topRail),
+            BIM_MATERIAL_IDS.glass,
+          ),
+        );
+      } else if (db.glazing === "visionLite") {
+        const liteW = Math.min(180, lw * 0.28);
+        const liteU0 = latchSide === "left" ? lu0 + 90 : lu1 - 90 - liteW;
+        const liteU1 = Math.min(lu1 - 30, Math.max(lu0 + 30, liteU0 + liteW));
+        const liteZ0 = z0 + lh * 0.42;
+        const liteH = lh * 0.48;
+        pushIf(prismOffset(`${tag}Bot`, lu0, lu1, vOff, 22, z0, lh * 0.42, doorMat));
+        pushIf(prismOffset(`${tag}Top`, lu0, lu1, vOff, 22, liteZ0 + liteH, lh * 0.1, doorMat));
+        pushIf(prismOffset(`${tag}SideL`, lu0, liteU0, vOff, 22, liteZ0, liteH, doorMat));
+        pushIf(prismOffset(`${tag}SideR`, liteU1, lu1, vOff, 22, liteZ0, liteH, doorMat));
+        pushIf(prismOffset(`${tag}Glass`, liteU0, liteU1, vOff, 10, liteZ0, liteH, BIM_MATERIAL_IDS.glass));
+      } else {
+        // louver
+        pushIf(prismOffset(tag, lu0, lu1, vOff, 22, z0, lh, doorMat));
+        for (let i = 0; i < 4; i++) {
+          pushIf(
+            prismOffset(
+              `${tag}Luv${i}`,
+              lu0 + 80,
+              lu1 - 80,
+              vOff,
+              28,
+              z0 + 180 + i * 95,
+              32,
+              BIM_MATERIAL_IDS.steel,
+            ),
+          );
+        }
+      }
+
+      if (latchSide !== "none") {
+        const latchU = latchSide === "left" ? lu0 + 70 : lu1 - 70;
+        const handleZ = span.sill + Math.min(1000, leafH * 0.48);
+        pushIf(prismOffset(`${tag}HExt`, latchU - 40, latchU + 40, vOff + 36, 13, handleZ, 24, BIM_MATERIAL_IDS.steel));
+        pushIf(prismOffset(`${tag}HInt`, latchU - 40, latchU + 40, vOff - 36, 13, handleZ, 24, BIM_MATERIAL_IDS.steel));
+      }
+    };
+
+    const innerU0 = uStart + pad;
+    const innerU1 = uEnd - pad;
+    const innerW = innerU1 - innerU0;
+
+    if (db.operation === "overheadRollup") {
+      const slats = 5;
+      const slatH = Math.max(80, (leafH - 14) / slats);
+      for (let i = 0; i < slats; i++) {
+        pushIf(
+          prismOffset(
+            `ohSlat${i}`,
+            innerU0,
+            innerU1,
+            vMid,
+            24,
+            span.sill + 14 + i * slatH,
+            slatH - 6,
+            frameMat,
+          ),
+        );
+      }
+    } else if (db.operation === "doubleSwing" || db.operation === "unequalDouble") {
+      const ratio = db.operation === "unequalDouble" ? 0.68 : 0.5;
+      const splitU = innerU0 + innerW * (flipHand ? 1 - ratio : ratio);
+      emitLeafPanel("leafL", innerU0, splitU - 6, vMid + leafShift, "right");
+      emitLeafPanel("leafR", splitU + 6, innerU1, vMid + leafShift, "left");
+    } else if (db.operation === "sliding") {
+      const midU = (innerU0 + innerU1) / 2;
+      emitLeafPanel("slideL", innerU0, midU + 20, vMid + 18, "right");
+      emitLeafPanel("slideR", midU - 20, innerU1, vMid - 18, "left");
+    } else if (db.operation === "pocket") {
+      const shiftW = innerW * 0.35;
+      const lu0 = flipHand ? innerU0 + shiftW : innerU0;
+      const lu1 = flipHand ? innerU1 : innerU1 - shiftW;
+      emitLeafPanel("pocketLeaf", lu0, lu1, vMid, flipHand ? "left" : "right");
+    } else if (db.operation === "bifold") {
+      const midU = (innerU0 + innerU1) / 2;
+      emitLeafPanel("bfL", innerU0, midU - 8, vMid + leafShift, "none");
+      emitLeafPanel("bfR", midU + 8, innerU1, vMid + leafShift, "left");
+    } else {
+      // singleSwing (preserve exact legacy IDs when flush)
+      if (db.glazing === "flush") {
+        pushIf(
+          prismOffset(
+            "leaf3d",
+            innerU0,
+            innerU1,
+            vMid + leafShift,
+            22,
+            span.sill + 14,
+            Math.max(50, leafH - 14),
+            doorMat,
+          ),
+        );
+        const latchU = flipHand ? innerU0 + 70 : innerU1 - 70;
+        const handleZ = span.sill + Math.min(1000, leafH * 0.48);
+        pushIf(prismOffset("handleExt", latchU - 45, latchU + 45, vMid + leafShift + 38, 14, handleZ, 26, BIM_MATERIAL_IDS.steel));
+        pushIf(prismOffset("handleInt", latchU - 45, latchU + 45, vMid + leafShift - 38, 14, handleZ, 26, BIM_MATERIAL_IDS.steel));
+      } else {
+        emitLeafPanel("leaf3d", innerU0, innerU1, vMid + leafShift, flipHand ? "left" : "right");
+      }
+    }
+    return out;
+  }
+
+  // Rated firestop penetration collar flange around non-shaft wall penetration sleeves
+  if (
+    opening.category === "opening" &&
+    opening.parameters[SHAFT_PARAMETER] !== true &&
+    typeof opening.parameters[FIRESTOP_SYSTEM_PARAMETER] === "string"
+  ) {
+    const collarT = 32;
+    const out: Entity[] = [];
+    const pushIf = (s: SolidEntity | null) => {
+      if (s) out.push(s);
+    };
+    pushIf(prism("fireCollarB", uStart - collarT, uEnd + collarT, frameHalf + 24, span.sill - collarT, collarT, BIM_MATERIAL_IDS.steel));
+    pushIf(prism("fireCollarT", uStart - collarT, uEnd + collarT, frameHalf + 24, span.sill + openH, collarT, BIM_MATERIAL_IDS.steel));
+    pushIf(prism("fireCollarL", uStart - collarT, uStart, frameHalf + 24, span.sill, openH, BIM_MATERIAL_IDS.steel));
+    pushIf(prism("fireCollarR", uEnd, uEnd + collarT, frameHalf + 24, span.sill, openH, BIM_MATERIAL_IDS.steel));
     return out;
   }
 
@@ -1331,27 +1650,35 @@ function emitStair(model: ElementModel, element: Element): EmitResult {
       { x: Math.min(25, f.treadDepth * 0.12), y: f.width },
       { x: 0, y: f.width },
     ];
+    const construction = readStairConstruction(model, element);
+    const treadMat =
+      construction === "monolithicConcrete" ? BIM_MATERIAL_IDS.concrete : BIM_MATERIAL_IDS.wood;
+    const treadSolidH =
+      construction === "openSteelMonoStringer" ? Math.max(45, treadThickness + 10) : f.riserHeight;
     if (f.riserHeight > 0 && f.treadDepth > 0 && f.width > 0) {
       for (let i = 0; i < f.treadCount; i++) {
-        const treadElev = f.baseZ + i * f.riserHeight;
+        const treadElev =
+          construction === "openSteelMonoStringer"
+            ? f.baseZ + (i + 1) * f.riserHeight - treadSolidH
+            : f.baseZ + i * f.riserHeight;
         const treadSolid: SolidEntity = {
           id: `${prefix}tread3d-${i}`,
           type: "solid",
           layerId: EMIT_LAYER,
           ...DEFAULT_APPEARANCE,
-          material: BIM_MATERIAL_IDS.wood,
+          material: treadMat,
           at: atF(i * f.treadDepth, -half),
           rotation: f.bearing,
           primitive: {
             kind: "extrusion",
             profileId: key,
             loop: treadLoop,
-            height: f.riserHeight,
+            height: treadSolidH,
           },
           generatedBy: key,
         };
         out.push(treadElev !== 0 ? { ...treadSolid, elevation: treadElev } : treadSolid);
-        if (f.riserHeight - treadThickness > 1) {
+        if (construction !== "openSteelMonoStringer" && f.riserHeight - treadThickness > 1) {
           const riserSolid: SolidEntity = {
             id: `${prefix}riser3d-${i}`,
             type: "solid",
@@ -1374,33 +1701,80 @@ function emitStair(model: ElementModel, element: Element): EmitResult {
       const totalRise = f.treadCount * f.riserHeight;
       const slopeLen = Math.hypot(f.run, totalRise);
       const rake = Math.atan2(totalRise, f.run);
-      const stringerW = 50;
-      const stringerDepth = Math.max(180, f.riserHeight * 1.15);
-      const stringerLoop: Point[] = [
-        { x: -stringerW / 2, y: -stringerDepth * 0.5 },
-        { x: stringerW / 2, y: -stringerDepth * 0.5 },
-        { x: stringerW / 2, y: stringerDepth * 0.35 },
-        { x: -stringerW / 2, y: stringerDepth * 0.35 },
-      ];
-      for (const [suffix, side] of [["strL", -half - stringerW / 2], ["strR", half + stringerW / 2]] as const) {
-        const stringer: SolidEntity = {
-          id: `${prefix}${suffix}`,
+      if (construction === "openSteelMonoStringer") {
+        // Single central steel spine mono-stringer beam
+        const spineW = 120;
+        const spineD = 220;
+        const spineLoop: Point[] = [
+          { x: -spineW / 2, y: -spineD },
+          { x: spineW / 2, y: -spineD },
+          { x: spineW / 2, y: 0 },
+          { x: -spineW / 2, y: 0 },
+        ];
+        const spine: SolidEntity = {
+          id: `${prefix}monoSpine`,
           type: "solid",
           layerId: EMIT_LAYER,
           ...DEFAULT_APPEARANCE,
           material: BIM_MATERIAL_IDS.steel,
-          at: atF(0, side),
+          at: atF(0, 0),
           rotation: Math.atan2(f.normal.y, f.normal.x),
           tilt: tiltAbout({ x: f.normal.x, y: f.normal.y, z: 0 }, Math.PI / 2 - rake),
-          primitive: {
-            kind: "extrusion",
-            profileId: key,
-            loop: stringerLoop,
-            height: slopeLen,
-          },
+          primitive: { kind: "extrusion", profileId: key, loop: spineLoop, height: slopeLen },
           generatedBy: key,
         };
-        out.push(f.baseZ !== 0 ? { ...stringer, elevation: f.baseZ } : stringer);
+        out.push(f.baseZ !== 0 ? { ...spine, elevation: f.baseZ } : spine);
+      } else if (construction === "monolithicConcrete") {
+        // Continuous inclined monolithic concrete waist slab
+        const waistD = 180;
+        const waistLoop: Point[] = [
+          { x: -half, y: -waistD },
+          { x: half, y: -waistD },
+          { x: half, y: 0 },
+          { x: -half, y: 0 },
+        ];
+        const waist: SolidEntity = {
+          id: `${prefix}waistSlab`,
+          type: "solid",
+          layerId: EMIT_LAYER,
+          ...DEFAULT_APPEARANCE,
+          material: BIM_MATERIAL_IDS.concrete,
+          at: atF(0, 0),
+          rotation: Math.atan2(f.normal.y, f.normal.x),
+          tilt: tiltAbout({ x: f.normal.x, y: f.normal.y, z: 0 }, Math.PI / 2 - rake),
+          primitive: { kind: "extrusion", profileId: key, loop: waistLoop, height: slopeLen },
+          generatedBy: key,
+        };
+        out.push(f.baseZ !== 0 ? { ...waist, elevation: f.baseZ } : waist);
+      } else {
+        const stringerW = 50;
+        const stringerDepth = Math.max(180, f.riserHeight * 1.15);
+        const stringerLoop: Point[] = [
+          { x: -stringerW / 2, y: -stringerDepth * 0.5 },
+          { x: stringerW / 2, y: -stringerDepth * 0.5 },
+          { x: stringerW / 2, y: stringerDepth * 0.35 },
+          { x: -stringerW / 2, y: stringerDepth * 0.35 },
+        ];
+        for (const [suffix, side] of [["strL", -half - stringerW / 2], ["strR", half + stringerW / 2]] as const) {
+          const stringer: SolidEntity = {
+            id: `${prefix}${suffix}`,
+            type: "solid",
+            layerId: EMIT_LAYER,
+            ...DEFAULT_APPEARANCE,
+            material: BIM_MATERIAL_IDS.steel,
+            at: atF(0, side),
+            rotation: Math.atan2(f.normal.y, f.normal.x),
+            tilt: tiltAbout({ x: f.normal.x, y: f.normal.y, z: 0 }, Math.PI / 2 - rake),
+            primitive: {
+              kind: "extrusion",
+              profileId: key,
+              loop: stringerLoop,
+              height: slopeLen,
+            },
+            generatedBy: key,
+          };
+          out.push(f.baseZ !== 0 ? { ...stringer, elevation: f.baseZ } : stringer);
+        }
       }
     }
     out.push(line(`${prefix}up`, atF(0, 0), atF(f.run, 0)));
@@ -1739,6 +2113,8 @@ function emitCeiling(model: ElementModel, element: Element): EmitResult {
   });
 
   const origin = points[0];
+  const thick = ceilingThickness(model, element);
+  const style = readCeilingStyle(model, element);
   const solid: SolidEntity = {
     id: `${element.id}:S0`,
     type: "solid",
@@ -1750,11 +2126,65 @@ function emitCeiling(model: ElementModel, element: Element): EmitResult {
       kind: "extrusion",
       profileId: key,
       loop: toLocal(origin, 0, points),
-      height: ceilingThickness(model, element),
+      height: thick,
     },
     generatedBy: key,
   };
-  entities.push(soffit !== 0 ? { ...solid, elevation: soffit } : solid);
+  const baseSlabZ = style === "tray" ? soffit + 180 : soffit;
+  entities.push(baseSlabZ !== 0 ? { ...solid, elevation: baseSlabZ } : solid);
+
+  if (style === "tray" || style === "coffered") {
+    let minX = Infinity;
+    let minY = Infinity;
+    let maxX = -Infinity;
+    let maxY = -Infinity;
+    for (const p of points) {
+      minX = Math.min(minX, p.x);
+      minY = Math.min(minY, p.y);
+      maxX = Math.max(maxX, p.x);
+      maxY = Math.max(maxY, p.y);
+    }
+    const addBox = (id: string, x0: number, y0: number, x1: number, y1: number, z: number, h: number) => {
+      if (x1 - x0 < 20 || y1 - y0 < 20) return;
+      const pts: Point[] = [
+        { x: x0, y: y0 },
+        { x: x1, y: y0 },
+        { x: x1, y: y1 },
+        { x: x0, y: y1 },
+      ];
+      const o = pts[0]!;
+      entities.push({
+        id,
+        type: "solid",
+        layerId: EMIT_LAYER,
+        ...DEFAULT_APPEARANCE,
+        at: { x: o.x, y: o.y },
+        rotation: 0,
+        elevation: z,
+        primitive: { kind: "extrusion", profileId: key, loop: toLocal(o, 0, pts), height: h },
+        generatedBy: key,
+      });
+    };
+    if (style === "tray" && maxX - minX >= 1800 && maxY - minY >= 1800) {
+      const inset = 450;
+      addBox(`${element.id}:trayS`, minX, minY, maxX, minY + inset, soffit, 180);
+      addBox(`${element.id}:trayN`, minX, maxY - inset, maxX, maxY, soffit, 180);
+      addBox(`${element.id}:trayW`, minX, minY + inset, minX + inset, maxY - inset, soffit, 180);
+      addBox(`${element.id}:trayE`, maxX - inset, minY + inset, maxX, maxY - inset, soffit, 180);
+    } else if (style === "coffered" && maxX - minX >= 1200 && maxY - minY >= 1200) {
+      const ribW = 90;
+      const ribH = 120;
+      const stepX = Math.max(900, (maxX - minX) / 4);
+      const stepY = Math.max(900, (maxY - minY) / 4);
+      let idx = 0;
+      for (let x = minX + stepX; x < maxX - 200 && idx < 12; x += stepX) {
+        addBox(`${element.id}:cofX${idx++}`, x - ribW / 2, minY, x + ribW / 2, maxY, soffit - ribH, ribH);
+      }
+      for (let y = minY + stepY; y < maxY - 200 && idx < 24; y += stepY) {
+        addBox(`${element.id}:cofY${idx++}`, minX, y - ribW / 2, maxX, y + ribW / 2, soffit - ribH, ribH);
+      }
+    }
+  }
 
   return { entities, refusal: null };
 }
@@ -2492,6 +2922,69 @@ function emitFoundation(model: ElementModel, element: Element): EmitResult {
     generatedBy: key,
   };
   entities.push((base !== 0 ? { ...solid, elevation: base } : solid) as Entity);
+
+  // Emit 2 or 4 driven concrete piles below pileCap foundations
+  if (foundationKindOf(model, element) === "pileCap") {
+    const { pileCount, pileDiameterMm, pileLengthMm } = foundationPileConfig(model, element);
+    let cx = 0;
+    let cy = 0;
+    for (const p of loop) {
+      cx += p.x / loop.length;
+      cy += p.y / loop.length;
+    }
+    const minX = Math.min(...loop.map((p) => p.x));
+    const maxX = Math.max(...loop.map((p) => p.x));
+    const minY = Math.min(...loop.map((p) => p.y));
+    const maxY = Math.max(...loop.map((p) => p.y));
+    const offX = Math.max(250, (maxX - minX) * 0.28);
+    const offY = Math.max(250, (maxY - minY) * 0.28);
+    const offsets: readonly [number, number][] =
+      pileCount === 2
+        ? [
+            [-offX, 0],
+            [offX, 0],
+          ]
+        : [
+            [-offX, -offY],
+            [offX, -offY],
+            [offX, offY],
+            [-offX, offY],
+          ];
+    const r = pileDiameterMm / 2;
+    const sides = 12;
+    const pileLoop: Point[] = [];
+    for (let s = 0; s < sides; s++) {
+      const ang = (s / sides) * Math.PI * 2;
+      pileLoop.push({ x: Math.cos(ang) * r, y: Math.sin(ang) * r });
+    }
+    offsets.forEach(([ox, oy], idx) => {
+      const px = cx + ox;
+      const py = cy + oy;
+      const pile: SolidEntity = {
+        id: `${element.id}:pile-${idx}`,
+        type: "solid",
+        layerId: EMIT_LAYER,
+        ...DEFAULT_APPEARANCE,
+        material: BIM_MATERIAL_IDS.concrete,
+        at: { x: px, y: py },
+        rotation: 0,
+        elevation: base - pileLengthMm,
+        primitive: { kind: "extrusion", profileId: key, loop: pileLoop, height: pileLengthMm },
+        generatedBy: key,
+      };
+      entities.push(pile);
+      // 2D plan pile marker cross
+      entities.push({
+        ...makeLine(`${element.id}:pmX${idx}`, { x: px - r, y: py }, { x: px + r, y: py }, EMIT_LAYER),
+        generatedBy: key,
+      });
+      entities.push({
+        ...makeLine(`${element.id}:pmY${idx}`, { x: px, y: py - r }, { x: px, y: py + r }, EMIT_LAYER),
+        generatedBy: key,
+      });
+    });
+  }
+
   return { entities, refusal: null };
 }
 
@@ -2653,6 +3146,18 @@ function emitRaw(model: ElementModel, element: Element): EmitResult {
     case "genericModel":
       if (isBimMepRun(element)) {
         return { entities: emitBimMepRunEntities(model, element), refusal: null };
+      }
+      if (isBimElevatorCab(element)) {
+        return { entities: emitBimElevatorCab(model, element), refusal: null };
+      }
+      if (isBimSkylight(element)) {
+        return { entities: emitBimSkylight(model, element), refusal: null };
+      }
+      if (isBimFitoutElement(element)) {
+        return { entities: emitBimFitoutElement(model, element), refusal: null };
+      }
+      if (isBimBalconyAccessory(element)) {
+        return { entities: emitBimBalconyAccessory(model, element), refusal: null };
       }
       return emitFamilyEntities(model, element);
     default:
@@ -2969,59 +3474,123 @@ export function regenerate(model: ElementModel, view?: RegenView): RegenResult {
             // Multi-layer architectural finish skins: when a composite wall has distinct
             // exterior vs. interior materials (e.g., Brick exterior + Gypsum interior),
             // emit thin exterior & interior finish veneers with their respective PBR materials.
-            if (!reachesTop && straight) {
+            // Works for both standard vertical pieces and roof-clipped gable-peak walls.
+            if (straight) {
               const { layers: wLayers } = stackOf(model, element);
               if (wLayers.length >= 2) {
                 const extMat = resolveMaterialToken(wLayers[0]!.material);
                 const intMat = resolveMaterialToken(wLayers[wLayers.length - 1]!.material);
                 if (extMat && intMat && extMat !== intMat) {
                   const [outerEdge, innerEdge] = wall.footprint;
-                  const emitVeneer = (
-                    vSuffix: string,
-                    faceA: { start: Point; end: Point },
-                    towardB: { start: Point; end: Point },
-                    mat: string,
-                  ) => {
-                    const a0 = at(faceA.start, faceA.end, piece.fromT);
-                    const a1 = at(faceA.start, faceA.end, piece.toT);
-                    const b0 = at(towardB.start, towardB.end, piece.fromT);
-                    const b1 = at(towardB.start, towardB.end, piece.toT);
-                    const d0 = Math.hypot(b0.x - a0.x, b0.y - a0.y);
-                    const d1 = Math.hypot(b1.x - a1.x, b1.y - a1.y);
-                    if (d0 < 10 || d1 < 10) return;
-                    const skinMm = 4;
-                    const out0 = {
-                      x: a0.x - ((b0.x - a0.x) / d0) * skinMm,
-                      y: a0.y - ((b0.y - a0.y) / d0) * skinMm,
+                  // Both `outerEdge` and `innerEdge` run `start -> end` along the wall
+                  // (notice `pieceSolid` uses `at(inner.end, inner.start, 1 - t) === at(inner.start, inner.end, t)`).
+                  const skinMm = 4;
+
+                  if (!reachesTop) {
+                    const emitVeneer = (
+                      vSuffix: string,
+                      faceA: { start: Point; end: Point },
+                      towardB: { start: Point; end: Point },
+                      mat: string,
+                    ) => {
+                      const a0 = at(faceA.start, faceA.end, piece.fromT);
+                      const a1 = at(faceA.start, faceA.end, piece.toT);
+                      const b0 = at(towardB.start, towardB.end, piece.fromT);
+                      const b1 = at(towardB.start, towardB.end, piece.toT);
+                      const d0 = Math.hypot(b0.x - a0.x, b0.y - a0.y);
+                      const d1 = Math.hypot(b1.x - a1.x, b1.y - a1.y);
+                      if (d0 < 10 || d1 < 10) return;
+                      const out0 = {
+                        x: a0.x - ((b0.x - a0.x) / d0) * skinMm,
+                        y: a0.y - ((b0.y - a0.y) / d0) * skinMm,
+                      };
+                      const out1 = {
+                        x: a1.x - ((b1.x - a1.x) / d1) * skinMm,
+                        y: a1.y - ((b1.y - a1.y) / d1) * skinMm,
+                      };
+                      const vLoop = [out0, out1, a1, a0];
+                      const vOrigin = vLoop[0]!;
+                      const levelBase = model.level(element.level)?.elevation ?? 0;
+                      const elev = levelBase + piece.base;
+                      const vSolid: SolidEntity = {
+                        id: `${element.id}:${vSuffix}.${piece.suffix}`,
+                        type: "solid",
+                        layerId: EMIT_LAYER,
+                        ...DEFAULT_APPEARANCE,
+                        material: mat,
+                        at: { x: vOrigin.x, y: vOrigin.y },
+                        rotation: 0,
+                        primitive: {
+                          kind: "extrusion",
+                          profileId: key,
+                          loop: toLocal(vOrigin, 0, vLoop),
+                          height: piece.height,
+                        },
+                        generatedBy: key,
+                      };
+                      entities.push(elev !== 0 ? { ...vSolid, elevation: elev } : vSolid);
                     };
-                    const out1 = {
-                      x: a1.x - ((b1.x - a1.x) / d1) * skinMm,
-                      y: a1.y - ((b1.y - a1.y) / d1) * skinMm,
-                    };
-                    const vLoop = [out0, out1, a1, a0];
-                    const vOrigin = vLoop[0]!;
-                    const levelBase = model.level(element.level)?.elevation ?? 0;
-                    const elev = levelBase + piece.base;
-                    const vSolid: SolidEntity = {
-                      id: `${element.id}:${vSuffix}.${piece.suffix}`,
-                      type: "solid",
-                      layerId: EMIT_LAYER,
-                      ...DEFAULT_APPEARANCE,
-                      material: mat,
-                      at: { x: vOrigin.x, y: vOrigin.y },
-                      rotation: 0,
-                      primitive: {
-                        kind: "extrusion",
-                        profileId: key,
-                        loop: toLocal(vOrigin, 0, vLoop),
-                        height: piece.height,
-                      },
-                      generatedBy: key,
-                    };
-                    entities.push(elev !== 0 ? { ...vSolid, elevation: elev } : vSolid);
-                  };
-                  emitVeneer("extSkin", outerEdge, innerEdge, extMat);
-                  emitVeneer("intSkin", innerEdge, outerEdge, intMat);
+                    emitVeneer("extSkin", outerEdge, innerEdge, extMat);
+                    emitVeneer("intSkin", innerEdge, outerEdge, intMat);
+                  } else if (profile) {
+                    // Roof-attached wall (e.g., gable peak): emit matching 4 mm profiled
+                    // exterior & interior veneers so brick/cladding continues cleanly up to the ridge.
+                    const dStart = Math.hypot(
+                      innerEdge.start.x - outerEdge.start.x,
+                      innerEdge.start.y - outerEdge.start.y,
+                    );
+                    const dEnd = Math.hypot(
+                      innerEdge.end.x - outerEdge.end.x,
+                      innerEdge.end.y - outerEdge.end.y,
+                    );
+                    if (dStart >= 10 && dEnd >= 10) {
+                      const clamped = clampProfile(profile, piece.fromT, piece.toT, piece.base);
+                      const nx0 = (innerEdge.start.x - outerEdge.start.x) / dStart;
+                      const ny0 = (innerEdge.start.y - outerEdge.start.y) / dStart;
+                      const nx1 = (innerEdge.end.x - outerEdge.end.x) / dEnd;
+                      const ny1 = (innerEdge.end.y - outerEdge.end.y) / dEnd;
+
+                      const extOut = {
+                        start: { x: outerEdge.start.x - nx0 * skinMm, y: outerEdge.start.y - ny0 * skinMm },
+                        end: { x: outerEdge.end.x - nx1 * skinMm, y: outerEdge.end.y - ny1 * skinMm },
+                      };
+                      const extFootprint: readonly [
+                        { start: Point; end: Point },
+                        { start: Point; end: Point },
+                      ] = [extOut, outerEdge];
+                      const extProf = profiledPiece(model, element, extFootprint, key, piece, clamped);
+                      if (extProf) {
+                        entities.push({
+                          ...extProf,
+                          id: `${element.id}:extSkin.${piece.suffix}`,
+                          material: extMat,
+                        });
+                      }
+
+                      const intOut = {
+                        start: {
+                          x: innerEdge.start.x + nx0 * skinMm,
+                          y: innerEdge.start.y + ny0 * skinMm,
+                        },
+                        end: {
+                          x: innerEdge.end.x + nx1 * skinMm,
+                          y: innerEdge.end.y + ny1 * skinMm,
+                        },
+                      };
+                      const intFootprint: readonly [
+                        { start: Point; end: Point },
+                        { start: Point; end: Point },
+                      ] = [innerEdge, intOut];
+                      const intProf = profiledPiece(model, element, intFootprint, key, piece, clamped);
+                      if (intProf) {
+                        entities.push({
+                          ...intProf,
+                          id: `${element.id}:intSkin.${piece.suffix}`,
+                          material: intMat,
+                        });
+                      }
+                    }
+                  }
                 }
               }
             }
@@ -3141,7 +3710,7 @@ export function regenerate(model: ElementModel, view?: RegenView): RegenResult {
         // ⚠ At coarse a door is the OPENING and nothing else — the wall is still cut, so the
         // hole is there; what goes is the leaf and the arc (§11.5).
         if (opening && drawsOpeningSymbol(detail)) {
-          entities.push(...openingSymbol(straight, span, offsets, opening));
+          entities.push(...openingSymbol(model, straight, span, offsets, opening));
           entities.push(...openingSolids(model, element, straight, span, offsets, opening));
         }
       });

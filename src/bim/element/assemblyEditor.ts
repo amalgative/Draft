@@ -22,6 +22,7 @@ export interface AssemblyThermalMetrics {
   readonly coreThicknessMm: number;
   readonly rValue: number;
   readonly uValue: number;
+  readonly stcRating: number;
 }
 
 /** Approximate thermal conductivity lambda (W / (m * K)) by material token or layer function. */
@@ -39,22 +40,50 @@ export function layerConductivityLambda(layer: Pick<WallLayer, "material" | "fun
   return 0.45;
 }
 
+/** Approximate material density (kg/m3) for mass-law STC acoustic estimation. */
+function layerDensityKgM3(layer: Pick<WallLayer, "material" | "function">): number {
+  const m = layer.material.toLowerCase();
+  if (layer.function === "thermal" || /insul|mineral|foam|wool/.test(m)) return 45;
+  if (/concrete|cmu|stone/.test(m)) return 2300;
+  if (/brick|masonry|terracotta/.test(m)) return 1850;
+  if (/steel|metal|alum/.test(m)) return 7850;
+  if (/glass|glaz/.test(m)) return 2500;
+  if (/gypsum|drywall|gwb|plaster/.test(m)) return 850;
+  if (/wood|timber|oak|pine|ply|osb/.test(m)) return 600;
+  return 900;
+}
+
 /**
- * Compute total thickness, structural core thickness, and ISO 6946 thermal R/U values
- * (including standard interior + exterior surface resistances Rsi=0.13, Rse=0.04 m2*K/W).
+ * Compute total thickness, structural core thickness, ISO 6946 thermal R/U values
+ * (including standard interior + exterior surface resistances Rsi=0.13, Rse=0.04 m2*K/W),
+ * and approximate ASTM E413 STC acoustic rating.
  */
 export function computeAssemblyThermalMetrics(layers: readonly WallLayer[]): AssemblyThermalMetrics {
   const totalThicknessMm = totalThickness(layers);
   let coreThicknessMm = 0;
   let rLayers = 0;
+  let surfaceMassKgM2 = 0;
+  let hasThermalCavity = false;
+  let gypsumLayers = 0;
   for (const l of layers) {
     if (l.function === "structure") coreThicknessMm += l.thickness;
+    if (l.function === "thermal" || /insul|wool/.test(l.material.toLowerCase())) {
+      hasThermalCavity = true;
+    }
+    if (/gypsum|drywall|gwb|plaster/.test(l.material.toLowerCase())) {
+      gypsumLayers += 1;
+    }
     const lambda = Math.max(0.01, layerConductivityLambda(l));
     rLayers += (l.thickness / 1000) / lambda;
+    surfaceMassKgM2 += (l.thickness / 1000) * layerDensityKgM3(l);
   }
   const rValue = Number((0.17 + rLayers).toFixed(2));
   const uValue = rValue > 0 ? Number((1 / rValue).toFixed(2)) : 0;
-  return { totalThicknessMm, coreThicknessMm, rValue, uValue };
+  const massStc = surfaceMassKgM2 > 1 ? 14.5 * Math.log10(surfaceMassKgM2) + 19 : 26;
+  const cavityBonus = hasThermalCavity ? 7 : 0;
+  const doubleLeafBonus = gypsumLayers >= 2 ? 4 : 0;
+  const stcRating = Math.max(24, Math.min(68, Math.round(massStc + cavityBonus + doubleLeafBonus)));
+  return { totalThicknessMm, coreThicknessMm, rValue, uValue, stcRating };
 }
 
 export function extractTypeLayers(type: ElementType): WallLayer[] {
@@ -107,6 +136,19 @@ export interface SaveTypeAssemblyPatch {
   readonly sectionDepth?: number;
   readonly depth?: number;
   readonly material?: string;
+  readonly frameMaterial?: string;
+  readonly doorOperation?: string;
+  readonly doorLeafGlazing?: string;
+  readonly windowOperation?: string;
+  readonly muntinRows?: number;
+  readonly muntinCols?: number;
+  readonly transomHeightMm?: number;
+  readonly sideliteWidthMm?: number;
+  readonly ceilingStyle?: string;
+  readonly stairConstruction?: string;
+  readonly stairShape?: string;
+  readonly foundationKind?: string;
+  readonly pileCount?: number;
 }
 
 export function saveElementTypeAssembly(
@@ -138,6 +180,7 @@ export function saveElementTypeAssembly(
     nextValues.thickness = metrics.totalThicknessMm;
     nextValues.uValue = metrics.uValue;
     nextValues.rValue = metrics.rValue;
+    nextValues.stcRating = metrics.stcRating;
     ensureParam(LAYERS_PARAMETER, "text");
     ensureParam("thickness", "length");
   }
@@ -174,6 +217,45 @@ export function saveElementTypeAssembly(
     nextValues.material = patch.material.trim();
     ensureParam("material", "material");
   }
+  if (typeof patch.frameMaterial === "string" && patch.frameMaterial.trim()) {
+    nextValues.frameMaterial = patch.frameMaterial.trim();
+  }
+  if (typeof patch.doorOperation === "string" && patch.doorOperation) {
+    nextValues.doorOperation = patch.doorOperation;
+  }
+  if (typeof patch.doorLeafGlazing === "string" && patch.doorLeafGlazing) {
+    nextValues.doorLeafGlazing = patch.doorLeafGlazing;
+  }
+  if (typeof patch.windowOperation === "string" && patch.windowOperation) {
+    nextValues.windowOperation = patch.windowOperation;
+  }
+  if (typeof patch.muntinRows === "number" && Number.isFinite(patch.muntinRows)) {
+    nextValues.muntinRows = Math.max(1, Math.min(6, Math.round(patch.muntinRows)));
+  }
+  if (typeof patch.muntinCols === "number" && Number.isFinite(patch.muntinCols)) {
+    nextValues.muntinCols = Math.max(1, Math.min(6, Math.round(patch.muntinCols)));
+  }
+  if (typeof patch.transomHeightMm === "number" && Number.isFinite(patch.transomHeightMm)) {
+    nextValues.transomHeightMm = Math.max(0, Math.round(patch.transomHeightMm));
+  }
+  if (typeof patch.sideliteWidthMm === "number" && Number.isFinite(patch.sideliteWidthMm)) {
+    nextValues.sideliteWidthMm = Math.max(0, Math.round(patch.sideliteWidthMm));
+  }
+  if (typeof patch.ceilingStyle === "string" && patch.ceilingStyle) {
+    nextValues.ceilingStyle = patch.ceilingStyle;
+  }
+  if (typeof patch.stairConstruction === "string" && patch.stairConstruction) {
+    nextValues.stairConstruction = patch.stairConstruction;
+  }
+  if (typeof patch.stairShape === "string" && patch.stairShape) {
+    nextValues.stairShape = patch.stairShape;
+  }
+  if (typeof patch.foundationKind === "string" && patch.foundationKind) {
+    nextValues.foundationKind = patch.foundationKind;
+  }
+  if (typeof patch.pileCount === "number" && (patch.pileCount === 2 || patch.pileCount === 4)) {
+    nextValues.pileCount = patch.pileCount;
+  }
 
   const updated: ElementType = {
     ...existing,
@@ -192,7 +274,7 @@ export function createStarterTypeForCategory(
 ): ElementType {
   const id = model.mint();
   const base: ElementType =
-    category === "wall" || category === "floor" || category === "roof"
+    category === "wall" || category === "floor" || category === "roof" || category === "ceiling"
       ? {
           id,
           category,
@@ -202,7 +284,7 @@ export function createStarterTypeForCategory(
             { name: "thickness", kind: "length", binding: "type" },
           ],
           values: {
-            thickness: 200,
+            thickness: category === "ceiling" ? 100 : 200,
             [LAYERS_PARAMETER]: JSON.stringify([
               {
                 material:
@@ -211,7 +293,7 @@ export function createStarterTypeForCategory(
                     : category === "roof"
                       ? BIM_MATERIAL_IDS.roof
                       : BIM_MATERIAL_IDS.wallGypsum,
-                thickness: 200,
+                thickness: category === "ceiling" ? 100 : 200,
                 function: "structure",
                 priority: 1,
               },
