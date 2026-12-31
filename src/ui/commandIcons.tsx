@@ -12,7 +12,7 @@ import { PANEL_PATHS } from "./icons";
  * data-driven surface has — the ribbon reads `categories.ts` and `groups.ts` and
  * has nothing else to look an icon up by.
  *
- * **A missing icon is not an error.** 543 commands and no drawing tool needs a
+ * **A missing icon is not an error.** 549 commands and no drawing tool needs a
  * glyph for VIEWTRANS; a command with no icon shows its label alone, and the
  * ribbon lays out fine either way. *(⚠ This said **128** until 2026-08-30 —
  * `registry.all().length`, and it had doubled underneath the sentence.)* That is deliberate: the alternative is a
@@ -3318,6 +3318,49 @@ export const COMMAND_ICONS: Record<string, ReactNode> = {
       <path d="M9 12v4h6v-4" {...S} />
       <line x1="15" y1="12" x2="20" y2="12" {...S} />
       <rect x="10" y="6" width="4" height="4" {...REF} />
+    </>
+  ),
+  "view.groundStyle": (
+    <>
+      <polygon points="3,17 12,13 21,17 12,21" {...S} />
+      <line x1="7" y1="17" x2="17" y2="17" {...REF} />
+      <circle cx="17" cy="7" r="2.5" {...REF} />
+    </>
+  ),
+  "view.surfaceProbe": (
+    <>
+      <circle cx="12" cy="10" r="3" {...S} />
+      <line x1="12" y1="3" x2="12" y2="5.5" {...REF} />
+      <line x1="12" y1="13" x2="12" y2="20" {...S} />
+      <line x1="8" y1="20" x2="16" y2="20" {...S} />
+    </>
+  ),
+  "tools.sceneAudit": (
+    <>
+      <path d="M12 3l7 3v5c0 4.5-3 8-7 10-4-2-7-5.5-7-10V6l7-3z" {...S} />
+      <polyline points="9,12 11.2,14.2 15.5,9.8" {...S} />
+    </>
+  ),
+  "bim.roofGen": (
+    <>
+      <polyline points="3,13 12,5 21,13" {...S} />
+      <polyline points="6,11 6,19 18,19 18,11" {...REF} />
+      <line x1="12" y1="5" x2="12" y2="13" {...REF} />
+    </>
+  ),
+  "bim.topoSite": (
+    <>
+      <path d="M3 17c3-4 6-4 9 0s6 4 9 0" {...S} />
+      <path d="M3 12c3-4 6-4 9 0s6 4 9 0" {...REF} />
+      <rect x="9" y="13" width="6" height="4" {...S} />
+    </>
+  ),
+  "bim.autoSection": (
+    <>
+      <line x1="3" y1="12" x2="21" y2="12" {...REF} />
+      <rect x="6" y="7" width="3" height="10" {...S} />
+      <rect x="15" y="7" width="3" height="10" {...S} />
+      <line x1="9" y1="7" x2="15" y2="7" {...S} />
     </>
   ),
 };

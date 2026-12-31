@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { newBimModel } from "../state/bimDocumentStore";
+import { generateSmartRoof } from "./roofGenerator";
 import { auditCodeAndEgress, generateFloorPlanLayout } from "./spacePlanner";
 
 describe("spacePlanner (FLOORPLAN & CODECHECK)", () => {
@@ -51,5 +52,26 @@ describe("spacePlanner (FLOORPLAN & CODECHECK)", () => {
     expect(audit.passed).toBe(false);
     expect(audit.findings.some((f) => f.code === "ADA_DOOR_WIDTH")).toBe(true);
     expect(audit.findings.some((f) => f.code === "IBC_EGRESS_TRAVEL")).toBe(true);
+  });
+
+  it("generates a 3-story building with connected stair cores and caps Story 3 with ROOFGEN", () => {
+    const model = newBimModel();
+    const levelId = model.levels()[0]!.id;
+
+    const res = generateFloorPlanLayout(
+      model,
+      { minX: 0, minY: 0, maxX: 16000, maxY: 10000 },
+      levelId,
+      { preset: "officeSuite", stories: 3, storyHeightMm: 3400 },
+    );
+
+    expect(res.storiesGenerated).toBe(3);
+    expect(res.stairsAdded).toBe(2);
+    expect(model.levels().length).toBeGreaterThanOrEqual(3);
+    expect(model.elementsOfCategory("stair").length).toBe(2);
+
+    const roof = generateSmartRoof(model, levelId, { preset: "gable", attachWalls: true });
+    const roofEl = model.element(roof.roofId)!;
+    expect(roofEl.level).toBe(res.topLevelId);
   });
 });

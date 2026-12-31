@@ -494,6 +494,216 @@ export function traceTheaterAcoustics(
   };
 }
 
+export type AcousticTreatmentPreset =
+  | "baseline"
+  | "acousticTimberSlats"
+  | "perforatedGypsum"
+  | "velourTheater"
+  | "cathedralStone";
+
+export interface OctaveBandMetric {
+  readonly freqHz: 125 | 250 | 500 | 1000 | 2000 | 4000;
+  readonly absorption: number;
+  readonly rt60S: number;
+}
+
+export interface AcousticTreatmentEval {
+  readonly preset: AcousticTreatmentPreset;
+  readonly bands: readonly OctaveBandMetric[];
+  readonly rt60MidS: number;
+  readonly c80Db: number;
+  readonly d50Pct: number;
+  readonly sti: number;
+  readonly recommendation: string;
+}
+
+const TREATMENT_PROFILES: Readonly<
+  Record<
+    AcousticTreatmentPreset,
+    {
+      readonly bands: readonly number[];
+      readonly c80ShiftDb: number;
+      readonly d50ShiftPct: number;
+      readonly recommendation: string;
+    }
+  >
+> = {
+  baseline: {
+    bands: [0.16, 0.19, 0.22, 0.24, 0.26, 0.29],
+    c80ShiftDb: 0,
+    d50ShiftPct: 0,
+    recommendation: "Balanced reference enclosure; tune mid-band absorption for target program.",
+  },
+  acousticTimberSlats: {
+    bands: [0.28, 0.44, 0.62, 0.54, 0.42, 0.36],
+    c80ShiftDb: 2.8,
+    d50ShiftPct: 12,
+    recommendation: "Warm Helmholtz slatted timber ideal for recital halls and civic auditoriums.",
+  },
+  perforatedGypsum: {
+    bands: [0.24, 0.38, 0.55, 0.62, 0.52, 0.44],
+    c80ShiftDb: 3.4,
+    d50ShiftPct: 16,
+    recommendation: "Broadband speech clarity suited to lecture halls, offices, and classrooms.",
+  },
+  velourTheater: {
+    bands: [0.22, 0.48, 0.72, 0.78, 0.81, 0.76],
+    c80ShiftDb: 5.2,
+    d50ShiftPct: 24,
+    recommendation: "Heavy draped absorption engineered for spoken drama, cinema, and PA control.",
+  },
+  cathedralStone: {
+    bands: [0.06, 0.07, 0.08, 0.09, 0.11, 0.14],
+    c80ShiftDb: -4.6,
+    d50ShiftPct: -22,
+    recommendation: "Long enveloping reverberation suited to organ and choral repertoire.",
+  },
+};
+
+const OCTAVE_BANDS: readonly (125 | 250 | 500 | 1000 | 2000 | 4000)[] = [
+  125, 250, 500, 1000, 2000, 4000,
+];
+
+export type AcousticTargetProgram = "officeSpeech" | "classroom" | "concertHall";
+
+export function targetRt60BandForProgram(program: AcousticTargetProgram): {
+  readonly minS: number;
+  readonly maxS: number;
+} {
+  if (program === "officeSpeech") return { minS: 0.4, maxS: 0.65 };
+  if (program === "classroom") return { minS: 0.45, maxS: 0.7 };
+  return { minS: 1.45, maxS: 2.05 };
+}
+
+/**
+ * Compute approximate room volume `V (m³)` and total bounding surface area
+ * `S (m²)` for a selected BIM room element or the whole building envelope.
+ */
+export function computeBimRoomSabineVolume(
+  model: ElementModel,
+  roomId?: string,
+): {
+  readonly volumeM3: number;
+  readonly surfaceAreaM2: number;
+  readonly roomName: string;
+} {
+  let maxWallH = 3000;
+  let minX = Infinity;
+  let maxX = -Infinity;
+  let minY = Infinity;
+  let maxY = -Infinity;
+  for (const el of model.elements()) {
+    if (el.category === "wall") {
+      const h = Number(el.parameters.height ?? model.type(el.typeId)?.values.height ?? 3000);
+      if (Number.isFinite(h) && h > maxWallH) maxWallH = h;
+      if (el.location?.kind === "line") {
+        minX = Math.min(minX, el.location.start.x, el.location.end.x);
+        maxX = Math.max(maxX, el.location.start.x, el.location.end.x);
+        minY = Math.min(minY, el.location.start.y, el.location.end.y);
+        maxY = Math.max(maxY, el.location.start.y, el.location.end.y);
+      }
+    }
+  }
+  const hM = Math.max(2.4, maxWallH / 1000);
+
+  if (roomId) {
+    const room = model.element(roomId);
+    if (room && room.category === "room") {
+      const name = String(room.parameters.name ?? room.id);
+      if (room.location?.kind === "boundary" && room.location.points.length >= 3) {
+        const pts = room.location.points;
+        let area2 = 0;
+        let perim = 0;
+        for (let i = 0; i < pts.length; i++) {
+          const a = pts[i]!;
+          const b = pts[(i + 1) % pts.length]!;
+          area2 += a.x * b.y - b.x * a.y;
+          perim += Math.hypot(b.x - a.x, b.y - a.y);
+        }
+        const areaM2 = Math.max(6, Math.abs(area2) * 0.5 / 1e6);
+        const perimM = Math.max(10, perim / 1000);
+        return {
+          volumeM3: Math.round(areaM2 * hM * 10) / 10,
+          surfaceAreaM2: Math.round((2 * areaM2 + perimM * hM) * 10) / 10,
+          roomName: name,
+        };
+      }
+      // Point-hosted room: estimate area from whole building divided by room count
+      const roomCount = Math.max(1, model.elementsOfCategory("room").length);
+      const wM = Number.isFinite(minX) ? Math.max(4, (maxX - minX) / 1000) : 12;
+      const dM = Number.isFinite(minY) ? Math.max(4, (maxY - minY) / 1000) : 8;
+      const areaM2 = Math.max(9, (wM * dM) / roomCount);
+      const side = Math.sqrt(areaM2);
+      return {
+        volumeM3: Math.round(areaM2 * hM * 10) / 10,
+        surfaceAreaM2: Math.round((2 * areaM2 + 4 * side * hM) * 10) / 10,
+        roomName: name,
+      };
+    }
+  }
+
+  const wM = Number.isFinite(minX) ? Math.max(6, (maxX - minX) / 1000) : 14;
+  const dM = Number.isFinite(minY) ? Math.max(6, (maxY - minY) / 1000) : 10;
+  const areaM2 = wM * dM;
+  const perimM = 2 * (wM + dM);
+  return {
+    volumeM3: Math.round(areaM2 * hM * 10) / 10,
+    surfaceAreaM2: Math.round((2 * areaM2 + perimM * hM) * 10) / 10,
+    roomName: "Whole Model",
+  };
+}
+
+/**
+ * Evaluate 6-octave Sabine/Eyring `RT60` curve and updated `C80`/`D50`/`STI`
+ * metrics for a traced acoustic report under an architectural treatment preset.
+ */
+export function evaluateAcousticTreatment(
+  report: AcousticRayReport,
+  preset: AcousticTreatmentPreset,
+  geom?: { readonly volumeM3: number; readonly surfaceAreaM2: number },
+): AcousticTreatmentEval {
+  const prof = TREATMENT_PROFILES[preset];
+  const baseRt = Math.max(0.35, Math.min(4.5, report.meanEdtSec || 1.25));
+  const baseAlpha = 0.23;
+
+  const bands: OctaveBandMetric[] = OCTAVE_BANDS.map((freqHz, idx) => {
+    const alpha = prof.bands[idx]!;
+    let rawRt: number;
+    if (geom && geom.volumeM3 > 5 && geom.surfaceAreaM2 > 10) {
+      const airM = freqHz >= 2000 ? 0.008 : 0.002;
+      const denom = Math.max(1.5, -geom.surfaceAreaM2 * Math.log(Math.max(0.08, 1 - alpha)) + 4 * airM * geom.volumeM3);
+      rawRt = (0.161 * geom.volumeM3) / denom;
+    } else {
+      const eyringBase = -Math.log(Math.max(0.05, 1 - baseAlpha));
+      const eyringNew = -Math.log(Math.max(0.05, 1 - alpha));
+      rawRt = baseRt * (eyringBase / eyringNew);
+    }
+    const rt60S = Math.round(Math.max(0.22, Math.min(6.0, rawRt)) * 100) / 100;
+    return { freqHz, absorption: alpha, rt60S };
+  });
+
+  const rt60MidS = Math.round(((bands[2]!.rt60S + bands[3]!.rt60S) * 0.5) * 100) / 100;
+  // Physically consistent C80 & D50 from mid-band RT60 when room geometry is supplied
+  const c80Db = geom
+    ? Math.round(Math.max(-12, Math.min(16, 10 * Math.log10(Math.max(0.05, Math.exp(1.105 / Math.max(0.25, rt60MidS)) - 1)))) * 10) / 10
+    : Math.round(Math.max(-12, Math.min(16, report.meanClarityC80Db + prof.c80ShiftDb)) * 10) / 10;
+  const d50Pct = geom
+    ? Math.round(Math.max(8, Math.min(98, (1 - Math.exp(-0.69 / Math.max(0.25, rt60MidS))) * 100)) * 10) / 10
+    : Math.round(Math.max(8, Math.min(98, report.meanDefinitionD50Pct + prof.d50ShiftPct)) * 10) / 10;
+  const stiRaw = 0.88 - 0.19 * Math.log10(Math.max(0.25, rt60MidS)) + (d50Pct - 50) * 0.0025;
+  const sti = Math.round(Math.max(0.15, Math.min(0.96, stiRaw)) * 100) / 100;
+
+  return {
+    preset,
+    bands,
+    rt60MidS,
+    c80Db,
+    d50Pct,
+    sti,
+    recommendation: prof.recommendation,
+  };
+}
+
 /** Export seat-by-seat ISO 3382-1 theater impulse-response report as RFC-4180 CSV. */
 export function formatAcousticEchogramCsv(report: AcousticRayReport): string {
   return formatGridCsv([

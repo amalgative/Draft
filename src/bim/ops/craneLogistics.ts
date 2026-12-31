@@ -394,6 +394,63 @@ export function planCraneLogistics(
   };
 }
 
+export interface CraneTimelinePose {
+  readonly progress01: number;
+  readonly activePickIndex: number;
+  readonly activePickLabel: string;
+  readonly pickWeightTonnes: number;
+  readonly utilizationPct: number;
+  readonly boomAzimuthRad: number;
+  readonly trolleyRadiusM: number;
+  readonly hookZMm: number;
+}
+
+/**
+ * Smoothly interpolate the tower crane boom slew, trolley radius, and hook
+ * elevation along the planned lift sequence for 4D schedule scrubbing (`0..1`).
+ */
+export function computeCranePoseAtProgress(
+  report: CraneLogisticsReport,
+  progress01: number,
+): CraneTimelinePose {
+  const p = Math.max(0, Math.min(1, Number.isFinite(progress01) ? progress01 : 0));
+  if (report.picks.length === 0) {
+    return {
+      progress01: p,
+      activePickIndex: 0,
+      activePickLabel: "Standby",
+      pickWeightTonnes: 0,
+      utilizationPct: 0,
+      boomAzimuthRad: p * Math.PI * 0.5,
+      trolleyRadiusM: Math.min(18, report.crane.maxRadiusM * 0.45),
+      hookZMm: Math.round(report.crane.mastHeightM * 1000 * 0.65),
+    };
+  }
+  const scaled = p * (report.picks.length - 1);
+  const idx = Math.min(report.picks.length - 1, Math.floor(scaled));
+  const nextIdx = Math.min(report.picks.length - 1, idx + 1);
+  const frac = scaled - idx;
+  const a = report.picks[idx]!;
+  const b = report.picks[nextIdx]!;
+  const azA = ((idx + 0.5) / report.picks.length) * Math.PI * 1.65 - 0.6;
+  const azB = ((nextIdx + 0.5) / report.picks.length) * Math.PI * 1.65 - 0.6;
+  const boomAzimuthRad = azA + (azB - azA) * frac;
+  const trolleyRadiusM = Math.round((a.radiusM + (b.radiusM - a.radiusM) * frac) * 10) / 10;
+  const mastMm = report.crane.mastHeightM * 1000;
+  const hookZMm = Math.round(Math.max(2500, mastMm * (0.28 + 0.52 * (1 - Math.abs(frac - 0.5) * 2))));
+
+  return {
+    progress01: p,
+    activePickIndex: idx,
+    activePickLabel: `${a.category} (${a.elementId})`,
+    pickWeightTonnes: a.weightTon,
+    utilizationPct: a.utilizationPct,
+    boomAzimuthRad,
+    trolleyRadiusM,
+    hookZMm,
+  };
+}
+
 export function formatCraneLiftGrid(report: CraneLogisticsReport): string[][] {
   return [
     ["elementId", "category", "radiusM", "weightTon", "capAtRadiusTon", "utilPct", "status"],

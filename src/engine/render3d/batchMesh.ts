@@ -4,7 +4,20 @@
  * primitive solids into column-major 4×4 transform buffers for `InstancedMesh`.
  */
 
-import type { Entity, SolidEntity } from "../scene/entity";
+import type { BlockRefEntity, Entity, SolidEntity } from "../scene/entity";
+import type { BlockDefinition } from "../scene/block";
+
+export interface InstancedBlockRefGroup {
+  readonly definitionId: string;
+  readonly prototypeEntities: readonly Entity[];
+  readonly instances: readonly BlockRefEntity[];
+  readonly matrices: Float32Array;
+}
+
+export interface InstancedBlockRefPartition {
+  readonly instanced: InstancedBlockRefGroup[];
+  readonly remainder: Entity[];
+}
 
 export interface InstancedSolidGroup {
   readonly key: string;
@@ -211,6 +224,112 @@ export function partitionInstancedSolids(
     instanced.push({
       key,
       prototype: list[0]!,
+      instances: list,
+      matrices,
+    });
+  }
+
+  return { instanced, remainder };
+}
+
+function writeBlockRefMatrix(
+  out: Float32Array,
+  offset: number,
+  ref: BlockRefEntity,
+  basePoint: { readonly x: number; readonly y: number },
+): void {
+  const rz = ref.rotation || 0;
+  const cz = Math.cos(rz);
+  const sz = Math.sin(rz);
+  const sx = ref.scale?.x ?? 1;
+  const sy = ref.scale?.y ?? 1;
+  const szScale = (Math.abs(sx) + Math.abs(sy)) * 0.5;
+  const bx = basePoint.x || 0;
+  const by = basePoint.y || 0;
+
+  // M = T(at.x, at.y, elevation) * Rz(rz) * S(sx, sy, avg) * T(-bx, -by, 0)
+  const m00 = cz * sx;
+  const m10 = sz * sx;
+  const m01 = -sz * sy;
+  const m11 = cz * sy;
+
+  out[offset + 0] = m00;
+  out[offset + 1] = m10;
+  out[offset + 2] = 0;
+  out[offset + 3] = 0;
+
+  out[offset + 4] = m01;
+  out[offset + 5] = m11;
+  out[offset + 6] = 0;
+  out[offset + 7] = 0;
+
+  out[offset + 8] = 0;
+  out[offset + 9] = 0;
+  out[offset + 10] = szScale;
+  out[offset + 11] = 0;
+
+  out[offset + 12] = ref.at.x - (m00 * bx + m01 * by);
+  out[offset + 13] = ref.at.y - (m10 * bx + m11 * by);
+  out[offset + 14] = ref.elevation ?? 0;
+  out[offset + 15] = 1;
+}
+
+/**
+ * Partition repeated `BlockRefEntity` instances (e.g. `SCATTER3D` trees,
+ * bollards, benches, urban entourage) into GPU `InstancedMesh` groups
+ * (`count >= minGroupSize`). Only batches blocks with >= 1 solid and no nested
+ * blockrefs so transforms and materials stay exact.
+ */
+export function partitionInstancedBlockRefs(
+  entities: readonly Entity[],
+  resolveBlock: (id: string) => BlockDefinition | undefined,
+  minGroupSize = 4,
+): InstancedBlockRefPartition {
+  const buckets = new Map<string, { def: BlockDefinition; list: BlockRefEntity[] }>();
+  const eligCache = new Map<string, BlockDefinition | null>();
+  const remainder: Entity[] = [];
+  const threshold = Math.max(2, minGroupSize);
+
+  for (const e of entities) {
+    if (e.type !== "blockref" || (e.color && e.color !== "ByLayer" && e.color !== "ByBlock")) {
+      remainder.push(e);
+      continue;
+    }
+    let def = eligCache.get(e.definitionId);
+    if (def === undefined) {
+      const candidate = resolveBlock(e.definitionId);
+      const valid =
+        candidate &&
+        candidate.entities.some((sub) => sub.type === "solid") &&
+        !candidate.entities.some((sub) => sub.type === "blockref");
+      def = valid ? candidate : null;
+      eligCache.set(e.definitionId, def);
+    }
+    if (!def) {
+      remainder.push(e);
+      continue;
+    }
+    let bucket = buckets.get(e.definitionId);
+    if (!bucket) {
+      bucket = { def, list: [] };
+      buckets.set(e.definitionId, bucket);
+    }
+    bucket.list.push(e);
+  }
+
+  const instanced: InstancedBlockRefGroup[] = [];
+  for (const [definitionId, { def, list }] of buckets) {
+    if (list.length < threshold) {
+      remainder.push(...list);
+      continue;
+    }
+    const matrices = new Float32Array(list.length * 16);
+    for (let i = 0; i < list.length; i++) {
+      writeBlockRefMatrix(matrices, i * 16, list[i]!, def.basePoint);
+    }
+    instanced.push({
+      definitionId,
+      prototypeEntities: def.entities,
       instances: list,
       matrices,
     });

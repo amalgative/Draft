@@ -36,6 +36,9 @@ export interface FloorPlanSolveOptions {
   readonly wallHeightMm?: number;
   readonly exteriorWallThicknessMm?: number;
   readonly interiorWallThicknessMm?: number;
+  readonly includeFloorSlab?: boolean;
+  readonly stories?: number;
+  readonly storyHeightMm?: number;
 }
 
 export interface FloorPlanSolveResult {
@@ -47,6 +50,9 @@ export interface FloorPlanSolveResult {
   readonly netAreaM2: number;
   readonly efficiencyPct: number;
   readonly daylightRoomsPct: number;
+  readonly storiesGenerated: number;
+  readonly stairsAdded: number;
+  readonly topLevelId: string;
 }
 
 export interface CodeCheckRules {
@@ -103,7 +109,12 @@ export const SPACE_PROGRAM_PRESETS: Readonly<Record<SpaceProgramPreset, readonly
   ],
 };
 
-function ensureWallType(model: ElementModel, thicknessMm: number, label: string): string {
+function ensureWallType(
+  model: ElementModel,
+  thicknessMm: number,
+  label: string,
+  material: string,
+): string {
   const existing = model
     .types()
     .filter((t) => t.category === "wall")
@@ -114,8 +125,45 @@ function ensureWallType(model: ElementModel, thicknessMm: number, label: string)
     id,
     category: "wall",
     name: label,
-    parameters: [{ name: "thickness", kind: "length", binding: "type" }],
-    values: { thickness: thicknessMm },
+    parameters: [
+      { name: "thickness", kind: "length", binding: "type" },
+      { name: "material", kind: "text", binding: "type" },
+    ],
+    values: { thickness: thicknessMm, material },
+  });
+  return id;
+}
+
+function ensureStairType(model: ElementModel): string {
+  const existing = model.types().find((t) => t.category === "stair");
+  if (existing) return existing.id;
+  const id = model.mint();
+  model.addType({
+    id,
+    category: "stair",
+    name: "Core Timber/Steel Stair",
+    parameters: [
+      { name: "width", kind: "length", binding: "type" },
+      { name: "treadDepth", kind: "length", binding: "type" },
+    ],
+    values: { width: 1050, treadDepth: 260 },
+  });
+  return id;
+}
+
+function ensureFloorSlabType(model: ElementModel, thicknessMm = 200): string {
+  const existing = model.types().find((t) => t.category === "floor");
+  if (existing) return existing.id;
+  const id = model.mint();
+  model.addType({
+    id,
+    category: "floor",
+    name: `Concrete Slab ${thicknessMm}mm`,
+    parameters: [
+      { name: "thickness", kind: "length", binding: "type" },
+      { name: "material", kind: "text", binding: "type" },
+    ],
+    values: { thickness: thicknessMm, material: "concrete" },
   });
   return id;
 }
@@ -186,84 +234,63 @@ export function generateFloorPlanLayout(
       netAreaM2: 0,
       efficiencyPct: 0,
       daylightRoomsPct: 0,
+      storiesGenerated: 0,
+      stairsAdded: 0,
+      topLevelId: levelId,
     };
   }
 
+  const stories = Math.max(1, Math.min(12, Math.round(options.stories ?? 1)));
   const preset = options.preset ?? "apartment2br";
   const program = options.rooms && options.rooms.length > 0 ? options.rooms : SPACE_PROGRAM_PRESETS[preset];
   const corridorW = Math.max(1200, Math.min(depth * 0.25, options.corridorWidthMm ?? 1500));
-  const wallH = options.wallHeightMm ?? 3000;
+  const wallH = options.storyHeightMm ?? options.wallHeightMm ?? 3000;
   const extThick = options.exteriorWallThicknessMm ?? 220;
   const intThick = options.interiorWallThicknessMm ?? 120;
 
-  const extWallType = ensureWallType(model, extThick, `Exterior ${extThick}mm`);
-  const intWallType = ensureWallType(model, intThick, `Interior ${intThick}mm`);
+  const extWallType = ensureWallType(model, extThick, `Exterior ${extThick}mm`, "brick");
+  const intWallType = ensureWallType(model, intThick, `Interior ${intThick}mm`, "gypsum");
   const doorType = ensureOpeningType(model, "door", "ADA Flush 915x2135", 915, 2135, 0);
   const winType = ensureOpeningType(model, "window", "Fixed 1500x1400", 1500, 1400, 900);
   const roomType = ensureRoomType(model);
+  const floorTypeId = options.includeFloorSlab || stories > 1 ? ensureFloorSlabType(model, 200) : null;
+  const stairTypeId = stories > 1 ? ensureStairType(model) : null;
+
+  const baseElev = model.level(levelId)?.elevation ?? 0;
+  const storyLevelIds: string[] = [];
+  for (let s = 0; s < stories; s++) {
+    if (s === 0) {
+      storyLevelIds.push(levelId);
+      continue;
+    }
+    const targetElev = baseElev + s * wallH;
+    const existingLv = model.levels().find((l) => Math.abs(l.elevation - targetElev) <= 50);
+    if (existingLv) {
+      storyLevelIds.push(existingLv.id);
+    } else {
+      const newLvId = model.mint();
+      model.addLevel({
+        id: newLvId,
+        name: `Level ${s + 1}`,
+        elevation: targetElev,
+        story: true,
+        generatesPlan: true,
+      });
+      storyLevelIds.push(newLvId);
+    }
+  }
 
   let wallsAdded = 0;
   let doorsAdded = 0;
   let windowsAdded = 0;
   let roomsAdded = 0;
+  let stairsAdded = 0;
+  let netAreaMm2 = 0;
+  let daylightRooms = 0;
 
-  const addWall = (a: Point, b: Point, typeId: string): string | null => {
-    const id = model.mint();
-    const el: Element = {
-      id,
-      category: "wall",
-      typeId,
-      host: { kind: "level", id: levelId },
-      level: levelId,
-      location: { kind: "line", start: a, end: b },
-      parameters: wallH !== 3000 ? { height: wallH } : {},
-    };
-    if (model.addElement(el)) return null;
-    wallsAdded++;
-    return id;
-  };
-
-  const addOpening = (wallId: string, kind: "door" | "window", distanceMm: number, widthMm: number): void => {
-    const el: Element = {
-      id: model.mint(),
-      category: kind,
-      typeId: kind === "door" ? doorType : winType,
-      host: { kind: "element", id: wallId },
-      level: levelId,
-      parameters: {
-        [DISTANCE_PARAMETER]: Math.round(distanceMm),
-        [WIDTH_PARAMETER]: widthMm,
-        ...(kind === "window" ? { [SILL_PARAMETER]: 900 } : {}),
-      },
-    };
-    if (!model.addElement(el)) {
-      if (kind === "door") doorsAdded++;
-      else windowsAdded++;
-    }
-  };
-
-  // Perimeter walls (S, E, N, W)
-  const southWallId = addWall({ x: minX, y: minY }, { x: maxX, y: minY }, extWallType);
-  const eastWallId = addWall({ x: maxX, y: minY }, { x: maxX, y: maxY }, extWallType);
-  const northWallId = addWall({ x: maxX, y: maxY }, { x: minX, y: maxY }, extWallType);
-  const westWallId = addWall({ x: minX, y: maxY }, { x: minX, y: minY }, extWallType);
-
-  // Central horizontal corridor band
   const midY = (minY + maxY) * 0.5;
   const corrY0 = midY - corridorW * 0.5;
   const corrY1 = midY + corridorW * 0.5;
-
-  const corrSouthWallId = addWall({ x: minX, y: corrY0 }, { x: maxX, y: corrY0 }, intWallType);
-  const corrNorthWallId = addWall({ x: minX, y: corrY1 }, { x: maxX, y: corrY1 }, intWallType);
-
-  // Main exterior exit door on West wall aligned to corridor centerline
-  if (westWallId) {
-    addOpening(westWallId, "door", depth * 0.5, 965);
-  }
-  // Secondary exit door on East wall for wider footprints (>= 14m)
-  if (eastWallId && width >= 14000) {
-    addOpening(eastWallId, "door", depth * 0.5, 965);
-  }
 
   // Split rooms into North band and South band balancing total weight
   const northRooms: SpaceRoomSpec[] = [];
@@ -280,82 +307,171 @@ export function generateFloorPlanLayout(
     }
   }
 
-  let roomIndex = model.elementsOfCategory("room").length + 1;
-  let netAreaMm2 = 0;
-  let daylightRooms = 0;
-
-  const packBand = (
-    band: readonly SpaceRoomSpec[],
-    y0: number,
-    y1: number,
-    corrWallId: string | null,
-    facadeWallId: string | null,
-    facadeReversed: boolean,
-  ): void => {
-    if (band.length === 0) return;
-    const totalW = band.reduce((acc, r) => acc + Math.max(0.2, r.weight), 0);
-    let cursorX = minX;
-    for (let i = 0; i < band.length; i++) {
-      const spec = band[i]!;
-      const share = i === band.length - 1 ? maxX - cursorX : width * (Math.max(0.2, spec.weight) / totalW);
-      const nextX = i === band.length - 1 ? maxX : cursorX + share;
-      if (i > 0) {
-        addWall({ x: cursorX, y: y0 }, { x: cursorX, y: y1 }, intWallType);
-      }
-
-      const cx = (cursorX + nextX) * 0.5;
-      const cy = (y0 + y1) * 0.5;
-      const areaMm2 = Math.max(0, (nextX - cursorX) * (y1 - y0));
-      netAreaMm2 += areaMm2;
-      daylightRooms++;
-
-      // Hosted ADA door into corridor
-      if (corrWallId && nextX - cursorX >= 1400) {
-        addOpening(corrWallId, "door", cx - minX, 915);
-      }
-      // Facade daylight window on exterior wall
-      if (facadeWallId && nextX - cursorX >= 2200 && !spec.isWetCore) {
-        const distOnFacade = facadeReversed ? maxX - cx : cx - minX;
-        addOpening(facadeWallId, "window", distOnFacade, Math.min(1800, Math.round((nextX - cursorX) * 0.45)));
-      }
-
-      const roomEl: Element = {
+  for (let s = 0; s < stories; s++) {
+    const curLevelId = storyLevelIds[s]!;
+    if (floorTypeId && (options.includeFloorSlab || s > 0)) {
+      model.addElement({
         id: model.mint(),
-        category: "room",
-        typeId: roomType,
-        host: { kind: "level", id: levelId },
-        level: levelId,
-        location: { kind: "line", start: { x: cx, y: cy }, end: { x: cx, y: cy } },
-        parameters: { name: spec.name, number: String(100 + roomIndex) },
-      };
-      if (!model.addElement(roomEl)) {
-        roomsAdded++;
-        roomIndex++;
-      }
-      cursorX = nextX;
+        category: "floor",
+        typeId: floorTypeId,
+        host: { kind: "level", id: curLevelId },
+        level: curLevelId,
+        location: {
+          kind: "boundary",
+          points: [
+            { x: minX, y: minY },
+            { x: maxX, y: minY },
+            { x: maxX, y: maxY },
+            { x: minX, y: maxY },
+          ],
+        },
+        parameters: {},
+      });
     }
-  };
 
-  packBand(southRooms, minY, corrY0, corrSouthWallId, southWallId, false);
-  packBand(northRooms, corrY1, maxY, corrNorthWallId, northWallId, true);
+    const addWall = (a: Point, b: Point, typeId: string): string | null => {
+      const id = model.mint();
+      const el: Element = {
+        id,
+        category: "wall",
+        typeId,
+        host: { kind: "level", id: curLevelId },
+        level: curLevelId,
+        location: { kind: "line", start: a, end: b },
+        parameters: wallH !== 3000 ? { height: wallH } : {},
+      };
+      if (model.addElement(el)) return null;
+      wallsAdded++;
+      return id;
+    };
 
-  // Add corridor room element
-  const corrEl: Element = {
-    id: model.mint(),
-    category: "room",
-    typeId: roomType,
-    host: { kind: "level", id: levelId },
-    level: levelId,
-    location: { kind: "line", start: { x: (minX + maxX) * 0.5, y: midY }, end: { x: (minX + maxX) * 0.5, y: midY } },
-    parameters: { name: "Corridor", number: String(100 + roomIndex) },
-  };
-  if (!model.addElement(corrEl)) roomsAdded++;
+    const addOpening = (wallId: string, kind: "door" | "window", distanceMm: number, widthMm: number): void => {
+      const el: Element = {
+        id: model.mint(),
+        category: kind,
+        typeId: kind === "door" ? doorType : winType,
+        host: { kind: "element", id: wallId },
+        level: curLevelId,
+        parameters: {
+          [DISTANCE_PARAMETER]: Math.round(distanceMm),
+          [WIDTH_PARAMETER]: widthMm,
+          ...(kind === "window" ? { [SILL_PARAMETER]: 900 } : {}),
+        },
+      };
+      if (!model.addElement(el)) {
+        if (kind === "door") doorsAdded++;
+        else windowsAdded++;
+      }
+    };
 
-  const grossAreaM2 = (width * depth) / 1e6;
+    const southWallId = addWall({ x: minX, y: minY }, { x: maxX, y: minY }, extWallType);
+    const eastWallId = addWall({ x: maxX, y: minY }, { x: maxX, y: maxY }, extWallType);
+    const northWallId = addWall({ x: maxX, y: maxY }, { x: minX, y: maxY }, extWallType);
+    const westWallId = addWall({ x: minX, y: maxY }, { x: minX, y: minY }, extWallType);
+    const corrSouthWallId = addWall({ x: minX, y: corrY0 }, { x: maxX, y: corrY0 }, intWallType);
+    const corrNorthWallId = addWall({ x: minX, y: corrY1 }, { x: maxX, y: corrY1 }, intWallType);
+
+    if (s === 0) {
+      if (westWallId) addOpening(westWallId, "door", depth * 0.5, 965);
+      if (eastWallId && width >= 14000) addOpening(eastWallId, "door", depth * 0.5, 965);
+    } else {
+      if (westWallId) addOpening(westWallId, "window", depth * 0.5, 1400);
+      if (eastWallId && width >= 14000) addOpening(eastWallId, "window", depth * 0.5, 1400);
+    }
+
+    let roomIndex = 1;
+    const floorPrefix = (s + 1) * 100;
+    const packBand = (
+      band: readonly SpaceRoomSpec[],
+      y0: number,
+      y1: number,
+      corrWallId: string | null,
+      facadeWallId: string | null,
+      facadeReversed: boolean,
+    ): void => {
+      if (band.length === 0) return;
+      const totalW = band.reduce((acc, r) => acc + Math.max(0.2, r.weight), 0);
+      let cursorX = minX;
+      for (let i = 0; i < band.length; i++) {
+        const spec = band[i]!;
+        const share = i === band.length - 1 ? maxX - cursorX : width * (Math.max(0.2, spec.weight) / totalW);
+        const nextX = i === band.length - 1 ? maxX : cursorX + share;
+        if (i > 0) addWall({ x: cursorX, y: y0 }, { x: cursorX, y: y1 }, intWallType);
+
+        const cx = (cursorX + nextX) * 0.5;
+        const cy = (y0 + y1) * 0.5;
+        netAreaMm2 += Math.max(0, (nextX - cursorX) * (y1 - y0));
+        daylightRooms++;
+
+        if (corrWallId && nextX - cursorX >= 1400) {
+          addOpening(corrWallId, "door", cx - minX, 915);
+        }
+        if (facadeWallId && nextX - cursorX >= 2200 && !spec.isWetCore) {
+          const distOnFacade = facadeReversed ? maxX - cx : cx - minX;
+          addOpening(facadeWallId, "window", distOnFacade, Math.min(1800, Math.round((nextX - cursorX) * 0.45)));
+        }
+
+        const roomEl: Element = {
+          id: model.mint(),
+          category: "room",
+          typeId: roomType,
+          host: { kind: "level", id: curLevelId },
+          level: curLevelId,
+          location: { kind: "line", start: { x: cx, y: cy }, end: { x: cx, y: cy } },
+          parameters: { name: stories > 1 ? `L${s + 1} ${spec.name}` : spec.name, number: String(floorPrefix + roomIndex) },
+        };
+        if (!model.addElement(roomEl)) {
+          roomsAdded++;
+          roomIndex++;
+        }
+        cursorX = nextX;
+      }
+    };
+
+    packBand(southRooms, minY, corrY0, corrSouthWallId, southWallId, false);
+    packBand(northRooms, corrY1, maxY, corrNorthWallId, northWallId, true);
+
+    const corrEl: Element = {
+      id: model.mint(),
+      category: "room",
+      typeId: roomType,
+      host: { kind: "level", id: curLevelId },
+      level: curLevelId,
+      location: { kind: "line", start: { x: (minX + maxX) * 0.5, y: midY }, end: { x: (minX + maxX) * 0.5, y: midY } },
+      parameters: { name: stories > 1 ? `L${s + 1} Corridor` : "Corridor", number: String(floorPrefix + roomIndex) },
+    };
+    if (!model.addElement(corrEl)) roomsAdded++;
+
+    // Connected vertical stair core linking story `s` to `s + 1`
+    if (stairTypeId && s < stories - 1) {
+      const stairStartX = minX + Math.min(2000, width * 0.15);
+      const stairEndX = Math.min(maxX - 1400, stairStartX + 3600);
+      const stairEl: Element = {
+        id: model.mint(),
+        category: "stair",
+        typeId: stairTypeId,
+        host: { kind: "level", id: curLevelId },
+        level: curLevelId,
+        location: {
+          kind: "line",
+          start: { x: stairStartX, y: midY },
+          end: { x: stairEndX, y: midY },
+        },
+        parameters: {
+          width: Math.min(1100, Math.max(900, corridorW - 200)),
+          treadDepth: 260,
+          riserCount: Math.max(12, Math.round(wallH / 175)),
+        },
+      };
+      if (!model.addElement(stairEl)) stairsAdded++;
+    }
+  }
+
+  const grossAreaM2 = ((width * depth) / 1e6) * stories;
   const netAreaM2 = netAreaMm2 / 1e6;
   const efficiencyPct = grossAreaM2 > 1e-6 ? Math.round((netAreaM2 / grossAreaM2) * 1000) / 10 : 0;
   const daylightRoomsPct =
-    program.length > 0 ? Math.round((daylightRooms / program.length) * 1000) / 10 : 0;
+    program.length * stories > 0 ? Math.round((daylightRooms / (program.length * stories)) * 1000) / 10 : 0;
 
   return {
     wallsAdded,
@@ -366,6 +482,9 @@ export function generateFloorPlanLayout(
     netAreaM2,
     efficiencyPct,
     daylightRoomsPct,
+    storiesGenerated: stories,
+    stairsAdded,
+    topLevelId: storyLevelIds[storyLevelIds.length - 1]!,
   };
 }
 

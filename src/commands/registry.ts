@@ -744,6 +744,24 @@ registry.register(
 );
 registry.register(
   lazyCommand(
+    { id: "view.groundStyle", title: "Site Ground Style", aliases: ["groundstyle", "siteground"] },
+    () => import("./view/groundStyleCommand").then((m) => m.groundStyleCommand),
+  ),
+);
+registry.register(
+  lazyCommand(
+    { id: "view.surfaceProbe", title: "3D Surface Probe", aliases: ["probe3d", "luxprobe", "daylightprobe"] },
+    () => import("./view/surfaceProbeCommand").then((m) => m.surfaceProbeCommand),
+  ),
+);
+registry.register(
+  lazyCommand(
+    { id: "tools.sceneAudit", title: "Scene Health Audit", aliases: ["sceneaudit", "visualcritic", "fixscene"] },
+    () => import("./inquiry/sceneAuditCommand").then((m) => m.sceneAuditCommand),
+  ),
+);
+registry.register(
+  lazyCommand(
     { id: "file.glbout", title: "GLB Export", aliases: ["glbout", "gltfout", "glb"] },
     () => import("./file/meshCommands").then((m) => m.glbOutCommand),
   ),

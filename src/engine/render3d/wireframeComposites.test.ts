@@ -245,4 +245,47 @@ describe("⚠⚠ and composites SHADE — the half-state this fix made and then 
     void drawing;
     expect(faceCount(buildFaces([ref], { tolerance: 0.01, colorOf: () => "#fff" }).surfaces)).toBe(0);
   });
+
+  it("suppresses shaded solid facet cages inside BlockRefEntity when opts.include excludes solids", () => {
+    const drawing = new Drawing("blk-solid", "Block Solid");
+    const solid = {
+      id: nextId(),
+      type: "solid" as const,
+      layerId: "ENTOURAGE_3D",
+      ...DEFAULT_APPEARANCE,
+      at: { x: 0, y: 0 },
+      rotation: 0,
+      primitive: { kind: "box" as const, length: 1000, width: 1000, height: 2000 },
+    } as Entity;
+    drawing.setBlock({
+      id: "TREE" as BlockDefinitionId,
+      name: "TREE",
+      basePoint: { x: 0, y: 0 },
+      entities: [solid],
+    } as never);
+    const ref = {
+      id: nextId(),
+      layerId: "ENTOURAGE_3D",
+      ...DEFAULT_APPEARANCE,
+      ...makeBlockRefFields("TREE" as BlockDefinitionId, { x: 5000, y: 5000 }, {}),
+    } as unknown as Entity;
+    drawing.add(ref);
+
+    // Full wireframe includes the solid's edges
+    const full = buildWireframe([ref], {
+      tolerance: 0.01,
+      colorOf: () => "#0f0",
+      parts: (e) => drawing.parts3d(e),
+    });
+    expect(full.segmentCount).toBeGreaterThan(0);
+
+    // Shaded mode excludes solid sub-parts via opts.include -> 0 wireframe cage segments
+    const shaded = buildWireframe([ref], {
+      tolerance: 0.01,
+      colorOf: () => "#0f0",
+      parts: (e) => drawing.parts3d(e),
+      include: (e) => e.type !== "solid",
+    });
+    expect(shaded.segmentCount).toBe(0);
+  });
 });

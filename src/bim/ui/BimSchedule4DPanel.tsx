@@ -17,6 +17,7 @@ import {
 import { SCHEDULE_COLOURS, summarize4DStatus } from "../views/scheduleColour";
 import { elementOfEmitted } from "../element/solve";
 import { Select } from "../../ui/common/Select";
+import { computeCranePoseAtProgress, planCraneLogistics } from "../ops/craneLogistics";
 import {
   getBimState,
   notifyBimState,
@@ -480,6 +481,38 @@ export function BimSchedule4DPanel({ drawing }: { drawing: Drawing }) {
           >
             {t("bim.schedule4d.clear")}
           </button>
+
+          {/* 4D Crane Assembly Sync Card */}
+          {(() => {
+            const progress01 = totalDays > 0 ? currentDay / totalDays : 0;
+            let seq = 1;
+            const craneReport = planCraneLogistics(state.model, () => `cr-4d-${seq++}`, "Tower45m");
+            const pose = computeCranePoseAtProgress(craneReport, progress01);
+            const slewDeg = Math.round(((pose.boomAzimuthRad * 180) / Math.PI) * 10) / 10;
+            return (
+              <div
+                data-testid="bim-4d-crane-sync"
+                style={{
+                  display: "flex",
+                  flexDirection: "column",
+                  gap: 3,
+                  padding: 6,
+                  borderRadius: 3,
+                  border: "1px solid var(--border)",
+                  background: "var(--bg-panel)",
+                  fontSize: 10.5,
+                }}
+              >
+                <div style={{ fontWeight: 600, color: "var(--accent)" }}>
+                  {t("bim.schedule4d.craneHeading")}
+                </div>
+                <div style={{ color: "var(--text)" }}>{pose.activePickLabel}</div>
+                <div style={{ color: "var(--text-dim)", fontVariantNumeric: "tabular-nums" }}>
+                  {`Slew ${slewDeg}° · R ${pose.trolleyRadiusM.toFixed(1)} m · Hook ${(pose.hookZMm / 1000).toFixed(1)} m · ${pose.utilizationPct.toFixed(0)}%`}
+                </div>
+              </div>
+            );
+          })()}
         </>
       )}
     </div>

@@ -4,6 +4,7 @@ import { useLanguage } from "../../i18n/useLanguage";
 import type { Drawing } from "../../engine/scene/drawing";
 import type { CommandSession } from "../../commands/session";
 import { WorkspaceHeader } from "../../ui/panels/WorkspaceHeader";
+import { GenOpTweakerBar } from "../../ui/GenOpTweakerBar";
 import { getBimState, subscribeBimState } from "../state/bimDocumentStore";
 import { BimElementInspector } from "./BimElementInspector";
 import { BimViewsPanel } from "./BimViewsPanel";
@@ -74,6 +75,7 @@ export default function BimWorkspaceSidebar({
           ]}
         />
       )}
+      <GenOpTweakerBar drawing={drawing} />
       <div
         style={{
           display: "grid",

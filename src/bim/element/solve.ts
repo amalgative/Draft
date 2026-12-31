@@ -62,6 +62,8 @@ import {
   roofConstruction,
   roofFaces,
   roofProfileAlong,
+  roofSlope,
+  roofThickness,
 } from "./roof";
 import { isConflict } from "./roof/skeleton";
 import {
@@ -909,6 +911,12 @@ function profiledPiece(
  * is the honest reading there: the roof simply does not cover that end. Cutting it to zero
  * would delete a wall because somebody drew a roof slightly too small.
  */
+function elementBaseElevation(model: ElementModel, el: Element): number {
+  const lvl = model.level(el.level)?.elevation ?? 0;
+  const off = el.parameters.baseOffset;
+  return lvl + (typeof off === "number" && Number.isFinite(off) ? off : 0);
+}
+
 function attachedProfile(
   model: ElementModel,
   element: Element,
@@ -921,9 +929,20 @@ function attachedProfile(
     if (roof && roof.category === "roof") {
       const raw = roofProfileAlong(model, roof, line.start, line.end);
       if (raw.length) {
+        const wallLevelBase = model.level(element.level)?.elevation ?? 0;
+        const deltaZ = elementBaseElevation(model, roof) - wallLevelBase;
+        const wallThick = totalThickness(stackOf(model, element).layers);
+        const rSlope = Math.max(0, roofSlope(model, roof));
+        const rThick = roofThickness(model, roof);
+        const halfDrop = 0.5 * wallThick * Math.tan(rSlope);
+        const vertRoof = rThick / Math.max(0.35, Math.cos(rSlope));
+        const seatClearance = Math.max(0, halfDrop - Math.max(0, vertRoof - 35));
         return raw.map((point) => ({
           t: point.t,
-          height: point.height === null ? full : Math.max(0, point.height),
+          height:
+            point.height === null
+              ? full
+              : Math.max(0, deltaZ + point.height - seatClearance),
         }));
       }
     }
@@ -1456,7 +1475,7 @@ function emitRoof(model: ElementModel, element: Element): EmitResult {
   }
 
   const key = graphKey("element", element.id);
-  const levelBase = model.level(element.level)?.elevation ?? 0;
+  const levelBase = elementBaseElevation(model, element);
   const eaves = solved.eaves;
   const entities: Entity[] = eaves.map((p, i) => ({
     ...makeLine(`${element.id}:e${i}`, p, eaves[(i + 1) % eaves.length], EMIT_LAYER),
@@ -1552,7 +1571,7 @@ function emitExtrusionRoof(model: ElementModel, element: Element): EmitResult {
 
   const { start, end, section, span } = solved;
   const key = graphKey("element", element.id);
-  const levelBase = model.level(element.level)?.elevation ?? 0;
+  const levelBase = elementBaseElevation(model, element);
   const length = Math.hypot(end.x - start.x, end.y - start.y);
   const u = { x: (end.x - start.x) / length, y: (end.y - start.y) / length };
   // The section runs ACROSS the path; the roof is centred on the line it was drawn along.
@@ -1635,12 +1654,19 @@ function emitTrim(model: ElementModel, element: Element): EmitResult {
   const outward = { x: u.y, y: -u.x };
 
   const key = graphKey("element", element.id);
-  const levelBase = model.level(element.level)?.elevation ?? 0;
+  const hostRoof = element.host?.kind === "element" ? model.element(element.host.id) : undefined;
+  const levelBase = hostRoof
+    ? elementBaseElevation(model, hostRoof)
+    : elementBaseElevation(model, element);
   const bearing = Math.atan2(outward.y, outward.x);
 
   // §6.2's plan: the line the trim runs along, so it appears on a roof plan.
   const entities: Entity[] = [
-    { ...makeLine(`${element.id}:run`, start, end, EMIT_LAYER), generatedBy: key },
+    {
+      ...makeLine(`${element.id}:run`, start, end, EMIT_LAYER),
+      generatedBy: key,
+      ...(levelBase !== 0 ? { elevation: levelBase } : {}),
+    },
   ];
 
   const solid: SolidEntity = {

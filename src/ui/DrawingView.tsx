@@ -3017,11 +3017,20 @@ export function DrawingView({
       }
       if (items.length) setMenu({ x: e.clientX, y: e.clientY, items });
       else if (!session.isBusy) {
+        const isBim = documentKindOf(drawing) === "ambd";
         setMenu({
           x: e.clientX,
           y: e.clientY,
           items: [
             { kind: "command", label: t("vpMenu.zoomExtents"), id: "view.zoomExtents" },
+            ...(isBim
+              ? [
+                  { kind: "command" as const, label: t("vpMenu.smartRoof"), id: "bim.roofGen", separatorBefore: true },
+                  { kind: "command" as const, label: t("vpMenu.topoSite"), id: "bim.topoSite" },
+                  { kind: "command" as const, label: t("vpMenu.autoSection"), id: "bim.autoSection" },
+                ]
+              : []),
+            { kind: "command", label: t("vpMenu.sceneAudit"), id: "tools.sceneAudit", separatorBefore: !isBim },
             { kind: "command", label: t("vpMenu.toggleGrid"), id: "settings.grid", separatorBefore: true },
             { kind: "command", label: t("vpMenu.toggleAxes"), id: "settings.axes" },
             { kind: "command", label: t("vpMenu.viewportColors"), id: "settings.panel", separatorBefore: true },

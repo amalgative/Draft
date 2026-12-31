@@ -163,6 +163,11 @@ import {
   bimTakeoffCommand,
   bimViewCommand,
 } from "./commands/docCommands";
+import {
+  bimRoofGenCommand,
+  bimTopoSiteCommand,
+  bimAutoSectionCommand,
+} from "./commands/archDepthCommands";
 
 const BIM_COMMANDS = [
   levelCommand,
@@ -229,6 +234,9 @@ const BIM_COMMANDS = [
   bimAuralizeCommand,
   bimCraneReachCommand,
   bimClashSolveCommand,
+  bimRoofGenCommand,
+  bimTopoSiteCommand,
+  bimAutoSectionCommand,
   bimSectionCommand,
   bimElevationCommand,
   bimCalloutCommand,

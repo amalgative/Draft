@@ -194,7 +194,28 @@ export function createLightingController(opts: CreateLightingOptions): LightingC
   const fillLight = new DirectionalLight(0xdbeafe, 0);
   const groundGeo = new PlaneGeometry(200000, 200000);
   const groundMat = new ShadowMaterial({ opacity: 0.3, depthWrite: false });
-  const groundMesh = new Mesh(groundGeo, groundMat);
+  const solidGroundMats = new Map<string, MeshStandardMaterial>();
+  const getSolidGroundMaterial = (style: string): MeshStandardMaterial => {
+    const existing = solidGroundMats.get(style);
+    if (existing) return existing;
+    const spec: Record<string, { color: number; roughness: number; metalness: number }> = {
+      grass: { color: 0x3f6b3c, roughness: 0.94, metalness: 0.0 },
+      plaza: { color: 0x9ca3af, roughness: 0.86, metalness: 0.04 },
+      gravel: { color: 0x78716c, roughness: 0.96, metalness: 0.0 },
+      waterfront: { color: 0x1d4e68, roughness: 0.14, metalness: 0.32 },
+      studio: { color: 0x334155, roughness: 0.82, metalness: 0.05 },
+    };
+    const s = spec[style] ?? spec.studio!;
+    const mat = new MeshStandardMaterial({
+      color: s.color,
+      roughness: s.roughness,
+      metalness: s.metalness,
+      side: DoubleSide,
+    });
+    solidGroundMats.set(style, mat);
+    return mat;
+  };
+  const groundMesh = new Mesh<PlaneGeometry, Material>(groundGeo, groundMat);
   groundMesh.receiveShadow = true;
   groundMesh.visible = false;
   groundMesh.renderOrder = -1;
@@ -679,7 +700,22 @@ export function createLightingController(opts: CreateLightingOptions): LightingC
         renderer.shadowMap.needsUpdate = true;
       }
     }
-    groundMesh.visible = rig.pbrEnabled && effectiveShadows && rig.groundPlane;
+    const gStyle = rig.groundStyle ?? "shadow";
+    const groundZ =
+      shadowBounds && Number.isFinite(shadowBounds.minZ) && shadowBounds.minZ < -0.05
+        ? shadowBounds.minZ - 25
+        : -0.05;
+    groundMesh.position.set(0, 0, groundZ);
+    if (gStyle === "shadow") {
+      if (groundMesh.material !== groundMat) groundMesh.material = groundMat;
+      groundMesh.userData.noPathTrace = true;
+      groundMesh.visible = rig.pbrEnabled && effectiveShadows && rig.groundPlane;
+    } else {
+      const solidMat = getSolidGroundMaterial(gStyle);
+      if (groundMesh.material !== solidMat) groundMesh.material = solidMat;
+      groundMesh.userData.noPathTrace = false;
+      groundMesh.visible = true;
+    }
     if ("toneMapping" in renderer) {
       const tm =
         rig.toneMapping === "aces"
@@ -809,6 +845,8 @@ export function createLightingController(opts: CreateLightingOptions): LightingC
     }
     groundGeo.dispose();
     groundMat.dispose();
+    for (const sm of solidGroundMats.values()) sm.dispose();
+    solidGroundMats.clear();
     skyTex?.dispose();
     skyEnvRt?.dispose();
     customEnvTex?.dispose();

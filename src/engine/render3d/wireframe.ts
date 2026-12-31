@@ -131,23 +131,14 @@ export function worldPathsOf(
   e: Entity,
   tolerance: number,
   parts?: CompositeParts,
+  include?: (e: Entity) => boolean,
 ): Point3[][] {
-  /**
-   * ⚠⚠ **A BLOCK REFERENCE AND AN ARRAY DREW NOTHING HERE.** Everything below
-   * goes through `flatten`, which answers `[]` for every composite — deliberately,
-   * because it means PRIMITIVE GEOMETRY. The 2D renderer expands them first
-   * (`entityRenderer.ts:630`); this did not, so a drawing of a line and a block
-   * reference produced ONE segment and a drafter saw the block missing from the
-   * 3D pane.
-   *
-   * ⚠ **Recursive, because a reference can hold a reference** — `flattenBlockRef`
-   * already bounds its own depth, and an array of blocks resolves through both.
-   *
-   * ⚠ **Optional, and omitting it means what it meant before**: `viewportProjection`
-   * and a dozen tests call this with two arguments and are unchanged.
-   */
   const composite = parts?.(e);
-  if (composite) return composite.flatMap((part) => worldPathsOf(part, tolerance, parts));
+  if (composite) {
+    return composite
+      .filter((part) => !include || include(part))
+      .flatMap((part) => worldPathsOf(part, tolerance, parts, include));
+  }
 
   // A SOLID is the one entity whose edges are genuinely three-dimensional, so it
   // cannot come through `flatten` — that returns its plan footprint, which is
@@ -282,6 +273,7 @@ export function buildWireframe(
       ? coloured.map(({ part, color }) => ({ at: part, rgb: rgbOf(color) }))
       : [{ at: e, rgb: rgbOf(opts.colorOf(e)) }];
     for (const { at, rgb: [r, g, b] } of pieces) {
+    if (at !== e && opts.include && !opts.include(at)) continue;
     // ⚠ Resolved ONCE per entity, not per segment: `widthOf` reaches
     // `resolveAppearance`, and a circle is hundreds of segments.
     const w = opts.widthOf ? opts.widthOf(e) : 0;
@@ -313,7 +305,7 @@ export function buildWireframe(
 
     // Through the shared accessor, so what is DRAWN and what is PICKED cannot
     // disagree about where an entity is (see `worldPathsOf`).
-    for (const path of opts.paths ? opts.paths(at) : worldPathsOf(at, opts.tolerance, opts.parts)) {
+    for (const path of opts.paths ? opts.paths(at) : worldPathsOf(at, opts.tolerance, opts.parts, opts.include)) {
       for (let i = 0; i + 1 < path.length; i++) {
         const a = path[i];
         const c = path[i + 1];

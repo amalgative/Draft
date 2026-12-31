@@ -5,6 +5,9 @@ import { printGraph } from "../engine/graph/graphText";
 import { evaluateGraph } from "../engine/graph/evaluate";
 import { graphLockViolation } from "../assistant/proposal";
 import { getProjectBrief, listSkills } from "../assistant/skills";
+import { auditDrawingScene, autoFixSceneIssues } from "../assistant/sceneAudit";
+import { getLightingState } from "../engine/render3d/lightingRig";
+import { probeSurfaceMetrics } from "../engine/render3d/surfaceProbe";
 import { documentKindOf } from "../state/documents";
 import { getBimCanvasHooks } from "../state/bimCanvasHooks";
 import {
@@ -217,6 +220,33 @@ export function manifest(): ToolSpec[] {
       description:
         "Capture the largest visible CAD/3D viewport canvas as a base64 JPEG snapshot for multimodal inspection. Consent-gated.",
       inputSchema: noParams,
+    },
+    {
+      name: "draft_scene_audit",
+      description:
+        "Run the visual self-critic scene health audit (entourage inside buildings, floating solids, overlapping labels, missing ground context) with optional auto-fix. Consent-gated.",
+      inputSchema: {
+        type: "object",
+        properties: {
+          autoFix: { type: "boolean", description: "Automatically fix detected issues." },
+        },
+        required: [],
+      },
+    },
+    {
+      name: "draft_surface_probe",
+      description:
+        "Probe incident illuminance (lux), Daylight Factor (%), solar altitude/azimuth, and approximate UTCI comfort temperature at a 3D point. Consent-gated.",
+      inputSchema: {
+        type: "object",
+        properties: {
+          x: { type: "number", description: "World X coordinate (mm)." },
+          y: { type: "number", description: "World Y coordinate (mm)." },
+          z: { type: "number", description: "World Z coordinate (mm)." },
+          indoor: { type: "boolean", description: "Treat point as interior room." },
+        },
+        required: ["x", "y"],
+      },
     },
   ];
 }
@@ -596,6 +626,52 @@ export async function dispatch(
         return { ok: true, value: { allowed: true, captured: false, reason: "no-viewport" } };
       }
       return { ok: true, value: { allowed: true, captured: true, ...shot } };
+    }
+
+    case "draft_scene_audit": {
+      const drawing = ctx.session.currentDrawing();
+      if (!mayRead(ctx.connectionId, drawing.id)) {
+        return { ok: true, value: { allowed: false, reason: "not-consented" } };
+      }
+      const report = auditDrawingScene(drawing);
+      const wantsFix = Boolean(
+        params && typeof params === "object" && (params as Record<string, unknown>).autoFix === true,
+      );
+      const fix = wantsFix && report.issueCount > 0 ? autoFixSceneIssues(drawing, report) : null;
+      return {
+        ok: true,
+        value: {
+          allowed: true,
+          ...report,
+          ...(fix ? { fixedCount: fix.fixedCount, actions: fix.actions } : {}),
+        },
+      };
+    }
+
+    case "draft_surface_probe": {
+      if (!params || typeof params !== "object") {
+        return { ok: false, error: { code: "bad-params", detail: "x" } };
+      }
+      const o = params as Record<string, unknown>;
+      if (typeof o.x !== "number" || !Number.isFinite(o.x)) {
+        return { ok: false, error: { code: "bad-params", detail: "x" } };
+      }
+      if (typeof o.y !== "number" || !Number.isFinite(o.y)) {
+        return { ok: false, error: { code: "bad-params", detail: "y" } };
+      }
+      const drawing = ctx.session.currentDrawing();
+      if (!mayRead(ctx.connectionId, drawing.id)) {
+        return { ok: true, value: { allowed: false, reason: "not-consented" } };
+      }
+      const x = o.x;
+      const y = o.y;
+      const z = typeof o.z === "number" && Number.isFinite(o.z) ? o.z : 0;
+      const indoor = o.indoor === true;
+      const probe = probeSurfaceMetrics({ x, y, z }, getLightingState(), {
+        indoor,
+        entities: drawing.modelSpace().all(),
+      });
+      return { ok: true, value: { allowed: true, ...probe } };
     }
 
     /**

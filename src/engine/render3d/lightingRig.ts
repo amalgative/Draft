@@ -212,6 +212,23 @@ export const DEFAULT_CLIP_PLANE: ClipPlaneState = {
 export type ShadowMapSize = 512 | 1024 | 2048;
 export const SHADOW_MAP_SIZES: readonly ShadowMapSize[] = [512, 1024, 2048];
 
+export type GroundSurfaceStyle =
+  | "shadow"
+  | "grass"
+  | "plaza"
+  | "gravel"
+  | "waterfront"
+  | "studio";
+
+export const GROUND_SURFACE_STYLES: readonly GroundSurfaceStyle[] = [
+  "shadow",
+  "grass",
+  "plaza",
+  "gravel",
+  "waterfront",
+  "studio",
+];
+
 export interface LightingRigState {
   readonly preset: LightingPresetId;
   readonly pbrEnabled: boolean;
@@ -224,6 +241,8 @@ export interface LightingRigState {
   readonly iblIntensity: number;
   readonly environmentBackground: boolean;
   readonly groundPlane: boolean;
+  readonly groundStyle?: GroundSurfaceStyle;
+  readonly clean3dPresentation?: boolean;
   readonly projection: ProjectionMode;
   readonly fov: number;
   readonly clipPlane: ClipPlaneState;
@@ -958,6 +977,8 @@ export function updateLightingState(
     uvOverrides: patch.uvOverrides ?? currentState.uvOverrides,
     solar: nextSolar,
     sectionBox: nextSectionBox,
+    groundStyle: patch.groundStyle ?? currentState.groundStyle,
+    clean3dPresentation: patch.clean3dPresentation ?? currentState.clean3dPresentation,
   };
   emitLightingState();
   return currentState;

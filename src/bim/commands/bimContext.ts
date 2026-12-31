@@ -4,6 +4,7 @@ import type { Category } from "../element/category";
 import type { ElementModel } from "../element/model";
 import type { ParameterDef } from "../element/parameter";
 import { syncEmitted, type SyncResult } from "../element/sync";
+import { refreshAssociativeBimDependents } from "../ops/liveAssociativeSync";
 import { getBimState, type BimDocumentState } from "../state/bimDocumentStore";
 
 /** Return the active drawing's `BimDocumentState`, or report refusal if this is not a `.ambd` model. */
@@ -26,6 +27,7 @@ export function finishBimSync(
   label: string,
 ): SyncResult {
   const sync = syncEmitted(ctx.drawing, state.model, label);
+  refreshAssociativeBimDependents(state.model, ctx.drawing);
   for (const r of sync.reports) echoBimRefusal(ctx, r.reason);
   return sync;
 }

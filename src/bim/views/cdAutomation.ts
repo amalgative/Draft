@@ -154,6 +154,7 @@ export function generateCdSheetSet(
   model: ElementModel,
   opts?: {
     size?: SheetSize;
+    includeCoverAndSite?: boolean;
     includePlans?: boolean;
     includeElevations?: boolean;
     includeSections?: boolean;
@@ -161,6 +162,7 @@ export function generateCdSheetSet(
     autoDimAndTag?: boolean;
   },
 ): CdSheetSetSummary {
+  const includeCoverAndSite = opts?.includeCoverAndSite ?? false;
   const includePlans = opts?.includePlans ?? true;
   const includeElevations = opts?.includeElevations ?? true;
   const includeSections = opts?.includeSections ?? true;
@@ -197,13 +199,39 @@ export function generateCdSheetSet(
     return sheet;
   };
 
+  if (includeCoverAndSite) {
+    ensureSheet("G000", "Cover & Project Summary");
+    const lowestLevel = model
+      .levels()
+      .slice()
+      .sort((a, b) => a.elevation - b.elevation)[0];
+    let siteView = model.views().find((v) => v.type === "plan" && v.name === "Site & Landscape Plan");
+    if (!siteView) {
+      siteView = makeView(model.mint(), "Site & Landscape Plan", "plan", lowestLevel?.id);
+      model.addView(siteView);
+      viewsCreated += 1;
+    }
+    if (!alreadyPlaced(model.sheets(), siteView.id)) {
+      const siteSheet = ensureSheet("A100", "Site & Landscape Plan");
+      siteSheet.viewports.push({
+        id: model.mint(),
+        viewId: siteView.id,
+        at: { x: paper.width / 2, y: paper.height / 2 },
+        showTitle: true,
+      });
+      viewportsPlaced += 1;
+    }
+  }
+
   if (includePlans) {
     const levels = model
       .levels()
       .slice()
       .sort((a, b) => a.elevation - b.elevation);
     levels.forEach((level, idx) => {
-      let planView = model.views().find((v) => v.type === "plan" && v.level === level.id);
+      let planView = model
+        .views()
+        .find((v) => v.type === "plan" && v.level === level.id && v.name !== "Site & Landscape Plan");
       if (!planView) {
         planView = makeView(model.mint(), level.name + " Plan", "plan", level.id);
         model.addView(planView);

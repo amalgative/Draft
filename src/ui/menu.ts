@@ -543,8 +543,8 @@ export function aliasOf(i: MenuItem): string {
  * type: the whole point of a two-letter alias is that it is what the hand
  * learns.
  *
- * **253 of the 436 commands this menu names have one**, out of 286 in the whole
- * registry of 543 — the shorthands re-measured 2026-12-30, across all commands
+ * **256 of the 442 commands this menu names have one**, out of 289 in the whole
+ * registry of 549 — the shorthands re-measured 2026-12-31, across all commands
  * below, with `shorthandAlias(def, registry.aliasOverrides()) !== ""`.
  *
  * ⚠ 2026-12-14 (Track 2): `SURFREBUILD` (`srebuild`), `SURFEXTRACTISO` (`sextractiso`),

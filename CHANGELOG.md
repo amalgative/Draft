@@ -18,6 +18,28 @@ Versions are `X.Y.Z` with a channel suffix: **B**eta, **RC**, **R**elease.
 
 ---
 
+## 0.9.46 — 2026-12-31
+### Added
+
+- **Multi-Story `FLOORPLAN` v2 & Smart Roof Targeting:** `FLOORPLAN` now supports 1-to-N story buildings (`Office2Story`, `Office3Story`, `Apartment3Story`, plus live `Stories` tweaker) with connected BIM stair cores, concrete floor slabs, and exterior brick / interior gypsum PBR materials; `ROOFGEN` (`Gable`, `Hip`, `Shed`, `Flat`, `Butterfly`) automatically targets the highest wall-bearing story and generates matching eave fascia trims.
+- **BIM Topography, Live Associative Sections & Upgraded `AUTOCD`:** added `TOPOSITE` (`Hillside`, `Terraced`, `Basin`, `Mound`) with cut/fill volumes, retaining walls, and 2D marching-squares contour lines; `AUTOSECTION` with opening glazing breaks and live associative sync; and `AUTOCD` generating `G000` (`Cover & Project Summary`) and `A100` (`Site & Landscape Plan`) alongside `A101+`, `A201`, `A301`, `A501`, and `A601`.
+- **Render Studio Site Realism, Clean 3D Mode & Direct 3D Click Tools:** added `GROUNDSTYLE` (`Shadow`, `Grass`, `Plaza`, `Gravel`, `Waterfront`, `Studio`) with automatic atmospheric sky and `Clean 3D` presentation mode, direct 3D viewport tools (`Pick Probe`, `Pick Focus`, and undoable `Paint 3D` material brush), `PROBE3D` shadow-raycast photometry & UTCI microclimate readout, biome `SCATTER3D` (`BiomeParkland`, `BiomeStreetscape`, `BiomeCourtyard`, `BiomeAlpine`) with terrain Z-draping, and live `GenOpTweakerBar` controls.
+- **Interactive Acoustic & 4D Crane Dashboards + AI Self-Critique:** added room-aware Sabine RT60 `BimAcousticDashboard` with target-band overlays and Web Audio WAV auralization, 4D crane assembly logistics sync in `BimSchedule4DPanel`, `SCENEAUDIT` auto-heal command, two new built-in assistant skills (`Visual Self-Critic`, `Project Architect Scaffold`), and MCP Bridge v4 (`draft_scene_audit`, `draft_surface_probe`).
+- **GPU Instanced `BlockRefEntity` Batching:** repeated 3D block references (such as scattered trees and site entourage) now batch into GPU `InstancedMesh` draw calls, packing 10,000+ instances in under 50 ms.
+
+### Changed
+
+- **Ribbon, Context Menu & 21-Locale Parity:** surfaced `ROOFGEN`, `TOPOSITE`, `AUTOSECTION`, `GROUNDSTYLE`, `PROBE3D`, and `SCENEAUDIT` with custom SVG icons in the Ribbon and idle viewport context menu, with full 21-locale i18n coverage.
+
+### Fixed
+
+- **Roof Base Elevation & Wall-to-Roof Attachment:** fixed `emitRoof`, `emitExtrusionRoof`, and `emitTrim` to honor `baseOffset` above the host level and adjusted wall `attachedProfile` clearance so walls never protrude through sloped roofs and roofs never sink to ground level.
+- **Shaded `BlockRefEntity` Wireframe Cages & Hillside Ground Clearance:** suppressed solid facet wireframe cages on shaded `BlockRefEntity` entourage in 3D presentation views and lowered the Render Studio ground plane below hillside topography when terrain dips below Z=0.
+
+### Removed
+
+---
+
 ## 0.9.45 — 2026-12-30
 ### Added
 

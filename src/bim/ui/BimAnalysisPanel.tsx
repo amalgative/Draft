@@ -18,6 +18,7 @@ import {
   formatEnergyDaylightCsv,
 } from "../analysis/energyDaylight";
 import { getBimState, notifyBimState, subscribeBimState } from "../state/bimDocumentStore";
+import { BimAcousticDashboard } from "./BimAcousticDashboard";
 import {
   createBimMepRun,
   createWallPenetrationSleeves,
@@ -364,6 +365,9 @@ export function BimAnalysisPanel({ drawing }: { drawing: Drawing }) {
           </div>
         );
       })()}
+
+      {/* Interactive 6-Octave RT60 & Auralization Dashboard */}
+      <BimAcousticDashboard drawing={drawing} />
     </div>
   );
 }

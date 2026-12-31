@@ -122,6 +122,20 @@ export function starterSkills(): readonly AssistantSkill[] {
       prompt: t("assistant.skill.fmTwinArchitect.prompt"),
       builtIn: true,
     },
+    {
+      id: "builtin.visualSelfCritic",
+      name: t("assistant.skill.visualSelfCritic.name"),
+      description: t("assistant.skill.visualSelfCritic.desc"),
+      prompt: t("assistant.skill.visualSelfCritic.prompt"),
+      builtIn: true,
+    },
+    {
+      id: "builtin.projectArchitect",
+      name: t("assistant.skill.projectArchitect.name"),
+      description: t("assistant.skill.projectArchitect.desc"),
+      prompt: t("assistant.skill.projectArchitect.prompt"),
+      builtIn: true,
+    },
   ];
 }
 

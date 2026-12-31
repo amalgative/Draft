@@ -179,4 +179,6 @@ export const OVERLAY: LanguageOverlay = {
   "renderStudio.style.colorGrade": "Colour Grade",
   "renderStudio.pocheColor": "Section Poché Colour",
   "sheetStudio.align.centerX": "Centre",
+  "bim.acoustic.heading": "Octave-Band RT60 & Auraliser",
+  "bim.acoustic.playing": "Playing auralised {stimulus} preview.",
 };

@@ -71,6 +71,7 @@ export const VIEW_COMMAND_IDS = new Set<string>([
 
 /** Explicit undoable drawing-mutating commands in mixed namespaces. */
 export const DRAWING_COMMAND_IDS = new Set<string>([
+  "tools.sceneAudit",
   "view.ucs",
   "cam.nest2d",
   "cam.textoutline",

@@ -1,10 +1,14 @@
 import { describe, expect, it } from "vitest";
 import { DEFAULT_APPEARANCE, type SolidEntity } from "../scene/entity";
 import {
+  buildEntourageBlock,
+  buildTerrainElevationSampler,
   collectScatterExclusionRegions,
   entourageClearanceMm,
+  scatterBiomeInRegion,
   scatterEntourageInRegion,
 } from "./scatter3d";
+import { makeMeshSolid } from "../graph/meshSolidHelper";
 
 function makeBoxSolid(
   id: string,
@@ -239,5 +243,66 @@ describe("Poisson-Disk & Path-Station 3D Entourage Scatter Engine", () => {
     for (const p of res.placements) {
       expect(p.x < 5500 || p.x > 12500, `bollard at x=${p.x}`).toBe(true);
     }
+  });
+
+  it("supports all 11 asset kinds, seasonal tree blocks, and terrain-draped Z sampling", () => {
+    const allKinds = [
+      "deciduous_tree",
+      "conifer_tree",
+      "shrub",
+      "bollard_light",
+      "bench",
+      "person_figure",
+      "car_sedan",
+      "street_lamp",
+      "planter_box",
+      "hedge_row",
+      "outdoor_table",
+    ] as const;
+    let seq = 1;
+    for (const asset of allKinds) {
+      const { definition } = buildEntourageBlock(asset, () => "k-" + String(seq++));
+      const solids = definition.entities.filter((e) => e.type === "solid");
+      expect(solids.length, asset).toBeGreaterThanOrEqual(2);
+      expect(entourageClearanceMm(asset)).toBeGreaterThan(0);
+    }
+    const autumn = buildEntourageBlock("deciduous_tree", () => "a-" + String(seq++), "ENTOURAGE_3D", "autumn");
+    expect(autumn.blockName).toBe("ENT_DECIDUOUS_TREE_AUTUMN");
+    const winter = buildEntourageBlock("deciduous_tree", () => "w-" + String(seq++), "ENTOURAGE_3D", "winter");
+    expect(winter.blockName).toBe("ENT_DECIDUOUS_TREE_WINTER");
+
+    // Sloped terrain mesh (0..20000mm rising linearly Z = 0..4000mm along Y)
+    const terrain = makeMeshSolid(
+      "topo-1",
+      "SITE_TOPO",
+      "#4d7c0f",
+      [0, 0, 0, 20000, 0, 0, 20000, 20000, 4000, 0, 20000, 4000],
+      [0, 1, 2, 0, 2, 3],
+      [{ x: 0, y: 0 }, { x: 20000, y: 0 }, { x: 20000, y: 20000 }, { x: 0, y: 20000 }],
+      "site_topo_terrain",
+    );
+    const sampler = buildTerrainElevationSampler([terrain]);
+    expect(sampler).toBeDefined();
+    expect(sampler!(10000, 10000)).toBeCloseTo(2000, 0);
+
+    const draped = scatterEntourageInRegion(
+      [{ x: 1000, y: 5000 }, { x: 19000, y: 5000 }, { x: 19000, y: 19000 }, { x: 1000, y: 19000 }],
+      true,
+      () => "dr-" + String(seq++),
+      { asset: "deciduous_tree", minSpacingMm: 5000, maxCount: 10, seed: 55, sampleElevationMm: sampler },
+    );
+    expect(draped.placements.length).toBeGreaterThan(2);
+    for (const p of draped.placements) {
+      expect(p.z).toBeGreaterThan(900);
+    }
+
+    // Multi-species Biome scatter (parkland & streetscape)
+    const park = scatterBiomeInRegion(
+      [{ x: 0, y: 0 }, { x: 30000, y: 0 }, { x: 30000, y: 30000 }, { x: 0, y: 30000 }],
+      () => "bm-" + String(seq++),
+      { biome: "parkland", minSpacingMm: 4500, maxCount: 40, seed: 77 },
+    );
+    expect(park.blocks.length).toBeGreaterThanOrEqual(2);
+    expect(park.instances.length).toBeGreaterThan(10);
   });
 });

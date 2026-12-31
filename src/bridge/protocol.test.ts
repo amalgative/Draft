@@ -361,6 +361,25 @@ describe("the tools do what slices 1 and 2 already do", () => {
         refusal: "locked-node",
         lockedNodes: ["c"],
       });
+
+      // MCP Bridge v4: draft_scene_audit & draft_surface_probe
+      const auditRes = await dispatch(ctx, "draft_scene_audit", { autoFix: false });
+      expect(auditRes.ok && auditRes.value).toMatchObject({
+        allowed: true,
+        ok: true,
+      });
+      const probeRes = await dispatch(ctx, "draft_surface_probe", {
+        x: 0,
+        y: 0,
+        z: 0,
+        indoor: false,
+      });
+      expect(probeRes.ok && probeRes.value).toMatchObject({
+        allowed: true,
+      });
+      expect(
+        probeRes.ok && typeof (probeRes.value as { illuminanceLux: number }).illuminanceLux,
+      ).toBe("number");
     } finally {
       revokeAllReads();
     }

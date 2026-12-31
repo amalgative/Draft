@@ -42,6 +42,8 @@ import {
 } from "../../engine/render3d/lightingRig";
 import { sectionBoxForPreset } from "../../engine/render3d/turntablePlan";
 import { RenderTimelineBar } from "./RenderTimelineBar";
+import { RenderSiteGroundBar } from "./RenderSiteGroundBar";
+import { GenOpTweakerBar } from "../GenOpTweakerBar";
 import { VISUAL_STYLES, visualStyleLabel, type VisualStyle } from "../../engine/render3d/visualStyle";
 import { applyVisualStyle } from "../../commands/view/visualStyleCommands";
 import {
@@ -4652,6 +4654,8 @@ export function RenderWorkspaceViewport({
           </div>
         )}
       </div>
+      <GenOpTweakerBar drawing={drawing} />
+      <RenderSiteGroundBar drawing={drawing} vpWrapRef={vpWrapRef} paneId={paneId} />
       <RenderTimelineBar />
       <ShaderGraphEditorModal
         open={shaderMatId !== null}

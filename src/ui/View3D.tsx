@@ -44,6 +44,7 @@ import { buildWireframe, silhouetteOf, type Bounds3, type Point3, type Wireframe
 import {
   adaptiveTessellationTolerance,
   mergeFaceMeshes,
+  partitionInstancedBlockRefs,
   partitionInstancedSolids,
 } from "../engine/render3d/batchMesh";
 import {
@@ -1454,7 +1455,8 @@ export function View3D({
       const rig = getLightingState();
       // Hide harsh dark lattice/axes during studio presentation renders with environment backdrop + shadow catcher.
       const hideLatticeForRender =
-        rig.pbrEnabled && rig.environmentBackground && rig.groundPlane;
+        Boolean(rig.clean3dPresentation) ||
+        (rig.pbrEnabled && rig.environmentBackground && rig.groundPlane);
       // ⚠ `grid3dVisible`, NOT `gridVisible`: this pane's grid is its own switch
       // (GRID3D). Reading the 2D pane's meant that turning the lattice off to
       // read a dense plan also took the ground plane away here, which is not
@@ -1940,18 +1942,26 @@ export function View3D({
         "lowPower";
       const tolerance = adaptiveTessellationTolerance(shown.length, baseTolerance, isLowPower);
       const useInstancing = shown.length >= 40;
+      const unselectedShown = shown.filter((e) => !selected.has(e.id));
       const batch = useInstancing
-        ? partitionInstancedSolids(
-            shown.filter((e) => !selected.has(e.id)),
-            2,
-          )
+        ? partitionInstancedSolids(unselectedShown, 2)
         : null;
-      const instancedIdSet = batch && batch.instanced.length > 0
-        ? new Set(batch.instanced.flatMap((g) => g.instances.map((i) => i.id)))
-        : null;
+      const blockRefBatch = partitionInstancedBlockRefs(
+        unselectedShown,
+        (id) => drawing.block(id),
+        4,
+      );
+      const instancedIdSet =
+        (batch && batch.instanced.length > 0) || blockRefBatch.instanced.length > 0
+          ? new Set<string>([
+              ...(batch ? batch.instanced.flatMap((g) => g.instances.map((i) => i.id)) : []),
+              ...blockRefBatch.instanced.flatMap((g) => g.instances.map((i) => i.id)),
+            ])
+          : null;
       const faceSourceAll = instancedIdSet
         ? shown.filter((e) => !instancedIdSet.has(e.id))
         : shown;
+      const rig = getLightingState();
       const wire = buildWireframe(shown, {
         tolerance,
         colorOf,
@@ -1966,10 +1976,14 @@ export function View3D({
         colouredParts,
         // Geometry with no faces draws in EVERY style — a shaded view of a
         // drawing still contains its lines and arcs. Only the edges of things
-        // that shade are suppressed (§16.7).
-        include: traits.edges ? undefined : (e) => !hasFaces(e),
+        // that shade are suppressed (§16.7). In Clean 3D Presentation mode,
+        // 2D-only linework is suppressed for clean architectural renders.
+        include: traits.edges
+          ? undefined
+          : rig.clean3dPresentation
+            ? () => false
+            : (e) => !hasFaces(e),
       });
-      const rig = getLightingState();
       const usePbr = rig.pbrEnabled;
       const shadePerMat = traits.faces === "shade" && usePbr;
 
@@ -2059,6 +2073,32 @@ export function View3D({
             tilt: undefined,
           };
           const pf = buildFaces([proto], {
+            tolerance,
+            colorOf,
+            parts: (e) => drawing.parts3d(e),
+            colouredParts,
+          });
+          if (pf.solids.triangleCount === 0) continue;
+          const geom = new BufferGeometry();
+          geom.setAttribute("position", new BufferAttribute(pf.solids.positions, 3));
+          geom.setAttribute("normal", new BufferAttribute(pf.solids.normals, 3));
+          geom.setAttribute("color", new BufferAttribute(srgbToLinearInPlace(pf.solids.colors), 3));
+          const im = new InstancedMesh(geom, body, grp.instances.length);
+          for (let i = 0; i < grp.instances.length; i++) {
+            tmpMat4.fromArray(grp.matrices, i * 16);
+            im.setMatrixAt(i, tmpMat4);
+          }
+          im.instanceMatrix.needsUpdate = true;
+          im.castShadow = rig.shadowsEnabled;
+          im.receiveShadow = rig.shadowsEnabled;
+          scene.add(im);
+          instancedMeshes.push(im);
+        }
+      }
+      if (blockRefBatch.instanced.length > 0 && traits.faces !== "none") {
+        const tmpMat4 = new Matrix4();
+        for (const grp of blockRefBatch.instanced) {
+          const pf = buildFaces(grp.prototypeEntities, {
             tolerance,
             colorOf,
             parts: (e) => drawing.parts3d(e),
@@ -5167,7 +5207,13 @@ export function View3D({
       syncRefPlanes();
       draw();
     });
+    let lastClean3d = Boolean(getLightingState().clean3dPresentation);
     const offRenderGizmoLight = subscribeLightingState(() => {
+      const nextClean3d = Boolean(getLightingState().clean3dPresentation);
+      if (nextClean3d !== lastClean3d) {
+        lastClean3d = nextClean3d;
+        scheduleSync();
+      }
       drawOverlay();
     });
 

@@ -552,7 +552,18 @@ export const COMMAND_GROUPS: Record<CommandCategory, readonly CommandGroup[]> = 
     },
     {
       title: "Render & Lighting",
-      commands: ["view.render", "view.lighting", "view.iesLight", "view.sightline", "view.sectionBox", "view.modelDiff", "draw3d.scatter"],
+      commands: [
+        "view.render",
+        "view.lighting",
+        "view.iesLight",
+        "view.sightline",
+        "view.sectionBox",
+        "view.modelDiff",
+        "draw3d.scatter",
+        "view.groundStyle",
+        "view.surfaceProbe",
+        "tools.sceneAudit",
+      ],
     },
     {
       title: "3D Views",
@@ -614,6 +625,8 @@ export const COMMAND_GROUPS: Record<CommandCategory, readonly CommandGroup[]> = 
       commands: [
         "bim.floor",
         "bim.roof",
+        "bim.roofGen",
+        "bim.topoSite",
         "bim.attachRoof",
         "bim.detachRoof",
         "bim.roofTrim",
@@ -651,6 +664,7 @@ export const COMMAND_GROUPS: Record<CommandCategory, readonly CommandGroup[]> = 
       commands: [
         "bim.view",
         "bim.section",
+        "bim.autoSection",
         "bim.elevation",
         "bim.callout",
         "bim.legend",

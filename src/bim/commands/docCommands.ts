@@ -18,6 +18,9 @@ import type { Dimension } from "../views/annotation";
 import { exportLinks, serializeLinks } from "../io/quantityLink";
 import { echoBimRefusal, finishBimSync, requireBimLevel, requireBimState } from "./bimContext";
 import { tracePlanToBim } from "../ops/planTrace";
+import { setLastGenOp } from "../../state/lastGenOpStore";
+import { generateAssociativeSection } from "../ops/associativeSection";
+import { rememberAssociativeSection } from "../ops/liveAssociativeSync";
 import { auditCodeAndEgress, generateFloorPlanLayout, type SpaceProgramPreset } from "../ops/spacePlanner";
 import { evaluateBuildingEnergyAndCost, formatValueEngineeringCsv, type ClimateZoneId } from "../ops/energyAndCost";
 import { routeMepWithAStar } from "../ops/mepAutoRouter";
@@ -490,8 +493,11 @@ export const bimAutoCdCommand: CommandDef = {
       includeElevations: true,
       includeSections: true,
       includeSchedules: true,
+      includeCoverAndSite: true,
       autoDimAndTag: true,
     });
+    rememberAssociativeSection(ctx.drawing, "X");
+    generateAssociativeSection(model, ctx.drawing, { axis: "X" });
 
     let sheets = cd.sheetsCreated;
     let views = cd.viewsCreated;
@@ -600,29 +606,72 @@ export const bimLayoutSolveCommand: CommandDef = {
 
     const presetRes = await ctx.getString({
       prompt: t("bim.layout.promptPreset"),
-      keywords: ["Apartment2BR", "OfficeSuite", "Clinic"],
+      keywords: [
+        "Apartment2BR",
+        "OfficeSuite",
+        "Clinic",
+        "Office2Story",
+        "Office3Story",
+        "Apartment3Story",
+      ],
     });
     if (presetRes.kind === "cancelled") return;
     const raw = (presetRes.kind === "keyword" ? presetRes.keyword : presetRes.value).trim().toLowerCase();
-    const preset: SpaceProgramPreset =
+    let curPreset: SpaceProgramPreset =
       raw.includes("office") ? "officeSuite" : raw.includes("clinic") ? "clinic" : "apartment2br";
+    const storyMatch = /(\d+)\s*story|\s(\d+)$/.exec(raw);
+    let curStories = storyMatch ? Math.max(1, Math.min(8, Number(storyMatch[1] ?? storyMatch[2]))) : 1;
 
     const p1 = await ctx.getPoint({ prompt: t("bim.layout.promptCorner1") });
     if (p1.kind !== "point") return;
     const p2 = await ctx.getPoint({ prompt: t("bim.layout.promptCorner2"), basePoint: p1.point });
     if (p2.kind !== "point") return;
 
-    const res = generateFloorPlanLayout(
-      state.model,
-      { minX: p1.point.x, minY: p1.point.y, maxX: p2.point.x, maxY: p2.point.y },
-      level.id,
-      { preset },
-    );
+    const beforeSnap = state.model.snapshot();
+    const applyPlan = (preset: SpaceProgramPreset, stories: number, label: string) => {
+      const res = generateFloorPlanLayout(
+        state.model,
+        { minX: p1.point.x, minY: p1.point.y, maxX: p2.point.x, maxY: p2.point.y },
+        level.id,
+        { preset, stories, includeFloorSlab: true },
+      );
+      if (res.wallsAdded === 0) return res;
+      finishBimSync(ctx, state, label);
+      setLastGenOp({
+        kind: "roofGen",
+        drawingId: ctx.drawing.id,
+        commandName: "FLOORPLAN",
+        summary: `${stories}F · ${res.grossAreaM2.toFixed(0)} m²`,
+        presetValue: curPreset,
+        presetOptions: [
+          { value: "apartment2br", chip: "Apt" },
+          { value: "officeSuite", chip: "Office" },
+          { value: "clinic", chip: "Clinic" },
+        ],
+        numericLabel: t("genTweaker.stories"),
+        numericValue: curStories,
+        numericStep: 1,
+        numericMin: 1,
+        numericMax: 8,
+        onPreset: (next) => {
+          curPreset = next as SpaceProgramPreset;
+          state.model.restore(beforeSnap);
+          applyPlan(curPreset, curStories, "Adjust FLOORPLAN");
+        },
+        onNumeric: (next) => {
+          curStories = next;
+          state.model.restore(beforeSnap);
+          applyPlan(curPreset, curStories, "Adjust FLOORPLAN");
+        },
+      });
+      return res;
+    };
+
+    const res = applyPlan(curPreset, curStories, t("cmd.bim.layoutSolve.title"));
     if (res.wallsAdded === 0) {
       ctx.echo(t("bim.layout.refuse.tooSmall"), "error");
       return;
     }
-    finishBimSync(ctx, state, t("cmd.bim.layoutSolve.title"));
     ctx.echo(
       t("bim.layout.echo.done", {
         rooms: String(res.roomsAdded),
