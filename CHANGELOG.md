@@ -18,6 +18,19 @@ Versions are `X.Y.Z` with a channel suffix: **B**eta, **RC**, **R**elease.
 
 ---
 
+## 0.9.45 — 2026-12-30
+### Added
+
+### Changed
+
+### Fixed
+
+- **`SCATTER3D` Automatic Building-Footprint Exclusion:** scattering trees, shrubs, benches, bollards, or scale figures across a whole site now automatically excludes existing buildings (merging connected BIM wall and corridor solids across door and window openings so rooms stay completely empty) with per-asset canopy/clearance buffers (`2.2 m` deciduous trees, `1.5 m` conifers, `0.7 m` shrubs, `1.0 m` benches, `0.45 m` bollards and people), while still scattering across ground/terrain surfaces and courtyards between separate buildings. Open-path scatter also skips points inside excluded building footprints.
+
+### Removed
+
+---
+
 ## 0.9.44 — 2026-12-30
 ### Changed
 

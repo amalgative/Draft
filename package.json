@@ -1,7 +1,7 @@
 {
   "name": "amalgative-draft",
   "private": true,
-  "version": "0.9.44",
+  "version": "0.9.45",
   "license": "Apache-2.0",
   "type": "module",
   "scripts": {

@@ -2,6 +2,7 @@ import type { Point } from "./vec";
 import type { BlockDefinition } from "../scene/block";
 import {
   DEFAULT_APPEARANCE,
+  entityBounds,
   makeCircle,
   makeLine,
   type BlockRefEntity,
@@ -35,6 +36,127 @@ export interface ScatterPlacement {
   readonly scale: number;
 }
 
+export interface ScatterExclusionRect {
+  readonly minX: number;
+  readonly maxX: number;
+  readonly minY: number;
+  readonly maxY: number;
+}
+
+export interface CollectExclusionOptions {
+  readonly ignoreLayerIds?: ReadonlySet<string>;
+  readonly mergeGapMm?: number;
+  readonly maxGroundCoverageRatio?: number;
+}
+
+export function entourageClearanceMm(asset: EntourageAssetKind): number {
+  switch (asset) {
+    case "deciduous_tree":
+      return 2200;
+    case "conifer_tree":
+      return 1500;
+    case "shrub":
+      return 700;
+    case "bench":
+      return 1000;
+    case "bollard_light":
+      return 450;
+    case "person_figure":
+      return 450;
+  }
+}
+
+/**
+ * Collect merged 2D XY exclusion footprints from existing solid entities
+ * (such as BIM walls, slabs, and roofs) inside a scatter region so entourage
+ * stays cleanly outside buildings while still scattering across site terrain.
+ */
+export function collectScatterExclusionRegions(
+  entities: Iterable<Entity>,
+  scatterRegion: readonly Point[],
+  opts?: CollectExclusionOptions,
+): ScatterExclusionRect[] {
+  if (scatterRegion.length === 0) return [];
+  const mergeGapMm = opts?.mergeGapMm ?? 1500;
+  const maxGroundCoverageRatio = opts?.maxGroundCoverageRatio ?? 0.85;
+  const ignoreLayerIds = opts?.ignoreLayerIds;
+
+  let sMinX = Infinity;
+  let sMaxX = -Infinity;
+  let sMinY = Infinity;
+  let sMaxY = -Infinity;
+  for (const p of scatterRegion) {
+    if (p.x < sMinX) sMinX = p.x;
+    if (p.x > sMaxX) sMaxX = p.x;
+    if (p.y < sMinY) sMinY = p.y;
+    if (p.y > sMaxY) sMaxY = p.y;
+  }
+  const scatterArea = Math.max(1, (sMaxX - sMinX) * (sMaxY - sMinY));
+  const pad = mergeGapMm + 3000;
+  const expandMinX = sMinX - pad;
+  const expandMaxX = sMaxX + pad;
+  const expandMinY = sMinY - pad;
+  const expandMaxY = sMaxY + pad;
+
+  const boxes: ScatterExclusionRect[] = [];
+  for (const e of entities) {
+    if (e.type !== "solid") continue;
+    if (ignoreLayerIds?.has(e.layerId)) continue;
+    const b = entityBounds(e);
+    if (
+      !Number.isFinite(b.minX) ||
+      !Number.isFinite(b.maxX) ||
+      !Number.isFinite(b.minY) ||
+      !Number.isFinite(b.maxY)
+    ) {
+      continue;
+    }
+    if (
+      b.maxX < expandMinX ||
+      b.minX > expandMaxX ||
+      b.maxY < expandMinY ||
+      b.minY > expandMaxY
+    ) {
+      continue;
+    }
+    const ox = Math.max(0, Math.min(b.maxX, sMaxX) - Math.max(b.minX, sMinX));
+    const oy = Math.max(0, Math.min(b.maxY, sMaxY) - Math.max(b.minY, sMinY));
+    if (scatterRegion.length >= 3 && (ox * oy) / scatterArea >= maxGroundCoverageRatio) {
+      continue;
+    }
+    boxes.push({ minX: b.minX, maxX: b.maxX, minY: b.minY, maxY: b.maxY });
+  }
+
+  let changed = true;
+  while (changed) {
+    changed = false;
+    for (let i = 0; i < boxes.length; i++) {
+      const a = boxes[i]!;
+      for (let j = i + 1; j < boxes.length; j++) {
+        const b = boxes[j]!;
+        const separated =
+          a.maxX + mergeGapMm < b.minX ||
+          b.maxX + mergeGapMm < a.minX ||
+          a.maxY + mergeGapMm < b.minY ||
+          b.maxY + mergeGapMm < a.minY;
+        if (separated) continue;
+        boxes[i] = {
+          minX: Math.min(a.minX, b.minX),
+          maxX: Math.max(a.maxX, b.maxX),
+          minY: Math.min(a.minY, b.minY),
+          maxY: Math.max(a.maxY, b.maxY),
+        };
+        boxes.splice(j, 1);
+        changed = true;
+        break;
+      }
+      if (changed) break;
+    }
+  }
+
+  return boxes;
+}
+
 export interface ScatterOptions {
   readonly asset: EntourageAssetKind;
   readonly minSpacingMm: number;
@@ -42,6 +164,8 @@ export interface ScatterOptions {
   readonly seed?: number;
   readonly scaleJitter?: number;
   readonly elevationMm?: number;
+  readonly excludeRegions?: readonly ScatterExclusionRect[];
+  readonly excludeMarginMm?: number;
 }
 
 export interface ScatterResult {
@@ -188,6 +312,24 @@ export function scatterEntourageInRegion(
 
   const { blockName, definition } = buildEntourageBlock(opts.asset, nextId, layerId);
   const placements: ScatterPlacement[] = [];
+  const excludeRegions = opts.excludeRegions ?? [];
+  const excludeMargin = Math.max(
+    0,
+    opts.excludeMarginMm ?? entourageClearanceMm(opts.asset),
+  );
+  const isExcluded = (p: Point): boolean => {
+    for (const r of excludeRegions) {
+      if (
+        p.x >= r.minX - excludeMargin &&
+        p.x <= r.maxX + excludeMargin &&
+        p.y >= r.minY - excludeMargin &&
+        p.y <= r.maxY + excludeMargin
+      ) {
+        return true;
+      }
+    }
+    return false;
+  };
 
   if (!closed && points.length >= 2) {
     // Path-station scatter along open polyline
@@ -201,13 +343,19 @@ export function scatterEntourageInRegion(
       let d = carry;
       while (d <= segLen && placements.length < maxCount) {
         const t = d / segLen;
-        placements.push({
+        const pt = {
           x: a.x + (b.x - a.x) * t,
           y: a.y + (b.y - a.y) * t,
-          z: elev,
-          rotationRad: heading + (rng() - 0.5) * 0.25,
-          scale: 1 + (rng() * 2 - 1) * jitter,
-        });
+        };
+        if (!isExcluded(pt)) {
+          placements.push({
+            x: pt.x,
+            y: pt.y,
+            z: elev,
+            rotationRad: heading + (rng() - 0.5) * 0.25,
+            scale: 1 + (rng() * 2 - 1) * jitter,
+          });
+        }
         d += minDist;
       }
       carry = d - segLen;
@@ -225,13 +373,13 @@ export function scatterEntourageInRegion(
       if (p.y > maxY) maxY = p.y;
     }
     const minDist2 = minDist * minDist;
-    const maxAttempts = maxCount * 24;
+    const maxAttempts = maxCount * 48;
     for (let attempt = 0; attempt < maxAttempts && placements.length < maxCount; attempt++) {
       const cand = {
         x: minX + rng() * (maxX - minX),
         y: minY + rng() * (maxY - minY),
       };
-      if (!pointInPoly(cand, points)) continue;
+      if (!pointInPoly(cand, points) || isExcluded(cand)) continue;
       let ok = true;
       for (const p of placements) {
         const d2 = (cand.x - p.x) ** 2 + (cand.y - p.y) ** 2;

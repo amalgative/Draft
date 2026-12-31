@@ -1,4 +1,6 @@
 import {
+  collectScatterExclusionRegions,
+  entourageClearanceMm,
   scatterEntourageInRegion,
   type EntourageAssetKind,
 } from "../../engine/geometry/scatter3d";
@@ -66,11 +68,24 @@ export const scatter3dCommand: CommandDef = {
       ctx.drawing.addLayer(makeLayer("ENTOURAGE_3D", "#16a34a"));
     }
 
+    const excludeRegions = collectScatterExclusionRegions(
+      ctx.drawing.all(),
+      region,
+      { ignoreLayerIds: new Set(["ENTOURAGE_3D"]) },
+    );
+
     const res = scatterEntourageInRegion(
       region,
       closed,
       () => ctx.drawing.nextId(),
-      { asset, minSpacingMm: spacingMm, maxCount: 80, seed: 9043 },
+      {
+        asset,
+        minSpacingMm: spacingMm,
+        maxCount: 80,
+        seed: 9043,
+        excludeRegions,
+        excludeMarginMm: entourageClearanceMm(asset),
+      },
       "ENTOURAGE_3D",
     );
 
